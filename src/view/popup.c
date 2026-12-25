@@ -1,5 +1,6 @@
 #include "popup.h"
 
+#include "text/allocate.h"
 #include "text/unicode.h"
 #include "text/walk.h"
 
@@ -46,64 +47,91 @@ static TextRow next_row(const char *text, size_t length, size_t start, size_t li
     return row;
 }
 
-void draw_popup(Frame *frame, const View *view, const Theme *theme, Box anchor, const char *text) {
-    const float across = 12;
-    const float down = 8;
+typedef struct {
+    TextRow *rows;
+    size_t count;
+    size_t visible;
+    Box box;
+} Layout;
+
+static const float across = 12;
+static const float down = 8;
+
+static Layout lay_out(const View *view, Box anchor, const char *text) {
     const float margin = 8;
     float cell = view->font.cell_width;
     float line_height = view->font.line_height;
     float room = (view->width - 2 * (across + margin)) / cell;
     size_t limit = room < 1 ? 1 : room > COLUMN_LIMIT ? COLUMN_LIMIT : (size_t)room;
-    float above = anchor.y - margin;
-    float below = view->height - margin - anchor.y - anchor.height;
     size_t length = strlen(text);
+    size_t capacity = 0;
+    size_t widest = 0;
+    Layout layout = {0};
 
     while (length > 0 && (text[length - 1] == '\n' || text[length - 1] == ' ')) {
         length--;
     }
 
-    TextRow rows[ROW_LIMIT];
-    size_t count = 0;
-    size_t widest = 0;
-
-    for (size_t start = 0; start < length && count < ROW_LIMIT; start = rows[count++].next) {
-        rows[count] = next_row(text, length, start, limit);
-        widest = rows[count].columns > widest ? rows[count].columns : widest;
-    }
-
-    bool under = below >= (float)count * line_height + 2 * down || below >= above;
-    float space = ((under ? below : above) - 2 * down) / line_height;
-    size_t fitting = space < 1 ? 1 : (size_t)space;
-    bool cut = count > fitting || (count > 0 && rows[count - 1].next < length);
-    count = count > fitting ? fitting : count;
-
-    if (count == 0) {
-        return;
-    }
-
-    float width = (float)widest * cell + 2 * across;
-    float height = (float)count * line_height + 2 * down;
-    float left = fmaxf(margin, fminf(anchor.x - across, view->width - margin - width));
-    left = view_snap(view, (double)left);
-    float top = view_snap(view, (double)(under ? anchor.y + anchor.height + 2 : anchor.y - height - 2));
-    frame_rectangle(frame, left - 1, top - 1, width + 2, height + 2, theme->border);
-    frame_rectangle(frame, left, top, width, height, theme->raised);
-
-    for (size_t i = 0; i < count; i++) {
-        float y = top + down + (float)i * line_height;
-        size_t column = 0;
-
-        if (cut && i == count - 1) {
-            frame_character(frame, left + across, y, cell, line_height, theme->muted, "\xE2\x80\xA6", 3);
-            break;
+    for (size_t start = 0; start < length; start = layout.rows[layout.count++].next) {
+        if (layout.count == capacity) {
+            capacity = capacity ? capacity * 2 : ROW_LIMIT;
+            layout.rows = reallocate(layout.rows, capacity * sizeof *layout.rows);
         }
 
-        for (size_t j = rows[i].start; j < rows[i].end;) {
-            size_t size = unicode_cluster(text + j, length - j);
+        TextRow row = next_row(text, length, start, limit);
+        layout.rows[layout.count] = row;
+        widest = row.columns > widest ? row.columns : widest;
+    }
+
+    float above = anchor.y - margin;
+    float below = view->height - margin - anchor.y - anchor.height;
+    size_t wanted = layout.count < ROW_LIMIT ? layout.count : ROW_LIMIT;
+    bool under = below >= (float)wanted * line_height + 2 * down || below >= above;
+    float space = ((under ? below : above) - 2 * down) / line_height;
+    size_t fitting = space < 1 ? 1 : (size_t)space;
+    layout.visible = wanted < fitting ? wanted : fitting;
+
+    float width = ceilf((float)widest * cell) + 2 * across;
+    float height = (float)layout.visible * line_height + 2 * down;
+    float left = fmaxf(margin, fminf(anchor.x - across, view->width - margin - width));
+    float top = under ? anchor.y + anchor.height + 2 : anchor.y - height - 2;
+    layout.box = (Box){view_snap(view, (double)left), view_snap(view, (double)top), width, height};
+
+    return layout;
+}
+
+Box popup_box(const View *view, Box anchor, const char *text, size_t *limit) {
+    Layout layout = lay_out(view, anchor, text);
+    *limit = layout.count - layout.visible;
+    free(layout.rows);
+
+    return layout.box;
+}
+
+void draw_popup(Frame *frame, const View *view, const Theme *theme, Box anchor, const char *text, size_t top) {
+    Layout layout = lay_out(view, anchor, text);
+    Box box = layout.box;
+    float cell = view->font.cell_width;
+    float line_height = view->font.line_height;
+
+    if (layout.count > 0) {
+        frame_rectangle(frame, box.x - 1, box.y - 1, box.width + 2, box.height + 2, theme->border);
+        frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->raised);
+    }
+
+    top = top < layout.count - layout.visible ? top : layout.count - layout.visible;
+
+    for (size_t i = 0; i < layout.visible; i++) {
+        TextRow row = layout.rows[top + i];
+        float y = box.y + down + (float)i * line_height;
+        size_t column = 0;
+
+        for (size_t j = row.start; j < row.end;) {
+            size_t size = unicode_cluster(text + j, row.end - j);
             size_t columns = walk_columns(text + j, size, column, TAB_WIDTH);
 
             if ((unsigned char)text[j] > ' ') {
-                float x = view_snap(view, (double)(left + across) + (double)column * (double)cell);
+                float x = view_snap(view, (double)(box.x + across) + (double)column * (double)cell);
                 frame_character(frame, x, y, (float)columns * cell, line_height, theme->text, text + j, size);
             }
 
@@ -111,4 +139,14 @@ void draw_popup(Frame *frame, const View *view, const Theme *theme, Box anchor, 
             j += size;
         }
     }
+
+    if (layout.count > layout.visible) {
+        float track = box.height - 2 * down;
+        float height = track * (float)layout.visible / (float)layout.count;
+        float y = box.y + down + track * (float)top / (float)layout.count;
+        frame_rectangle(frame, box.x + box.width - 5, view_snap(view, (double)y), 3, view_snap(view, (double)height),
+                        theme->scrollbar);
+    }
+
+    free(layout.rows);
 }

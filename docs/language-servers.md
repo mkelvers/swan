@@ -37,7 +37,7 @@ C comes first, with [clangd](https://clangd.llvm.org), and works. The other lang
 
 ## Information and definitions
 
-- Rest the mouse on a word, or press Command I, to see what it is. Mistakes come first.
+- Rest the mouse on a word, or press Command I, to see what it is. Mistakes come first. The mouse can move onto the popup, and scroll it if it is long.
 - F12 or a Command click goes to the definition, also in another file. Control minus goes back.
 - Going to another file asks about unsaved changes first, because Swan has one file open at a time.
 
