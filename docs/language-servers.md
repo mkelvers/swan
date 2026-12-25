@@ -58,7 +58,7 @@ src/server/
 src/mac/process.c           runs the program
 ```
 
-`server.c` is the only file that uses [yyjson](https://github.com/ibireme/yyjson), a small library that reads and writes JSON. It is pinned in `tools/libraries.toml`.
+`server.c` is the only file that uses [yyjson](https://github.com/ibireme/yyjson), a small library that reads and writes JSON. It is pinned in the `justfile`.
 
 ## Cost in a year
 
