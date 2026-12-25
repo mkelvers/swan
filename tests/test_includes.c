@@ -48,6 +48,19 @@ static const Rule *find_rule(const Rule *rules, size_t count, const char *place)
     return NULL;
 }
 
+static bool is_beside(const char *path, const char *name) {
+    char beside[2 * NAME_LIMIT];
+    int folder = (int)(strrchr(path, '/') - path);
+    snprintf(beside, sizeof beside, "%.*s/%s", folder, path, name);
+    FILE *file = fopen(beside, "rb");
+
+    if (file) {
+        fclose(file);
+    }
+
+    return file;
+}
+
 static bool may_include(const char *path, const char *line) {
     char folder[NAME_LIMIT];
     char name[NAME_LIMIT];
@@ -61,9 +74,7 @@ static bool may_include(const char *path, const char *line) {
         return true;
     }
 
-    bool elsewhere = strchr(name, '/') || strcmp(name, "platform.h") == 0 || strcmp(name, "app.h") == 0;
-
-    return !elsewhere || allows(find_rule(folders, sizeof folders / sizeof *folders, folder), name);
+    return is_beside(path, name) || allows(find_rule(folders, sizeof folders / sizeof *folders, folder), name);
 }
 
 static int count_wrong(const char *path) {
@@ -90,9 +101,13 @@ int main(int count, char **paths) {
     CHECK(may_include("src/view/a.c", "#include \"server/server.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"server/messages.h\""));
     CHECK(!may_include("src/text/a.c", "#include \"platform.h\""));
+    CHECK(may_include("src/text/a.c", "#include \"walk.h\""));
+    CHECK(!may_include("src/view/a.c", "#include \"sides.h\""));
+    CHECK(!may_include("src/view/a.c", "#include \"app.h\""));
     CHECK(!may_include("src/unknown/a.c", "#include \"text/buffer.h\""));
     CHECK(!may_include("src/app.c", "#include <unistd.h>"));
-    CHECK(!may_include("src/app.c", "#include <yyjson.h>") && may_include("src/server/server.c", "#include <yyjson.h>"));
+    CHECK(!may_include("src/app.c", "#include <yyjson.h>"));
+    CHECK(may_include("src/server/server.c", "#include <yyjson.h>"));
     int wrong = 0;
 
     for (int i = 1; i < count; i++) {

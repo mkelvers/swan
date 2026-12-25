@@ -1,0 +1,298 @@
+#include "mouse.h"
+
+#include "app.h"
+#include "blinking.h"
+#include "definitions.h"
+#include "information.h"
+#include "previewing.h"
+#include "searching.h"
+#include "suggesting.h"
+#include "text/walk.h"
+#include "typing.h"
+#include "view/scroll.h"
+
+#include <math.h>
+#include <string.h>
+
+#define HOVER_SECONDS 0.4
+
+typedef enum {
+    DRAG_NONE,
+    DRAG_TEXT,
+    DRAG_FIELD,
+    DRAG_SCROLLBAR,
+} Drag;
+
+static struct {
+    float x;
+    float y;
+    double moved;
+    bool hover_ticking;
+    bool clicked; // Until the mouse has left the place.
+    float clicked_x;
+    float clicked_y;
+    float rows_scrolled;
+
+    Drag drag;
+    float drag_x;
+    float drag_y;
+    float drag_offset;
+    int clicks;
+    Match origin;
+    bool drag_ticking;
+} mouse;
+
+// Nobody who clicks is waiting for information, and a hand is never quite still.
+static void keep_quiet(float x, float y) {
+    mouse.clicked = true;
+    mouse.clicked_x = x;
+    mouse.clicked_y = y;
+}
+
+static void hover_tick(void *unused) {
+    (void)unused;
+    double left = mouse.moved + HOVER_SECONDS - platform_time();
+    mouse.hover_ticking = left > 0;
+
+    if (left > 0) {
+        platform_after(left, hover_tick, NULL);
+        return;
+    }
+
+    size_t offset;
+    Side *side = side_at(mouse.x);
+
+    if (is_active() && !mouse.clicked && !has_popup() && !has_preview() && !is_asking() && !suggestions_visible() &&
+        mouse.drag == DRAG_NONE && !over_find_bar(mouse.x, mouse.y) &&
+        character_at(side, mouse.x, mouse.y, &offset)) {
+        describe_at(side, offset, true);
+    }
+}
+
+bool app_over_text(float x, float y) {
+    if (over_preview(x, y) || over_popup(x, y) || over_suggestions(x, y)) {
+        return false;
+    }
+
+    const Side *side = side_at(x);
+
+    return over_find_bar(x, y) || (y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
+}
+
+static Match unit_at(size_t offset, int clicks) {
+    const Buffer *buffer = app.side->editor.buffer;
+    Match unit = {offset, offset};
+
+    if (clicks == 2) {
+        walk_word(buffer, offset, &unit.start, &unit.end);
+    } else if (clicks >= 3) {
+        size_t line = buffer_line_at(buffer, offset);
+        unit.start = buffer_line_start(buffer, line);
+        unit.end = line + 1 < buffer_line_count(buffer) ? buffer_line_start(buffer, line + 1) : buffer_length(buffer);
+    }
+
+    return unit;
+}
+
+static void drag_text(void) {
+    Match unit = unit_at(view_offset_at(&app.side->view, &app.side->editor, mouse.drag_x - app.side->x,
+                                      mouse.drag_y - app.side->y), mouse.clicks);
+
+    if (unit.start < mouse.origin.start) {
+        editor_select(&app.side->editor, mouse.origin.end, unit.start);
+    } else {
+        editor_select(&app.side->editor, mouse.origin.start, unit.end);
+    }
+}
+
+static void drag_tick(void *unused) {
+    (void)unused;
+    mouse.drag_ticking = false;
+    float y = mouse.drag_y - app.side->y;
+    float height = app.side->view.height;
+    float over = y < 0 ? y : y > height ? y - height : 0;
+
+    if (mouse.drag != DRAG_TEXT || over == 0) {
+        return;
+    }
+
+    scroll_by(&app.side->view, &app.side->editor, 0, (double)over * 0.3);
+    drag_text();
+    platform_redraw();
+    mouse.drag_ticking = true;
+    platform_after(1.0 / 60, drag_tick, NULL);
+}
+
+void app_mouse_down(float x, float y, int clicks, bool extend) {
+    if (over_popup(x, y)) {
+        return;
+    }
+
+    keep_quiet(x, y);
+
+    if (over_preview(x, y)) {
+        if (over_preview_header(x, y)) {
+            open_previewed();
+        }
+
+        return;
+    }
+
+    clear_marks();
+    close_popup();
+
+    if (over_suggestions(x, y)) {
+        uint64_t before = app.left.editor.revision;
+        click_suggestion(y);
+        refresh(before);
+        return;
+    }
+
+    close_suggestions();
+    mouse.drag_x = x;
+    mouse.drag_y = y;
+
+    if (over_find_bar(x, y)) {
+        mouse.drag = DRAG_FIELD;
+        click_find_field(x, clicks, extend);
+        refresh(app.left.editor.revision);
+        return;
+    }
+
+    focus_side(side_at(x));
+    float left = x - app.side->x;
+    float top = y - app.side->y;
+
+    if (top < 0) {
+        return;
+    }
+
+    Box handle = scroll_handle(&app.side->view, &app.side->editor);
+
+    if (handle.height > 0 && left >= handle.x) {
+        mouse.drag = DRAG_SCROLLBAR;
+        mouse.drag_offset = inside(handle, left, top) ? top - handle.y : handle.height / 2;
+        app_mouse_drag(x, y);
+        return;
+    }
+
+    leave_find_field();
+    mouse.drag = DRAG_TEXT;
+    mouse.clicks = clicks;
+    mouse.origin = unit_at(view_offset_at(&app.side->view, &app.side->editor, left, top), clicks);
+
+    if (extend) {
+        size_t anchor = app.side->editor.selections[0].anchor;
+        mouse.origin = (Match){anchor, anchor};
+        drag_text();
+    } else {
+        editor_select(&app.side->editor, mouse.origin.start, mouse.origin.end);
+    }
+
+    refresh(app.left.editor.revision);
+}
+
+void app_follow(float x, float y) {
+    if (over_find_bar(x, y) || !app_over_text(x, y)) {
+        app_mouse_down(x, y, 1, false);
+        return;
+    }
+
+    keep_quiet(x, y);
+    clear_marks();
+    focus_side(side_at(x));
+    close_popup();
+    close_suggestions();
+    size_t offset;
+
+    // Servers take what is next to a name for the name itself.
+    if (character_at(app.side, x, y, &offset) && walk_is_word(app.side->editor.buffer, offset)) {
+        leave_find_field();
+        define_at(offset, offset);
+    }
+}
+
+void app_mouse_drag(float x, float y) {
+    mouse.drag_x = x;
+    mouse.drag_y = y;
+    keep_quiet(x, y);
+
+    switch (mouse.drag) {
+    case DRAG_NONE:
+        return;
+    case DRAG_SCROLLBAR:
+        scroll_drag(&app.side->view, &app.side->editor, y - app.side->y - mouse.drag_offset);
+        break;
+    case DRAG_FIELD:
+        drag_in_find_field(x);
+        break;
+    case DRAG_TEXT:
+        drag_text();
+
+        if (!mouse.drag_ticking && (y < app.side->y || y > app.side->y + app.side->view.height)) {
+            mouse.drag_ticking = true;
+            platform_after(1.0 / 60, drag_tick, NULL);
+        }
+        break;
+    }
+
+    refresh(app.left.editor.revision);
+}
+
+void app_mouse_up(void) {
+    mouse.drag = DRAG_NONE;
+}
+
+void app_mouse_move(float x, float y) {
+    mouse.x = x;
+    mouse.y = y;
+    mouse.moved = platform_time();
+    float far = app.left.view.font.line_height;
+    mouse.clicked &= fabsf(x - mouse.clicked_x) < far && fabsf(y - mouse.clicked_y) < far;
+    move_near_popup(x, y);
+
+    if (!mouse.hover_ticking) {
+        mouse.hover_ticking = true;
+        platform_after(HOVER_SECONDS, hover_tick, NULL);
+    }
+}
+
+static long scrolled_rows(float y) {
+    mouse.rows_scrolled += y;
+    long rows = (long)(mouse.rows_scrolled / app.left.view.font.line_height);
+    mouse.rows_scrolled -= (float)rows * app.left.view.font.line_height;
+
+    return rows;
+}
+
+void restart_scrolling(void) {
+    mouse.rows_scrolled = 0;
+}
+
+void app_scroll(float x, float y) {
+    if (over_preview(mouse.x, mouse.y)) {
+        scroll_preview(x, scrolled_rows(y));
+        return;
+    }
+
+    if (over_popup(mouse.x, mouse.y)) {
+        scroll_popup(scrolled_rows(y));
+        return;
+    }
+
+    close_popup();
+
+    if (over_suggestions(mouse.x, mouse.y)) {
+        scroll_suggestions(scrolled_rows(y));
+        return;
+    }
+
+    close_suggestions();
+    Side *side = side_at(mouse.x);
+    scroll_by(&side->view, &side->editor, (double)x, (double)y);
+    platform_redraw();
+}
+
+void stop_mouse(void) {
+    memset(&mouse, 0, sizeof mouse);
+}
