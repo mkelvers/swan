@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>Zen</string>
+    <string>Swan</string>
     <key>CFBundleExecutable</key>
-    <string>Zen</string>
+    <string>Swan</string>
     <key>CFBundleIdentifier</key>
-    <string>local.zen.editor</string>
+    <string>local.swan.editor</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
