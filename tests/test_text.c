@@ -72,7 +72,16 @@ static void check_same(const Buffer *buffer, const Model *model, Thoroughness th
 }
 
 static bool inside_character(const Model *model, size_t offset) {
-    return offset < model->length && ((unsigned char)model->bytes[offset] & 0xC0) == 0x80;
+    for (size_t i = offset < 3 ? 0 : offset - 3; i < offset; i++) {
+        size_t size;
+        unicode_decode(model->bytes + i, model->length - i, &size);
+
+        if (i + size > offset) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 static void check_difference(const Buffer *before, const Model *old, const Buffer *after, const Model *new) {
@@ -90,11 +99,11 @@ static void check_difference(const Buffer *before, const Model *old, const Buffe
 
     bool same = start == old->length && start == new->length;
 
-    for (int i = 0; i < 3 && start > 0 && (inside_character(old, start) || inside_character(new, start)); i++) {
+    while (inside_character(old, start) || inside_character(new, start)) {
         start--;
     }
 
-    for (int i = 0; i < 3 && tail > 0 && inside_character(old, old->length - tail); i++) {
+    while (inside_character(old, old->length - tail) || inside_character(new, new->length - tail)) {
         tail--;
     }
 

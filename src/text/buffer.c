@@ -1,6 +1,7 @@
 #include "buffer.h"
 
 #include "allocate.h"
+#include "unicode.h"
 
 #include <assert.h>
 #include <stdint.h>
@@ -627,10 +628,27 @@ static size_t shared_length(const Node *before, const Node *after, bool backward
     return shared;
 }
 
-static bool inside_character(const Buffer *buffer, size_t offset) {
-    char byte;
+typedef struct {
+    size_t start;
+    size_t end;
+} Span;
 
-    return buffer_read(buffer, offset, 1, &byte) && ((unsigned char)byte & 0xC0) == 0x80;
+// The character that the offset is in the middle of. If it isn't in one, the span is empty.
+static Span character_around(const Buffer *buffer, size_t offset) {
+    char bytes[8];
+    size_t first = offset < 3 ? 0 : offset - 3;
+    size_t length = buffer_read(buffer, first, offset - first + 3, bytes);
+
+    for (size_t i = first; i < offset; i++) {
+        size_t size;
+        unicode_decode(bytes + (i - first), length - (i - first), &size);
+
+        if (i + size > offset) {
+            return (Span){i, i + size};
+        }
+    }
+
+    return (Span){offset, offset};
 }
 
 // Covers every difference with one change, widened so that it never splits a character.
@@ -647,13 +665,10 @@ bool buffer_difference(const Buffer *before, const Buffer *after, Change *change
     size_t tail = shared_length(before->root, after->root, true);
     tail = tail < shorter - start ? tail : shorter - start;
 
-    for (int i = 0; i < 3 && start > 0 && (inside_character(before, start) || inside_character(after, start)); i++) {
-        start--;
-    }
-
-    for (int i = 0; i < 3 && tail > 0 && inside_character(before, old_length - tail); i++) {
-        tail--;
-    }
+    start = character_around(before, start).start;
+    start = character_around(after, start).start;
+    tail = old_length - character_around(before, old_length - tail).end;
+    tail = new_length - character_around(after, new_length - tail).end;
 
     *change = (Change){start, old_length - tail, new_length - tail};
 
