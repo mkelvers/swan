@@ -28,7 +28,6 @@ $(APP)/Contents/MacOS/Zen: $(CORE) $(MAC) src/mac/main.m src/mac/Info.plist $(HE
 # Every line of the list is one process. They don't depend on each other, so they
 # all share the same pool.
 test: check $(TESTS)
-	@mkdir -p $(BUILD)/scratch
 	@{ \
 		for seed in $$(seq 0 5 195); do echo "$(BUILD)/text $$seed 5"; done; \
 		for seed in 0 25 50 75 100 125 150 175; do \
@@ -36,8 +35,8 @@ test: check $(TESTS)
 			echo "$(BUILD)/editor $$((seed * 8)) 200"; \
 			echo "$(BUILD)/app $$((seed * 8)) 200"; \
 		done; \
-		echo "$(BUILD)/mac_files $$(mktemp -d $(CURDIR)/$(BUILD)/scratch/files.XXXXXX)"; \
-		echo "$(BUILD)/mac_view tests/data/sample.c $$(mktemp -d $(CURDIR)/$(BUILD)/scratch/view.XXXXXX)"; \
+		echo "$(BUILD)/mac_files $$(mktemp -d -t zen-files)"; \
+		echo "$(BUILD)/mac_view tests/data/sample.c $$(mktemp -d -t zen-view)"; \
 	} | xargs -P $(JOBS) -L 1 sh -c '"$$@" || { echo "FAILED: $$*"; exit 255; }' _
 	@echo "all tests passed"
 
@@ -79,8 +78,7 @@ check-windows:
 
 # Measures speed and memory. It opens real windows for a moment.
 bench: app $(BUILD)/bench
-	@mkdir -p $(BUILD)/scratch
-	$(BUILD)/bench $(APP)/Contents/MacOS/Zen $$(mktemp -d $(CURDIR)/$(BUILD)/scratch/bench.XXXXXX)
+	$(BUILD)/bench $(APP)/Contents/MacOS/Zen $$(mktemp -d -t zen-bench)
 
 $(BUILD)/bench: $(CORE) $(MAC) tests/bench_mac.m $(HEADERS)
 	@mkdir -p $(BUILD)

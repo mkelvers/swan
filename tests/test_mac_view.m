@@ -9,6 +9,8 @@
 
 #include "app.h"
 
+#import <objc/runtime.h>
+
 static Renderer *renderer;
 
 static void write_picture(NSString *path, float width, float height, bool dark) {
@@ -109,6 +111,29 @@ static void wait_for(double seconds) {
     [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
 }
 
+// The system must really ask the view to draw, first when the window appears and
+// then after every change.
+static void test_window_draws(void) {
+    static int draws;
+    Method method = class_getInstanceMethod(Renderer.class, @selector(draw:into:with:));
+    typedef void (*Draw)(id, SEL, const Frame *, id, id);
+    Draw original = (Draw)method_getImplementation(method);
+    IMP counting = imp_implementationWithBlock(^(id self, const Frame *frame, id target, id commands) {
+        draws++;
+        original(self, @selector(draw:into:with:), frame, target, commands);
+    });
+    method_setImplementation(method, counting);
+    [window_view().window orderBack:nil];
+    wait_for(0.3);
+    CHECK(draws > 0);
+    draws = 0;
+    platform_redraw();
+    wait_for(0.3);
+    CHECK(draws > 0);
+    [window_view().window orderOut:nil];
+    method_setImplementation(method, (IMP)original);
+}
+
 // Real files, threads and timers: unsaved work reaches the recovery folder, and
 // saving writes the document and clears it again.
 static void test_saving(NSString *folder, NSString *path) {
@@ -137,6 +162,7 @@ int main(int count, char **arguments) {
         app_start(path.fileSystemRepresentation);
         [window_view() syncWithWindow];
         app_set_active(true);
+        test_window_draws();
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);
         write_picture([folder stringByAppendingPathComponent:@"light.png"], 760, 460, false);
 

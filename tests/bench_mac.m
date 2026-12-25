@@ -125,7 +125,6 @@ static void measure(const char *path) {
     start = milliseconds();
     app_text("not in there", 12, NO_REPLACEMENT, NO_REPLACEMENT);
     printf("    %-22s        %7.1f ms\n", "search everything", milliseconds() - start);
-    printf("    %-22s        %7.1f MB\n", "memory", (double)usage_of(getpid()).ri_phys_footprint / 1048576);
 }
 
 static void measure_apart(const char *self, const char *label, const char *path) {
@@ -179,7 +178,7 @@ static void measure_launch(const char *app, const char *path) {
             struct rusage_info_v4 after = usage_of(child);
             uint64_t busy = after.ri_user_time + after.ri_system_time - before.ri_user_time - before.ri_system_time;
             printf("    %-22s        %7.1f MB\n", "memory", (double)after.ri_phys_footprint / 1048576);
-            printf("    %-22s        %7.3f ms of work, %llu wakeups in 5 s\n", "idle", (double)busy * 125 / 3 / 1e6,
+            printf("    %-24s      %7.3f ms of work, %llu wakeups in 5 s\n", "idle (keep mouse still)", (double)busy * 125 / 3 / 1e6,
                    after.ri_interrupt_wkups + after.ri_pkg_idle_wkups - before.ri_interrupt_wkups -
                        before.ri_pkg_idle_wkups);
         }

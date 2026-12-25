@@ -1,10 +1,21 @@
 # Zen
 
-Zen is a small, fast, personal code editor written in C for macOS first, with Windows planned. It is early in development and there is no app to run yet.
+Zen is a small, fast, personal code editor written in C. It runs on macOS first, with Windows planned.
 
-- `src/text/` holds the text buffer, Unicode handling, and undo history.
-- `src/editor/`, `src/files/`, and `src/view/` hold editing, file handling, and drawing.
-- `src/app.c` connects the shared layers through the interface in `src/platform.h`.
-- `tests/` holds the text tests and their fixtures.
+This is an early version: one window, one file, plain text. Syntax highlighting and language servers come next, and `languages.toml` already lists what they will use.
 
-Run `make test` once the text core and test targets are present.
+```sh
+make        # build build/Zen.app
+make run    # build and open it
+make test   # run every test
+make bench  # measure speed and memory
+```
+
+It needs Xcode's command line tools. `make check-windows` also needs Zig.
+
+- `src/text/` stores text and handles Unicode and undo.
+- `src/editor/` holds the cursor, commands, shortcuts and find.
+- `src/view/` works out what to draw.
+- `src/files/` opens and saves documents and keeps unsaved work safe.
+- `src/app.c` joins those together.
+- `src/mac/` holds the window, input, fonts and Metal. All other code reaches the system through `src/platform.h`.

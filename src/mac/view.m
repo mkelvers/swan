@@ -77,11 +77,8 @@ static size_t bytes_in(const char *text, size_t length, NSUInteger units) {
     return YES;
 }
 
-- (BOOL)wantsUpdateLayer {
-    return YES;
-}
-
-- (void)updateLayer {
+// AppKit's usual updateLayer is never called for a Metal layer, but this is.
+- (void)displayLayer:(CALayer *)layer {
     CGFloat scale = _metalLayer.contentsScale;
     CGSize size = CGSizeMake(round(self.bounds.size.width * scale), round(self.bounds.size.height * scale));
 
