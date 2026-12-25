@@ -850,7 +850,7 @@ const Frame *app_draw(void) {
     bool in_field = focused() == &app.field;
     frame_begin(&app.frame, theme->background);
     draw_editor(&app.frame, &app.view, &app.editor, theme,
-                (DrawOptions){query, length, cursor_visible() && !in_field});
+                (DrawOptions){app.syntax, query, length, cursor_visible() && !in_field});
 
     if (app.finding) {
         draw_find_bar(&app.frame, &app.view, &app.field, theme,

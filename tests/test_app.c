@@ -2,6 +2,7 @@
 
 #include "app.h"
 #include "fake_platform.h"
+#include "view/theme.h"
 
 #include <math.h>
 
@@ -299,6 +300,50 @@ static void test_mouse(void) {
     stop();
 }
 
+static uint32_t color_of(char character) {
+    const Frame *frame = app_draw();
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+
+        if (item->text_length == 1 && frame->text[item->text] == character) {
+            return item->color;
+        }
+    }
+
+    CHECK(!"not on screen");
+
+    return 0;
+}
+
+static void test_colors(void) {
+    fake_file("/a.txt", "return x;");
+    start("/a.txt");
+
+    for (int dark = 0; dark < 2; dark++) {
+        app_set_dark(dark);
+        const Theme *theme = theme_for(dark);
+        CHECK(color_of('x') == theme->text && color_of('r') == theme->text);
+    }
+
+    // Saving it under another name decides the language again.
+    type("/");
+    fake_choose("/a.c");
+    app_command(COMMAND_SAVE_AS);
+    fake_finish_work();
+    const Theme *theme = theme_for(true);
+    type("/ ");
+    CHECK(color_of('x') == theme->kinds[KIND_COMMENT]);
+    app_command(COMMAND_SELECT_ALL);
+    type("return x;");
+    CHECK(color_of('x') == theme->kinds[KIND_TEXT] && color_of('r') == theme->kinds[KIND_KEYWORD]);
+    app_command(COMMAND_UNDO);
+    CHECK(color_of('x') == theme->kinds[KIND_COMMENT]);
+    app_command(COMMAND_REDO);
+    CHECK(color_of('r') == theme->kinds[KIND_KEYWORD]);
+    stop();
+}
+
 static void test_idle(void) {
     start(NULL);
     fake_wait(60);
@@ -382,6 +427,7 @@ int main(int count, char **arguments) {
     test_input_methods();
     test_pairs();
     test_mouse();
+    test_colors();
     test_idle();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {

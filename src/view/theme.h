@@ -1,5 +1,7 @@
 #pragma once
 
+#include "syntax/syntax.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -15,5 +17,6 @@ typedef struct {
     uint32_t selection;
     uint32_t match;
     uint32_t scrollbar;
+    uint32_t kinds[KIND_COUNT];
 } Theme;
 const Theme *theme_for(bool dark);
