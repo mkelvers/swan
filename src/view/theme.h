@@ -1,0 +1,21 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+// Colours are 0xRRGGBBAA.
+typedef struct {
+    uint32_t background;
+    uint32_t raised;
+    uint32_t border;
+    uint32_t text;
+    uint32_t muted;
+    uint32_t accent;
+    uint32_t danger;
+    uint32_t current_line;
+    uint32_t selection;
+    uint32_t match;
+    uint32_t scrollbar;
+} Theme;
+
+const Theme *theme_for(bool dark);
