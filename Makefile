@@ -17,7 +17,9 @@ APP := $(BUILD)/Swan.app
 SYNTAX_TEST := $(filter-out src/syntax/syntax.c,$(SYNTAX)) tests/test_syntax.c
 TESTS := $(addprefix $(BUILD)/,text_small text editor app grammars syntax syntax_threads mac_files mac_view)
 
-LANGUAGES := c rust go typescript
+# A folder here is a language. Nothing else lists them.
+LANGUAGES := $(patsubst languages/%/language.toml,%,$(wildcard languages/*/language.toml))
+SAMPLES := $(wildcard languages/*/sample.*)
 PARSERS := $(addprefix $(BUILD)/parsers/,tree-sitter.o $(LANGUAGES:=.o))
 GENERATED := $(addprefix $(BUILD)/include/,tree_sitter/api.h language_list.h)
 fetch = $$(python3 tools/grammars.py fetch $(BUILD)/sources $(1))
@@ -36,23 +38,23 @@ $(APP)/Contents/MacOS/Swan: $(CORE) $(MAC) src/mac/main.m src/mac/Info.plist $(H
 	cp src/mac/Info.plist $(APP)/Contents/Info.plist
 	clang $(CFLAGS) -O2 -fobjc-arc $(CORE) $(MAC) src/mac/main.m $(PARSERS) $(FRAMEWORKS) -o $@
 
-$(BUILD)/parsers/tree-sitter.o: languages.toml tools/grammars.py
+$(BUILD)/parsers/tree-sitter.o: languages/tree-sitter.toml tools/grammars.py
 	@mkdir -p $(dir $@)
-	source=$(call fetch,tree-sitter) && \
+	source=$(call fetch,languages/tree-sitter.toml) && \
 		clang $(FETCHED_CFLAGS) -I$$source/lib/include -I$$source/lib/src -c $$source/lib/src/lib.c -o $@
 
-$(BUILD)/include/tree_sitter/api.h: languages.toml tools/grammars.py
+$(BUILD)/include/tree_sitter/api.h: languages/tree-sitter.toml tools/grammars.py
 	@mkdir -p $(dir $@)
-	source=$(call fetch,tree-sitter) && cp $$source/lib/include/tree_sitter/api.h $@
+	source=$(call fetch,languages/tree-sitter.toml) && cp $$source/lib/include/tree_sitter/api.h $@
 
-$(BUILD)/include/language_list.h: languages.toml tools/grammars.py Makefile $(LANGUAGES:%=src/syntax/queries/%.scm)
+$(BUILD)/include/language_list.h: tools/grammars.py Makefile $(foreach name,$(LANGUAGES),$(addprefix languages/$(name)/,language.toml highlights.scm))
 	@mkdir -p $(dir $@)
-	python3 tools/grammars.py list $(LANGUAGES) > $@
+	python3 tools/grammars.py list $(addprefix languages/,$(LANGUAGES)) > $@
 
 # Some grammars add a scanner.c to their parser.c, and -r joins them into one file.
-$(BUILD)/parsers/%.o: languages.toml tools/grammars.py
+$(BUILD)/parsers/%.o: languages/%/language.toml tools/grammars.py
 	@mkdir -p $(dir $@)
-	source=$(call fetch,$*) && clang $(FETCHED_CFLAGS) -I$$source/src -r $$source/src/*.c -o $@
+	source=$(call fetch,$<) && clang $(FETCHED_CFLAGS) -I$$source/src -r $$source/src/*.c -o $@
 
 # macOS scales these down itself. Given its own small sizes, it frames them in grey.
 $(APP)/Contents/Resources/Icon.icns: src/mac/icon.svg
@@ -75,7 +77,7 @@ test: check $(TESTS)
 			echo "$(BUILD)/syntax $$seed 25"; \
 			echo "$(BUILD)/syntax_threads $$seed 25"; \
 		done; \
-		echo "$(BUILD)/grammars $(PLAIN_C) $(addprefix tests/data/sample.,rs go ts)"; \
+		echo "$(BUILD)/grammars $(PLAIN_C) $(SAMPLES)"; \
 		echo "$(BUILD)/mac_files $$(mktemp -d -t swan-files)"; \
 		echo "$(BUILD)/mac_view tests/data/sample.c $$(mktemp -d -t swan-view)"; \
 	} | xargs -P $(JOBS) -L 1 sh -c '"$$@" || { echo "FAILED: $$*"; exit 255; }' _
@@ -125,10 +127,10 @@ check-windows: $(GENERATED)
 	@mkdir -p $(BUILD)/windows
 	@printf '%s\n' $(CORE) | xargs -P $(JOBS) -I{} sh -c \
 		'zig cc -target x86_64-windows-gnu -std=c17 -Wall -Wextra -Isrc -isystem $(BUILD)/include -c "$$1" -o "$(BUILD)/windows/$$(basename "$$1").o"' _ {}
-	@source=$(call fetch,tree-sitter) && zig cc -target x86_64-windows-gnu -std=c17 -w \
+	@source=$(call fetch,languages/tree-sitter.toml) && zig cc -target x86_64-windows-gnu -std=c17 -w \
 		-I$$source/lib/include -I$$source/lib/src -c $$source/lib/src/lib.c -o $(BUILD)/windows/tree-sitter.o
 	@set -e; for language in $(LANGUAGES); do \
-		source=$(call fetch,$$language); \
+		source=$(call fetch,languages/$$language/language.toml); \
 		for file in $$source/src/*.c; do \
 			zig cc -target x86_64-windows-gnu -std=c17 -w -I$$source/src -c $$file \
 				-o $(BUILD)/windows/$$language-$$(basename $$file).o; \

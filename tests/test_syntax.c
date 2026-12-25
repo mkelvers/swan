@@ -482,7 +482,7 @@ static void test_close_while_parsing(void) {
 
 static void fuzz(uint64_t seed) {
     static const char *const files[] = {"src/app.c", "src/text/undo.c", "src/view/layout.c", "src/platform.h",
-                                        "tests/data/sample.rs", "tests/data/sample.go", "tests/data/sample.ts"};
+                                        "languages/rust/sample.rs", "languages/go/sample.go", "languages/typescript/sample.ts"};
     static const char *const parts[] = {
         "x", "(", ")", "{", "}", "\"", "'", ";", "\n", "\r\n", "/*", "*/", "// ", "\\", "#if A\n", "\n#endif\n",
         "return 1;", "int f(void) {\n    g();\n}\n", " ", "é", "è", "漢", "\xFF", "\xC3", "\xA9", "->a", ", b", "\t",

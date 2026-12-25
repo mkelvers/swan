@@ -1,0 +1,15 @@
+files = ["*.c", "*.h"]
+roots = ["compile_commands.json", ".clangd"]
+server = "clangd"
+
+[grammar]
+git = "https://github.com/tree-sitter/tree-sitter-c"
+rev = "b780e47fc780ddc8da13afa35a3f4ed5c157823d"
+
+[servers.clangd]
+version = "23.1.0"
+run = ["clangd"]
+
+[servers.clangd.download.mac-arm64]
+url = "https://github.com/clangd/clangd/releases/download/23.1.0/clangd-mac-23.1.0.zip"
+sha256 = "1082e6638223b785ca2daf0939f13afcd0bb95c84ee9a4bbaff4745365159253"

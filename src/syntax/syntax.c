@@ -513,14 +513,19 @@ static bool in_string_or_comment(Syntax *syntax, size_t offset) {
     return inside;
 }
 
+// "${" in the settings means that a { typed after a $ begins code, even inside a string.
+static bool opens_code(const Syntax *syntax, size_t offset, char open) {
+    char text[] = {0, open, 0};
+
+    return offset > 0 && buffer_read(syntax->text, offset - 1, 1, text) == 1 &&
+           language_has(syntax->language, "code_in_strings", text);
+}
+
 bool syntax_may_pair(Syntax *syntax, size_t offset, char open) {
     if (!syntax) {
         return true;
     }
 
-    char before;
-    bool opens_code = syntax->language->template_strings && open == '{' && offset > 0 &&
-                      buffer_read(syntax->text, offset - 1, 1, &before) == 1 && before == '$';
-
-    return !strchr(syntax->language->unpaired, open) && (opens_code || !in_string_or_comment(syntax, offset));
+    return !language_has(syntax->language, "unpaired", (char[]){open, 0}) &&
+           (opens_code(syntax, offset, open) || !in_string_or_comment(syntax, offset));
 }

@@ -1,7 +1,7 @@
-"""Fetches the pinned sources in languages.toml, and lists the languages for Swan.
+"""Fetches pinned sources, and turns the languages into code for Swan.
 
-Usage: python3 grammars.py fetch <folder for sources> <"tree-sitter" or a language>
-       python3 grammars.py list <language>...
+Usage: python3 grammars.py fetch <folder for sources> <file with the pin>
+       python3 grammars.py list <language folder>...
 
 "fetch" prints the folder with the source, and only downloads it if it isn't there yet.
 """
@@ -15,8 +15,13 @@ import sys
 import tempfile
 import tomllib
 
-root = pathlib.Path(__file__).resolve().parent.parent
-pins = tomllib.loads((root / "languages.toml").read_text(encoding="utf-8"))
+# The settings that Swan reads. The others are for the build, or for language servers later.
+SETTINGS = ("files", "unpaired", "code_in_strings")
+OTHERS = ("grammar", "roots", "server", "servers")
+
+
+def read(path):
+    return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
 def git(folder, *arguments):
@@ -25,13 +30,14 @@ def git(folder, *arguments):
     subprocess.run(["git", "-C", folder, *arguments], env=environment, stdout=sys.stderr, check=True)
 
 
-def fetch(sources, name):
-    pin = pins["tree-sitter"] if name == "tree-sitter" else pins["language"][name]["grammar"]
+def fetch(sources, path):
+    pin = read(path)
+    pin = pin.get("grammar", pin)
     url, revision = pin["git"], pin["rev"]
 
     # Git checks what it downloads against a full hash. A branch or tag could move.
     if not re.fullmatch("[0-9a-f]{40}", revision):
-        sys.exit(f"languages.toml: {name} needs a full commit hash, not {revision!r}")
+        sys.exit(f"{path}: rev needs a full commit hash, not {revision!r}")
 
     checkout = sources / f"{url.rstrip('/').rsplit('/', 1)[-1]}-{revision}"
 
@@ -48,7 +54,7 @@ def fetch(sources, name):
                 git(fetched, "fetch", "--quiet", "--depth=1", url, revision)
                 git(fetched, "checkout", "--quiet", "--detach", revision)
             except subprocess.CalledProcessError:
-                sys.exit(f"could not fetch {name} from {url}")
+                sys.exit(f"could not fetch {url}")
 
             try:
                 fetched.rename(checkout)
@@ -60,33 +66,49 @@ def fetch(sources, name):
     print((checkout / pin.get("path", "")).as_posix())
 
 
-def list_languages(names):
-    rows = []
+def settings(path):
+    language = read(path)
+    unknown = [name for name in language if name not in SETTINGS + OTHERS]
 
-    for name in names:
-        patterns = pins["language"][name]["files"]
+    if unknown:
+        sys.exit(f"{path}: Swan has no setting called {unknown[0]!r}")
 
-        if not all(re.fullmatch(r"\*\.[\w.]+", pattern) for pattern in patterns):
-            sys.exit(f"languages.toml: {name} may only have files like *.c, not {patterns}")
+    lines = []
 
-        endings = ", ".join(f'"{pattern[1:]}"' for pattern in patterns)
-        unpaired = json.dumps(pins["language"][name].get("unpaired", ""))
-        templates = "true" if pins["language"][name].get("template_strings") else "false"
-        rows.append(
-            f"    {{(const char *const[]){{{endings}, NULL}}, {unpaired}, {templates}, tree_sitter_{name}, {name}_rules, NULL}},"
-        )
-        print(f"const struct TSLanguage *tree_sitter_{name}(void);")
-        rules = (root / "src/syntax/queries" / f"{name}.scm").read_text(encoding="utf-8")
-        print(f"static const char {name}_rules[] =", *(f"    {json.dumps(line)}" for line in rules.splitlines(True)), sep="\n")
-        print("    ;")
+    for name in SETTINGS:
+        values = language.get(name, [])
 
-    print("static Language languages[] = {", *rows, "};", sep="\n")
+        if not isinstance(values, list) or not all(re.fullmatch(".+", str(value)) for value in values):
+            sys.exit(f"{path}: {name} needs a list of texts, each on one line and not empty")
+
+        lines += [f"{name} {value}" for value in values]
+
+    return lines
+
+
+def text(name, lines, ending):
+    print(f"static const char {name}[] =", *(f'    {json.dumps(line)[:-1]}{ending}"' for line in lines), sep="\n")
+    print("    ;")
+
+
+def list_languages(folders):
+    for folder in folders:
+        print(f"const struct TSLanguage *tree_sitter_{folder.name}(void);")
+        text(f"{folder.name}_settings", settings(folder / "language.toml"), "\\0")
+        text(f"{folder.name}_rules", (folder / "highlights.scm").read_text(encoding="utf-8").splitlines(), "\\n")
+
+    print("static Language languages[] = {")
+
+    for name in (folder.name for folder in folders):
+        print(f"    {{{name}_settings, {name}_rules, tree_sitter_{name}, NULL}},")
+
+    print("};")
 
 
 match sys.argv[1:]:
-    case ["fetch", sources, name]:
-        fetch(pathlib.Path(sources), name)
-    case ["list", *names] if names:
-        list_languages(names)
+    case ["fetch", sources, path]:
+        fetch(pathlib.Path(sources), pathlib.Path(path))
+    case ["list", *folders] if folders:
+        list_languages([pathlib.Path(folder) for folder in folders])
     case _:
         sys.exit(__doc__)
