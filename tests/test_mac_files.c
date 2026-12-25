@@ -61,6 +61,22 @@ static bool holds(const char *path, char byte, size_t length) {
     return same;
 }
 
+// A run that was killed can leave the name this one is about to use.
+static void test_leftover_name(void) {
+    char name[64];
+    snprintf(name, sizeof name, ".zen-save-%d-0", getpid());
+    const char *leftover = in_folder(name);
+    int file = open(leftover, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    CHECK(file >= 0 && close(file) == 0);
+
+    char error[ERROR_LIMIT];
+    Buffer *text = filled('a', 100);
+    const char *path = in_folder("after-leftover");
+    CHECK(save(path, text, error) && holds(path, 'a', 100));
+    CHECK(holds(leftover, 0, 0));
+    buffer_free(text);
+}
+
 static void test_keeps_attributes(void) {
     const char *path = in_folder("script");
     char error[ERROR_LIMIT];
@@ -188,6 +204,7 @@ static void test_recovery(void) {
 int main(int count, char **arguments) {
     CHECK(count > 1);
     snprintf(folder, sizeof folder, "%s", arguments[1]);
+    test_leftover_name(); // First, while the names still start from zero.
     test_keeps_attributes();
     test_refuses();
     test_killed_while_saving((uint64_t)getpid());
