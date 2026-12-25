@@ -245,6 +245,44 @@ static void test_kinds(void) {
     CHECK(syntax_kind_at(NULL, 0) == KIND_TEXT);
 }
 
+static void test_strings_and_comments(void) {
+    // A ^ below marks each place that is inside.
+    static const char *const lines[][2] = {
+        {"f(\"a\" \"b\"\"c\", 'd', L\"e\");", "   ^^  ^^ ^^   ^^   ^^^   "},
+        {"g(\"\", \"\\n\"); /**//* a */ h();", "   ^   ^^^    ^^^ ^^^^^^      "},
+        {"#include <a.h>", "          ^^^^ "},
+        {"i(); // it's", "      ^^^^^^^"},
+        {"char c = '';", "          ^  "},
+        {"//", " ^^"},
+    };
+    char code[1000] = "";
+
+    for (size_t i = 0; i < sizeof lines / sizeof *lines; i++) {
+        strcat(strcat(code, i > 0 ? "\n" : ""), lines[i][0]);
+    }
+
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, code, strlen(code));
+    Syntax *syntax = syntax_open("a.c", text);
+    size_t offset = 0;
+
+    for (size_t i = 0; i < sizeof lines / sizeof *lines; i++) {
+        CHECK(strlen(lines[i][1]) == strlen(lines[i][0]) + 1);
+
+        for (size_t j = 0; j <= strlen(lines[i][0]); j++, offset++) {
+            if (syntax_in_string_or_comment(syntax, offset) != (lines[i][1][j] == '^')) {
+                fprintf(stderr, "%s\n%*s is wrong\n", lines[i][0], (int)j + 1, "^");
+                CHECK(!"wrong place");
+            }
+        }
+    }
+
+    CHECK(!syntax_in_string_or_comment(syntax, offset));
+    CHECK(!syntax_in_string_or_comment(NULL, 1));
+    syntax_close(syntax);
+    buffer_free(text);
+}
+
 static void test_long_lines(void) {
     static const char part[] = "int a = f(\"b\", 1); /* c */ ";
     size_t size = sizeof part - 1;
@@ -444,6 +482,7 @@ int main(int count, char **arguments) {
     test_languages();
     test_kinds();
     test_split_characters();
+    test_strings_and_comments();
     test_long_lines();
 
     for (int i = 0; i < 2; i++) {

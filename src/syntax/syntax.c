@@ -459,3 +459,37 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
 
     return (Kind)syntax->blocks[index].kinds[offset - syntax->blocks[index].start];
 }
+
+bool syntax_in_string_or_comment(Syntax *syntax, size_t offset) {
+    if (!syntax || !syntax->tree || offset == 0 || offset > buffer_length(syntax->text)) {
+        return false;
+    }
+
+    // An empty '' is an error in C, so no rule matches it while its character is still to be typed.
+    char around[2];
+
+    if (buffer_read(syntax->text, offset - 1, 2, around) == 2 && memcmp(around, "''", 2) == 0) {
+        return true;
+    }
+
+    size_t count = find_matches(syntax, offset - 1, offset);
+
+    for (size_t i = 0; i < count; i++) {
+        Match match = syntax->matches[i];
+
+        if (match.start >= offset || (match.kind != KIND_STRING && match.kind != KIND_COMMENT)) {
+            continue;
+        }
+
+        // Text typed right after a line comment still belongs to it.
+        char opening[2];
+        bool to_line_end = match.kind == KIND_COMMENT &&
+                           buffer_read(syntax->text, match.start, 2, opening) == 2 && memcmp(opening, "//", 2) == 0;
+
+        if (offset < match.end || (offset == match.end && to_line_end)) {
+            return true;
+        }
+    }
+
+    return false;
+}

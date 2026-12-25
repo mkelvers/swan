@@ -277,6 +277,52 @@ static void test_pairs(void) {
     stop();
 }
 
+static void test_pairs_in_code(void) {
+    static const char *const cases[][2] = {
+        {"f(\"a (b\", '(', '\"');", "f(\"a (b\", '(', '\"');"},
+        {"// (a\n[", "// (a\n[]"},
+        {"/* a */ (", "/* a */ ()"},
+        {"\"[\" {", "\"[\" {}"},
+    };
+
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        fake_file("/a.c", "");
+        start("/a.c");
+
+        for (const char *c = cases[i][0]; *c; c++) {
+            if (*c == '\n') {
+                app_key(KEY_ENTER, 0);
+            } else {
+                type((char[]){*c, 0});
+            }
+        }
+
+        app_command(COMMAND_SELECT_ALL);
+        app_command(COMMAND_COPY);
+
+        if (strcmp(fake.clipboard, cases[i][1]) != 0) {
+            fprintf(stderr, "expected: %s\n  actual: %s\n", cases[i][1], fake.clipboard);
+            abort();
+        }
+
+        stop();
+    }
+
+    // Selected text is still wrapped.
+    fake_file("/a.c", "// a");
+    start("/a.c");
+    app_command(COMMAND_SELECT_ALL);
+    type("(");
+    app_command(COMMAND_UNDO);
+    app_command(COMMAND_LINE_END);
+    app_key(KEY_LEFT, MODIFIER_SHIFT);
+    type("(");
+    app_command(COMMAND_SELECT_ALL);
+    app_command(COMMAND_COPY);
+    CHECK(strcmp(fake.clipboard, "// (a)") == 0);
+    stop();
+}
+
 static void test_mouse(void) {
     fake_file("/a.txt", "one two\nthree\n");
     start("/a.txt");
@@ -426,6 +472,7 @@ int main(int count, char **arguments) {
     test_find();
     test_input_methods();
     test_pairs();
+    test_pairs_in_code();
     test_mouse();
     test_colors();
     test_idle();

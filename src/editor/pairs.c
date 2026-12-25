@@ -80,7 +80,7 @@ static void wrap(Editor *editor, char open, char close) {
     editor_select(editor, selection.anchor + 1, selection.head + 1);
 }
 
-void pairs_type(Editor *editor, const char *text, size_t length) {
+void pairs_type(Editor *editor, const char *text, size_t length, bool may_add) {
     Selection *selection = &editor->selections[0];
     size_t head = selection->head;
     char typed = length == 1 ? text[0] : 0;
@@ -105,7 +105,7 @@ void pairs_type(Editor *editor, const char *text, size_t length) {
         return;
     }
 
-    if (!close || selection->anchor != head || !may_close(editor->buffer, head, typed)) {
+    if (!close || !may_add || selection->anchor != head || !may_close(editor->buffer, head, typed)) {
         editor_insert(editor, text, length, EDIT_TYPE);
         return;
     }
