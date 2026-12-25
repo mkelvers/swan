@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="512" y1="100" x2="512" y2="924">
+      <stop offset="0" stop-color="#262B36"/>
+      <stop offset="0.45" stop-color="#181C28"/>
+      <stop offset="1" stop-color="#121620"/>
+    </linearGradient>
+    <linearGradient id="beak" gradientUnits="userSpaceOnUse" x1="215" y1="500" x2="292" y2="480">
+      <stop offset="0" stop-color="#F6F6F8"/>
+      <stop offset="0.6" stop-color="#EDEDF0"/>
+      <stop offset="1" stop-color="#D3D3D9"/>
+    </linearGradient>
+    <linearGradient id="neck" gradientUnits="userSpaceOnUse" x1="318" y1="575" x2="371" y2="598">
+      <stop offset="0" stop-color="#EFEFF2"/>
+      <stop offset="0.45" stop-color="#E4E4E8"/>
+      <stop offset="1" stop-color="#C2C2C9"/>
+    </linearGradient>
+    <linearGradient id="wing" gradientUnits="userSpaceOnUse" x1="640" y1="360" x2="430" y2="650">
+      <stop offset="0" stop-color="#F1F1F4"/>
+      <stop offset="1" stop-color="#FCFCFD"/>
+    </linearGradient>
+    <linearGradient id="body" gradientUnits="userSpaceOnUse" x1="500" y1="632" x2="512" y2="680">
+      <stop offset="0" stop-color="#B4B4BC"/>
+      <stop offset="1" stop-color="#CDCDD3"/>
+    </linearGradient>
+    <linearGradient id="tail" gradientUnits="userSpaceOnUse" x1="652" y1="640" x2="745" y2="490">
+      <stop offset="0" stop-color="#B2B2BA"/>
+      <stop offset="0.45" stop-color="#DADADF"/>
+      <stop offset="1" stop-color="#F3F3F5"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#tile)" d="M383.41 100.00C301.81 100.00 261.00 100.00 217.08 113.89C169.12 131.34 131.34 169.12 113.89 217.08C100.00 261.00 100.00 301.81 100.00 383.41L100.00 640.59C100.00 722.19 100.00 763.00 113.89 806.92C131.34 854.88 169.12 892.66 217.08 910.11C261.00 924.00 301.81 924.00 383.41 924.00L640.59 924.00C722.19 924.00 763.00 924.00 806.92 910.11C854.88 892.66 892.66 854.88 910.11 806.92C924.00 763.00 924.00 722.19 924.00 640.59L924.00 383.41C924.00 301.81 924.00 261.00 910.11 217.08C892.66 169.12 854.88 131.34 806.92 113.89C763.00 100.00 722.19 100.00 640.59 100.00Z"/>
+  <path fill="url(#tail)" d="M629.7 596.7L633.6 602.5L794.5 394.5L673.8 680Z"/>
+  <path fill="url(#body)" d="M337 680L629.7 596.7L673.8 680Z"/>
+  <path fill="url(#beak)" d="M208.8 515.5L280 456.3L292 500L289.5 498.7Z"/>
+  <path fill="url(#neck)" d="M280 456.3L326.8 468.3L385 558.3L337 680L289.5 498.7Z"/>
+  <path fill="url(#wing)" d="M337 680L385 558.3L681.6 321.3L629.7 596.7Z"/>
+</svg>

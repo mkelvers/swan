@@ -14,7 +14,8 @@ TESTS := $(addprefix $(BUILD)/,text_small text editor app mac_files mac_view)
 
 .PHONY: app run test check check-windows bench
 
-app: $(APP)/Contents/MacOS/Swan
+app: $(APP)/Contents/MacOS/Swan $(APP)/Contents/Resources/Icon.icns
+	codesign --force --sign - $(APP)
 
 run: app
 	open $(APP)
@@ -23,7 +24,15 @@ $(APP)/Contents/MacOS/Swan: $(CORE) $(MAC) src/mac/main.m src/mac/Info.plist $(H
 	@mkdir -p $(dir $@)
 	cp src/mac/Info.plist $(APP)/Contents/Info.plist
 	clang $(CFLAGS) -O2 -fobjc-arc $(CORE) $(MAC) src/mac/main.m $(FRAMEWORKS) -o $@
-	codesign --force --sign - $(APP)
+
+# macOS scales these down itself. Given its own small sizes, it frames them in grey.
+$(APP)/Contents/Resources/Icon.icns: src/mac/icon.svg
+	@mkdir -p $(dir $@) $(BUILD)/swan.iconset
+	@for size in 128 256 512; do \
+		sips -s format png -z $$size $$size $< --out $(BUILD)/swan.iconset/icon_$${size}x$${size}.png; \
+		sips -s format png -z $$((size * 2)) $$((size * 2)) $< --out $(BUILD)/swan.iconset/icon_$${size}x$${size}@2x.png; \
+	done > /dev/null
+	iconutil --convert icns $(BUILD)/swan.iconset --output $@
 
 # Every line of the list is one process. They don't depend on each other, so they
 # all share the same pool.
