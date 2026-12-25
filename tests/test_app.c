@@ -752,7 +752,7 @@ static void test_definition(void) {
     answer_definition("/c.h", 0, 4);
     CHECK(shows("int three") && !shows("int two") && cursor_offset() == 4);
     CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && cursor_offset() == 6 && on_right());
-    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !on_right());
+    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !on_right() && cursor_offset() == 5);
     type("y");
     CHECK(shows("//inty one"));
 
@@ -777,34 +777,49 @@ static void test_same_file(void) {
     }
 
     fake_file("/a.c", text);
-    fake_file("/b.c", "int other;\n");
+    fake_file("/b.h", "int two;\nint more;\n");
     fake_link("/private/a.c", "/a.c");
     start("/a.c");
     app_resize(800, 600, 2);
     begin_server(extras);
+
+    // A definition in the open file only moves the cursor. Servers follow links.
+    app_command(COMMAND_RIGHT);
     app_command(COMMAND_DEFINE);
-    // Servers follow links.
     answer_definition("/private/a.c", 150, 4);
-    CHECK(on_right() && shows("n150") && shows("int n0;"));
+    CHECK(!on_right() && !shows("read only") && shows("n150") && !shows("int n0;"));
     size_t offset = cursor_offset();
-    float y = app_cursor_box().y;
+    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1 && shows("int n0;"));
+    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1);
 
-    // It follows what is typed on the left, and stays where it was.
-    CHECK(app_key(KEY_LEFT, MODIFIER_COMMAND | MODIFIER_OPTION));
-    type("new\n");
-    CHECK(shows("n150") && app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION));
-    CHECK(cursor_offset() == offset + 4 && app_cursor_box().y == y);
+    // The same goes for the file on the right, and from there back to the one on the left.
+    app_command(COMMAND_DEFINE);
+    answer_definition("/b.h", 0, 4);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/b.h", 1, 4);
+    CHECK(on_right() && cursor_offset() == 13);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/a.c", 150, 4);
+    CHECK(!on_right() && cursor_offset() == offset && shows("int two") && shows("read only"));
+    CHECK(app_key('-', MODIFIER_CONTROL) && on_right() && cursor_offset() == 13);
 
-    // It becomes a file of its own when the left side opens another one.
-    app_command(COMMAND_SAVE);
-    fake_wait(1);
-    app_open("/b.c");
-    CHECK(!on_right() && shows("int other") && shows("n150"));
-    type("x");
-    CHECK(shows("xint other") && !shows("xnew"));
+    // Closing the right side forgets only the places there.
+    CHECK(app_close_right() && app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1 && !shows("int two"));
+
+    // Opening the same file on the left closes the right side.
+    app_command(COMMAND_DEFINE);
+    answer_definition("/b.h", 0, 4);
+    CHECK(shows("read only"));
+    app_open("/b.h");
+    CHECK(!on_right() && !shows("read only") && shows("int two"));
+    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !shows("read only"));
+
+    // A file on the right that changes on the disk is read again.
+    app_command(COMMAND_DEFINE);
+    answer_definition("/a.c", 150, 4);
     fake_file("/a.c", "int changed;\n");
     app_set_active(true);
-    CHECK(shows("int changed"));
+    CHECK(shows("int changed") && shows("read only"));
     stop();
 }
 

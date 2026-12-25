@@ -131,11 +131,6 @@ static Editor *focused(void) {
     return app.finding && app.find_focused ? &app.field : &app.side->editor;
 }
 
-// They then share the text and the colours.
-static bool same_file(void) {
-    return app.left.path && app.right.path && strcmp(app.left.path, app.right.path) == 0;
-}
-
 static const char *name_of(const char *path) {
     const char *slash = strrchr(path, '/');
 
@@ -688,47 +683,11 @@ static void go_to_problem(bool forward) {
     open_popup(app.side, text, place, false);
 }
 
-// Keeps the same lines in sight while the file is edited on the left.
-static void share_text(void) {
-    Editor *editor = &app.right.editor;
-    View *view = &app.right.view;
-    const Buffer *text = app.left.editor.buffer;
-    double line_height = (double)view->font.line_height;
-    size_t line = (size_t)(view->scroll_y / line_height);
-    size_t last = buffer_line_count(editor->buffer) - 1;
-    size_t top = buffer_line_start(editor->buffer, line < last ? line : last);
-    Change change;
-
-    if (!buffer_difference(editor->buffer, text, &change)) {
-        return;
-    }
-
-    size_t *offsets[] = {&top, &editor->selections[0].anchor, &editor->selections[0].head};
-
-    for (size_t i = 0; i < 3; i++) {
-        if (*offsets[i] >= change.old_end) {
-            *offsets[i] += change.new_end - change.old_end;
-        } else if (*offsets[i] > change.start) {
-            *offsets[i] = change.start;
-        }
-    }
-
-    buffer_free(editor->buffer);
-    editor->buffer = buffer_copy(text);
-    view->scroll_y += ((double)buffer_line_at(text, top) - (double)(line < last ? line : last)) * line_height;
-    scroll_by(view, editor, 0, 0);
-}
-
 static void refresh(uint64_t revision_before) {
     if (app.left.editor.revision != revision_before) {
         app.typing = true;
         syntax_update(app.left.syntax, app.left.editor.buffer);
         server_update(app.server, app.left.editor.buffer);
-
-        if (same_file()) {
-            share_text();
-        }
-
         platform_title(app.left.path, modified());
         app.find_missing = false;
         app.find_origin = selection_start(&app.left.editor.selections[0]);
@@ -791,18 +750,21 @@ static bool exists(FileStamp stamp) {
     return stamp.file != 0;
 }
 
-// The server may name the file on the left by another path, such as where a link leads.
-static const char *known_path(const char *path) {
-    FileStamp left = app.left.path ? platform_stamp(app.left.path) : (FileStamp){0};
+// The server may name it by another path, such as where a link leads.
+static bool is_on_left(const char *path) {
+    if (!app.left.path) {
+        return false;
+    }
 
-    return exists(left) && same_stamp(left, platform_stamp(path)) ? app.left.path : path;
+    FileStamp left = platform_stamp(app.left.path);
+
+    return strcmp(app.left.path, path) == 0 || (exists(left) && same_stamp(left, platform_stamp(path)));
 }
 
 static bool load_right(const char *path, char error[ERROR_LIMIT]) {
-    bool shared = app.left.path && strcmp(app.left.path, path) == 0;
-    LoadedFile file = {0};
+    LoadedFile file;
 
-    if (!shared && !document_load(path, &file, error)) {
+    if (!document_load(path, &file, error)) {
         return false;
     }
 
@@ -817,18 +779,27 @@ static bool load_right(const char *path, char error[ERROR_LIMIT]) {
     app.right.view.scroll_y = 0;
     app.right.view.widest = 0;
     syntax_close(app.right.syntax);
-    app.right.syntax = shared ? NULL : syntax_open(own, editor->buffer);
-
-    if (shared) {
-        editor->tab_width = app.left.editor.tab_width;
-        share_text();
-    }
-
+    app.right.syntax = syntax_open(own, editor->buffer);
     server_show(app.server, own, editor->buffer);
     place_sides();
     platform_redraw();
 
     return true;
+}
+
+// Those on the left stay for as long as its file does.
+static void forget_visits(bool of_left) {
+    size_t kept = 0;
+
+    for (size_t i = 0; i < app.visit_count; i++) {
+        if (!of_left && is_on_left(app.visits[i].path)) {
+            app.visits[kept++] = app.visits[i];
+        } else {
+            free(app.visits[i].path);
+        }
+    }
+
+    app.visit_count = kept;
 }
 
 static void close_right(void) {
@@ -838,11 +809,7 @@ static void close_right(void) {
     app.right.syntax = NULL;
     free(app.right.path);
     app.right.path = NULL;
-
-    while (app.visit_count > 0) {
-        free(app.visits[--app.visit_count].path);
-    }
-
+    forget_visits(false);
     place_sides();
     platform_redraw();
 }
@@ -862,10 +829,6 @@ static void reload_right(void) {
     double scroll_y = app.right.view.scroll_y;
     Position position = position_at(app.right.editor.buffer, app.right.editor.selections[0].head);
 
-    if (!app.right.path) {
-        return;
-    }
-
     if (app.popup_side == &app.right) {
         close_popup();
     }
@@ -874,7 +837,7 @@ static void reload_right(void) {
         app.drag = DRAG_NONE;
     }
 
-    if (!load_right(known_path(app.right.path), error)) {
+    if (!load_right(app.right.path, error)) {
         close_right();
         return;
     }
@@ -887,8 +850,12 @@ static void reload_right(void) {
 static void open_language(void) {
     open_syntax();
     app.server = server_open(app.server, app.left.path, app.left.editor.buffer);
-    // The left side may show the same file now, or no longer.
-    reload_right();
+
+    if (app.right.path && is_on_left(app.right.path)) {
+        close_right();
+    } else if (app.right.path) {
+        server_show(app.server, app.right.path, app.right.editor.buffer);
+    }
 }
 
 static void language_installed(void) {
@@ -897,7 +864,7 @@ static void language_installed(void) {
         platform_redraw();
     }
 
-    if (app.right.path && !app.right.syntax && !same_file()) {
+    if (app.right.path && !app.right.syntax) {
         app.right.syntax = syntax_open(app.right.path, app.right.editor.buffer);
         platform_redraw();
     }
@@ -907,6 +874,11 @@ static void set_document(char *bytes, size_t length, char *path, FileStamp stamp
     close_suggestions();
     editor_close(&app.left.editor);
     editor_open(&app.left.editor, bytes, length);
+
+    if (!path || !app.left.path || strcmp(path, app.left.path) != 0) {
+        forget_visits(true);
+    }
+
     free(app.left.path);
     app.left.path = path;
     open_language();
@@ -979,6 +951,7 @@ static void save(bool choose_path) {
         }
 
         // The save panel has already asked about replacing an existing file.
+        forget_visits(true);
         free(app.left.path);
         app.left.path = path;
         open_language();
@@ -1059,9 +1032,10 @@ void app_open(const char *path) {
     set_document(file.bytes, file.length, duplicate(path), file.stamp, file.byte_order_mark);
 }
 
-static bool show_source(const char *path, Position position) {
-    path = known_path(path);
-    bool open = app.right.path && strcmp(app.right.path, path) == 0;
+// Another file opens on the right, so that nothing is ever shown twice.
+static bool go_to(const char *path, Position position) {
+    Side *side = is_on_left(path) ? &app.left : &app.right;
+    bool open = side == &app.left || (app.right.path && strcmp(app.right.path, path) == 0);
     char error[ERROR_LIMIT];
 
     if (!open && !load_right(path, error)) {
@@ -1074,11 +1048,11 @@ static bool show_source(const char *path, Position position) {
     }
 
     close_popup();
-    focus(&app.right);
+    focus(side);
     app.find_focused = false;
-    size_t offset = position_offset(app.right.editor.buffer, position);
-    editor_select(&app.right.editor, offset, offset);
-    scroll_to_cursor(&app.right.view, &app.right.editor, REVEAL_CENTER);
+    size_t offset = position_offset(side->editor.buffer, position);
+    editor_select(&side->editor, offset, offset);
+    scroll_to_cursor(&side->view, &side->editor, REVEAL_CENTER);
     restart_blink();
     platform_redraw();
 
@@ -1091,14 +1065,10 @@ static void defined(const char *path, Position position) {
         return;
     }
 
-    Visit here = {0};
+    Visit here = {duplicate(app.side->path),
+                  position_at(app.side->editor.buffer, app.side->editor.selections[0].head)};
 
-    if (app.right.path) {
-        size_t head = app.right.editor.selections[0].head;
-        here = (Visit){duplicate(app.right.path), position_at(app.right.editor.buffer, head)};
-    }
-
-    if (!show_source(path, position) || !here.path) {
+    if (!go_to(path, position)) {
         free(here.path);
         return;
     }
@@ -1118,14 +1088,11 @@ static void define(size_t offset) {
 }
 
 static void go_back(void) {
-    if (app.visit_count == 0) {
-        focus(&app.left);
-        return;
+    if (app.visit_count > 0) {
+        Visit visit = app.visits[--app.visit_count];
+        go_to(visit.path, visit.position);
+        free(visit.path);
     }
-
-    Visit visit = app.visits[--app.visit_count];
-    show_source(visit.path, visit.position);
-    free(visit.path);
 }
 
 static void new_document(void) {
@@ -1136,7 +1103,7 @@ static void new_document(void) {
 }
 
 static void reload_right_if_changed(void) {
-    if (app.right.path && !same_file()) {
+    if (app.right.path) {
         FileStamp now = platform_stamp(app.right.path);
 
         if (exists(now) && !same_stamp(now, app.right.stamp)) {
@@ -1800,10 +1767,9 @@ static void draw_side(Side *side, const Theme *theme, const char *query, size_t 
     bool focused_here = side == app.side;
     size_t count;
     const Problem *problems = server_problems(app.server, side->path, &count);
-    Syntax *syntax = side == &app.right && same_file() ? app.left.syntax : side->syntax;
     bool cursor = cursor_visible() && focused() == &side->editor;
     draw_editor(&app.frame, &side->view, &side->editor, theme,
-                (DrawOptions){syntax, focused_here ? query : NULL, focused_here ? length : 0, cursor, problems, count,
+                (DrawOptions){side->syntax, focused_here ? query : NULL, focused_here ? length : 0, cursor, problems, count,
                               !app.typing && !app.popup && !suggestions_visible()});
 }
 
@@ -1931,9 +1897,7 @@ void app_stop(void) {
     free(app.input_text);
     free(app.popup);
 
-    while (app.visit_count > 0) {
-        free(app.visits[--app.visit_count].path);
-    }
+    forget_visits(true);
 
     unsigned generation = app.blink_generation + 1;
     memset(&app, 0, sizeof app);
