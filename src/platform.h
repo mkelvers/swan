@@ -36,8 +36,9 @@ typedef struct {
     float line_height;
 } FontSize;
 
-// Loads the editor font and returns the size of one character cell.
-FontSize platform_font(float points);
+// Loads the editor font and returns the size of one character cell in points.
+// `scale` is how many pixels a point has.
+FontSize platform_font(float points, float scale);
 
 // Asks for app_draw() to be called soon. Repeated calls become one draw.
 void platform_redraw(void);

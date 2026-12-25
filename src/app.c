@@ -493,7 +493,7 @@ static void set_font_size(float size) {
     size = size < 8 ? 8 : size > 40 ? 40 : size;
     double line = app.view.scroll_y / (double)app.view.font.line_height;
     app.font_size = size;
-    app.view.font = platform_font(size);
+    app.view.font = platform_font(size, app.view.scale);
     app.view.scroll_y = line * (double)app.view.font.line_height;
 }
 
@@ -818,7 +818,7 @@ void app_resize(float width, float height, float scale) {
     app.view.scale = scale;
 
     if (scale_changed) {
-        app.view.font = platform_font(app.font_size);
+        app.view.font = platform_font(app.font_size, scale);
     }
 
     scroll_by(&app.view, &app.editor, 0, 0);
@@ -904,7 +904,7 @@ static bool restore_orphan(void) {
 void app_start(const char *path) {
     app.active = true;
     app.font_size = DEFAULT_FONT_SIZE;
-    app.view = (View){.width = 800, .height = 600, .scale = 1, .font = platform_font(DEFAULT_FONT_SIZE)};
+    app.view = (View){.width = 800, .height = 600, .scale = 2, .font = platform_font(DEFAULT_FONT_SIZE, 2)};
     editor_open(&app.field, NULL, 0);
     app.field.single_line = true;
     set_document(NULL, 0, NULL, (FileStamp){0}, false);
