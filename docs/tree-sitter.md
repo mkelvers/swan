@@ -10,7 +10,7 @@ Not in this plan: language servers, code folding, symbol search, and one languag
 
 ## Decided
 
-- Swan has no languages of its own, and its code doesn't name any. You list yours in `~/.config/swan/languages.toml`, and Swan installs what is missing when it starts.
+- Swan has no languages of its own, and its code doesn't name any. You list yours in `~/.swan/languages.toml`, and Swan installs what is missing when it starts.
 - Helix works in much the same way. It comes with a long list of languages, though, and installs new ones with a command.
 - Swan doesn't check the list. With a wrong or broken language, the file opens as plain text.
 - Grammars are native code, so a bad one can crash Swan or do anything that Swan can. WebAssembly would prevent that, but needs a much larger library than all of Swan.

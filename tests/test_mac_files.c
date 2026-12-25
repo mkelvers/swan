@@ -247,7 +247,7 @@ static void test_folders(void) {
     CHECK(strcmp(data, in_folder("Library/Application Support/Swan")) == 0);
     free(data);
     char *config = platform_config_folder();
-    CHECK(strcmp(config, in_folder(".config/swan")) == 0);
+    CHECK(strcmp(config, in_folder(".swan")) == 0);
     free(config);
 
     char *temporary = platform_temporary_folder();

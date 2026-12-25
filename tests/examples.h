@@ -28,7 +28,7 @@ static inline void link_folder(const char *folder, const char *home, const char 
 // Moves to another home folder, with the languages of this repository.
 static inline void use_languages(const char *home) {
     mkdir("build/languages", 0700);
-    link_folder("languages", home, ".config/swan");
+    link_folder("languages", home, ".swan");
     link_folder("build/languages", home, "Library/Application Support/Swan/Languages");
     CHECK(setenv("HOME", home, 1) == 0);
 }

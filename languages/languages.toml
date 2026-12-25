@@ -1,4 +1,4 @@
-# Copy this file and the queries folder to ~/.config/swan, and remove the languages you don't want.
+# Copy this file and the queries folder to ~/.swan, and remove the languages you don't want.
 # Swan installs the rest the next time it starts. See docs/languages.md.
 
 [language.c]

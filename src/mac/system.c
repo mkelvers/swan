@@ -23,7 +23,7 @@ static char *in_home(const char *place) {
 }
 
 char *platform_config_folder(void) {
-    return in_home(".config/swan");
+    return in_home(".swan");
 }
 
 char *platform_data_folder(void) {

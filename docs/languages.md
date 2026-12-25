@@ -4,7 +4,7 @@ Swan comes without any languages. You list the ones you want in a file, and Swan
 
 ## Add one
 
-1. Put it in `~/.config/swan/languages.toml`:
+1. Put it in `~/.swan/languages.toml`:
 
    ```toml
    [language.python]
@@ -26,8 +26,8 @@ The languages stay in `~/Library/Application Support/Swan/Languages`, so later s
 [`languages/`](../languages) has C, Go, JavaScript, Rust, TSX and TypeScript, with colour rules of our own. To use all of them, from this repository:
 
 ```sh
-mkdir -p ~/.config/swan
-cp -Rn languages/ ~/.config/swan/
+mkdir -p ~/.swan
+cp -Rn languages/ ~/.swan/
 ```
 
 `-n` keeps the files you already have.
@@ -51,7 +51,7 @@ The name, `python` above, has to be the grammar's own: the one in `tree_sitter_p
 
 Most grammars bring colour rules, and Swan uses those. It skips the rules with conditions such as `#match?`, and some grammars leave out what they share with another, so the result can be sparse.
 
-For your own rules, write `~/.config/swan/queries/python/highlights.scm`. They replace those of the grammar. Each rule is a [Tree-sitter query](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html) that gives a part of the code one of these names:
+For your own rules, write `~/.swan/queries/python/highlights.scm`. They replace those of the grammar. Each rule is a [Tree-sitter query](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html) that gives a part of the code one of these names:
 
 - `@keyword`, `@string`, `@comment`, `@number`, `@function`, `@type`, `@constant` and `@punctuation`
 - `@text` for normal text, also for code inside a string

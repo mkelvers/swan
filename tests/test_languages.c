@@ -41,7 +41,7 @@ static void write_text(const char *path, const char *text) {
 }
 
 static void configure(const char *text) {
-    write_text(in_home(".config/swan/languages.toml"), text);
+    write_text(in_home(".swan/languages.toml"), text);
 }
 
 #define INSTALLED(name) in_home("Library/Application Support/Swan/Languages/%s-1", name)
@@ -151,21 +151,21 @@ static void test_no_rules(void) {
 static void test_wrong_rules(void) {
     add("c");
     configure(ENTRY("c"));
-    write_text(in_home(".config/swan/queries/c/highlights.scm"), "(comment) @comment\n(no_such_node) @string\n");
+    write_text(in_home(".swan/queries/c/highlights.scm"), "(comment) @comment\n(no_such_node) @string\n");
     check_plain();
 }
 
 static void test_unfinished_rules(void) {
     add("c");
     configure(ENTRY("c"));
-    write_text(in_home(".config/swan/queries/c/highlights.scm"), "(comment");
+    write_text(in_home(".swan/queries/c/highlights.scm"), "(comment");
     check_plain();
 }
 
 static void test_own_rules(void) {
     add("c");
     configure(ENTRY("c"));
-    write_text(in_home(".config/swan/queries/c/highlights.scm"), "\"return\" @string\n");
+    write_text(in_home(".swan/queries/c/highlights.scm"), "\"return\" @string\n");
     CHECK(first_kind("a.test") == KIND_STRING);
 }
 
@@ -181,7 +181,7 @@ static void check_rules(const char *rules, Kind expected) {
         CHECK(setenv("HOME", home, 1) == 0);
         add("c");
         configure(ENTRY("c"));
-        write_text(in_home(".config/swan/queries/c/highlights.scm"), rules);
+        write_text(in_home(".swan/queries/c/highlights.scm"), rules);
         CHECK(first_kind("a.test") == expected);
         _exit(0);
     }
