@@ -1,17 +1,19 @@
 # Syntax colours with Tree-sitter
 
-Status: steps 1 to 4 are built, and Rust, Go and TypeScript from step 5.
+Status: built. To add a language, see [languages.md](languages.md).
 
 ## Goal
 
-Swan colours C first, because Swan is written in C and we can test it on its own code. Rust, Go, TypeScript and JavaScript follow once C works well. Typing stays as fast as it is today.
+Swan is an editor, and languages are added on top. It shows syntax colours for the languages you choose, and typing stays as fast as without them.
 
 Not in this plan: language servers, code folding, symbol search, and one language inside another, such as SQL in a string.
 
 ## Decided
 
-- Languages are built into Swan. The build fetches the versions pinned in `languages.toml` and compiles them in.
-- C comes first, on its own.
+- Swan has no languages of its own, and its code doesn't name any. You list yours in `~/.config/swan/languages.toml`, and Swan installs what is missing when it starts.
+- Helix works in much the same way. It comes with a long list of languages, though, and installs new ones with a command.
+- Swan doesn't check the list. With a wrong or broken language, the file opens as plain text.
+- Grammars are native code, so a bad one can crash Swan or do anything that Swan can. WebAssembly would prevent that, but needs a much larger library than all of Swan.
 - Big files get colours too, the way Zed does it.
 
 ## How it works
@@ -48,18 +50,37 @@ I found no size limit for colours in the Zed code I read; it only refuses to ope
 ```text
 src/syntax/
   syntax.h, syntax.c        parses, and returns coloured ranges
-  languages.h, languages.c  chooses a language from the file name
-  queries/<language>.scm    which parts of a language get which colour
+  languages.h, languages.c  reads languages.toml, and loads what is installed
+  install.h, install.c      downloads and compiles what isn't
+languages/
+  languages.toml            languages that are ready to copy
+  queries/<language>/       which parts of a language get which colour
+tests/languages/<language>/ code and expected colours for the tests
 tools/
-  grammars.py               fetches the pinned grammars and builds the language list
+  libraries.toml, fetch.py  the pinned libraries that Swan is built with
 ```
 
-- `src/syntax/` may use `src/text/` and `platform.h`, and nothing else. `tests/check_includes.sh` will enforce that.
-- Only `syntax.c` knows about Tree-sitter. The rest of Swan sees "from here to here is a string", so replacing Tree-sitter would touch one folder.
-- `languages.toml` stays the only list of languages. `grammars.py` reads it while building.
-- Fetched grammars go in `build/` and are not committed. The first build needs the internet; later ones don't.
-- We keep our own colour rules, starting from the official ones. Tree-sitter's C library doesn't check some of the official patterns for us, and TypeScript's rules depend on JavaScript's.
-- C and Tree-sitter add about 0.8 MB to the app, Rust about 1 MB more, Go about 0.2 MB, and TypeScript about 1.4 MB. All of them also compile for Windows.
+- `src/syntax/` may use `src/text/` and `platform.h`, and nothing else. `tests/check_includes.sh` enforces that.
+- Only `syntax.c` knows about Tree-sitter, and only `languages.c` about [tomlc17](https://github.com/cktan/tomlc17), which reads TOML. The build fetches both into `build/`, so the first one needs the internet and later ones don't.
+- The tests let Swan install every language in `languages/languages.toml`, so they check that too.
+
+### Installing
+
+Swan installs one language at a time in the background. It fetches the grammar with `git` into a temporary folder, compiles it with `cc`, and moves the parser into place last. An interrupted install therefore starts over the next time, and so does one that failed. The folder has the name and the `rev` of the language, so a new `rev` is installed beside the old one, which stays until you delete it.
+
+### Loading
+
+Swan reads `languages.toml` once, when it starts, and loads a parser when you first open a file that needs it. It stays loaded until Swan quits, because background work may still be using it.
+
+I measured this against the version with four languages built in:
+
+| | Built in | Now |
+|---|---|---|
+| Swan itself | 3.8 MB | 0.5 MB |
+| Opening the first C, Go, Rust or TypeScript file, up to 130 KB | 3 to 18 ms | 0 to 0.9 ms more |
+| Typing a letter in it, at the median | up to 1.3 ms | up to 1.3 ms |
+
+All six languages take 5 MB, and installing them took about 10 seconds.
 
 ### Knowing what changed
 
@@ -67,22 +88,18 @@ Tree-sitter has to be told which part of the text changed. Undo swaps in a whole
 
 Swan's text is stored as a tree, and an edit leaves most of that tree shared with the version before it. Swan can compare two versions by skipping every shared part, so it finds the change quickly even in a big file. One method then covers typing, pasting and undo. After one edit it takes about a microsecond, even in a 1 GB file.
 
-## Steps
-
-Each step is one pull request that leaves Swan working.
-
-1. **Build Tree-sitter and the C grammar.** *Done when* a test parses Swan's own source without errors, and the Windows check passes.
-2. **Parse while you type.** Add `src/syntax/`, the comparison, the 1 ms try, the background parse and the 64 MB stop. Nothing visible changes. *Done when* random edits and undo give the same result as parsing from scratch whenever the code is valid, and closing a file during a parse is safe. For broken code, Tree-sitter itself may explain the mistake differently depending on the edits before it.
-3. **Show the colours.** Add the theme colours, the C rules and the drawing. *Done when* Swan's own code looks right in light and dark, and `make bench` shows typing in ordinary files is no slower than an extra 1 ms.
-4. **Smarter quotes.** Stop adding a closing quote or bracket inside strings and comments.
-5. **More languages.** Rust, Go, TypeScript, TSX and JavaScript, one pull request each. JavaScript needs a new entry in `languages.toml`.
-
 ## Colours
 
 The theme is called Vivid: black or white backgrounds with strong colours, and no beige or brown. It replaced the old palette everywhere, including the cursor, selection and search matches. Code has a contrast of at least 4.5:1 on the normal background and 3:1 on selections and matches.
 
 There are eight colours: keyword, string, comment, number, function, type, constant and punctuation. Variables keep the normal text colour. Tree-sitter reads what follows a `#define` as plain text, so it stays uncoloured.
 
+## Windows
+
+The shared code compiles for Windows, which is all that `make check-windows` shows. The Windows part of `platform.h` isn't written yet, and has to decide which C compiler to use, as Windows has none of its own.
+
 ## Cost in a year
 
-Raising a grammar's version now and then, and checking that our colour rules still match it.
+Raising the version of a grammar now and then, and checking that our colour rules still match it. JavaScript, TypeScript and TSX share most of their rules, so a change to one often belongs in all three.
+
+If Swan is ever signed for others to download, macOS will refuse the parsers unless Swan gets the entitlement `com.apple.security.cs.disable-library-validation`.
