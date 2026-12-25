@@ -1,0 +1,156 @@
+// Drives the real window view and renderer, without showing a window: keys and
+// input methods go in, and a picture of the result comes out.
+//
+// Usage: test_mac_view <file to open> <folder for pictures>
+
+#include "test.h"
+
+#import "mac/window.h"
+
+#include "app.h"
+
+static Renderer *renderer;
+
+static void write_picture(NSString *path, float width, float height, bool dark) {
+    app_resize(width, height, 2);
+    app_set_dark(dark);
+    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                         width:(NSUInteger)width * 2
+                                                                                        height:(NSUInteger)height * 2
+                                                                                     mipmapped:NO];
+    descriptor.usage = MTLTextureUsageRenderTarget;
+    descriptor.storageMode = MTLStorageModeShared;
+    id<MTLTexture> target = [renderer.device newTextureWithDescriptor:descriptor];
+    id<MTLCommandBuffer> commands = [renderer.queue commandBuffer];
+    [renderer draw:app_draw() into:target with:commands];
+    [commands commit];
+    [commands waitUntilCompleted];
+    CHECK(commands.status == MTLCommandBufferStatusCompleted);
+
+    size_t stride = target.width * 4;
+    NSMutableData *pixels = [NSMutableData dataWithLength:stride * target.height];
+    [target getBytes:pixels.mutableBytes
+         bytesPerRow:stride
+          fromRegion:MTLRegionMake2D(0, 0, target.width, target.height)
+         mipmapLevel:0];
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context =
+        CGBitmapContextCreate(pixels.mutableBytes, target.width, target.height, 8, stride, space,
+                              (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGImageRef image = CGBitmapContextCreateImage(context);
+    NSData *png = [[[NSBitmapImageRep alloc] initWithCGImage:image] representationUsingType:NSBitmapImageFileTypePNG
+                                                                                  properties:@{}];
+    CHECK([png writeToFile:path atomically:YES]);
+    CGImageRelease(image);
+    CGContextRelease(context);
+    CGColorSpaceRelease(space);
+}
+
+static NSString *line_before_cursor(void) {
+    InputContext context = app_input_context();
+
+    return [[NSString alloc] initWithBytes:context.text length:context.selection_start encoding:NSUTF8StringEncoding];
+}
+
+static NSEvent *key(NSString *characters, unsigned short code, NSEventModifierFlags flags) {
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown
+                            location:NSZeroPoint
+                       modifierFlags:flags
+                           timestamp:0
+                        windowNumber:0
+                             context:nil
+                          characters:characters
+         charactersIgnoringModifiers:characters
+                           isARepeat:NO
+                             keyCode:code];
+}
+
+static void test_input_methods(EditorView *view) {
+    app_command(COMMAND_DOCUMENT_END);
+    app_command(COMMAND_NEWLINE);
+    NSRange none = NSMakeRange(NSNotFound, 0);
+
+    // Japanese: typed letters turn into kana, then into the chosen word.
+    [view insertText:@"👍" replacementRange:none];
+    [view setMarkedText:@"にほ" selectedRange:NSMakeRange(2, 0) replacementRange:none];
+    CHECK(view.hasMarkedText && view.markedRange.length == 2);
+    CHECK(view.selectedRange.location == view.markedRange.location + 2);
+    CHECK([line_before_cursor() isEqualToString:@"👍"]);
+    [view insertText:@"日本" replacementRange:none];
+    CHECK(!view.hasMarkedText && [line_before_cursor() isEqualToString:@"👍日本"]);
+
+    // Holding a key: the accent replaces the letter before the cursor.
+    [view insertText:@"e" replacementRange:none];
+    NSRange letter = NSMakeRange(view.selectedRange.location - 1, 1);
+    CHECK([[view attributedSubstringForProposedRange:letter actualRange:NULL].string isEqualToString:@"e"]);
+    [view insertText:@"é" replacementRange:letter];
+    CHECK([line_before_cursor() isEqualToString:@"👍日本é"]);
+
+    // The emoji takes two units, so removing it checks that both are counted.
+    NSUInteger start = view.selectedRange.location - 5;
+    [view insertText:@"" replacementRange:NSMakeRange(start, 2)];
+    app_command(COMMAND_LINE_END);
+    CHECK([line_before_cursor() isEqualToString:@"日本é"]);
+
+    [view keyDown:key(@"\x7F", 51, 0)];
+    CHECK([line_before_cursor() isEqualToString:@"日本"]);
+    [view keyDown:key(@"a", 0, NSEventModifierFlagControl)];
+    CHECK([line_before_cursor() isEqualToString:@""]);
+}
+
+static NSArray<NSString *> *recovery_files(NSString *folder) {
+    NSString *path = [folder stringByAppendingPathComponent:@"Library/Application Support/Zen/Recovery"];
+    NSArray *names = [NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:NULL];
+
+    return [names filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"self ENDSWITH '.txt'"]];
+}
+
+static void wait_for(double seconds) {
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+// Real files, threads and timers: unsaved work reaches the recovery folder, and
+// saving writes the document and clears it again.
+static void test_saving(NSString *folder, NSString *path) {
+    wait_for(1.5);
+    CHECK(recovery_files(folder).count == 1);
+    app_command(COMMAND_SAVE);
+    wait_for(0.5);
+    NSString *saved = [NSString stringWithContentsOfFile:path encoding:NSISOLatin1StringEncoding error:NULL];
+    NSString *typed = [[NSString alloc] initWithData:[@"日本" dataUsingEncoding:NSUTF8StringEncoding]
+                                            encoding:NSISOLatin1StringEncoding];
+    CHECK([saved hasPrefix:@"#include"] && [saved hasSuffix:typed]);
+    CHECK(!window_view().window.documentEdited && recovery_files(folder).count == 0);
+    CHECK(app_may_close());
+}
+
+int main(int count, char **arguments) {
+    @autoreleasepool {
+        CHECK(count > 2);
+        NSString *folder = @(arguments[2]);
+        NSString *path = [folder stringByAppendingPathComponent:@"sample.c"];
+        CHECK([NSFileManager.defaultManager copyItemAtPath:@(arguments[1]) toPath:path error:NULL]);
+        setenv("HOME", arguments[2], 1);
+        [NSApplication sharedApplication];
+        window_open();
+        renderer = [window_view() valueForKey:@"renderer"];
+        app_start(path.fileSystemRepresentation);
+        [window_view() syncWithWindow];
+        app_set_active(true);
+        write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);
+        write_picture([folder stringByAppendingPathComponent:@"light.png"], 760, 460, false);
+
+        app_command(COMMAND_FIND);
+        app_text("return", 6, NO_REPLACEMENT, NO_REPLACEMENT);
+        write_picture([folder stringByAppendingPathComponent:@"find.png"], 760, 460, true);
+        app_text("zz", 2, NO_REPLACEMENT, NO_REPLACEMENT);
+        write_picture([folder stringByAppendingPathComponent:@"missing.png"], 420, 260, false);
+        app_command(COMMAND_CANCEL);
+
+        test_input_methods(window_view());
+        test_saving(folder, path);
+        app_compose("にほん", 9, 9);
+        write_picture([folder stringByAppendingPathComponent:@"composing.png"], 760, 460, true);
+        printf("mac view: passed\n");
+    }
+}

@@ -1,0 +1,196 @@
+#include "test.h"
+
+#include "platform.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <signal.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <sys/xattr.h>
+#include <unistd.h>
+
+// Runs the real file code in a folder of its own, passed as the first argument.
+static char folder[PATH_MAX];
+
+static const char *in_folder(const char *name) {
+    static char paths[4][PATH_MAX];
+    static int next;
+    char *path = paths[next++ % 4];
+    snprintf(path, PATH_MAX, "%s/%s", folder, name);
+
+    return path;
+}
+
+static Buffer *filled(char byte, size_t length) {
+    char *bytes = malloc(length + 1);
+    memset(bytes, byte, length);
+
+    return buffer_new(bytes, length);
+}
+
+static bool save(const char *path, const Buffer *text, char error[ERROR_LIMIT]) {
+    FileStamp stamp;
+    bool saved = platform_write(path, WRITE_DOCUMENT, "", 0, text, &stamp, error);
+
+    if (saved) {
+        FileStamp now = platform_stamp(path);
+        CHECK(now.file == stamp.file && now.size == stamp.size && now.modified == stamp.modified);
+    }
+
+    return saved;
+}
+
+// Whether the file holds exactly `length` copies of `byte`.
+static bool holds(const char *path, char byte, size_t length) {
+    char *bytes;
+    size_t actual;
+    FileStamp stamp;
+    char error[ERROR_LIMIT];
+    CHECK(platform_read(path, &bytes, &actual, &stamp, error));
+    bool same = actual == length;
+
+    for (size_t i = 0; same && i < length; i++) {
+        same = bytes[i] == byte;
+    }
+
+    free(bytes);
+
+    return same;
+}
+
+static void test_keeps_attributes(void) {
+    const char *path = in_folder("script");
+    char error[ERROR_LIMIT];
+    Buffer *text = filled('a', 100);
+    CHECK(save(path, text, error) && holds(path, 'a', 100));
+    CHECK(chmod(path, 0751) == 0);
+    CHECK(setxattr(path, "zen.test", "tag", 3, 0, 0) == 0);
+
+    const char *link = in_folder("link");
+    CHECK(symlink("script", link) == 0);
+    Buffer *more = filled('b', 200);
+    CHECK(save(link, more, error) && holds(path, 'b', 200));
+
+    struct stat status;
+    char tag[4] = {0};
+    CHECK(lstat(link, &status) == 0 && S_ISLNK(status.st_mode));
+    CHECK(stat(path, &status) == 0 && (status.st_mode & 07777) == 0751);
+    CHECK(getxattr(path, "zen.test", tag, 3, 0, 0) == 3 && strcmp(tag, "tag") == 0);
+    buffer_free(text);
+    buffer_free(more);
+}
+
+static void test_refuses(void) {
+    char error[ERROR_LIMIT];
+    Buffer *text = filled('n', 50000);
+
+    const char *read_only = in_folder("read-only");
+    CHECK(save(read_only, text, error) && chmod(read_only, 0444) == 0);
+    CHECK(!save(read_only, text, error) && strstr(error, "permission"));
+
+    const char *locked = in_folder("locked");
+    CHECK(save(locked, text, error) && chflags(locked, UF_IMMUTABLE) == 0);
+    CHECK(!save(locked, text, error) && strstr(error, "locked"));
+    CHECK(chflags(locked, 0) == 0);
+
+    CHECK(!save(in_folder("missing/file"), text, error) && strstr(error, "folder"));
+
+    char *bytes;
+    size_t length;
+    FileStamp stamp;
+    CHECK(!platform_read(folder, &bytes, &length, &stamp, error) && strstr(error, "folder"));
+    CHECK(!platform_read(in_folder("nothing"), &bytes, &length, &stamp, error));
+
+    // Hitting a size limit halfway stands in for a disk that fills up.
+    const char *full = in_folder("full");
+    Buffer *old = filled('o', 1000);
+    CHECK(save(full, old, error));
+    signal(SIGXFSZ, SIG_IGN);
+    struct rlimit before;
+    getrlimit(RLIMIT_FSIZE, &before);
+    struct rlimit small = {20000, before.rlim_max};
+    CHECK(setrlimit(RLIMIT_FSIZE, &small) == 0);
+    CHECK(!save(full, text, error));
+    CHECK(setrlimit(RLIMIT_FSIZE, &before) == 0);
+    CHECK(holds(full, 'o', 1000));
+    buffer_free(text);
+    buffer_free(old);
+}
+
+// Kills a process that keeps saving, at random moments. The file must always be
+// one complete version or the other.
+static void test_killed_while_saving(uint64_t seed) {
+    enum { FIRST = 3000000, SECOND = 2000000, ROUNDS = 60 };
+    const char *path = in_folder("killed");
+    char error[ERROR_LIMIT];
+    Buffer *first = filled('1', FIRST);
+    Buffer *second = filled('2', SECOND);
+    CHECK(save(path, first, error));
+    uint64_t random = seed + 11;
+    int seen[2] = {0};
+
+    for (int round = 0; round < ROUNDS; round++) {
+        pid_t child = fork();
+        CHECK(child >= 0);
+
+        if (child == 0) {
+            for (;;) {
+                save(path, second, error);
+                save(path, first, error);
+            }
+        }
+
+        usleep(random_number(&random) % 30000);
+        kill(child, SIGKILL);
+        CHECK(waitpid(child, NULL, 0) == child);
+        bool is_first = holds(path, '1', FIRST);
+        CHECK(is_first || holds(path, '2', SECOND));
+        seen[!is_first]++;
+    }
+
+    printf("mac files: survived %d kills (%d and %d of each version)\n", ROUNDS, seen[0], seen[1]);
+    buffer_free(first);
+    buffer_free(second);
+}
+
+static void test_recovery(void) {
+    CHECK(setenv("HOME", folder, 1) == 0);
+    int ready[2];
+    CHECK(pipe(ready) == 0);
+    pid_t child = fork();
+
+    if (child == 0) {
+        Buffer *text = filled('r', 10);
+        FileStamp stamp;
+        char error[ERROR_LIMIT];
+        CHECK(platform_write(platform_recovery_path(), WRITE_RECOVERY, "", 0, text, &stamp, error));
+        CHECK(write(ready[1], "!", 1) == 1);
+        pause();
+    }
+
+    char byte;
+    CHECK(read(ready[0], &byte, 1) == 1);
+
+    // While that run lives, its work is its own.
+    CHECK(!platform_recovery_orphan());
+    kill(child, SIGKILL);
+    waitpid(child, NULL, 0);
+    char *orphan = platform_recovery_orphan();
+    CHECK(orphan && holds(orphan, 'r', 10));
+    struct stat status;
+    CHECK(stat(orphan, &status) == 0 && (status.st_mode & 0777) == 0600);
+    free(orphan);
+}
+
+int main(int count, char **arguments) {
+    CHECK(count > 1);
+    snprintf(folder, sizeof folder, "%s", arguments[1]);
+    test_keeps_attributes();
+    test_refuses();
+    test_killed_while_saving((uint64_t)getpid());
+    test_recovery();
+    printf("mac files: passed\n");
+}
