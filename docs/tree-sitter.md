@@ -1,6 +1,6 @@
 # Syntax colours with Tree-sitter
 
-Status: agreed, but not built yet.
+Status: step 1 is built.
 
 ## Goal
 
