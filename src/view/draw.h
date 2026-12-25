@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/find.h"
 #include "frame.h"
 #include "layout.h"
 #include "server/server.h"
@@ -13,6 +14,8 @@ typedef struct {
     const Problem *problems;
     size_t problem_count;
     bool message_visible;
+    const Match *marks;
+    size_t mark_count;
 } DrawOptions;
 void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *theme, DrawOptions options);
 typedef struct {

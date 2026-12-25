@@ -48,6 +48,14 @@ typedef struct {
     float y;
 } Side;
 
+// A name that was followed, or its definition.
+typedef struct {
+    const Side *side;
+    Match place;
+} Mark;
+
+enum { MARK_LIMIT = 2 };
+
 static struct {
     Side left;
     Side right; // Only to read. It has a path while it is open.
@@ -99,6 +107,8 @@ static struct {
     Match described_word;
     Side *define_side;
     size_t define_offset;
+    Mark marks[MARK_LIMIT];
+    size_t mark_count;
     size_t define_from; // Where going back returns to.
     Visit visits[VISIT_LIMIT];
     size_t visit_count;
@@ -259,7 +269,24 @@ static bool character_at(const Side *side, float x, float y, size_t *offset) {
     return y >= side->y && view_character_at(&side->view, &side->editor, x - side->x, y - side->y, offset);
 }
 
+static void clear_marks(void) {
+    if (app.mark_count > 0) {
+        app.mark_count = 0;
+        platform_redraw();
+    }
+}
+
+static void mark_word(const Side *side, size_t offset) {
+    Mark mark = {.side = side};
+
+    if (walk_is_word(side->editor.buffer, offset)) {
+        walk_word(side->editor.buffer, offset, &mark.place.start, &mark.place.end);
+        app.marks[app.mark_count++] = mark;
+    }
+}
+
 static void unload(Side *side) {
+    clear_marks();
     syntax_close(side->syntax);
     side->syntax = NULL;
     free(side->path);
@@ -928,6 +955,7 @@ static void language_installed(void) {
 }
 
 static void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool byte_order_mark) {
+    clear_marks();
     close_suggestions();
     editor_close(&app.left.editor);
     editor_open(&app.left.editor, bytes, length);
@@ -1132,6 +1160,14 @@ static void go_to_new(const char *path, Position position) {
         return;
     }
 
+    clear_marks();
+    mark_word(app.side, app.side->editor.selections[0].head);
+
+    // The right side may have gone from there to another file.
+    if (from->path && strcmp(from->path, here.path) == 0) {
+        mark_word(from, app.define_offset);
+    }
+
     if (app.visit_count == VISIT_LIMIT) {
         free(app.visits[0].path);
         memmove(app.visits, app.visits + 1, --app.visit_count * sizeof *app.visits);
@@ -1169,6 +1205,8 @@ static void open_preview(const char *path, Position position) {
     size_t first = preview_first_line(view, preview->editor.buffer, line);
     view->scroll_y = (double)first * (double)view->font.line_height;
     app.rows_scrolled = 0;
+    mark_word(side, app.define_offset);
+    mark_word(preview, offset);
 }
 
 static void open_previewed(void) {
@@ -1499,6 +1537,7 @@ static void run(Command command, bool extend) {
         return;
     }
 
+    clear_marks();
     bool popup = app.popup;
     close_popup();
 
@@ -1573,6 +1612,7 @@ bool app_key(uint32_t key, unsigned modifiers) {
 }
 
 void app_text(const char *text, size_t length, size_t start, size_t end) {
+    clear_marks();
     Editor *editor = focused();
 
     if (editor == &app.right.editor) {
@@ -1612,6 +1652,7 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
 }
 
 void app_compose(const char *text, size_t length, size_t cursor) {
+    clear_marks();
     if (focused() == &app.right.editor) {
         return;
     }
@@ -1747,6 +1788,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
         return;
     }
 
+    clear_marks();
     close_popup();
 
     if (over_suggestions(x, y)) {
@@ -1815,6 +1857,7 @@ void app_follow(float x, float y) {
     }
 
     keep_quiet(x, y);
+    clear_marks();
     focus(side_at(x));
     close_popup();
     close_suggestions();
@@ -1955,14 +1998,29 @@ void app_set_active(bool active) {
     platform_redraw();
 }
 
+static size_t marks_on(const Side *side, Match marks[MARK_LIMIT]) {
+    size_t count = 0;
+
+    for (size_t i = 0; i < app.mark_count; i++) {
+        if (app.marks[i].side == side) {
+            marks[count++] = app.marks[i].place;
+        }
+    }
+
+    return count;
+}
+
 static void draw_side(Side *side, const Theme *theme, const char *query, size_t length) {
     bool focused_here = side == app.side;
-    size_t count;
-    const Problem *problems = server_problems(app.server, side->path, &count);
-    bool cursor = cursor_visible() && focused() == &side->editor;
-    draw_editor(&app.frame, &side->view, &side->editor, theme,
-                (DrawOptions){side->syntax, focused_here ? query : NULL, focused_here ? length : 0, cursor, problems, count,
-                              !app.typing && !app.popup && !suggestions_visible()});
+    DrawOptions options = {.syntax = side->syntax, .cursor_visible = cursor_visible() && focused() == &side->editor};
+    options.query = focused_here ? query : NULL;
+    options.query_length = focused_here ? length : 0;
+    options.problems = server_problems(app.server, side->path, &options.problem_count);
+    options.message_visible = !app.typing && !app.popup && !suggestions_visible();
+    Match marks[MARK_LIMIT];
+    options.marks = marks;
+    options.mark_count = marks_on(side, marks);
+    draw_editor(&app.frame, &side->view, &side->editor, theme, options);
 }
 
 static void draw_right(const Theme *theme, const char *query, size_t length) {
@@ -2004,8 +2062,11 @@ const Frame *app_draw(void) {
     }
 
     if (app.preview.path) {
-        draw_preview(&app.frame, preview_place(), &app.preview.view, &app.preview.editor, app.preview.syntax, theme,
-                     app.preview.path);
+        Match marks[MARK_LIMIT];
+        DrawOptions options = {.syntax = app.preview.syntax, .marks = marks};
+        options.mark_count = marks_on(&app.preview, marks);
+        draw_preview(&app.frame, preview_place(), &app.preview.view, &app.preview.editor, theme, app.preview.path,
+                     options);
     }
 
     if (suggestions_visible()) {

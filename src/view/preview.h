@@ -7,5 +7,5 @@ Box preview_box(const View *window, Box anchor, const Editor *editor, size_t lin
 // The first line to show, so that one that belongs to those above it, such as the name at the end of a struct in C,
 // isn't alone.
 size_t preview_first_line(const View *view, const Buffer *text, size_t line);
-void draw_preview(Frame *frame, Box box, View *view, const Editor *editor, Syntax *syntax, const Theme *theme,
-                  const char *path);
+void draw_preview(Frame *frame, Box box, View *view, const Editor *editor, const Theme *theme, const char *path,
+                  DrawOptions options);

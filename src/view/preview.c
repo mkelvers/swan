@@ -62,13 +62,13 @@ size_t preview_first_line(const View *view, const Buffer *text, size_t line) {
     return first < last ? first : last;
 }
 
-void draw_preview(Frame *frame, Box box, View *view, const Editor *editor, Syntax *syntax, const Theme *theme,
-                  const char *path) {
+void draw_preview(Frame *frame, Box box, View *view, const Editor *editor, const Theme *theme, const char *path,
+                  DrawOptions options) {
     float header = box.height - view->height;
     frame_rectangle(frame, box.x - 1, box.y - 1, box.width + 2, box.height + 2, theme->border);
     frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->background);
     size_t first = frame->count;
-    draw_editor(frame, view, editor, theme, (DrawOptions){.syntax = syntax});
+    draw_editor(frame, view, editor, theme, options);
     frame_clip(frame, first, view->width, view->height);
     frame_move(frame, first, box.x, box.y + header);
     first = frame->count;

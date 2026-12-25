@@ -1,6 +1,5 @@
 #include "draw.h"
 
-#include "editor/find.h"
 #include "scroll.h"
 #include "text/allocate.h"
 #include "text/unicode.h"
@@ -288,6 +287,16 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
     }
 
     draw_matches(&row, first, last, options);
+
+    for (size_t i = 0; i < options.mark_count; i++) {
+        Match mark = options.marks[i];
+        size_t line = buffer_line_at(buffer, mark.start);
+
+        if (line >= first && line <= last) {
+            draw_range(&row, line, view_line_top(view, line), mark.start, mark.end, theme->selection);
+        }
+    }
+
     const Problem *message = options.message_visible && !selecting ? problem_on(buffer, current, options) : NULL;
 
     for (size_t line = first; line <= last; line++) {

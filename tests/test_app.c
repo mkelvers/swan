@@ -907,6 +907,59 @@ static void test_preview(void) {
     stop();
 }
 
+static size_t highlights(void) {
+    const Frame *frame = app_draw();
+    size_t count = 0;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        count += frame->items[i].text_length == 0 && frame->items[i].color == theme_for(false)->selection;
+    }
+
+    return count;
+}
+
+static void test_marks(void) {
+    fake_file("/a.c", "int one;\nint two = one;\nint three = four;\n");
+    fake_file("/b.h", "\nint four;\nint five = four;\n");
+    start("/a.c");
+    app_resize(800, 600, 2);
+    app_set_dark(false);
+    begin_server(extras);
+    float x;
+    float y;
+    float cell = 13 * 0.6f;
+    point_at(0, 0, &x, &y);
+    float height = app_cursor_box().height;
+
+    // Both names are marked, also while scrolling, but not selected.
+    app_follow(x + 11 * cell, y + height);
+    answer_definition("/a.c", 0, 4);
+    InputContext context = app_input_context();
+    CHECK(highlights() == 2 && context.selection_start == context.selection_end);
+    app_mouse_up();
+    app_scroll(0, 5);
+    app_scroll(0, -5);
+    CHECK(highlights() == 2 && app_key(KEY_RIGHT, 0) && highlights() == 0);
+    app_follow(x + 11 * cell, y + height);
+    answer_definition("/a.c", 0, 4);
+    type("x");
+    CHECK(highlights() == 0 && app_key('z', MODIFIER_COMMAND));
+    app_follow(x + 11 * cell, y + height);
+    answer_definition("/a.c", 0, 4);
+    app_mouse_down(x, y, 1, false);
+    app_mouse_up();
+    CHECK(highlights() == 0);
+
+    // So are they in a preview, and on both sides.
+    app_follow(x + 13 * cell, y + 2 * height);
+    answer_definition("/b.h", 1, 4);
+    CHECK(highlights() == 2 && app_key(KEY_ESCAPE, 0) && highlights() == 0);
+    app_follow(x + 13 * cell, y + 2 * height);
+    open_definition("/b.h", 1, 4);
+    CHECK(highlights() == 2 && app_close_source() && highlights() == 0);
+    stop();
+}
+
 static void test_nowhere_to_go(void) {
     fake_file("/a.c", "int one = sizeof(int);\n\nstatic int two;\n");
     start("/a.c");
@@ -1186,6 +1239,7 @@ int main(int count, char **arguments) {
     test_right_side();
     test_preview();
     test_nowhere_to_go();
+    test_marks();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);
