@@ -366,7 +366,15 @@ static void fuzz_places(uint64_t seed) {
     // Only the large size spans several pieces in the build with full-size ones.
     size_t initial = seed % 5 == 0 ? 12000 : 1500;
     char *bytes = malloc(initial * LONGEST_PART);
-    Buffer *buffer = buffer_new(bytes, random_text(&random, initial, bytes));
+    size_t filled = random_text(&random, initial, bytes);
+    // Half the runs have several long lines, where an edit moves the ones below.
+    uint32_t newline_odds = seed % 2 ? 6 : 40;
+
+    for (size_t i = 0; seed % 2 && i < 6; i++) {
+        bytes[random_number(&random) % filled] = '\n';
+    }
+
+    Buffer *buffer = buffer_new(bytes, filled);
     Buffer *copies[COPIES] = {0};
     size_t typing = buffer_length(buffer);
 
@@ -390,7 +398,7 @@ static void fuzz_places(uint64_t seed) {
             removed = removed < length - start ? removed : length - start;
             size_t added = random_text(&random, random_number(&random) % 8, text);
 
-            if (random_number(&random) % 40 == 0) {
+            if (random_number(&random) % newline_odds == 0) {
                 text[0] = '\n';
                 added = added ? added : 1;
             }
@@ -414,6 +422,34 @@ static void fuzz_places(uint64_t seed) {
     buffer_free(buffer);
 }
 
+// However long the lines are, there must be a place near where they are being used.
+static void test_places_stay_near(void) {
+    enum { GAP = 100, LENGTH = 5000 * GAP };
+    Places *places = places_new();
+    size_t starts[] = {0, LENGTH + 1};
+
+    for (size_t line = 0; line < 2; line++) {
+        for (size_t offset = GAP; offset <= LENGTH; offset += GAP) {
+            places_add(places, starts[line], 4, GAP, (Place){starts[line] + offset, offset});
+        }
+    }
+
+    CHECK(places_find(places, starts[0], 4, LENGTH - 1, SIZE_MAX).offset >= LENGTH - 2 * GAP);
+    CHECK(places_find(places, starts[1], 4, starts[1] + LENGTH - 1, SIZE_MAX).offset >= starts[1] + LENGTH - 2 * GAP);
+    CHECK(places_find(places, starts[0], 4, LENGTH / 2, SIZE_MAX).offset >= LENGTH / 4);
+
+    // Typing at the end of the first line moves the second one, but not in the copy.
+    Places *copy = places_copy(places);
+    places_edit(places, LENGTH, LENGTH, 7);
+    CHECK(places_find(places, starts[0], 4, LENGTH, SIZE_MAX).offset >= LENGTH - 2 * GAP);
+    CHECK(places_find(places, starts[1] + 7, 4, SIZE_MAX, SIZE_MAX).offset == starts[1] + 7 + LENGTH);
+    CHECK(places_find(places, starts[1], 4, SIZE_MAX, SIZE_MAX).column == 0);
+    CHECK(places_find(copy, starts[1], 4, SIZE_MAX, SIZE_MAX).offset == starts[1] + LENGTH);
+    CHECK(places_find(copy, starts[0], 4, SIZE_MAX, SIZE_MAX).offset == LENGTH);
+    places_free(places);
+    places_free(copy);
+}
+
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 40;
@@ -422,6 +458,7 @@ int main(int count, char **arguments) {
     test_width_and_case();
     test_walk();
     test_place_before_split_accent();
+    test_places_stay_near();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz_buffer(seed);

@@ -38,18 +38,6 @@ typedef struct {
     uint32_t owners;
 } Storage;
 
-// Places are at least `step` apart. When they run out, every other one goes and
-// the step doubles, so they cover a line of any length evenly.
-enum { PLACE_LIMIT = 64 };
-
-typedef struct {
-    size_t line_start;
-    size_t step;
-    size_t count;
-    int tab_width;
-    Place places[PLACE_LIMIT];
-} Places;
-
 struct Buffer {
     Node *root;
     Storage *storage;
@@ -330,27 +318,6 @@ static Node *write_pieces(Storage *storage, const char *text, size_t length) {
     return pieces;
 }
 
-static Places *copy_places(const Places *places) {
-    if (!places) {
-        return NULL;
-    }
-
-    Places *copy = allocate(sizeof *copy);
-    *copy = *places;
-
-    return copy;
-}
-
-// A place depends on the text before it and on the one code point after it, which
-// decides whether a new character begins there.
-static void forget_places(Places *places, size_t edit_start) {
-    enum { LONGEST_CODE_POINT = 4 };
-
-    while (places && places->count > 0 && places->places[places->count - 1].offset + LONGEST_CODE_POINT > edit_start) {
-        places->count--;
-    }
-}
-
 Buffer *buffer_new(char *bytes, size_t length) {
     Buffer *buffer = allocate(sizeof *buffer);
     buffer->places = NULL;
@@ -370,7 +337,7 @@ Buffer *buffer_copy(const Buffer *buffer) {
     copy->root = retain(buffer->root);
     copy->storage = buffer->storage;
     copy->storage->owners++;
-    copy->places = copy_places(buffer->places);
+    copy->places = buffer->places ? places_copy(buffer->places) : NULL;
 
     return copy;
 }
@@ -382,7 +349,11 @@ void buffer_free(Buffer *buffer) {
 
     release(buffer->root);
     release_storage(buffer->storage);
-    free(buffer->places);
+
+    if (buffer->places) {
+        places_free(buffer->places);
+    }
+
     free(buffer);
 }
 
@@ -391,14 +362,20 @@ void buffer_restore(Buffer *buffer, const Buffer *source) {
     Node *previous = buffer->root;
     Places *previous_places = buffer->places;
     buffer->root = retain(source->root);
-    buffer->places = copy_places(source->places);
+    buffer->places = source->places ? places_copy(source->places) : NULL;
     release(previous);
-    free(previous_places);
+
+    if (previous_places) {
+        places_free(previous_places);
+    }
 }
 
 void buffer_replace(Buffer *buffer, size_t start, size_t end, const char *text, size_t length) {
     assert(start <= end && end <= buffer_length(buffer));
-    forget_places(buffer->places, start);
+
+    if (buffer->places) {
+        places_edit(buffer->places, start, end, length);
+    }
 
     if (start == end && (length == 0 || extend(buffer, start, text, length))) {
         return;
@@ -538,57 +515,24 @@ size_t buffer_line_end(const Buffer *buffer, size_t line) {
     return carriage_return ? end - 1 : end;
 }
 
-void buffer_remember(const Buffer *buffer, size_t line_start, int tab_width, Place place) {
-    if (place.offset - line_start < PIECE_LIMIT) {
-        return;
-    }
-
-    Places *places = buffer->places;
-
-    if (!places) {
-        places = allocate(sizeof *places);
-        places->count = 0;
-
-        // Remembering changes nothing a caller can see, so it is allowed on a buffer
-        // that is only being read.
-        ((Buffer *)buffer)->places = places;
-    }
-
-    if (places->count == 0 || places->line_start != line_start || places->tab_width != tab_width) {
-        places->line_start = line_start;
-        places->tab_width = tab_width;
-        places->step = PIECE_LIMIT;
-        places->count = 0;
-    }
-
-    if (places->count == PLACE_LIMIT) {
-        for (size_t i = 0; i < PLACE_LIMIT / 2; i++) {
-            places->places[i] = places->places[i * 2 + 1];
+size_t buffer_remember(const Buffer *buffer, size_t line_start, int tab_width, Place place) {
+    if (place.offset - line_start >= PIECE_LIMIT) {
+        if (!buffer->places) {
+            // Remembering changes nothing a caller can see, so it is allowed on a
+            // buffer that is only being read.
+            ((Buffer *)buffer)->places = places_new();
         }
 
-        places->count = PLACE_LIMIT / 2;
-        places->step *= 2;
+        places_add(buffer->places, line_start, tab_width, PIECE_LIMIT, place);
     }
 
-    size_t last = places->count > 0 ? places->places[places->count - 1].offset : line_start;
-
-    if (place.offset >= last + places->step) {
-        places->places[places->count++] = place;
-    }
+    return place.offset + PIECE_LIMIT;
 }
 
 Place buffer_recall(const Buffer *buffer, size_t line_start, int tab_width, size_t offset_limit, size_t column_limit) {
-    const Places *places = buffer->places;
-
-    if (places && places->line_start == line_start && places->tab_width == tab_width) {
-        for (size_t i = places->count; i > 0; i--) {
-            Place place = places->places[i - 1];
-
-            if (place.offset <= offset_limit && place.column <= column_limit) {
-                return place;
-            }
-        }
+    if (!buffer->places) {
+        return (Place){line_start, 0};
     }
 
-    return (Place){line_start, 0};
+    return places_find(buffer->places, line_start, tab_width, offset_limit, column_limit);
 }
