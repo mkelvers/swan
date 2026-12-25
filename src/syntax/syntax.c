@@ -24,6 +24,9 @@ typedef struct {
     Buffer *text;
     double deadline;
     atomic_bool cancelled;
+    bool cut_short;
+    size_t read_start;
+    size_t read_end;
     char joined[4];
 } Job;
 
@@ -37,6 +40,18 @@ struct Syntax {
 static const char *read_text(void *context, uint32_t offset, TSPoint position, uint32_t *length) {
     (void)position;
     Job *job = context;
+
+    // Tree-sitter calls should_stop only between tokens, and one comment can fill the whole file.
+    // Ending the text here is the only way out of it, and makes the result worthless. It must not
+    // end when Tree-sitter goes back for a character that the last piece had only a part of.
+    bool goes_back = offset >= job->read_start && offset < job->read_end;
+
+    if (!goes_back && (atomic_load(&job->cancelled) || platform_time() >= job->deadline + TRY_SECONDS)) {
+        job->cut_short = true;
+        *length = 0;
+        return "";
+    }
+
     size_t available;
     const char *chunk = buffer_chunk(job->text, offset, &available);
 
@@ -46,6 +61,8 @@ static const char *read_text(void *context, uint32_t offset, TSPoint position, u
         chunk = job->joined;
     }
 
+    job->read_start = offset;
+    job->read_end = offset + available;
     *length = (uint32_t)available;
 
     return chunk;
@@ -59,12 +76,18 @@ static bool should_stop(TSParseState *state) {
 
 static void run_job(void *context) {
     Job *job = context;
+    job->cut_short = false;
     job->result = ts_parser_parse_with_options(job->parser, job->previous,
                                                (TSInput){job, read_text, TSInputEncodingUTF8, NULL},
                                                (TSParseOptions){job, should_stop});
 
+    if (job->cut_short) {
+        ts_tree_delete(job->result);
+        job->result = NULL;
+    }
+
     // Unfinished work can be as large as a tree, so it is freed here and not on the main thread.
-    if (!job->result && atomic_load(&job->cancelled)) {
+    if (job->cut_short || (!job->result && atomic_load(&job->cancelled))) {
         ts_parser_reset(job->parser);
     }
 }

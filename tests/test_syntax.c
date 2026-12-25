@@ -250,6 +250,26 @@ static void test_close_while_parsing(void) {
     seconds_per_look = 0;
 }
 
+static void test_huge_comment(void) {
+    static char comment[SYNTAX_LIMIT - 10];
+    memset(comment, 'x', sizeof comment);
+    memcpy(comment, "int a; //", 9);
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, comment, sizeof comment);
+    seconds_per_look = 0.0004;
+    Syntax *syntax = syntax_open("a.c", text);
+    CHECK(syntax->job);
+    finish_work();
+    check_tree(syntax, text);
+    buffer_replace(text, buffer_length(text), buffer_length(text), "y", 1);
+    syntax_update(syntax, text);
+    CHECK(syntax->job);
+    syntax_close(syntax);
+    buffer_free(text);
+    finish_work();
+    seconds_per_look = 0;
+}
+
 static void fuzz(uint64_t seed) {
     static const char *const files[] = {"src/app.c", "src/text/undo.c", "src/view/layout.c", "src/platform.h"};
     static const char *const parts[] = {
@@ -323,6 +343,7 @@ int main(int count, char **arguments) {
         threaded = i;
         test_too_big();
         test_close_while_parsing();
+        test_huge_comment();
     }
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
