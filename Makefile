@@ -102,8 +102,8 @@ $(BUILD)/app: $(CORE) tests/test_app.c tests/fake_platform.c $(HEADERS) $(PARSER
 	@mkdir -p $(BUILD)
 	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 $(CORE) tests/fake_platform.c tests/test_app.c $(PARSERS) -o $@
 
-$(BUILD)/grammars: tests/test_grammars.c $(HEADERS) $(PARSERS) $(GENERATED)
-	clang $(CFLAGS) $(SANITIZE) tests/test_grammars.c $(PARSERS) -o $@
+$(BUILD)/grammars: src/syntax/languages.c tests/test_grammars.c $(HEADERS) $(PARSERS) $(GENERATED)
+	clang $(CFLAGS) $(SANITIZE) src/syntax/languages.c tests/test_grammars.c $(PARSERS) -o $@
 
 $(BUILD)/syntax: $(SYNTAX) tests/test_syntax.c $(HEADERS) $(PARSERS) $(GENERATED)
 	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=60000 -DBLOCK_BYTES=500 $(SYNTAX_TEST) $(PARSERS) -o $@

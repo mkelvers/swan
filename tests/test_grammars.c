@@ -1,9 +1,8 @@
+#include "syntax/languages.h"
 #include "test.h"
 
 #include <stdbool.h>
 #include <tree_sitter/api.h>
-
-const TSLanguage *tree_sitter_c(void);
 
 static int report_errors(const char *path, TSNode node) {
     if (ts_node_is_error(node) || ts_node_is_missing(node)) {
@@ -51,10 +50,10 @@ static int count_file_errors(TSParser *parser, const char *path) {
 int main(int count, char **paths) {
     CHECK(count > 1);
     TSParser *parser = ts_parser_new();
-    CHECK(ts_parser_set_language(parser, tree_sitter_c()));
     int errors = 0;
 
     for (int i = 1; i < count; i++) {
+        CHECK(language_for(paths[i]) && ts_parser_set_language(parser, language_for(paths[i])->grammar()));
         errors += count_file_errors(parser, paths[i]);
     }
 
