@@ -98,15 +98,43 @@ static void test_input_methods(EditorView *view) {
     CHECK([line_before_cursor() isEqualToString:@""]);
 }
 
+static NSArray<NSString *> *recovery_files(NSString *folder) {
+    NSString *path = [folder stringByAppendingPathComponent:@"Library/Application Support/Zen/Recovery"];
+    NSArray *names = [NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:NULL];
+
+    return [names filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"self ENDSWITH '.txt'"]];
+}
+
+static void wait_for(double seconds) {
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+// Real files, threads and timers: unsaved work reaches the recovery folder, and
+// saving writes the document and clears it again.
+static void test_saving(NSString *folder, NSString *path) {
+    wait_for(1.5);
+    CHECK(recovery_files(folder).count == 1);
+    app_command(COMMAND_SAVE);
+    wait_for(0.5);
+    NSString *saved = [NSString stringWithContentsOfFile:path encoding:NSISOLatin1StringEncoding error:NULL];
+    NSString *typed = [[NSString alloc] initWithData:[@"日本" dataUsingEncoding:NSUTF8StringEncoding]
+                                            encoding:NSISOLatin1StringEncoding];
+    CHECK([saved hasPrefix:@"#include"] && [saved hasSuffix:typed]);
+    CHECK(!window_view().window.documentEdited && recovery_files(folder).count == 0);
+    CHECK(app_may_close());
+}
+
 int main(int count, char **arguments) {
     @autoreleasepool {
         CHECK(count > 2);
         NSString *folder = @(arguments[2]);
+        NSString *path = [folder stringByAppendingPathComponent:@"sample.c"];
+        CHECK([NSFileManager.defaultManager copyItemAtPath:@(arguments[1]) toPath:path error:NULL]);
         setenv("HOME", arguments[2], 1);
         [NSApplication sharedApplication];
         window_open();
         renderer = [window_view() valueForKey:@"renderer"];
-        app_start(arguments[1]);
+        app_start(path.fileSystemRepresentation);
         [window_view() syncWithWindow];
         app_set_active(true);
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);
@@ -120,6 +148,7 @@ int main(int count, char **arguments) {
         app_command(COMMAND_CANCEL);
 
         test_input_methods(window_view());
+        test_saving(folder, path);
         app_compose("にほん", 9, 9);
         write_picture([folder stringByAppendingPathComponent:@"composing.png"], 760, 460, true);
         printf("mac view: passed\n");
