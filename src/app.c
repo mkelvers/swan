@@ -106,6 +106,9 @@ static struct {
     float mouse_y;
     double mouse_moved;
     bool hover_ticking;
+    bool clicked; // Until the mouse has left the place.
+    float clicked_x;
+    float clicked_y;
 
     bool saving;
     bool save_again;
@@ -672,6 +675,13 @@ static size_t word_near_cursor(void) {
     return !walk_is_word(buffer, head) && walk_is_word(buffer, before) ? before : head;
 }
 
+// Nobody who clicks is waiting for information, and a hand is never quite still.
+static void keep_quiet(float x, float y) {
+    app.clicked = true;
+    app.clicked_x = x;
+    app.clicked_y = y;
+}
+
 static void hover_tick(void *unused) {
     (void)unused;
     double left = app.mouse_moved + HOVER_SECONDS - platform_time();
@@ -685,8 +695,9 @@ static void hover_tick(void *unused) {
     size_t offset;
     Side *side = side_at(app.mouse_x);
 
-    if (app.active && !app.popup && !app.preview.path && !app.describing && !suggestions_visible() &&
-        app.drag == DRAG_NONE && !over_find_bar(app.mouse_x, app.mouse_y) && character_at(side, app.mouse_x, app.mouse_y, &offset)) {
+    if (app.active && !app.clicked && !app.popup && !app.preview.path && !app.describing && !suggestions_visible() &&
+        app.drag == DRAG_NONE && !over_find_bar(app.mouse_x, app.mouse_y) &&
+        character_at(side, app.mouse_x, app.mouse_y, &offset)) {
         describe(side, offset, true);
     }
 }
@@ -1726,6 +1737,8 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
         return;
     }
 
+    keep_quiet(x, y);
+
     if (over_preview(x, y)) {
         if (y < app.preview.y) {
             open_previewed();
@@ -1801,6 +1814,7 @@ void app_follow(float x, float y) {
         return;
     }
 
+    keep_quiet(x, y);
     focus(side_at(x));
     close_popup();
     close_suggestions();
@@ -1816,6 +1830,7 @@ void app_follow(float x, float y) {
 void app_mouse_drag(float x, float y) {
     app.drag_x = x;
     app.drag_y = y;
+    keep_quiet(x, y);
 
     switch (app.drag) {
     case DRAG_NONE:
@@ -1847,6 +1862,8 @@ void app_mouse_move(float x, float y) {
     app.mouse_x = x;
     app.mouse_y = y;
     app.mouse_moved = platform_time();
+    float far = app.left.view.font.line_height;
+    app.clicked &= fabsf(x - app.clicked_x) < far && fabsf(y - app.clicked_y) < far;
 
     if ((app.popup || app.describing) && app.popup_of_mouse) {
         size_t offset;

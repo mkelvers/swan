@@ -943,6 +943,32 @@ static void test_nowhere_to_go(void) {
     CHECK(shows("This is the definition.") && cursor_offset() == 23);
     CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 23);
 
+    // Clicking brings no information, however often, until the mouse has been somewhere else.
+    CHECK(app_key(KEY_ESCAPE, 0));
+    static const char information[] = "{\"contents\":\"int one\"}";
+    app_mouse_move(x + 5 * cell, y);
+    fake_wait(0.2);
+
+    for (int i = 0; i < 3; i++) {
+        app_follow(x + 5 * cell, y);
+        answer_definition("/a.c", 2, 11);
+        app_mouse_up();
+        app_mouse_move(x + 5 * cell + (float)i, y);
+        fake_wait(0.3);
+    }
+
+    fake_wait(1);
+    CHECK(!say_result("textDocument/hover", information) && cursor_offset() == 35);
+    app_mouse_move(x + 5 * cell, y + 5 * height);
+    app_mouse_move(x + 5 * cell, y);
+    fake_wait(1);
+    CHECK(say_result("textDocument/hover", information) && shows("int one"));
+    app_mouse_down(x + 5 * cell, y, 1, false);
+    app_mouse_up();
+    app_mouse_move(x + 6 * cell, y);
+    fake_wait(1);
+    CHECK(!say_result("textDocument/hover", information));
+
     // Back goes to the word that was clicked.
     app_follow(x + 5 * cell, y);
     answer_definition("/a.c", 2, 11);
@@ -971,6 +997,7 @@ static void test_right_side(void) {
     type("one");
     CHECK(shows("results"));
     CHECK(app_key(KEY_LEFT, MODIFIER_COMMAND | MODIFIER_OPTION) && !shows("results"));
+    app_mouse_move(x, y + 100);
     app_mouse_move(x, y);
     fake_wait(0.5);
     CHECK(say_result("textDocument/hover", "{\"contents\":\"about two\"}") && shows("about two") && !on_right());
