@@ -1,12 +1,11 @@
-"""Fetches pinned sources, and turns the languages into code for Swan.
+"""Fetches pinned sources, and translates the settings of a language for Swan.
 
 Usage: python3 grammars.py fetch <folder for sources> <file with the pin>
-       python3 grammars.py list <language folder>...
+       python3 grammars.py settings <language.toml>
 
 "fetch" prints the folder with the source, and only downloads it if it isn't there yet.
 """
 
-import json
 import os
 import pathlib
 import re
@@ -86,29 +85,10 @@ def settings(path):
     return lines
 
 
-def text(name, lines, ending):
-    print(f"static const char {name}[] =", *(f'    {json.dumps(line)[:-1]}{ending}"' for line in lines), sep="\n")
-    print("    ;")
-
-
-def list_languages(folders):
-    for folder in folders:
-        print(f"const struct TSLanguage *tree_sitter_{folder.name}(void);")
-        text(f"{folder.name}_settings", settings(folder / "language.toml"), "\\0")
-        text(f"{folder.name}_rules", (folder / "highlights.scm").read_text(encoding="utf-8").splitlines(), "\\n")
-
-    print("static Language languages[] = {")
-
-    for name in (folder.name for folder in folders):
-        print(f"    {{{name}_settings, {name}_rules, tree_sitter_{name}, NULL}},")
-
-    print("};")
-
-
 match sys.argv[1:]:
     case ["fetch", sources, path]:
         fetch(pathlib.Path(sources), pathlib.Path(path))
-    case ["list", *folders] if folders:
-        list_languages([pathlib.Path(folder) for folder in folders])
+    case ["settings", path]:
+        print(*settings(pathlib.Path(path)), sep="\n")
     case _:
         sys.exit(__doc__)

@@ -32,6 +32,12 @@ double platform_time(void) {
     return now += seconds_per_look;
 }
 
+bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {
+    *bytes = read_file(path, length);
+
+    return true;
+}
+
 void platform_redraw(void) {
     redraws++;
 }
@@ -494,6 +500,7 @@ int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
     main_thread = pthread_self();
+    use_languages("build/home");
     test_languages();
     test_split_characters();
 

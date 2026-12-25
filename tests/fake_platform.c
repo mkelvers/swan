@@ -213,6 +213,13 @@ FileStamp platform_stamp(const char *path) {
 
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {
     FakeFile *file = file_at(path);
+    const char *languages = platform_language_folder();
+
+    // The languages are the only real files.
+    if (!file && strncmp(path, languages, strlen(languages)) == 0) {
+        *bytes = read_file(path, length);
+        return true;
+    }
 
     if (!file) {
         snprintf(error, ERROR_LIMIT, "No such file.");

@@ -464,6 +464,7 @@ static void fuzz(uint64_t seed) {
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
+    use_languages("build/home");
     test_open_edit_save();
     test_typing_during_save();
     test_failed_save_keeps_work();

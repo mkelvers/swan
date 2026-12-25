@@ -3,12 +3,28 @@
 #include "test.h"
 
 #include <glob.h>
+#include <limits.h>
 #include <stdbool.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 typedef struct {
     const char *first;
     const char *second;
 } Example;
+
+// Moves to another home folder, with the languages that the build made.
+static inline void use_languages(const char *home) {
+    char languages[PATH_MAX];
+    char path[PATH_MAX];
+    CHECK(realpath("build/languages", languages));
+    mkdir(home, 0700);
+    snprintf(path, sizeof path, "%s/.swan", home);
+    mkdir(path, 0700);
+    snprintf(path, sizeof path, "%s/.swan/languages", home);
+    CHECK(symlink(languages, path) == 0 || access(path, F_OK) == 0);
+    CHECK(setenv("HOME", home, 1) == 0);
+}
 
 static inline glob_t find_samples(void) {
     glob_t folders;

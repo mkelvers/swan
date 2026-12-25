@@ -1,5 +1,5 @@
+#include "examples.h"
 #include "syntax/languages.h"
-#include "test.h"
 
 #include <stdbool.h>
 #include <tree_sitter/api.h>
@@ -45,11 +45,13 @@ static int count_file_errors(TSParser *parser, const char *path) {
 
 int main(int count, char **paths) {
     CHECK(count > 1);
+    use_languages("build/home");
     TSParser *parser = ts_parser_new();
     int errors = 0;
 
     for (int i = 1; i < count; i++) {
-        CHECK(language_for(paths[i]) && ts_parser_set_language(parser, language_for(paths[i])->grammar()));
+        const Language *language = language_for(paths[i]);
+        CHECK(language && ts_parser_set_language(parser, language_load_grammar(language)));
         errors += count_file_errors(parser, paths[i]);
     }
 

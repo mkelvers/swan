@@ -4,7 +4,6 @@
 #include "platform.h"
 #include "text/allocate.h"
 
-#include <assert.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -23,7 +22,7 @@
 #define BLOCK_LINES 50
 #define LONG_LINE_BYTES (BLOCK_BYTES / 2)
 
-enum { BLOCK_LIMIT = 64, CONSTANT_IF_UPPERCASE = KIND_COUNT, TYPE_IF_CAPITALIZED };
+enum { BLOCK_LIMIT = 64, CONSTANT_IF_UPPERCASE = KIND_COUNT, TYPE_IF_CAPITALIZED, NAME_COUNT };
 
 static const char *const kind_names[] = {
     [KIND_TEXT] = "text",
@@ -72,7 +71,6 @@ struct Syntax {
     Buffer *text;
     Job *job;
     const Language *language;
-    const TSQuery *rules;
     TSQueryCursor *cursor;
     Block blocks[BLOCK_LIMIT];
     size_t block_count;
@@ -253,32 +251,113 @@ static void parse(Syntax *syntax) {
     platform_background(run_job, job_done, job);
 }
 
-// Compiling the rules takes a few milliseconds, so each language does it once and keeps them.
-static const TSQuery *compiled_rules(Language *language) {
-    if (!language->compiled_rules) {
-        uint32_t mistake;
-        TSQueryError error;
-        language->compiled_rules = ts_query_new(language->grammar(), language->rules,
-                                                (uint32_t)strlen(language->rules), &mistake, &error);
-        assert(language->compiled_rules);
+static int kind_named(const char *name) {
+    for (int kind = KIND_TEXT; kind < NAME_COUNT; kind++) {
+        if (strcmp(name, kind_names[kind]) == 0) {
+            return kind;
+        }
     }
 
-    return language->compiled_rules;
+    return NAME_COUNT;
+}
+
+static bool supports(const TSLanguage *grammar) {
+    TSParser *parser = ts_parser_new();
+    bool supported = ts_parser_set_language(parser, grammar);
+    ts_parser_delete(parser);
+
+    return supported;
+}
+
+static TSQuery *compile_rules(const Language *language) {
+    size_t length;
+    char *text = language_read_rules(language, &length);
+
+    if (!text) {
+        return NULL;
+    }
+
+    uint32_t mistake = 0;
+    TSQueryError error;
+    TSQuery *rules = ts_query_new(language->grammar, text, (uint32_t)length, &mistake, &error);
+
+    if (!rules) {
+        size_t line = 1;
+
+        for (size_t i = 0; i < mistake && i < length; i++) {
+            line += text[i] == '\n';
+        }
+
+        char problem[80];
+        snprintf(problem, sizeof problem, "highlights.scm has a mistake on line %zu.", line);
+        language_report(language, problem);
+    }
+
+    free(text);
+
+    return rules;
+}
+
+static bool find_kinds(Language *language) {
+    uint32_t count = ts_query_capture_count(language->rules);
+    language->kinds = allocate(count);
+
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t length;
+        const char *name = ts_query_capture_name_for_id(language->rules, i, &length);
+        int kind = kind_named(name);
+
+        if (kind == NAME_COUNT) {
+            char problem[200];
+            snprintf(problem, sizeof problem, "highlights.scm uses @%s, which isn't a kind that Swan has.", name);
+            language_report(language, problem);
+            return false;
+        }
+
+        language->kinds[i] = (unsigned char)kind;
+    }
+
+    return true;
+}
+
+// This takes a few milliseconds, so each language does it once.
+static bool prepare(Language *language) {
+    if (language->prepared) {
+        return language->rules;
+    }
+
+    language->prepared = true;
+    language->grammar = language_load_grammar(language);
+
+    if (!language->grammar) {
+        return false;
+    }
+
+    if (!supports(language->grammar)) {
+        language_report(language, "The parser was made for another version of Tree-sitter.");
+        return false;
+    }
+
+    language->rules = compile_rules(language);
+
+    if (language->rules && !find_kinds(language)) {
+        ts_query_delete(language->rules);
+        language->rules = NULL;
+    }
+
+    return language->rules;
 }
 
 Syntax *syntax_open(const char *path, const Buffer *text) {
     Language *language = path ? language_for(path) : NULL;
 
-    if (!language) {
+    if (!language || !prepare(language)) {
         return NULL;
     }
 
     Syntax *syntax = allocate(sizeof *syntax);
     *syntax = (Syntax){.language = language, .parser = ts_parser_new(), .text = buffer_copy(text)};
-    bool supported = ts_parser_set_language(syntax->parser, language->grammar());
-    assert(supported);
-    (void)supported;
-    syntax->rules = compiled_rules(language);
+    ts_parser_set_language(syntax->parser, language->grammar);
     syntax->cursor = ts_query_cursor_new();
     parse(syntax);
 
@@ -325,18 +404,6 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
     }
 }
 
-static int kind_named(const char *name) {
-    for (int kind = KIND_TEXT; kind <= TYPE_IF_CAPITALIZED; kind++) {
-        if (strcmp(name, kind_names[kind]) == 0) {
-            return kind;
-        }
-    }
-
-    assert(!"a rule uses an unknown kind");
-
-    return KIND_TEXT;
-}
-
 static bool is_uppercase(const Buffer *text, size_t start, size_t end) {
     char name[64];
     size_t length = buffer_read(text, start, end - start < sizeof name ? end - start : sizeof name, name);
@@ -375,17 +442,16 @@ static size_t find_matches(Syntax *syntax, size_t start, size_t end) {
     size_t count = 0;
     TSQueryMatch match;
     ts_query_cursor_set_byte_range(syntax->cursor, (uint32_t)start, (uint32_t)end);
-    ts_query_cursor_exec(syntax->cursor, syntax->rules, ts_tree_root_node(syntax->tree));
+    ts_query_cursor_exec(syntax->cursor, syntax->language->rules, ts_tree_root_node(syntax->tree));
 
     while (ts_query_cursor_next_match(syntax->cursor, &match)) {
         for (uint16_t i = 0; i < match.capture_count; i++) {
             TSQueryCapture capture = match.captures[i];
-            uint32_t length;
             Match found = {
                 .start = ts_node_start_byte(capture.node),
                 .end = ts_node_end_byte(capture.node),
                 .rule = match.pattern_index,
-                .kind = kind_named(ts_query_capture_name_for_id(syntax->rules, capture.index, &length)),
+                .kind = syntax->language->kinds[capture.index],
             };
 
             if (found.kind == CONSTANT_IF_UPPERCASE) {
