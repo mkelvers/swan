@@ -26,6 +26,7 @@ sha256 = "7017954a289487bf62a7d72a95f122ad70278a24bbbb8914b30492bb73ab7138"
 files = ["*.ts", "*.mts", "*.cts"]
 roots = ["tsconfig.json", "package.json"]
 server = "typescript"
+template_strings = true # `a ${b}`
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-typescript", rev = "75b3874edb2dc714fb1fd77a32013d0f8699989f", path = "typescript" }
 
 [language.tsx]

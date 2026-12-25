@@ -257,6 +257,15 @@ static const Example kind_examples[] = {
         {"", ""},
         {"type Shape interface{ Area() float64 }", "kkkk ttttt kkkkkkkkkp ffffpp ttttttt p"},
     }},
+    {"a.ts", {
+        {"import { a, type B } from \"c\"; // d", "kkkkkk p .p kkkk c p kkkk sssp // /"},
+        {"export const go = async (x: number): Promise<B[]> => {", "kkkkkk kkkkk ff . kkkkk p.p ttttttpp tttttttptppp .. p"},
+        {"    if (x === MAX_2 && !this.b?.run(null)) return `a ${x + \"b\"} c`;", "    kk p. ... ccccc .. .kkkkp.ppfffpccccpp kkkkkk ss pp. . sssp ssp"},
+        {"    /* e */ const y = new Map<string, B>([[\"f\", /\"g/i]]);", "    // / // kkkkk . . kkk tttpttttttp tppppsssp ssssnpppp"},
+        {"};", "pp"},
+        {"@Sealed class A extends B { #n = 0x1F; get size() { return 1.5; } }", "ktttttt kkkkk t kkkkkkk c p .. . nnnnp kkk ffffpp p kkkkkk nnnp p p"},
+        {"type T = `h-${B}` | keyof typeof y;", "kkkk t . ssspptps . kkkkk kkkkkk .p"},
+    }},
 };
 
 static void test_kinds(const Example *example) {
@@ -309,6 +318,10 @@ static const Example inside_examples[] = {
         {"/* d */ g()", " ^^^^^^     "},
         {"// it's", " ^^^^^^^"},
         {"", " "},
+    }},
+    {"a.ts", {
+        {"f(`a${b(\"c\")}d`, /\"/);", "   ^^    ^^  ^^   ^^   "},
+        {"// it's", " ^^^^^^^"},
     }},
 };
 
@@ -469,11 +482,11 @@ static void test_close_while_parsing(void) {
 
 static void fuzz(uint64_t seed) {
     static const char *const files[] = {"src/app.c", "src/text/undo.c", "src/view/layout.c", "src/platform.h",
-                                        "tests/data/sample.rs", "tests/data/sample.go"};
+                                        "tests/data/sample.rs", "tests/data/sample.go", "tests/data/sample.ts"};
     static const char *const parts[] = {
         "x", "(", ")", "{", "}", "\"", "'", ";", "\n", "\r\n", "/*", "*/", "// ", "\\", "#if A\n", "\n#endif\n",
         "return 1;", "int f(void) {\n    g();\n}\n", " ", "é", "è", "漢", "\xFF", "\xC3", "\xA9", "->a", ", b", "\t",
-        "r#\"", "\"#", "/// a\n", "'a", "fn f() {}\n", "`", "func f() {}\n",
+        "r#\"", "\"#", "/// a\n", "'a", "fn f() {}\n", "`", "func f() {}\n", "${",
     };
     static const double paces[] = {0, 0.0004, 1};
     enum { COPIES = 5 };
