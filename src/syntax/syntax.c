@@ -70,6 +70,7 @@ struct Syntax {
     TSTree *tree;
     Buffer *text;
     Job *job;
+    const Language *language;
     const TSQuery *rules;
     TSQueryCursor *cursor;
     Block blocks[BLOCK_LIMIT];
@@ -272,7 +273,7 @@ Syntax *syntax_open(const char *path, const Buffer *text) {
     }
 
     Syntax *syntax = allocate(sizeof *syntax);
-    *syntax = (Syntax){.parser = ts_parser_new(), .text = buffer_copy(text)};
+    *syntax = (Syntax){.language = language, .parser = ts_parser_new(), .text = buffer_copy(text)};
     bool supported = ts_parser_set_language(syntax->parser, language->grammar());
     assert(supported);
     (void)supported;
@@ -473,8 +474,8 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
     return (Kind)syntax->blocks[index].kinds[offset - syntax->blocks[index].start];
 }
 
-bool syntax_in_string_or_comment(Syntax *syntax, size_t offset) {
-    if (!syntax || !syntax->tree || offset == 0 || offset > buffer_length(syntax->text)) {
+static bool in_string_or_comment(Syntax *syntax, size_t offset) {
+    if (!syntax->tree || offset == 0 || offset > buffer_length(syntax->text)) {
         return false;
     }
 
@@ -505,4 +506,8 @@ bool syntax_in_string_or_comment(Syntax *syntax, size_t offset) {
     }
 
     return false;
+}
+
+bool syntax_may_pair(Syntax *syntax, size_t offset, char open) {
+    return !syntax || (!strchr(syntax->language->unpaired, open) && !in_string_or_comment(syntax, offset));
 }

@@ -278,18 +278,19 @@ static void test_pairs(void) {
 }
 
 static void test_pairs_in_code(void) {
-    static const char *const cases[][2] = {
-        {"f(\"a (b\", '(', '\"');", "f(\"a (b\", '(', '\"');"},
-        {"// (a\n[", "// (a\n[]"},
-        {"/* a */ (", "/* a */ ()"},
-        {"\"[\" {", "\"[\" {}"},
+    static const char *const cases[][3] = {
+        {"/a.c", "f(\"a (b\", '(', '\"');", "f(\"a (b\", '(', '\"');"},
+        {"/a.c", "// (a\n[", "// (a\n[]"},
+        {"/a.c", "/* a */ (", "/* a */ ()"},
+        {"/a.c", "\"[\" {", "\"[\" {}"},
+        {"/a.rs", "f(&'a, 'b', (", "f(&'a, 'b', ())"},
     };
 
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
-        fake_file("/a.c", "");
-        start("/a.c");
+        fake_file(cases[i][0], "");
+        start(cases[i][0]);
 
-        for (const char *c = cases[i][0]; *c; c++) {
+        for (const char *c = cases[i][1]; *c; c++) {
             if (*c == '\n') {
                 app_key(KEY_ENTER, 0);
             } else {
@@ -300,8 +301,8 @@ static void test_pairs_in_code(void) {
         app_command(COMMAND_SELECT_ALL);
         app_command(COMMAND_COPY);
 
-        if (strcmp(fake.clipboard, cases[i][1]) != 0) {
-            fprintf(stderr, "expected: %s\n  actual: %s\n", cases[i][1], fake.clipboard);
+        if (strcmp(fake.clipboard, cases[i][2]) != 0) {
+            fprintf(stderr, "expected: %s\n  actual: %s\n", cases[i][2], fake.clipboard);
             abort();
         }
 

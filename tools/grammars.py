@@ -70,7 +70,8 @@ def list_languages(names):
             sys.exit(f"languages.toml: {name} may only have files like *.c, not {patterns}")
 
         endings = ", ".join(f'"{pattern[1:]}"' for pattern in patterns)
-        rows.append(f"    {{(const char *const[]){{{endings}, NULL}}, tree_sitter_{name}, {name}_rules, NULL}},")
+        unpaired = json.dumps(pins["language"][name].get("unpaired", ""))
+        rows.append(f"    {{(const char *const[]){{{endings}, NULL}}, {unpaired}, tree_sitter_{name}, {name}_rules, NULL}},")
         print(f"const struct TSLanguage *tree_sitter_{name}(void);")
         rules = (root / "src/syntax/queries" / f"{name}.scm").read_text(encoding="utf-8")
         print(f"static const char {name}_rules[] =", *(f"    {json.dumps(line)}" for line in rules.splitlines(True)), sep="\n")

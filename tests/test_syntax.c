@@ -196,7 +196,7 @@ static void test_languages(void) {
     CHECK(language_for("a.c") && language_for("/some/folder/a.b.h") == language_for("a.c"));
     CHECK(!language_for("a.txt") && !language_for("c") && !language_for("a.cc") && !language_for("a.c/b"));
     Buffer *text = buffer_new(NULL, 0);
-    CHECK(!syntax_open("a.txt", text) && !syntax_open(NULL, text));
+    CHECK(!syntax_open("a.txt", text) && !syntax_open(NULL, text) && syntax_may_pair(NULL, 0, '('));
     syntax_update(NULL, text);
     syntax_close(NULL);
     buffer_free(text);
@@ -304,15 +304,14 @@ static void test_strings_and_comments(const Example *example) {
         CHECK(strlen(lines[i][1]) == strlen(lines[i][0]) + 1);
 
         for (size_t j = 0; j <= strlen(lines[i][0]); j++, offset++) {
-            if (syntax_in_string_or_comment(syntax, offset) != (lines[i][1][j] == '^')) {
+            if (in_string_or_comment(syntax, offset) != (lines[i][1][j] == '^')) {
                 fprintf(stderr, "%s\n%*s is wrong\n", lines[i][0], (int)j + 1, "^");
                 CHECK(!"wrong place");
             }
         }
     }
 
-    CHECK(!syntax_in_string_or_comment(syntax, offset));
-    CHECK(!syntax_in_string_or_comment(NULL, 1));
+    CHECK(!in_string_or_comment(syntax, offset));
     syntax_close(syntax);
     buffer_free(text);
 }
