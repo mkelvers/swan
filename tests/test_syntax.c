@@ -156,7 +156,7 @@ static void check_tree(Syntax *syntax, const Buffer *text) {
     CHECK(!syntax->job && syntax->tree);
     char *bytes = flatten(text);
     TSParser *parser = ts_parser_new();
-    CHECK(ts_parser_set_language(parser, language_for("a.c")->grammar()));
+    CHECK(ts_parser_set_language(parser, ts_tree_language(syntax->tree)));
     TSTree *fresh = ts_parser_parse_string(parser, NULL, bytes, (uint32_t)buffer_length(text));
     TSNode root = ts_tree_root_node(syntax->tree);
     TSNode expected = ts_tree_root_node(fresh);
@@ -202,8 +202,24 @@ static void test_languages(void) {
     buffer_free(text);
 }
 
-static void test_kinds(void) {
-    static const char *const lines[][2] = {
+typedef struct {
+    const char *path;
+    const char *lines[20][2];
+} Example;
+
+static size_t join_lines(const Example *example, char code[1000]) {
+    size_t count = 0;
+    code[0] = 0;
+
+    for (; example->lines[count][0]; count++) {
+        strcat(strcat(code, count > 0 ? "\n" : ""), example->lines[count][0]);
+    }
+
+    return count;
+}
+
+static const Example kind_examples[] = {
+    {"a.c", {
         {"#include <a.h>", "kkkkkkkk sssss"},
         {"#define LIMIT 20", "kkkkkkk ccccc ............."},
         {"#define ADD(a) a", "kkkkkkk fffp.p ............."},
@@ -214,22 +230,32 @@ static void test_kinds(void) {
         {"    a.b->go(MAX_2, NULL, 0x1F);", "    .p.ppffpcccccp ccccp nnnnpp"},
         {"    return go(1.5f) == true;", "    kkkkkk ffpnnnnp .. ccccp"},
         {"}", "p"},
-    };
+    }},
+    {"a.rs", {
+        {"#[derive(Debug)] // a", "kpkkkkkkptttttpp // /"},
+        {"/// b", "/// /"},
+        {"pub fn go<'a, T>(x: &'a T) -> Result<u8> {", "kkk kk ffpttp tpp.p .tt tp .. ttttttpttp p"},
+        {"    let mut y = Some(MAX_2) == None;", "    kkk kkk . . ttttpcccccp .. ttttp"},
+        {"    /* c /* d */ e */", "    // / // / // / //"},
+        {"    self.run::<i32>(0x1F, 1.5, true, 'c');", "    kkkkpfffppptttppnnnnp nnnp ccccp ssspp"},
+        {"    'out: loop { std::mem::swap(r#\"a\"#); }", "    ttttp kkkk p ...pp...ppffffpsssssspp p"},
+        {"    println!(\"{x}\", Shape::Round);", "    ffffffffpsssssp tttttpptttttpp"},
+        {"}", "p"},
+    }},
+};
+
+static void test_kinds(const Example *example) {
+    const char *const (*lines)[2] = example->lines;
     static const char letters[KIND_COUNT + 1] = ".ks/nftcp";
-    char code[1000] = "";
-
-    for (size_t i = 0; i < sizeof lines / sizeof *lines; i++) {
-        strcat(strcat(code, lines[i][0]), "\n");
-    }
-
-    char *bytes = malloc(strlen(code));
-    memcpy(bytes, code, strlen(code));
-    Buffer *text = buffer_new(bytes, strlen(code));
-    Syntax *syntax = syntax_open("a.c", text);
+    char code[1000];
+    size_t count = join_lines(example, code);
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, code, strlen(code));
+    Syntax *syntax = syntax_open(example->path, text);
     check_tree(syntax, text);
     size_t offset = 0;
 
-    for (size_t i = 0; i < sizeof lines / sizeof *lines; i++, offset++) {
+    for (size_t i = 0; i < count; i++, offset++) {
         for (size_t j = 0; j < strlen(lines[i][0]); j++, offset++) {
             char actual = letters[syntax_kind_at(syntax, offset)];
 
@@ -245,28 +271,36 @@ static void test_kinds(void) {
     CHECK(syntax_kind_at(NULL, 0) == KIND_TEXT);
 }
 
-static void test_strings_and_comments(void) {
-    // A ^ below marks each place that is inside.
-    static const char *const lines[][2] = {
+// A ^ marks each place that is inside a string or comment.
+static const Example inside_examples[] = {
+    {"a.c", {
         {"f(\"a\" \"b\"\"c\", 'd', L\"e\");", "   ^^  ^^ ^^   ^^   ^^^   "},
         {"g(\"\", \"\\n\"); /**//* a */ h();", "   ^   ^^^    ^^^ ^^^^^^      "},
         {"#include <a.h>", "          ^^^^ "},
         {"i(); // it's", "      ^^^^^^^"},
         {"char c = '';", "          ^  "},
         {"//", " ^^"},
-    };
-    char code[1000] = "";
+    }},
+    {"a.rs", {
+        {"/// it's", " ^^^^^^^^"},
+        {"f(\"a\", r#\"b\"#, '');", "   ^^   ^^^^^   ^   "},
+        {"/* /* a */ b */ g();", " ^^^^^^^^^^^^^^      "},
+        {"//! c", " ^^^^^"},
+        {"", " "},
+        {"/// d", " ^^^^^"},
+    }},
+};
 
-    for (size_t i = 0; i < sizeof lines / sizeof *lines; i++) {
-        strcat(strcat(code, i > 0 ? "\n" : ""), lines[i][0]);
-    }
-
+static void test_strings_and_comments(const Example *example) {
+    const char *const (*lines)[2] = example->lines;
+    char code[1000];
+    size_t count = join_lines(example, code);
     Buffer *text = buffer_new(NULL, 0);
     replace_all(text, code, strlen(code));
-    Syntax *syntax = syntax_open("a.c", text);
+    Syntax *syntax = syntax_open(example->path, text);
     size_t offset = 0;
 
-    for (size_t i = 0; i < sizeof lines / sizeof *lines; i++) {
+    for (size_t i = 0; i < count; i++) {
         CHECK(strlen(lines[i][1]) == strlen(lines[i][0]) + 1);
 
         for (size_t j = 0; j <= strlen(lines[i][0]); j++, offset++) {
@@ -414,18 +448,21 @@ static void test_close_while_parsing(void) {
 }
 
 static void fuzz(uint64_t seed) {
-    static const char *const files[] = {"src/app.c", "src/text/undo.c", "src/view/layout.c", "src/platform.h"};
+    static const char *const files[] = {"src/app.c", "src/text/undo.c", "src/view/layout.c", "src/platform.h",
+                                        "tests/data/sample.rs"};
     static const char *const parts[] = {
         "x", "(", ")", "{", "}", "\"", "'", ";", "\n", "\r\n", "/*", "*/", "// ", "\\", "#if A\n", "\n#endif\n",
         "return 1;", "int f(void) {\n    g();\n}\n", " ", "é", "è", "漢", "\xFF", "\xC3", "\xA9", "->a", ", b", "\t",
+        "r#\"", "\"#", "/// a\n", "'a", "fn f() {}\n",
     };
     static const double paces[] = {0, 0.0004, 1};
     enum { COPIES = 5 };
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 3;
     seconds_per_look = paces[random_number(&random) % 3];
-    Buffer *text = load(files[random_number(&random) % (sizeof files / sizeof *files)]);
+    const char *path = files[random_number(&random) % (sizeof files / sizeof *files)];
+    Buffer *text = load(path);
     Buffer *copies[COPIES] = {buffer_copy(text)};
-    Syntax *syntax = syntax_open("a.c", text);
+    Syntax *syntax = syntax_open(path, text);
 
     for (int step = 0; step < 80; step++) {
         size_t slot = random_number(&random) % COPIES;
@@ -460,7 +497,7 @@ static void fuzz(uint64_t seed) {
 
         if (random_number(&random) % 40 == 0) {
             syntax_close(syntax);
-            syntax = syntax_open("a.c", text);
+            syntax = syntax_open(path, text);
         }
     }
 
@@ -480,9 +517,16 @@ int main(int count, char **arguments) {
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
     main_thread = pthread_self();
     test_languages();
-    test_kinds();
     test_split_characters();
-    test_strings_and_comments();
+
+    for (size_t i = 0; i < sizeof kind_examples / sizeof *kind_examples; i++) {
+        test_kinds(&kind_examples[i]);
+    }
+
+    for (size_t i = 0; i < sizeof inside_examples / sizeof *inside_examples; i++) {
+        test_strings_and_comments(&inside_examples[i]);
+    }
+
     test_long_lines();
 
     for (int i = 0; i < 2; i++) {

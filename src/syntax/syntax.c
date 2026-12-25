@@ -23,7 +23,7 @@
 #define BLOCK_LINES 50
 #define LONG_LINE_BYTES (BLOCK_BYTES / 2)
 
-enum { BLOCK_LIMIT = 64, CONSTANT_IF_UPPERCASE = KIND_COUNT };
+enum { BLOCK_LIMIT = 64, CONSTANT_IF_UPPERCASE = KIND_COUNT, TYPE_IF_CAPITALIZED };
 
 static const char *const kind_names[] = {
     [KIND_KEYWORD] = "keyword",
@@ -35,6 +35,7 @@ static const char *const kind_names[] = {
     [KIND_CONSTANT] = "constant",
     [KIND_PUNCTUATION] = "punctuation",
     [CONSTANT_IF_UPPERCASE] = "constant_if_uppercase",
+    [TYPE_IF_CAPITALIZED] = "type_if_capitalized",
 };
 
 typedef struct {
@@ -323,7 +324,7 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
 }
 
 static int kind_named(const char *name) {
-    for (int kind = KIND_TEXT + 1; kind <= CONSTANT_IF_UPPERCASE; kind++) {
+    for (int kind = KIND_TEXT + 1; kind <= TYPE_IF_CAPITALIZED; kind++) {
         if (strcmp(name, kind_names[kind]) == 0) {
             return kind;
         }
@@ -344,6 +345,12 @@ static bool is_uppercase(const Buffer *text, size_t start, size_t end) {
     }
 
     return upper;
+}
+
+static bool is_capitalized(const Buffer *text, size_t start) {
+    char first;
+
+    return buffer_read(text, start, 1, &first) == 1 && first >= 'A' && first <= 'Z';
 }
 
 static int by_place(const void *a, const void *b) {
@@ -385,6 +392,12 @@ static size_t find_matches(Syntax *syntax, size_t start, size_t end) {
                 }
 
                 found.kind = KIND_CONSTANT;
+            } else if (found.kind == TYPE_IF_CAPITALIZED) {
+                if (!is_capitalized(syntax->text, found.start)) {
+                    continue;
+                }
+
+                found.kind = KIND_TYPE;
             }
 
             if (count == syntax->match_capacity) {
@@ -466,7 +479,7 @@ bool syntax_in_string_or_comment(Syntax *syntax, size_t offset) {
     }
 
     // An empty '' is an error in C, so no rule matches it while its character is still to be typed.
-    char around[2];
+    char around[2] = {0};
 
     if (buffer_read(syntax->text, offset - 1, 2, around) == 2 && memcmp(around, "''", 2) == 0) {
         return true;
@@ -481,9 +494,9 @@ bool syntax_in_string_or_comment(Syntax *syntax, size_t offset) {
             continue;
         }
 
-        // Text typed right after a line comment still belongs to it.
+        // Text typed right after a line comment still belongs to it, unless the comment includes the line break.
         char opening[2];
-        bool to_line_end = match.kind == KIND_COMMENT &&
+        bool to_line_end = match.kind == KIND_COMMENT && around[0] != '\n' &&
                            buffer_read(syntax->text, match.start, 2, opening) == 2 && memcmp(opening, "//", 2) == 0;
 
         if (offset < match.end || (offset == match.end && to_line_end)) {
