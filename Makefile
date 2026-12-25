@@ -132,10 +132,10 @@ $(BUILD)/grammars: $(TEXT) $(MAC_FILES) src/syntax/languages.c tests/test_gramma
 	clang $(CFLAGS) $(SANITIZE) $(TEXT) $(MAC_FILES) src/syntax/languages.c tests/test_grammars.c $(LIBRARIES) -o $@
 
 $(BUILD)/syntax: $(SYNTAX) $(SYSTEM) tests/test_syntax.c $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
-	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=60000 -DBLOCK_BYTES=500 $(SYNTAX_TEST) $(LIBRARIES) -o $@
+	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=120000 -DBLOCK_BYTES=500 $(SYNTAX_TEST) $(LIBRARIES) -o $@
 
 $(BUILD)/syntax_threads: $(SYNTAX) $(SYSTEM) tests/test_syntax.c $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
-	clang $(CFLAGS) -g -O1 -fsanitize=thread -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=60000 -DBLOCK_BYTES=500 $(SYNTAX_TEST) \
+	clang $(CFLAGS) -g -O1 -fsanitize=thread -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=120000 -DBLOCK_BYTES=500 $(SYNTAX_TEST) \
 		$(LIBRARIES) -o $@
 
 $(BUILD)/languages_test: $(SYNTAX) $(MAC_FILES) tests/test_languages.c $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)

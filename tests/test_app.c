@@ -710,6 +710,12 @@ static bool on_right(void) {
     return app_cursor_box().x > 400;
 }
 
+// Another file shows in a preview first.
+static void open_definition(const char *path, int line, int character) {
+    answer_definition(path, line, character);
+    CHECK(shows(strrchr(path, '/') + 1) && app_key(KEY_ENTER, 0) && shows("read only"));
+}
+
 static void test_definition(void) {
     fake_file("/a.c", "int one;\nint a = one;\n");
     fake_file("/b.h", "\n\nint two;\n");
@@ -718,13 +724,13 @@ static void test_definition(void) {
     app_resize(800, 600, 2);
     CHECK(app_key(KEY_F12, 0) && shows("No definition found."));
     begin_server(extras);
-    CHECK(!app_close_right() && app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right());
+    CHECK(!app_close_source() && app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right());
     float x;
     float y;
-    point_at(5, 0, &x, &y);
+    point_at(7, 0, &x, &y);
     type("//");
     app_follow(x, y);
-    answer_definition("/b.h", 2, 4);
+    open_definition("/b.h", 2, 4);
     // The file on the left stays as it is, without a question.
     CHECK(strcmp(fake.title, "/a.c") == 0 && fake.modified && fake.programs_started == 1);
     CHECK(on_right() && cursor_offset() == 6 && shows("int two") && shows("//int one") && shows("read only"));
@@ -749,17 +755,17 @@ static void test_definition(void) {
 
     // Another definition opens in the same place, and the way back ends on the left.
     CHECK(app_key(KEY_F12, 0));
-    answer_definition("/c.h", 0, 4);
+    open_definition("/c.h", 0, 4);
     CHECK(shows("int three") && !shows("int two") && cursor_offset() == 4);
     CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && cursor_offset() == 6 && on_right());
-    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !on_right() && cursor_offset() == 5);
+    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !on_right() && cursor_offset() == 7);
     type("y");
-    CHECK(shows("//inty one"));
+    CHECK(shows("//int oyne"));
 
     CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && on_right());
-    CHECK(app_key(KEY_LEFT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right() && !app_close_right());
-    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_close_right() && !on_right());
-    CHECK(!shows("int two") && !app_close_right() && fake.programs_stopped == 0);
+    CHECK(app_key(KEY_LEFT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right() && !app_close_source());
+    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_close_source() && !on_right());
+    CHECK(!shows("int two") && !app_close_source() && fake.programs_stopped == 0);
 
     // What can't be opened says why.
     app_command(COMMAND_DEFINE);
@@ -794,7 +800,7 @@ static void test_same_file(void) {
 
     // The same goes for the file on the right, and from there back to the one on the left.
     app_command(COMMAND_DEFINE);
-    answer_definition("/b.h", 0, 4);
+    open_definition("/b.h", 0, 4);
     app_command(COMMAND_DEFINE);
     answer_definition("/b.h", 1, 4);
     CHECK(on_right() && cursor_offset() == 13);
@@ -804,11 +810,11 @@ static void test_same_file(void) {
     CHECK(app_key('-', MODIFIER_CONTROL) && on_right() && cursor_offset() == 13);
 
     // Closing the right side forgets only the places there.
-    CHECK(app_close_right() && app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1 && !shows("int two"));
+    CHECK(app_close_source() && app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1 && !shows("int two"));
 
     // Opening the same file on the left closes the right side.
     app_command(COMMAND_DEFINE);
-    answer_definition("/b.h", 0, 4);
+    open_definition("/b.h", 0, 4);
     CHECK(shows("read only"));
     app_open("/b.h");
     CHECK(!on_right() && !shows("read only") && shows("int two"));
@@ -816,10 +822,210 @@ static void test_same_file(void) {
 
     // A file on the right that changes on the disk is read again.
     app_command(COMMAND_DEFINE);
-    answer_definition("/a.c", 150, 4);
+    open_definition("/a.c", 150, 4);
     fake_file("/a.c", "int changed;\n");
     app_set_active(true);
     CHECK(shows("int changed") && shows("read only"));
+    stop();
+}
+
+static void test_preview(void) {
+    char text[4000] = "typedef struct {\n    int width;\n} Size;\n\n";
+
+    for (int i = 0; i < 100; i++) {
+        snprintf(text + strlen(text), sizeof text - strlen(text), "int n%d;\n", i);
+    }
+
+    fake_file("/a.c", "\n\n\nSize one;\nint two;\n");
+    fake_file("/shapes/size.h", text);
+    start("/a.c");
+    app_resize(800, 600, 2);
+    begin_server(extras);
+    float x;
+    float y;
+    point_at(1, 3, &x, &y);
+    app_follow(x, y);
+    answer_definition("/shapes/size.h", 2, 2);
+
+    // What comes before the name is part of it, and nothing on the left moves.
+    CHECK(shows("typedef struct") && shows("int width") && shows("size.h") && !shows("/shapes") && !shows("read only"));
+    CHECK(!on_right() && cursor_offset() == 0 && shows("Size one") && !shows("n40;"));
+
+    // It scrolls by whole lines and stays inside its box.
+    float height = app_cursor_box().height;
+    app_mouse_move(x, y + 5 * height);
+    CHECK(!app_over_text(x, y + 5 * height));
+    app_scroll(0, 38 * height);
+    CHECK(shows("n40;") && !shows("typedef struct"));
+    CHECK(app_key(KEY_UP, 0) && app_key(KEY_PAGE_DOWN, 0) && !shows("n34;") && app_key(KEY_PAGE_UP, 0) && shows("n34;"));
+    CHECK(cursor_offset() == 0);
+    app_mouse_down(x, y + 5 * height, 1, false);
+    app_mouse_up();
+    CHECK(shows("size.h") && cursor_offset() == 0);
+
+    // Escape, Close, typing and a click elsewhere close it.
+    CHECK(app_key(KEY_ESCAPE, 0) && !shows("size.h") && !app_close_source());
+    app_mouse_down(x, y, 1, false);
+    app_mouse_up();
+    app_command(COMMAND_DEFINE);
+    answer_definition("/shapes/size.h", 2, 2);
+    CHECK(app_close_source() && !shows("size.h"));
+    app_command(COMMAND_DEFINE);
+    answer_definition("/shapes/size.h", 2, 2);
+    type("x");
+    CHECK(!shows("size.h") && fake.modified && shows("Sxize one"));
+    app_command(COMMAND_DEFINE);
+    answer_definition("/shapes/size.h", 2, 2);
+    app_mouse_down(x, y, 1, false);
+    app_mouse_up();
+    CHECK(!shows("size.h"));
+
+    // Its file name opens it at the definition, also after scrolling.
+    app_follow(x, y);
+    answer_definition("/shapes/size.h", 2, 2);
+    CHECK(app_key(KEY_PAGE_DOWN, 0));
+    app_mouse_down(x, y + 1.3f * height, 1, false);
+    app_mouse_up();
+    CHECK(on_right() && shows("read only") && shows("typedef struct"));
+    CHECK(cursor_offset() == 34 && app_key('-', MODIFIER_CONTROL) && !on_right());
+
+    // There it needs no preview.
+    app_command(COMMAND_DEFINE);
+    answer_definition("/shapes/size.h", 1, 8);
+    CHECK(on_right() && cursor_offset() == 25);
+    CHECK(app_close_source() && !on_right());
+
+    // Every size of the window leaves it inside.
+    for (int size = 60; size <= 600; size += 20) {
+        app_resize((float)size * 1.5f, (float)size, 2);
+        app_command(COMMAND_DEFINE);
+        answer_definition("/shapes/size.h", 2, 2);
+        size_t open = app_draw()->count;
+        CHECK(app_key(KEY_ESCAPE, 0) && app_draw()->count != open);
+    }
+
+    stop();
+}
+
+static size_t highlights(void) {
+    const Frame *frame = app_draw();
+    size_t count = 0;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        count += frame->items[i].text_length == 0 && frame->items[i].color == theme_for(false)->selection;
+    }
+
+    return count;
+}
+
+static void test_marks(void) {
+    fake_file("/a.c", "int one;\nint two = one;\nint three = four;\n");
+    fake_file("/b.h", "\nint four;\nint five = four;\n");
+    start("/a.c");
+    app_resize(800, 600, 2);
+    app_set_dark(false);
+    begin_server(extras);
+    float x;
+    float y;
+    float cell = 13 * 0.6f;
+    point_at(0, 0, &x, &y);
+    float height = app_cursor_box().height;
+
+    // Both names are marked, also while scrolling, but not selected.
+    app_follow(x + 11 * cell, y + height);
+    answer_definition("/a.c", 0, 4);
+    InputContext context = app_input_context();
+    CHECK(highlights() == 2 && context.selection_start == context.selection_end);
+    app_mouse_up();
+    app_scroll(0, 5);
+    app_scroll(0, -5);
+    CHECK(highlights() == 2 && app_key(KEY_RIGHT, 0) && highlights() == 0);
+    app_follow(x + 11 * cell, y + height);
+    answer_definition("/a.c", 0, 4);
+    type("x");
+    CHECK(highlights() == 0 && app_key('z', MODIFIER_COMMAND));
+    app_follow(x + 11 * cell, y + height);
+    answer_definition("/a.c", 0, 4);
+    app_mouse_down(x, y, 1, false);
+    app_mouse_up();
+    CHECK(highlights() == 0);
+
+    // So are they in a preview, and on both sides.
+    app_follow(x + 13 * cell, y + 2 * height);
+    answer_definition("/b.h", 1, 4);
+    CHECK(highlights() == 2 && app_key(KEY_ESCAPE, 0) && highlights() == 0);
+    app_follow(x + 13 * cell, y + 2 * height);
+    open_definition("/b.h", 1, 4);
+    CHECK(highlights() == 2 && app_close_source() && highlights() == 0);
+    stop();
+}
+
+static void test_nowhere_to_go(void) {
+    fake_file("/a.c", "int one = sizeof(int);\n\nstatic int two;\n");
+    start("/a.c");
+    app_resize(800, 600, 2);
+    begin_server(extras);
+    float x;
+    float y;
+    float cell = 13 * 0.6f;
+    point_at(0, 0, &x, &y);
+    float height = app_cursor_box().height;
+    app_command(COMMAND_DOWN);
+
+    // Without a definition, only a note shows, and it is at the word.
+    app_follow(x + 12 * cell, y);
+    CHECK(say_result("textDocument/definition", "null") && shows("No definition found.") && cursor_offset() == 23);
+    app_mouse_move(x + 12 * cell, y + 1.5f * height);
+    CHECK(!app_over_text(x + 12 * cell, y + 1.5f * height) && app_over_text(x + 2 * cell, y + 1.5f * height));
+
+    // Neither a sign, a space nor the end of a line is a word.
+    static const int columns[] = {3, 8, 16, 40};
+
+    for (size_t i = 0; i < 4; i++) {
+        app_follow(x + (float)columns[i] * cell, y);
+        CHECK(!say_result("textDocument/definition", "null") && cursor_offset() == 23);
+        CHECK(!shows("No definition found."));
+    }
+
+    // The same goes for a name at its own definition, and for a keyword before it.
+    app_follow(x + 5 * cell, y);
+    answer_definition("/a.c", 0, 4);
+    CHECK(shows("This is the definition.") && cursor_offset() == 23);
+    app_follow(x + 2 * cell, y + 2 * height);
+    answer_definition("/a.c", 2, 11);
+    CHECK(shows("This is the definition.") && cursor_offset() == 23);
+    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 23);
+
+    // Clicking brings no information, however often, until the mouse has been somewhere else.
+    CHECK(app_key(KEY_ESCAPE, 0));
+    static const char information[] = "{\"contents\":\"int one\"}";
+    app_mouse_move(x + 5 * cell, y);
+    fake_wait(0.2);
+
+    for (int i = 0; i < 3; i++) {
+        app_follow(x + 5 * cell, y);
+        answer_definition("/a.c", 2, 11);
+        app_mouse_up();
+        app_mouse_move(x + 5 * cell + (float)i, y);
+        fake_wait(0.3);
+    }
+
+    fake_wait(1);
+    CHECK(!say_result("textDocument/hover", information) && cursor_offset() == 35);
+    app_mouse_move(x + 5 * cell, y + 5 * height);
+    app_mouse_move(x + 5 * cell, y);
+    fake_wait(1);
+    CHECK(say_result("textDocument/hover", information) && shows("int one"));
+    app_mouse_down(x + 5 * cell, y, 1, false);
+    app_mouse_up();
+    app_mouse_move(x + 6 * cell, y);
+    fake_wait(1);
+    CHECK(!say_result("textDocument/hover", information));
+
+    // Back goes to the word that was clicked.
+    app_follow(x + 5 * cell, y);
+    answer_definition("/a.c", 2, 11);
+    CHECK(cursor_offset() == 35 && app_key('-', MODIFIER_CONTROL) && cursor_offset() == 5);
     stop();
 }
 
@@ -830,7 +1036,7 @@ static void test_right_side(void) {
     app_resize(800, 600, 2);
     begin_server(extras);
     app_command(COMMAND_DEFINE);
-    answer_definition("/b.h", 1, 4);
+    open_definition("/b.h", 1, 4);
 
     // The mouse, information, problems and Find work there too.
     float x;
@@ -844,6 +1050,7 @@ static void test_right_side(void) {
     type("one");
     CHECK(shows("results"));
     CHECK(app_key(KEY_LEFT, MODIFIER_COMMAND | MODIFIER_OPTION) && !shows("results"));
+    app_mouse_move(x, y + 100);
     app_mouse_move(x, y);
     fake_wait(0.5);
     CHECK(say_result("textDocument/hover", "{\"contents\":\"about two\"}") && shows("about two") && !on_right());
@@ -865,11 +1072,11 @@ static void test_right_side(void) {
     app_resize(360, 200, 2);
     CHECK(shows("b.h"));
     app_command(COMMAND_ZOOM_IN);
-    CHECK(app_close_right());
+    CHECK(app_close_source());
 
     // The server hears about both files again after a crash.
     app_command(COMMAND_DEFINE);
-    answer_definition("/b.h", 0, 4);
+    open_definition("/b.h", 0, 4);
     CHECK(fake_program_end());
     begin_server(extras);
     CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", "{\"contents\":\"back\"}") && shows("back"));
@@ -957,7 +1164,7 @@ static void fuzz_server(uint64_t seed) {
                 app_command(COMMAND_FOCUS_RIGHT);
                 break;
             case 2:
-                app_close_right();
+                app_close_source();
                 break;
             case 3:
                 fake_answer(DONT_SAVE);
@@ -1030,6 +1237,9 @@ int main(int count, char **arguments) {
     test_definition();
     test_same_file();
     test_right_side();
+    test_preview();
+    test_nowhere_to_go();
+    test_marks();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

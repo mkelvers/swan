@@ -12,6 +12,7 @@
 #include "text/walk.h"
 #include "view/draw.h"
 #include "view/popup.h"
+#include "view/preview.h"
 #include "view/scroll.h"
 #include "view/suggestion_list.h"
 
@@ -47,9 +48,18 @@ typedef struct {
     float y;
 } Side;
 
+// A name that was followed, or its definition.
+typedef struct {
+    const Side *side;
+    Match place;
+} Mark;
+
+enum { MARK_LIMIT = 2 };
+
 static struct {
     Side left;
     Side right; // Only to read. It has a path while it is open.
+    Side preview; // Over the others. It has a path while it is open.
     Side *side; // The one that the keyboard goes to.
     float width;
     float height;
@@ -95,12 +105,20 @@ static struct {
     float rows_scrolled;
     bool describing;
     Match described_word;
+    Side *define_side;
+    size_t define_offset;
+    Mark marks[MARK_LIMIT];
+    size_t mark_count;
+    size_t define_from; // Where going back returns to.
     Visit visits[VISIT_LIMIT];
     size_t visit_count;
     float mouse_x;
     float mouse_y;
     double mouse_moved;
     bool hover_ticking;
+    bool clicked; // Until the mouse has left the place.
+    float clicked_x;
+    float clicked_y;
 
     bool saving;
     bool save_again;
@@ -251,7 +269,52 @@ static bool character_at(const Side *side, float x, float y, size_t *offset) {
     return y >= side->y && view_character_at(&side->view, &side->editor, x - side->x, y - side->y, offset);
 }
 
+static void clear_marks(void) {
+    if (app.mark_count > 0) {
+        app.mark_count = 0;
+        platform_redraw();
+    }
+}
+
+static void mark_word(const Side *side, size_t offset) {
+    Mark mark = {.side = side};
+
+    if (walk_is_word(side->editor.buffer, offset)) {
+        walk_word(side->editor.buffer, offset, &mark.place.start, &mark.place.end);
+        app.marks[app.mark_count++] = mark;
+    }
+}
+
+static void unload(Side *side) {
+    clear_marks();
+    syntax_close(side->syntax);
+    side->syntax = NULL;
+    free(side->path);
+    side->path = NULL;
+    editor_close(&side->editor);
+    editor_open(&side->editor, NULL, 0);
+}
+
+static void close_preview(void) {
+    if (app.preview.path) {
+        unload(&app.preview);
+        platform_redraw();
+    }
+}
+
+static Box preview_place(void) {
+    const Side *preview = &app.preview;
+    float header = source_header_height(&preview->view);
+
+    return (Box){preview->x, preview->y - header, preview->view.width, preview->view.height + header};
+}
+
+static bool over_preview(float x, float y) {
+    return app.preview.path && inside(preview_place(), x, y);
+}
+
 static void close_popup(void) {
+    close_preview();
     app.describing = false;
     app.popup_leaving = false;
 
@@ -568,9 +631,12 @@ static void scroll_popup(float y) {
     platform_redraw();
 }
 
+static void open_note_at(Side *side, size_t offset, const char *note) {
+    open_popup(side, duplicate(note), (Match){offset, offset}, false);
+}
+
 static void open_note(const char *note) {
-    size_t head = app.side->editor.selections[0].head;
-    open_popup(app.side, duplicate(note), (Match){head, head}, false);
+    open_note_at(app.side, app.side->editor.selections[0].head, note);
 }
 
 static void described(const char *description) {
@@ -636,6 +702,13 @@ static size_t word_near_cursor(void) {
     return !walk_is_word(buffer, head) && walk_is_word(buffer, before) ? before : head;
 }
 
+// Nobody who clicks is waiting for information, and a hand is never quite still.
+static void keep_quiet(float x, float y) {
+    app.clicked = true;
+    app.clicked_x = x;
+    app.clicked_y = y;
+}
+
 static void hover_tick(void *unused) {
     (void)unused;
     double left = app.mouse_moved + HOVER_SECONDS - platform_time();
@@ -649,8 +722,9 @@ static void hover_tick(void *unused) {
     size_t offset;
     Side *side = side_at(app.mouse_x);
 
-    if (app.active && !app.popup && !app.describing && !suggestions_visible() && app.drag == DRAG_NONE &&
-        !over_find_bar(app.mouse_x, app.mouse_y) && character_at(side, app.mouse_x, app.mouse_y, &offset)) {
+    if (app.active && !app.clicked && !app.popup && !app.preview.path && !app.describing && !suggestions_visible() &&
+        app.drag == DRAG_NONE && !over_find_bar(app.mouse_x, app.mouse_y) &&
+        character_at(side, app.mouse_x, app.mouse_y, &offset)) {
         describe(side, offset, true);
     }
 }
@@ -761,26 +835,34 @@ static bool is_on_left(const char *path) {
     return strcmp(app.left.path, path) == 0 || (exists(left) && same_stamp(left, platform_stamp(path)));
 }
 
-static bool load_right(const char *path, char error[ERROR_LIMIT]) {
+static bool load(Side *side, const char *path, char error[ERROR_LIMIT]) {
     LoadedFile file;
 
     if (!document_load(path, &file, error)) {
         return false;
     }
 
-    Editor *editor = &app.right.editor;
-    editor_close(editor);
-    editor_open(editor, file.bytes, file.length);
     char *own = duplicate(path);
-    free(app.right.path);
-    app.right.path = own;
-    app.right.stamp = file.stamp;
-    app.right.view.scroll_x = 0;
-    app.right.view.scroll_y = 0;
-    app.right.view.widest = 0;
-    syntax_close(app.right.syntax);
-    app.right.syntax = syntax_open(own, editor->buffer);
-    server_show(app.server, own, editor->buffer);
+    unload(side);
+    editor_close(&side->editor);
+    editor_open(&side->editor, file.bytes, file.length);
+    side->path = own;
+    side->stamp = file.stamp;
+    side->view.scroll_x = 0;
+    side->view.scroll_y = 0;
+    side->view.widest = 0;
+    side->syntax = syntax_open(own, side->editor.buffer);
+    platform_redraw();
+
+    return true;
+}
+
+static bool load_right(const char *path, char error[ERROR_LIMIT]) {
+    if (!load(&app.right, path, error)) {
+        return false;
+    }
+
+    server_show(app.server, app.right.path, app.right.editor.buffer);
     place_sides();
     platform_redraw();
 
@@ -805,16 +887,18 @@ static void forget_visits(bool of_left) {
 static void close_right(void) {
     focus(&app.left);
     server_show(app.server, NULL, NULL);
-    syntax_close(app.right.syntax);
-    app.right.syntax = NULL;
-    free(app.right.path);
-    app.right.path = NULL;
+    unload(&app.right);
     forget_visits(false);
     place_sides();
     platform_redraw();
 }
 
-bool app_close_right(void) {
+bool app_close_source(void) {
+    if (app.preview.path) {
+        close_preview();
+        return true;
+    }
+
     if (!app.right.path || app.side != &app.right) {
         return false;
     }
@@ -871,6 +955,7 @@ static void language_installed(void) {
 }
 
 static void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool byte_order_mark) {
+    clear_marks();
     close_suggestions();
     editor_close(&app.left.editor);
     editor_open(&app.left.editor, bytes, length);
@@ -1032,18 +1117,25 @@ void app_open(const char *path) {
     set_document(file.bytes, file.length, duplicate(path), file.stamp, file.byte_order_mark);
 }
 
+static bool on_screen(const char *path) {
+    return is_on_left(path) || (app.right.path && strcmp(app.right.path, path) == 0);
+}
+
+static void tell_unreadable(const char *path, const char *error) {
+    size_t size = strlen(path) + strlen(error) + sizeof "Couldn’t open “”.\n\n";
+    char *note = allocate(size);
+    snprintf(note, size, "Couldn’t open “%s”.\n\n%s", path, error);
+    open_note(note);
+    free(note);
+}
+
 // Another file opens on the right, so that nothing is ever shown twice.
 static bool go_to(const char *path, Position position) {
     Side *side = is_on_left(path) ? &app.left : &app.right;
-    bool open = side == &app.left || (app.right.path && strcmp(app.right.path, path) == 0);
     char error[ERROR_LIMIT];
 
-    if (!open && !load_right(path, error)) {
-        size_t size = strlen(path) + strlen(error) + sizeof "Couldn’t open “”.\n\n";
-        char *note = allocate(size);
-        snprintf(note, size, "Couldn’t open “%s”.\n\n%s", path, error);
-        open_note(note);
-        free(note);
+    if (!on_screen(path) && !load_right(path, error)) {
+        tell_unreadable(path, error);
         return false;
     }
 
@@ -1059,18 +1151,21 @@ static bool go_to(const char *path, Position position) {
     return true;
 }
 
-static void defined(const char *path, Position position) {
-    if (!path) {
-        open_note("No definition found.");
-        return;
-    }
-
-    Visit here = {duplicate(app.side->path),
-                  position_at(app.side->editor.buffer, app.side->editor.selections[0].head)};
+static void go_to_new(const char *path, Position position) {
+    const Side *from = app.define_side;
+    Visit here = {duplicate(from->path), position_at(from->editor.buffer, app.define_from)};
 
     if (!go_to(path, position)) {
         free(here.path);
         return;
+    }
+
+    clear_marks();
+    mark_word(app.side, app.side->editor.selections[0].head);
+
+    // The right side may have gone from there to another file.
+    if (from->path && strcmp(from->path, here.path) == 0) {
+        mark_word(from, app.define_offset);
     }
 
     if (app.visit_count == VISIT_LIMIT) {
@@ -1081,9 +1176,119 @@ static void defined(const char *path, Position position) {
     app.visits[app.visit_count++] = here;
 }
 
-static void define(size_t offset) {
+static void open_preview(const char *path, Position position) {
+    Side *preview = &app.preview;
+    char error[ERROR_LIMIT];
+    close_popup();
+
+    if (!load(preview, path, error)) {
+        tell_unreadable(path, error);
+        return;
+    }
+
+    const Side *side = app.define_side;
+    Box anchor = view_character(&side->view, &side->editor, app.define_offset);
+    anchor.x += side->x;
+    anchor.y += side->y;
+    size_t offset = position_offset(preview->editor.buffer, position);
+    size_t line = buffer_line_at(preview->editor.buffer, offset);
+    editor_select(&preview->editor, offset, offset);
+
+    View *view = &preview->view;
+    *view = (View){.width = app.width, .height = app.height, .scale = side->view.scale, .font = side->view.font};
+    Box box = preview_box(view, anchor, &preview->editor, line);
+    float header = source_header_height(view);
+    preview->x = box.x;
+    preview->y = box.y + header;
+    view->width = box.width;
+    view->height = box.height - header;
+    size_t first = preview_first_line(view, preview->editor.buffer, line);
+    view->scroll_y = (double)first * (double)view->font.line_height;
+    app.rows_scrolled = 0;
+    mark_word(side, app.define_offset);
+    mark_word(preview, offset);
+}
+
+static void open_previewed(void) {
+    char *path = duplicate(app.preview.path);
+    const Editor *editor = &app.preview.editor;
+    Position position = position_at(editor->buffer, editor->selections[0].head);
+    close_preview();
+    go_to_new(path, position);
+    free(path);
+}
+
+static void scroll_preview(float x, long rows) {
+    View *view = &app.preview.view;
+    scroll_by(view, &app.preview.editor, (double)x, (double)rows * (double)view->font.line_height);
+    platform_redraw();
+}
+
+// Returns false if the command isn't for the preview.
+static bool run_in_preview(Command command) {
+    long page = (long)view_page(&app.preview.view);
+
+    switch (command) {
+    case COMMAND_NEWLINE:
+        open_previewed();
+        return true;
+    case COMMAND_CANCEL:
+        close_preview();
+        return true;
+    case COMMAND_UP:
+        scroll_preview(0, -1);
+        return true;
+    case COMMAND_DOWN:
+        scroll_preview(0, 1);
+        return true;
+    case COMMAND_PAGE_UP:
+        scroll_preview(0, -page);
+        return true;
+    case COMMAND_PAGE_DOWN:
+        scroll_preview(0, page);
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Some servers answer a keyword, such as static in C, with the name that it belongs to.
+static bool is_there_already(const char *path, Position position) {
+    const Side *side = app.define_side;
+    const Buffer *text = side->editor.buffer;
+
+    if (is_on_left(path) ? side != &app.left : strcmp(path, side->path) != 0) {
+        return false;
+    }
+
+    size_t offset = position_offset(text, position);
+    bool keyword = syntax_kind_at(side->syntax, app.define_offset) == KIND_KEYWORD;
+    Match word;
+    walk_word(text, app.define_offset, &word.start, &word.end);
+
+    return (offset >= word.start && offset < word.end) ||
+           (keyword && buffer_line_at(text, offset) == buffer_line_at(text, app.define_offset));
+}
+
+static void defined(const char *path, Position position) {
+    if (!path) {
+        open_note_at(app.define_side, app.define_offset, "No definition found.");
+    } else if (is_there_already(path, position)) {
+        open_note_at(app.define_side, app.define_offset, "This is the definition.");
+    } else if (on_screen(path)) {
+        go_to_new(path, position);
+    } else {
+        open_preview(path, position);
+    }
+}
+
+static void define(size_t offset, size_t from) {
+    app.define_side = app.side;
+    app.define_offset = offset;
+    app.define_from = from;
+
     if (!server_define(app.server, app.side->path, offset, defined)) {
-        open_note("No definition found.");
+        open_note_at(app.side, offset, "No definition found.");
     }
 }
 
@@ -1251,7 +1456,7 @@ static bool run_app_command(Command command) {
         return true;
     case COMMAND_DEFINE:
         app.find_focused = false;
-        define(word_near_cursor());
+        define(word_near_cursor(), app.side->editor.selections[0].head);
         return true;
     case COMMAND_GO_BACK:
         go_back();
@@ -1327,6 +1532,12 @@ static bool only_reads(Command command) {
 
 static void run(Command command, bool extend) {
     uint64_t before = app.left.editor.revision;
+
+    if (app.preview.path && !extend && run_in_preview(command)) {
+        return;
+    }
+
+    clear_marks();
     bool popup = app.popup;
     close_popup();
 
@@ -1401,6 +1612,7 @@ bool app_key(uint32_t key, unsigned modifiers) {
 }
 
 void app_text(const char *text, size_t length, size_t start, size_t end) {
+    clear_marks();
     Editor *editor = focused();
 
     if (editor == &app.right.editor) {
@@ -1440,6 +1652,7 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
 }
 
 void app_compose(const char *text, size_t length, size_t cursor) {
+    clear_marks();
     if (focused() == &app.right.editor) {
         return;
     }
@@ -1507,7 +1720,7 @@ static size_t field_offset(float x) {
 }
 
 bool app_over_text(float x, float y) {
-    if (over_popup(x, y) || over_suggestions(x, y)) {
+    if (over_preview(x, y) || over_popup(x, y) || over_suggestions(x, y)) {
         return false;
     }
 
@@ -1565,6 +1778,17 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
         return;
     }
 
+    keep_quiet(x, y);
+
+    if (over_preview(x, y)) {
+        if (y < app.preview.y) {
+            open_previewed();
+        }
+
+        return;
+    }
+
+    clear_marks();
     close_popup();
 
     if (over_suggestions(x, y)) {
@@ -1627,26 +1851,29 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 }
 
 void app_follow(float x, float y) {
-    size_t offset;
-
-    if (over_popup(x, y) || over_find_bar(x, y) || over_suggestions(x, y) ||
-        !character_at(side_at(x), x, y, &offset)) {
+    if (over_find_bar(x, y) || !app_over_text(x, y)) {
         app_mouse_down(x, y, 1, false);
         return;
     }
 
+    keep_quiet(x, y);
+    clear_marks();
     focus(side_at(x));
     close_popup();
     close_suggestions();
-    app.find_focused = false;
-    editor_select(&app.side->editor, offset, offset);
-    refresh(app.left.editor.revision);
-    define(offset);
+    size_t offset;
+
+    // Servers take what is next to a name for the name itself.
+    if (character_at(app.side, x, y, &offset) && walk_is_word(app.side->editor.buffer, offset)) {
+        app.find_focused = false;
+        define(offset, offset);
+    }
 }
 
 void app_mouse_drag(float x, float y) {
     app.drag_x = x;
     app.drag_y = y;
+    keep_quiet(x, y);
 
     switch (app.drag) {
     case DRAG_NONE:
@@ -1678,6 +1905,8 @@ void app_mouse_move(float x, float y) {
     app.mouse_x = x;
     app.mouse_y = y;
     app.mouse_moved = platform_time();
+    float far = app.left.view.font.line_height;
+    app.clicked &= fabsf(x - app.clicked_x) < far && fabsf(y - app.clicked_y) < far;
 
     if ((app.popup || app.describing) && app.popup_of_mouse) {
         size_t offset;
@@ -1703,6 +1932,11 @@ void app_mouse_move(float x, float y) {
 }
 
 void app_scroll(float x, float y) {
+    if (over_preview(app.mouse_x, app.mouse_y)) {
+        scroll_preview(x, scrolled_rows(y));
+        return;
+    }
+
     if (over_popup(app.mouse_x, app.mouse_y)) {
         scroll_popup(y);
         return;
@@ -1728,6 +1962,7 @@ void app_resize(float width, float height, float scale) {
 
     if (scale_changed || width != app.width || height != app.height) {
         close_suggestions();
+        close_preview();
     }
 
     app.width = width;
@@ -1763,14 +1998,29 @@ void app_set_active(bool active) {
     platform_redraw();
 }
 
+static size_t marks_on(const Side *side, Match marks[MARK_LIMIT]) {
+    size_t count = 0;
+
+    for (size_t i = 0; i < app.mark_count; i++) {
+        if (app.marks[i].side == side) {
+            marks[count++] = app.marks[i].place;
+        }
+    }
+
+    return count;
+}
+
 static void draw_side(Side *side, const Theme *theme, const char *query, size_t length) {
     bool focused_here = side == app.side;
-    size_t count;
-    const Problem *problems = server_problems(app.server, side->path, &count);
-    bool cursor = cursor_visible() && focused() == &side->editor;
-    draw_editor(&app.frame, &side->view, &side->editor, theme,
-                (DrawOptions){side->syntax, focused_here ? query : NULL, focused_here ? length : 0, cursor, problems, count,
-                              !app.typing && !app.popup && !suggestions_visible()});
+    DrawOptions options = {.syntax = side->syntax, .cursor_visible = cursor_visible() && focused() == &side->editor};
+    options.query = focused_here ? query : NULL;
+    options.query_length = focused_here ? length : 0;
+    options.problems = server_problems(app.server, side->path, &options.problem_count);
+    options.message_visible = !app.typing && !app.popup && !suggestions_visible();
+    Match marks[MARK_LIMIT];
+    options.marks = marks;
+    options.mark_count = marks_on(side, marks);
+    draw_editor(&app.frame, &side->view, &side->editor, theme, options);
 }
 
 static void draw_right(const Theme *theme, const char *query, size_t length) {
@@ -1779,7 +2029,8 @@ static void draw_right(const Theme *theme, const char *query, size_t length) {
     draw_side(&app.right, theme, query, length);
     frame_move(&app.frame, first, app.right.x, app.right.y);
     first = app.frame.count;
-    draw_source_header(&app.frame, &app.right.view, theme, app.right.path, app.side == &app.right);
+    draw_source_header(&app.frame, &app.right.view, theme, app.right.path, "read only",
+                       app.side == &app.right);
     frame_move(&app.frame, first, app.right.x, 0);
     frame_rectangle(&app.frame, app.right.x - 1, 0, 1, app.height, theme->border);
 }
@@ -1808,6 +2059,14 @@ const Frame *app_draw(void) {
         draw_find_bar(&app.frame, &app.side->view, &app.field, theme,
                       (FindBarState){in_field, cursor_visible(), app.find_missing});
         frame_move(&app.frame, first, app.side->x, app.side->y);
+    }
+
+    if (app.preview.path) {
+        Match marks[MARK_LIMIT];
+        DrawOptions options = {.syntax = app.preview.syntax, .marks = marks};
+        options.mark_count = marks_on(&app.preview, marks);
+        draw_preview(&app.frame, preview_place(), &app.preview.view, &app.preview.editor, theme, app.preview.path,
+                     options);
     }
 
     if (suggestions_visible()) {
@@ -1867,9 +2126,11 @@ void app_start(const char *path) {
     app.height = 600;
     app.left.view = (View){.scale = 2, .font = platform_font(DEFAULT_FONT_SIZE, 2)};
     app.right.view = app.left.view;
+    app.preview.view = app.left.view;
     app.side = &app.left;
     editor_open(&app.left.editor, NULL, 0);
     editor_open(&app.right.editor, NULL, 0);
+    editor_open(&app.preview.editor, NULL, 0);
     editor_open(&app.field, NULL, 0);
     app.field.single_line = true;
     place_sides();
@@ -1886,17 +2147,19 @@ void app_stop(void) {
     close_suggestions();
     syntax_close(app.left.syntax);
     syntax_close(app.right.syntax);
+    syntax_close(app.preview.syntax);
     server_close(app.server);
     editor_close(&app.left.editor);
     editor_close(&app.right.editor);
+    editor_close(&app.preview.editor);
     editor_close(&app.field);
     frame_free(&app.frame);
     free(app.left.path);
     free(app.right.path);
+    free(app.preview.path);
     free(app.orphan);
     free(app.input_text);
     free(app.popup);
-
     forget_visits(true);
 
     unsigned generation = app.blink_generation + 1;
