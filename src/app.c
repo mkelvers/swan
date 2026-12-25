@@ -55,6 +55,7 @@ static struct {
 
     bool saving;
     bool save_again;
+    bool save_again_as;
     bool quit_after_save;
 
     bool recovery_scheduled;
@@ -244,13 +245,16 @@ static void save_done(void *context) {
         tell(title, job->error);
         app.quit_after_save = false;
         app.save_again = false;
+        app.save_again_as = false;
     }
 
     save_job_free(job);
 
     if (app.save_again) {
+        bool choose_path = app.save_again_as;
         app.save_again = false;
-        save(false);
+        app.save_again_as = false;
+        save(choose_path);
     } else if (app.quit_after_save) {
         app.quit_after_save = false;
         platform_quit();
@@ -268,6 +272,7 @@ static bool exists(FileStamp stamp) {
 static void save(bool choose_path) {
     if (app.saving) {
         app.save_again = true;
+        app.save_again_as |= choose_path;
         return;
     }
 
