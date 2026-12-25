@@ -2,6 +2,7 @@
 
 #include "text/unicode.h"
 #include "text/walk.h"
+#include "words.h"
 
 #include <math.h>
 #include <string.h>
@@ -67,34 +68,6 @@ size_t suggestion_at(const View *view, Box box, const SuggestionList *list, floa
     size_t last = list->rows - 1;
 
     return list->top + (row < 0 ? 0 : row > (float)last ? last : (size_t)row);
-}
-
-static void draw_words(Frame *frame, const View *view, float x, float y, const char *text, size_t limit, uint32_t color) {
-    size_t length = strlen(text);
-    size_t column = 0;
-
-    for (size_t i = 0; i < length;) {
-        size_t size = unicode_cluster(text + i, length - i);
-        size_t columns = walk_columns(text + i, size, column, 1);
-        bool cut = column + columns + (i + size < length) > limit;
-        float left = view_snap(view, (double)x + (double)column * (double)view->font.cell_width);
-
-        if (cut) {
-            if (column < limit) {
-                frame_character(frame, left, y, view->font.cell_width, view->font.line_height, color, "\xE2\x80\xA6", 3);
-            }
-
-            return;
-        }
-
-        if ((unsigned char)text[i] > ' ') {
-            frame_character(frame, left, y, (float)columns * view->font.cell_width, view->font.line_height, color,
-                            text + i, size);
-        }
-
-        column += columns;
-        i += size;
-    }
 }
 
 void draw_suggestions(Frame *frame, const View *view, const Theme *theme, Box box, const Suggestion *suggestions,
