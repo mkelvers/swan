@@ -1,6 +1,6 @@
 # Syntax colours with Tree-sitter
 
-Status: steps 1 to 4 are built, and Rust from step 5.
+Status: steps 1 to 4 are built, and Rust and Go from step 5.
 
 ## Goal
 
@@ -59,7 +59,7 @@ tools/
 - `languages.toml` stays the only list of languages. `grammars.py` reads it while building.
 - Fetched grammars go in `build/` and are not committed. The first build needs the internet; later ones don't.
 - We keep our own colour rules, starting from the official ones. Tree-sitter's C library doesn't check some of the official patterns for us, and TypeScript's rules depend on JavaScript's.
-- C and Tree-sitter add about 0.8 MB to the app, and Rust about 1 MB more. All of them also compile for Windows.
+- C and Tree-sitter add about 0.8 MB to the app, Rust about 1 MB more, and Go about 0.2 MB. All of them also compile for Windows.
 
 ### Knowing what changed
 
