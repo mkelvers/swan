@@ -18,10 +18,11 @@ check editor 'text/|editor/|platform\.h'
 check view 'text/|editor/|syntax/|view/|platform\.h'
 check files 'text/|files/|platform\.h'
 check syntax 'text/|syntax/|platform\.h'
+check server 'text/|server/|syntax/languages\.h|platform\.h'
 
 standard='assert|inttypes|math|stdbool|stddef|stdatomic|stdint|stdio|stdlib|string'
 found=$(find src -name '*.[ch]' -not -path 'src/mac/*' -exec grep -Hn '^#include <' {} + |
-    grep -Ev "<($standard)\.h>|^src/syntax/syntax\.c:[0-9]+:#include <tree_sitter/api\.h>|^src/syntax/languages\.c:[0-9]+:#include <tomlc17\.h>")
+    grep -Ev "<($standard)\.h>|^src/syntax/syntax\.c:[0-9]+:#include <tree_sitter/api\.h>|^src/syntax/languages\.c:[0-9]+:#include <tomlc17\.h>|^src/server/server\.c:[0-9]+:#include <yyjson\.h>")
 
 if [ -n "$found" ]; then
     echo "Only standard C headers are allowed outside a system's folder:"

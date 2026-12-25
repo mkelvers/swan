@@ -44,8 +44,24 @@ The name, `python` above, has to be the grammar's own: the one in `tree_sitter_p
 | `unpaired` | Characters that never get a partner, such as `'` in Rust. |
 | `empty_strings` | Empty quotes that the grammar takes for a mistake, such as `''` in C. |
 | `code_in_strings` | What begins code inside a string, such as `${` in JavaScript. |
+| `server` | The name of its language server. |
+| `roots` | Files that mark the top folder of a project, such as `"go.mod"`. The nearest one above the open file wins. Without any, it is the file's own folder. |
 
-`roots`, `server` and the `[server]` tables are for language servers. Swan doesn't use them yet.
+## Language servers
+
+A language server finds mistakes and suggests what to type. Name one for the language, and say how to run it:
+
+```toml
+[language.c]
+server = "clangd"
+
+[server.clangd]
+run = ["clangd"]
+```
+
+`run` is the program and then its arguments. Swan looks for the program in your `PATH`, or you can give its full path. An app that is opened from the Finder only gets a short `PATH`: `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. Install the server yourself. The other settings in the `[server]` tables aren't used yet.
+
+For C, clangd needs to know how your project is compiled. Without a `compile_commands.json`, it guesses, and may report mistakes that aren't there. See [its guide](https://clangd.llvm.org/installation#project-setup).
 
 ## Colours
 
@@ -59,7 +75,7 @@ For your own rules, write `~/.swan/queries/python/highlights.scm`. They replace 
 
 The last rule that matches wins. Swan reads the rules when it starts.
 
-## If there are no colours
+## If something is missing
 
 Start Swan from a terminal, and it says what went wrong:
 

@@ -36,6 +36,16 @@ static int answers[ANSWER_LIMIT];
 static size_t answer_count;
 static const char *chosen_path;
 static double now;
+
+struct PlatformProcess {
+    void (*output)(void *context, const char *bytes, size_t length);
+    void (*ended)(void *context);
+    void *context;
+    char *received;
+    size_t length;
+};
+
+static PlatformProcess *program;
 static int64_t next_stamp = 1;
 
 void fake_reset(void) {
@@ -297,4 +307,75 @@ double platform_time(void) {
 
 void platform_quit(void) {
     fake.quit = true;
+}
+
+PlatformProcess *platform_start(const char *const *arguments, const char *folder,
+                                void (*output)(void *context, const char *bytes, size_t length),
+                                void (*ended)(void *context), void *context) {
+    if (fake.programs_missing) {
+        return NULL;
+    }
+
+    CHECK(!program);
+    snprintf(fake.program, sizeof fake.program, "%s", arguments[0]);
+    snprintf(fake.program_folder, sizeof fake.program_folder, "%s", folder);
+    fake.programs_started++;
+    program = calloc(1, sizeof *program);
+    *program = (PlatformProcess){.output = output, .ended = ended, .context = context};
+
+    return program;
+}
+
+void platform_send(PlatformProcess *process, char *bytes, size_t length) {
+    CHECK(process && process == program);
+    process->received = realloc(process->received, process->length + length + 1);
+    memcpy(process->received + process->length, bytes, length);
+    process->length += length;
+    process->received[process->length] = 0;
+    free(bytes);
+}
+
+void platform_stop(PlatformProcess *process) {
+    CHECK(process && process == program);
+    fake.programs_stopped++;
+    free(process->received);
+    free(process);
+    program = NULL;
+}
+
+char *fake_program_read(size_t *length) {
+    if (!program) {
+        return NULL;
+    }
+
+    char *received = program->received ? program->received : calloc(1, 1);
+    *length = program->length;
+    program->received = NULL;
+    program->length = 0;
+
+    return received;
+}
+
+bool fake_program_write(const char *bytes, size_t length) {
+    if (program) {
+        // A copy of the exact size, so that reading too far is noticed.
+        char *copy = memcpy(malloc(length ? length : 1), bytes, length);
+        program->output(program->context, copy, length);
+        free(copy);
+    }
+
+    return program;
+}
+
+bool fake_program_end(void) {
+    PlatformProcess *process = program;
+
+    if (process) {
+        program = NULL;
+        process->ended(process->context);
+        free(process->received);
+        free(process);
+    }
+
+    return process;
 }

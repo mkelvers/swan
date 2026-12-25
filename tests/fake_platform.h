@@ -10,6 +10,10 @@ void fake_finish_work(void);
 void fake_wait(double seconds);
 void fake_answer(int button);
 void fake_choose(const char *path);
+// Swan's side of a conversation with a program. Each returns NULL or false if there is no program.
+char *fake_program_read(size_t *length);
+bool fake_program_write(const char *bytes, size_t length);
+bool fake_program_end(void);
 typedef struct {
     char title[1200];
     bool modified;
@@ -20,5 +24,10 @@ typedef struct {
     int questions;
     char last_question[256];
     const char *orphan;
+    bool programs_missing;
+    int programs_started;
+    int programs_stopped;
+    char program[256];
+    char program_folder[256];
 } FakeState;
 extern FakeState fake;

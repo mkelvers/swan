@@ -9,6 +9,7 @@
 
 static Language *languages;
 static size_t language_count;
+static toml_datum_t servers;
 
 static char *join(const char *first, const char *between, const char *second) {
     size_t size = strlen(first) + strlen(between) + strlen(second) + 1;
@@ -85,6 +86,7 @@ static void read_languages(void) {
 
         if (result.ok) {
             table = toml_get(result.toptab, "language");
+            servers = toml_get(result.toptab, "server");
         } else {
             fprintf(stderr, "swan: languages.toml: %s\n", result.errmsg);
         }
@@ -111,14 +113,22 @@ Language *languages_all(size_t *count) {
     return languages;
 }
 
-const char *language_setting(const Language *language, const char *name, int index) {
-    toml_datum_t values = toml_get(*language->settings, name);
-
+static const char *text_at(toml_datum_t values, int index) {
     if (values.type != TOML_ARRAY || index >= values.u.arr.size) {
         return NULL;
     }
 
     return values.u.arr.elem[index].type == TOML_STRING ? values.u.arr.elem[index].u.s : "";
+}
+
+const char *language_setting(const Language *language, const char *name, int index) {
+    return text_at(toml_get(*language->settings, name), index);
+}
+
+const char *language_server(const Language *language, int index) {
+    const char *name = text_in(*language->settings, "server");
+
+    return name ? text_at(toml_get(toml_get(servers, name), "run"), index) : NULL;
 }
 
 bool language_has(const Language *language, const char *name, const char *value) {

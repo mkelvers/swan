@@ -1,0 +1,103 @@
+#include "examples.h"
+
+#include "server/server.h"
+
+#include <CoreFoundation/CoreFoundation.h>
+#include <signal.h>
+
+void platform_redraw(void) {
+}
+
+void platform_background(void (*work)(void *), void (*done)(void *), void *context) {
+    work(context);
+    done(context);
+}
+
+typedef struct {
+    char text[1 << 20];
+    size_t length;
+    int ended;
+} Heard;
+
+static Heard heard;
+
+static void hear(void *context, const char *bytes, size_t length) {
+    CHECK(context == &heard && heard.length + length <= sizeof heard.text);
+    memcpy(heard.text + heard.length, bytes, length);
+    heard.length += length;
+}
+
+static void hear_end(void *context) {
+    CHECK(context == &heard);
+    heard.ended++;
+}
+
+static bool heard_all(void) {
+    return heard.length == sizeof heard.text;
+}
+
+static bool heard_end(void) {
+    return heard.ended;
+}
+
+static bool wait_for(bool (*condition)(void), double seconds) {
+    for (double end = platform_time() + seconds; !condition() && platform_time() < end;) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
+    }
+
+    return condition();
+}
+
+static bool never(void) {
+    return false;
+}
+
+static PlatformProcess *run(const char *script) {
+    heard = (Heard){0};
+
+    return platform_start((const char *const[]){"sh", "-c", script, NULL}, "/", hear, hear_end, &heard);
+}
+
+static void test_programs(void) {
+    CHECK(!platform_start((const char *const[]){"no-such-program", NULL}, "/", hear, hear_end, &heard));
+
+    // Far more than a pipe holds, so both directions have to move at once.
+    PlatformProcess *echo = run("cat");
+    CHECK(echo);
+    char *bytes = malloc(sizeof heard.text);
+    memset(bytes, 'x', sizeof heard.text);
+    platform_send(echo, bytes, sizeof heard.text);
+    CHECK(wait_for(heard_all, 20) && !heard.ended);
+    platform_stop(echo);
+
+    CHECK(run("pwd; exit 3") && wait_for(heard_end, 20));
+    CHECK(heard.ended == 1 && heard.length == 2 && memcmp(heard.text, "/\n", 2) == 0);
+
+    // A program that closed its input must not end Swan.
+    PlatformProcess *deaf = run("exec 0<&-; sleep 0.3");
+    bytes = malloc(100000);
+    memset(bytes, 'x', 100000);
+    platform_send(deaf, bytes, 100000);
+    CHECK(wait_for(heard_end, 20));
+
+    // What was sent still arrives, and one that ignores its closed input is ended after a while.
+    char script[PATH_MAX + 100];
+    snprintf(script, sizeof script, "read line; echo $$ > '%s/said'; exec sleep 100", getenv("HOME"));
+    PlatformProcess *stubborn = run(script);
+    platform_send(stubborn, strdup("hello\n"), 6);
+    platform_stop(stubborn);
+    wait_for(never, 2.5);
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/said", getenv("HOME"));
+    size_t length;
+    char *said = read_file(path, &length);
+    CHECK(length > 1 && kill(atoi(said), 0) != 0 && heard.ended == 0);
+    free(said);
+}
+
+int main(int count, char **arguments) {
+    CHECK(count > 1);
+    use_languages(arguments[1]);
+    test_programs();
+    printf("programs: passed\n");
+}
