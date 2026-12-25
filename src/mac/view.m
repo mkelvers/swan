@@ -37,6 +37,7 @@ static size_t bytes_in(const char *text, size_t length, NSUInteger units) {
     Renderer *_renderer;
     CAMetalLayer *_metalLayer;
     BOOL _connected; // AppKit reports sizes while the window is still being made.
+    BOOL _reported;  // The input system left the current key to the editor.
 }
 
 - (instancetype)initWithRenderer:(Renderer *)renderer {
@@ -241,32 +242,46 @@ static unsigned modifiers_of(NSEvent *event) {
     return modifiers;
 }
 
+// Runs the shortcut for a key and says whether there was one.
+static bool run_shortcut(NSEvent *event) {
+    unsigned modifiers = modifiers_of(event);
+
+    return app_key(key_of(event), modifiers) ||
+           (modifiers & MODIFIER_COMMAND && app_key(sign_of(event), MODIFIER_COMMAND));
+}
+
 - (void)keyDown:(NSEvent *)event {
     [NSCursor setHiddenUntilMouseMoves:YES];
+    bool command = event.modifierFlags & NSEventModifierFlagCommand;
 
-    // While text is being composed, every key belongs to the input method.
-    if (![self hasMarkedText]) {
-        unsigned modifiers = modifiers_of(event);
+    // While text is being composed, every key goes to the input method first. After a
+    // dead key it may accept the accent and leave the key itself to the editor.
+    if ([self hasMarkedText]) {
+        _reported = NO;
+        [self interpretKeyEvents:@[ event ]];
 
-        if (app_key(key_of(event), modifiers)) {
-            return;
+        if (![self hasMarkedText] && (_reported || command)) {
+            run_shortcut(event);
         }
 
-        if (modifiers & MODIFIER_COMMAND) {
-            if (app_key(sign_of(event), MODIFIER_COMMAND)) {
-                return;
-            }
+        return;
+    }
 
-            [super keyDown:event];
-            return;
-        }
+    if (run_shortcut(event)) {
+        return;
+    }
+
+    if (command) {
+        [super keyDown:event];
+        return;
     }
 
     [self interpretKeyEvents:@[ event ]];
 }
 
-// The input system also reports keys as commands. keyDown has handled those.
+// The input system also reports keys as commands. keyDown handles those.
 - (void)doCommandBySelector:(SEL)selector {
+    _reported = YES;
 }
 
 // Input methods

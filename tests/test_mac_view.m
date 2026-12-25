@@ -232,6 +232,50 @@ static void test_layouts(EditorView *view) {
     method_setImplementation(interpret, interpret_before);
 }
 
+// A key that can't take the accent ends it, and must then still do its own work. The
+// calls are those the system makes for the Danish ´ key followed by each of these.
+static void test_dead_keys(EditorView *view) {
+    __block SEL reported;
+    Method interpret = class_getInstanceMethod(EditorView.class, @selector(interpretKeyEvents:));
+    IMP before = method_setImplementation(
+        interpret, imp_implementationWithBlock(^(EditorView *self, NSArray<NSEvent *> *events) {
+            [self insertText:@"´" replacementRange:NSMakeRange(NSNotFound, 0)];
+
+            if (reported) {
+                [self doCommandBySelector:reported];
+            }
+        }));
+    app_command(COMMAND_DOCUMENT_END);
+    app_command(COMMAND_NEWLINE);
+
+    app_compose("´", 2, 2);
+    reported = @selector(deleteBackward:);
+    [view keyDown:key(@"\x7F", kVK_Delete, 0)];
+    CHECK([line_before_cursor() isEqualToString:@""]);
+
+    app_compose("´", 2, 2);
+    reported = @selector(moveLeft:);
+    [view keyDown:key(@"\uF702", kVK_LeftArrow, 0)];
+    CHECK([line_before_cursor() isEqualToString:@""]);
+
+    // Shortcuts with Command are not reported at all.
+    app_command(COMMAND_LINE_END);
+    app_compose("´", 2, 2);
+    reported = NULL;
+    [view keyDown:key(@"\uF702", kVK_LeftArrow, NSEventModifierFlagCommand)];
+    CHECK([line_before_cursor() isEqualToString:@""]);
+
+    // Return that only accepts a Japanese word is not reported either.
+    app_command(COMMAND_LINE_END);
+    app_compose("´", 2, 2);
+    [view keyDown:key(@"\r", kVK_Return, 0)];
+    CHECK([line_before_cursor() isEqualToString:@"´´´"]);
+
+    app_command(COMMAND_DELETE_LINE_LEFT);
+    app_command(COMMAND_DELETE_LEFT);
+    method_setImplementation(interpret, before);
+}
+
 static NSArray<NSString *> *recovery_files(NSString *folder) {
     NSString *path = [folder stringByAppendingPathComponent:@"Library/Application Support/Zen/Recovery"];
     NSArray *names = [NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:NULL];
@@ -307,6 +351,7 @@ int main(int count, char **arguments) {
 
         test_input_methods(window_view());
         test_layouts(window_view());
+        test_dead_keys(window_view());
         test_saving(folder, path);
         app_compose("にほん", 9, 9);
         write_picture([folder stringByAppendingPathComponent:@"composing.png"], 760, 460, true);
