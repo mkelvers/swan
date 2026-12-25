@@ -30,7 +30,8 @@ typedef struct {
 InputContext app_input_context(void);
 Box app_cursor_box(void);
 void app_mouse_down(float x, float y, int clicks, bool extend);
-// Goes to the definition of what is there. Another file shows in a preview.
+// Goes to the definition of the word that is there, or shows it in a preview if it is in another file. The cursor stays
+// if there is none.
 void app_follow(float x, float y);
 void app_mouse_drag(float x, float y);
 void app_mouse_up(void);

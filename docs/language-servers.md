@@ -44,7 +44,7 @@ C comes first, with [clangd](https://clangd.llvm.org), and works. The other lang
 - The right side is only for reading. You can move, select, copy, search and see information there, and follow the next name, which opens in the same place.
 - Control minus goes back, on both sides.
 - Command Option Left and Right switch between the sides, and so does a click. Command W closes the preview, then the right side while you are in it, and the window otherwise.
-- What is built into a language, such as `sizeof` in C, has no source to show.
+- What is built into a language, such as `sizeof` in C, has no source to show. Then the cursor stays where it is, and a note says so.
 
 ## Structure
 

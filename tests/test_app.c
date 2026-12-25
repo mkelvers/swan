@@ -727,7 +727,7 @@ static void test_definition(void) {
     CHECK(!app_close_source() && app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right());
     float x;
     float y;
-    point_at(5, 0, &x, &y);
+    point_at(7, 0, &x, &y);
     type("//");
     app_follow(x, y);
     open_definition("/b.h", 2, 4);
@@ -758,9 +758,9 @@ static void test_definition(void) {
     open_definition("/c.h", 0, 4);
     CHECK(shows("int three") && !shows("int two") && cursor_offset() == 4);
     CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && cursor_offset() == 6 && on_right());
-    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !on_right() && cursor_offset() == 5);
+    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !on_right() && cursor_offset() == 7);
     type("y");
-    CHECK(shows("//inty one"));
+    CHECK(shows("//int oyne"));
 
     CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && on_right());
     CHECK(app_key(KEY_LEFT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right() && !app_close_source());
@@ -849,7 +849,7 @@ static void test_preview(void) {
 
     // What comes before the name is part of it, and nothing on the left moves.
     CHECK(shows("typedef struct") && shows("int width") && shows("size.h") && !shows("/shapes") && !shows("read only"));
-    CHECK(!on_right() && cursor_offset() == 4 && shows("Size one") && !shows("n40;"));
+    CHECK(!on_right() && cursor_offset() == 0 && shows("Size one") && !shows("n40;"));
 
     // It scrolls by whole lines and stays inside its box.
     float height = app_cursor_box().height;
@@ -858,13 +858,15 @@ static void test_preview(void) {
     app_scroll(0, 38 * height);
     CHECK(shows("n40;") && !shows("typedef struct"));
     CHECK(app_key(KEY_UP, 0) && app_key(KEY_PAGE_DOWN, 0) && !shows("n34;") && app_key(KEY_PAGE_UP, 0) && shows("n34;"));
-    CHECK(cursor_offset() == 4);
+    CHECK(cursor_offset() == 0);
     app_mouse_down(x, y + 5 * height, 1, false);
     app_mouse_up();
-    CHECK(shows("size.h") && cursor_offset() == 4);
+    CHECK(shows("size.h") && cursor_offset() == 0);
 
     // Escape, Close, typing and a click elsewhere close it.
     CHECK(app_key(KEY_ESCAPE, 0) && !shows("size.h") && !app_close_source());
+    app_mouse_down(x, y, 1, false);
+    app_mouse_up();
     app_command(COMMAND_DEFINE);
     answer_definition("/shapes/size.h", 2, 2);
     CHECK(app_close_source() && !shows("size.h"));
@@ -902,6 +904,49 @@ static void test_preview(void) {
         CHECK(app_key(KEY_ESCAPE, 0) && app_draw()->count != open);
     }
 
+    stop();
+}
+
+static void test_nowhere_to_go(void) {
+    fake_file("/a.c", "int one = sizeof(int);\n\nstatic int two;\n");
+    start("/a.c");
+    app_resize(800, 600, 2);
+    begin_server(extras);
+    float x;
+    float y;
+    float cell = 13 * 0.6f;
+    point_at(0, 0, &x, &y);
+    float height = app_cursor_box().height;
+    app_command(COMMAND_DOWN);
+
+    // Without a definition, only a note shows, and it is at the word.
+    app_follow(x + 12 * cell, y);
+    CHECK(say_result("textDocument/definition", "null") && shows("No definition found.") && cursor_offset() == 23);
+    app_mouse_move(x + 12 * cell, y + 1.5f * height);
+    CHECK(!app_over_text(x + 12 * cell, y + 1.5f * height) && app_over_text(x + 2 * cell, y + 1.5f * height));
+
+    // Neither a sign, a space nor the end of a line is a word.
+    static const int columns[] = {3, 8, 16, 40};
+
+    for (size_t i = 0; i < 4; i++) {
+        app_follow(x + (float)columns[i] * cell, y);
+        CHECK(!say_result("textDocument/definition", "null") && cursor_offset() == 23);
+        CHECK(!shows("No definition found."));
+    }
+
+    // The same goes for a name at its own definition, and for a keyword before it.
+    app_follow(x + 5 * cell, y);
+    answer_definition("/a.c", 0, 4);
+    CHECK(shows("This is the definition.") && cursor_offset() == 23);
+    app_follow(x + 2 * cell, y + 2 * height);
+    answer_definition("/a.c", 2, 11);
+    CHECK(shows("This is the definition.") && cursor_offset() == 23);
+    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 23);
+
+    // Back goes to the word that was clicked.
+    app_follow(x + 5 * cell, y);
+    answer_definition("/a.c", 2, 11);
+    CHECK(cursor_offset() == 35 && app_key('-', MODIFIER_CONTROL) && cursor_offset() == 5);
     stop();
 }
 
@@ -1113,6 +1158,7 @@ int main(int count, char **arguments) {
     test_same_file();
     test_right_side();
     test_preview();
+    test_nowhere_to_go();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

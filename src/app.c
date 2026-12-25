@@ -99,6 +99,7 @@ static struct {
     Match described_word;
     Side *define_side;
     size_t define_offset;
+    size_t define_from; // Where going back returns to.
     Visit visits[VISIT_LIMIT];
     size_t visit_count;
     float mouse_x;
@@ -600,9 +601,12 @@ static void scroll_popup(float y) {
     platform_redraw();
 }
 
+static void open_note_at(Side *side, size_t offset, const char *note) {
+    open_popup(side, duplicate(note), (Match){offset, offset}, false);
+}
+
 static void open_note(const char *note) {
-    size_t head = app.side->editor.selections[0].head;
-    open_popup(app.side, duplicate(note), (Match){head, head}, false);
+    open_note_at(app.side, app.side->editor.selections[0].head, note);
 }
 
 static void described(const char *description) {
@@ -1109,8 +1113,8 @@ static bool go_to(const char *path, Position position) {
 }
 
 static void go_to_new(const char *path, Position position) {
-    Visit here = {duplicate(app.side->path),
-                  position_at(app.side->editor.buffer, app.side->editor.selections[0].head)};
+    const Side *from = app.define_side;
+    Visit here = {duplicate(from->path), position_at(from->editor.buffer, app.define_from)};
 
     if (!go_to(path, position)) {
         free(here.path);
@@ -1199,9 +1203,29 @@ static bool run_in_preview(Command command) {
     }
 }
 
+// Some servers answer a keyword, such as static in C, with the name that it belongs to.
+static bool is_there_already(const char *path, Position position) {
+    const Side *side = app.define_side;
+    const Buffer *text = side->editor.buffer;
+
+    if (is_on_left(path) ? side != &app.left : strcmp(path, side->path) != 0) {
+        return false;
+    }
+
+    size_t offset = position_offset(text, position);
+    bool keyword = syntax_kind_at(side->syntax, app.define_offset) == KIND_KEYWORD;
+    Match word;
+    walk_word(text, app.define_offset, &word.start, &word.end);
+
+    return (offset >= word.start && offset < word.end) ||
+           (keyword && buffer_line_at(text, offset) == buffer_line_at(text, app.define_offset));
+}
+
 static void defined(const char *path, Position position) {
     if (!path) {
-        open_note("No definition found.");
+        open_note_at(app.define_side, app.define_offset, "No definition found.");
+    } else if (is_there_already(path, position)) {
+        open_note_at(app.define_side, app.define_offset, "This is the definition.");
     } else if (on_screen(path)) {
         go_to_new(path, position);
     } else {
@@ -1209,12 +1233,13 @@ static void defined(const char *path, Position position) {
     }
 }
 
-static void define(size_t offset) {
+static void define(size_t offset, size_t from) {
     app.define_side = app.side;
     app.define_offset = offset;
+    app.define_from = from;
 
     if (!server_define(app.server, app.side->path, offset, defined)) {
-        open_note("No definition found.");
+        open_note_at(app.side, offset, "No definition found.");
     }
 }
 
@@ -1382,7 +1407,7 @@ static bool run_app_command(Command command) {
         return true;
     case COMMAND_DEFINE:
         app.find_focused = false;
-        define(word_near_cursor());
+        define(word_near_cursor(), app.side->editor.selections[0].head);
         return true;
     case COMMAND_GO_BACK:
         go_back();
@@ -1771,10 +1796,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 }
 
 void app_follow(float x, float y) {
-    size_t offset;
-
-    if (over_preview(x, y) || over_popup(x, y) || over_find_bar(x, y) || over_suggestions(x, y) ||
-        !character_at(side_at(x), x, y, &offset)) {
+    if (over_find_bar(x, y) || !app_over_text(x, y)) {
         app_mouse_down(x, y, 1, false);
         return;
     }
@@ -1782,10 +1804,13 @@ void app_follow(float x, float y) {
     focus(side_at(x));
     close_popup();
     close_suggestions();
-    app.find_focused = false;
-    editor_select(&app.side->editor, offset, offset);
-    refresh(app.left.editor.revision);
-    define(offset);
+    size_t offset;
+
+    // Servers take what is next to a name for the name itself.
+    if (character_at(app.side, x, y, &offset) && walk_is_word(app.side->editor.buffer, offset)) {
+        app.find_focused = false;
+        define(offset, offset);
+    }
 }
 
 void app_mouse_drag(float x, float y) {
