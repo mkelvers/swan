@@ -4,8 +4,6 @@
 
 typedef enum {
     COMMAND_NONE,
-
-    // Movement. These extend the selection when asked to.
     COMMAND_LEFT,
     COMMAND_RIGHT,
     COMMAND_UP,
@@ -18,8 +16,6 @@ typedef enum {
     COMMAND_PAGE_DOWN,
     COMMAND_DOCUMENT_START,
     COMMAND_DOCUMENT_END,
-
-    // Editing.
     COMMAND_NEWLINE,
     COMMAND_LINE_BELOW,
     COMMAND_LINE_ABOVE,
@@ -44,8 +40,6 @@ typedef enum {
     COMMAND_CUT,
     COMMAND_COPY,
     COMMAND_PASTE,
-
-    // Handled by the app rather than one editor.
     COMMAND_NEW,
     COMMAND_OPEN,
     COMMAND_SAVE,
@@ -58,10 +52,7 @@ typedef enum {
     COMMAND_ZOOM_OUT,
     COMMAND_ZOOM_RESET,
 } Command;
-
 static inline bool command_moves(Command command) {
     return command >= COMMAND_LEFT && command <= COMMAND_DOCUMENT_END;
 }
-
-// Runs any command up to COMMAND_PASTE. `page` is how many lines a page moves.
 void editor_run(Editor *editor, Command command, bool extend, size_t page);

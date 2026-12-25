@@ -4,10 +4,8 @@
 
 #include <string.h>
 
-// A screen shows fewer lines than this. The least recently used one makes room.
 enum { LINE_LIMIT = 64, PLACE_LIMIT = 64 };
 
-// Offsets count from the start of the line, so edits above it don't change them.
 typedef struct {
     int owners;
     int tab_width;
@@ -37,7 +35,6 @@ static void remove_entry(Places *places, size_t index) {
     memmove(&places->entries[index], &places->entries[index + 1], (places->count - index) * sizeof *places->entries);
 }
 
-// Makes sure that changing this line can't be seen by a copy.
 static Line *own(Entry *entry) {
     if (entry->line->owners > 1) {
         Line *line = allocate(sizeof *line);
@@ -110,7 +107,6 @@ void places_edit(Places *places, size_t start, size_t end, size_t length) {
     }
 }
 
-// The line's entry, moved to the front, or NULL.
 static Entry *entry_of(Places *places, size_t line_start, int tab_width) {
     for (size_t i = 0; i < places->count; i++) {
         Entry entry = places->entries[i];
@@ -133,8 +129,6 @@ static Entry *entry_of(Places *places, size_t line_start, int tab_width) {
     return NULL;
 }
 
-// Drops the place that is least missed. The further one is from `offset`, the less
-// a gap there matters, so places end up dense nearby and sparse far away.
 static void thin(Line *line, size_t offset) {
     size_t least = 0;
     double least_worth = 0;
@@ -156,7 +150,6 @@ static void thin(Line *line, size_t offset) {
     memmove(&line->places[least], &line->places[least + 1], (line->count - least) * sizeof *line->places);
 }
 
-// Where a place at `offset` belongs.
 static size_t index_of(const Line *line, size_t offset) {
     size_t index = line->count;
 

@@ -1,6 +1,4 @@
 #!/bin/sh
-# Keeps the folders apart: each may include only what is listed for it here.
-# Shared code may not use any system's own headers.
 cd "$(dirname "$0")/.." || exit 1
 status=0
 

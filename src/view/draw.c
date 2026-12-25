@@ -13,8 +13,8 @@ typedef struct {
     const View *view;
     const Theme *theme;
     const Editor *editor;
-    float left;  // Where column zero is, after scrolling.
-    float start; // Visible area.
+    float left;
+    float start;
     float end;
 } Row;
 
@@ -22,7 +22,6 @@ static float column_x(const Row *row, size_t column) {
     return view_snap(row->view, (double)row->left + (double)column * (double)row->view->font.cell_width);
 }
 
-// Control characters would be invisible, so each shows as its own small picture.
 static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size) {
     unsigned char byte = (unsigned char)cluster[0];
     char picture[3] = {'\xE2', '\x90', (char)(0x80 + byte)};
@@ -65,7 +64,6 @@ static size_t draw_composition(const Row *row, float y, size_t column) {
     return column;
 }
 
-// Draws one line's text and returns how many columns it reached.
 static size_t draw_text(const Row *row, size_t line, float y) {
     const Buffer *buffer = row->editor->buffer;
     size_t head = row->editor->selections[0].head;
@@ -96,7 +94,6 @@ static size_t draw_text(const Row *row, size_t line, float y) {
     return place.column;
 }
 
-// Fills the part of [start, end) that lies on `line`.
 static void draw_range(const Row *row, size_t line, float y, size_t start, size_t end, uint32_t color) {
     const Buffer *buffer = row->editor->buffer;
     size_t line_start = buffer_line_start(buffer, line);

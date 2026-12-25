@@ -14,7 +14,6 @@
 
 #define DEFAULT_FONT_SIZE 13.0f
 #define BLINK_SECONDS 0.53
-// The cursor stops blinking after a while so an idle window does no work.
 #define BLINK_LIMIT 20
 
 typedef enum {
@@ -98,7 +97,6 @@ static void tell(const char *title, const char *detail) {
     platform_ask(title, detail, buttons, 1);
 }
 
-// Cursor blinking
 
 static bool cursor_visible(void) {
     return app.active && (app.blinks % 2 == 0 || app.blinks >= BLINK_LIMIT);
@@ -120,7 +118,6 @@ static void restart_blink(void) {
     platform_after(BLINK_SECONDS, blink, (void *)(uintptr_t)app.blink_generation);
 }
 
-// Crash recovery
 
 static void schedule_recovery(void);
 
@@ -187,7 +184,6 @@ static void schedule_recovery(void) {
     platform_after(delay > 1 ? delay : 1, write_recovery, NULL);
 }
 
-// Keeping the screen and the file state in step with the text
 
 static void refresh(uint64_t revision_before) {
     if (app.editor.revision != revision_before) {
@@ -224,7 +220,6 @@ static void set_document(char *bytes, size_t length, char *path, FileStamp stamp
     platform_redraw();
 }
 
-// Saving
 
 static void save(bool choose_path);
 
@@ -309,7 +304,6 @@ static void save(bool choose_path) {
     platform_background(save_job_run, save_done, job);
 }
 
-// Returns whether the current document can be let go of right now.
 static bool may_discard(bool quitting) {
     // While a save runs the text on disk isn't final, so wait for it.
     if (app.saving) {
@@ -372,7 +366,6 @@ static void new_document(void) {
     }
 }
 
-// Picks up changes made by other programs, such as switching git branches.
 static void reload_if_changed(void) {
     if (!app.path || app.saving || modified()) {
         return;
@@ -395,7 +388,6 @@ static void reload_if_changed(void) {
     scroll_by(&app.view, &app.editor, 0, scroll_y);
 }
 
-// Finding
 
 static void close_find(void) {
     app.finding = false;
@@ -488,7 +480,6 @@ static void find_again(bool forward) {
     app.find_origin = selection_start(&app.editor.selections[0]);
 }
 
-// Commands
 
 static void set_font_size(float size) {
     size = size < 8 ? 8 : size > 40 ? 40 : size;
@@ -673,7 +664,6 @@ Box app_cursor_box(void) {
     return cursor;
 }
 
-// Mouse
 
 static bool inside(Box box, float x, float y) {
     return x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
@@ -693,7 +683,6 @@ bool app_over_text(float x, float y) {
     return over_bar || x < app.view.width - SCROLLBAR_WIDTH;
 }
 
-// Double click selects by word and triple click by line, also while dragging.
 static Match unit_at(size_t offset, int clicks) {
     const Buffer *buffer = app.editor.buffer;
     Match unit = {offset, offset};
@@ -719,7 +708,6 @@ static void drag_text(void) {
     }
 }
 
-// Keeps scrolling while the pointer is held outside the window.
 static void drag_tick(void *unused) {
     (void)unused;
     app.drag_ticking = false;
@@ -814,7 +802,6 @@ void app_scroll(float x, float y) {
     platform_redraw();
 }
 
-// Window
 
 void app_resize(float width, float height, float scale) {
     bool scale_changed = scale != app.view.scale;
@@ -865,7 +852,6 @@ const Frame *app_draw(void) {
     return &app.frame;
 }
 
-// Offers unsaved work from a run that crashed. Returns whether it was restored.
 static bool restore_orphan(void) {
     char *orphan = platform_recovery_orphan();
     Recovered recovered;

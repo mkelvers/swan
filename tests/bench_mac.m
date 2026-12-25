@@ -1,8 +1,3 @@
-// Measures how fast and how light the editor is.
-//
-// Usage: bench <path to the Swan executable> <empty folder>
-//
-// Each file size is measured in a process of its own, so memory doesn't add up.
 
 #include "test.h"
 
@@ -59,7 +54,6 @@ static void report(const char *name, Samples samples) {
            samples.times[samples.count - 1]);
 }
 
-// Everything the main thread does for one frame, up to handing it to the GPU.
 static void draw(Renderer *renderer, id<MTLTexture> target) {
     id<MTLCommandBuffer> commands = [renderer.queue commandBuffer];
     [renderer draw:app_draw() into:target with:commands];

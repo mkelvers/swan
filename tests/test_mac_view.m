@@ -1,7 +1,3 @@
-// Drives the real window view and renderer, without showing a window: keys and
-// input methods go in, and a picture of the result comes out.
-//
-// Usage: test_mac_view <file to open> <folder for pictures>
 
 #include "test.h"
 
@@ -101,8 +97,6 @@ static void test_input_methods(EditorView *view) {
     CHECK([line_before_cursor() isEqualToString:@""]);
 }
 
-// Keys are looked up in one of the system's own layouts, whichever one the user
-// has chosen. That choice is never changed.
 static NSData *layout;
 
 static void use_layout(NSString *name) {
@@ -134,10 +128,8 @@ static void press(EditorView *view, unsigned short code, NSEventModifierFlags fl
     [view keyDown:key(layout_characters(code, flags), code, flags)];
 }
 
-static int interpreted; // How many keys reached the input method.
+static int interpreted;
 
-// Every printable key must be typed, not taken by a shortcut. This covers å, æ and
-// ø, dead keys, and signs such as @ { } [ ] \ | that need Option.
 static void test_typing_on_layouts(EditorView *view) {
     NSEventModifierFlags shift = NSEventModifierFlagShift;
     NSEventModifierFlags option = NSEventModifierFlagOption;
@@ -160,7 +152,6 @@ static void test_typing_on_layouts(EditorView *view) {
     }
 }
 
-// Signs move between layouts, so a shortcut follows the sign and not the key.
 static void test_signs_on_layouts(EditorView *view) {
     app_command(COMMAND_LINE_END);
     NSEventModifierFlags command = NSEventModifierFlagCommand;
@@ -197,8 +188,6 @@ static void test_signs_on_layouts(EditorView *view) {
     CHECK(app_input_context().selection_start == app_input_context().selection_end);
 }
 
-// Russian and Greek switch to Latin letters while Command is held, and one Dvorak
-// layout switches to QWERTY.
 static void test_letters_on_layouts(EditorView *view) {
     for (NSString *name in @[ @"Russian", @"Greek", @"DVORAK-QWERTYCMD" ]) {
         use_layout(name);
@@ -232,8 +221,6 @@ static void test_layouts(EditorView *view) {
     method_setImplementation(interpret, interpret_before);
 }
 
-// A key that can't take the accent ends it, and must then still do its own work. The
-// calls are those the system makes for the Danish ´ key followed by each of these.
 static void test_dead_keys(EditorView *view) {
     __block SEL reported;
     Method interpret = class_getInstanceMethod(EditorView.class, @selector(interpretKeyEvents:));
@@ -287,8 +274,6 @@ static void wait_for(double seconds) {
     [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
 }
 
-// The system must really ask the view to draw, first when the window appears and
-// then after every change.
 static void test_window_draws(void) {
     static int draws;
     Method method = class_getInstanceMethod(Renderer.class, @selector(draw:into:with:));
@@ -310,8 +295,6 @@ static void test_window_draws(void) {
     method_setImplementation(method, (IMP)original);
 }
 
-// Real files, threads and timers: unsaved work reaches the recovery folder, and
-// saving writes the document and clears it again.
 static void test_saving(NSString *folder, NSString *path) {
     wait_for(1.5);
     CHECK(recovery_files(folder).count == 1);
