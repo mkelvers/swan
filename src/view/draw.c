@@ -117,7 +117,125 @@ static void draw_range(const Row *row, size_t line, float y, size_t start, size_
     }
 }
 
-static void draw_line_number(const Row *row, size_t line, float y, float text_left, bool current) {
+static uint32_t severity_color(const Theme *theme, Severity severity) {
+    return severity == PROBLEM_ERROR ? theme->danger : severity == PROBLEM_WARNING ? theme->warning : theme->muted;
+}
+
+static void draw_wave(const Row *row, size_t line, float y, const Problem *problem) {
+    const Buffer *buffer = row->editor->buffer;
+    size_t line_start = buffer_line_start(buffer, line);
+    size_t line_end = buffer_line_end(buffer, line);
+    size_t start = problem->start > line_start ? problem->start : line_start;
+    size_t end = problem->end < line_end ? problem->end : line_end;
+
+    // What goes on over several lines isn't underlined where a line has no text.
+    if (end < start || (end == start && problem->start < line_start)) {
+        return;
+    }
+
+    size_t from = walk_to_offset(buffer, line, start, row->editor->tab_width).column;
+    size_t to = walk_to_offset(buffer, line, end, row->editor->tab_width).column;
+    float left = fmaxf(column_x(row, from), row->start);
+    float right = fminf(column_x(row, to > from ? to : from + 1), row->end);
+    float step = 1 / row->view->scale;
+    float bottom = y + row->view->font.line_height - 1;
+    uint32_t color = severity_color(row->theme, problem->severity);
+
+    for (float x = left; x < right; x += step) {
+        float phase = fmodf(x - column_x(row, 0) + 4096, 4);
+        float height = phase < 2 ? phase : 4 - phase;
+        frame_rectangle(row->frame, x, view_snap(row->view, (double)(bottom - 1 - height)), step, 1, color);
+    }
+}
+
+static void draw_problems(const Row *row, size_t first, size_t last, DrawOptions options) {
+    const Buffer *buffer = row->editor->buffer;
+    size_t top = buffer_line_start(buffer, first);
+    size_t bottom = buffer_line_end(buffer, last);
+
+    // Where they overlap, the worst one has to stay visible.
+    for (int severity = PROBLEM_HINT; severity >= PROBLEM_ERROR; severity--) {
+        for (size_t i = 0; i < options.problem_count && options.problems[i].start <= bottom; i++) {
+            const Problem *problem = &options.problems[i];
+
+            if ((int)problem->severity != severity || problem->end < top) {
+                continue;
+            }
+
+            size_t line = problem->start > top ? buffer_line_at(buffer, problem->start) : first;
+            size_t end = problem->end < bottom ? buffer_line_at(buffer, problem->end) : last;
+
+            for (; line <= end; line++) {
+                draw_wave(row, line, view_line_top(row->view, line), problem);
+            }
+        }
+    }
+}
+
+// The worst problem that starts on a line.
+static const Problem *problem_on(const Buffer *buffer, size_t line, DrawOptions options) {
+    size_t start = buffer_line_start(buffer, line);
+    size_t end = buffer_line_end(buffer, line);
+    size_t low = 0;
+    size_t high = options.problem_count;
+    const Problem *worst = NULL;
+
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+
+        if (options.problems[middle].start < start) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+
+    for (; low < options.problem_count && options.problems[low].start <= end; low++) {
+        const Problem *problem = &options.problems[low];
+        worst = !worst || problem->severity < worst->severity ? problem : worst;
+    }
+
+    return worst;
+}
+
+static void draw_message(const Row *row, float y, size_t column, const Problem *problem) {
+    enum { GAP = 3, SHORTEST = 12 };
+    float cell = row->view->font.cell_width;
+    float left = column_x(row, column + GAP);
+    float room = row->end - SCROLLBAR_WIDTH - left;
+    size_t limit = room > 0 ? (size_t)(room / cell) : 0;
+    size_t length = strcspn(problem->message, "\n");
+
+    if (left < row->start || limit < SHORTEST) {
+        return;
+    }
+
+    column += GAP;
+    limit += column;
+    uint32_t color = severity_color(row->theme, problem->severity);
+
+    for (size_t i = 0; i < length;) {
+        const char *cluster = problem->message + i;
+        size_t size = unicode_cluster(cluster, length - i);
+        size_t columns = walk_columns(cluster, size, column, row->editor->tab_width);
+        bool cut = column + columns + (i + size < length) > limit;
+        float width = cell * (float)(cut ? 1 : columns);
+
+        if (cut || (unsigned char)*cluster > ' ') {
+            frame_character(row->frame, column_x(row, column), y, width, row->view->font.line_height, color,
+                            cut ? "\xE2\x80\xA6" : cluster, cut ? 3 : size);
+        }
+
+        if (cut) {
+            break;
+        }
+
+        column += columns;
+        i += size;
+    }
+}
+
+static void draw_line_number(const Row *row, size_t line, float y, float text_left, uint32_t color) {
     const FontSize *font = &row->view->font;
     float x = text_left - 2 * font->cell_width;
     size_t number = line + 1;
@@ -126,7 +244,7 @@ static void draw_line_number(const Row *row, size_t line, float y, float text_le
         char digit = (char)('0' + number % 10);
         x -= font->cell_width;
         frame_character(row->frame, view_snap(row->view, (double)x), y, font->cell_width, font->line_height,
-                        current ? row->theme->text : row->theme->muted, &digit, 1);
+                        color, &digit, 1);
     }
 }
 
@@ -168,6 +286,7 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
     }
 
     draw_matches(&row, first, last, options);
+    const Problem *message = options.message_visible && !selecting ? problem_on(buffer, current, options) : NULL;
 
     for (size_t line = first; line <= last; line++) {
         float y = view_line_top(view, line);
@@ -177,10 +296,17 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         }
 
         size_t reached = draw_text(&row, line, y);
+
+        if (message && line == current) {
+            draw_message(&row, y, reached, message);
+        }
+
         size_t length = buffer_line_end(buffer, line) - buffer_line_start(buffer, line);
         view->widest = reached > view->widest ? reached : view->widest;
         view->widest = length > view->widest ? length : view->widest;
     }
+
+    draw_problems(&row, first, last, options);
 
     // Text scrolled sideways must not show under the line numbers.
     frame_rectangle(frame, 0, 0, text_left - 2, view->height, theme->background);
@@ -195,7 +321,10 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
     }
 
     for (size_t line = first; line <= last; line++) {
-        draw_line_number(&row, line, view_line_top(view, line), text_left, line == current);
+        const Problem *problem = problem_on(buffer, line, options);
+        uint32_t color = line == current ? theme->text : theme->muted;
+        color = problem && problem->severity <= PROBLEM_WARNING ? severity_color(theme, problem->severity) : color;
+        draw_line_number(&row, line, view_line_top(view, line), text_left, color);
     }
 
     Box handle = scroll_handle(view, editor);

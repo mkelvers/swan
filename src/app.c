@@ -11,6 +11,7 @@
 #include "text/allocate.h"
 #include "text/walk.h"
 #include "view/draw.h"
+#include "view/popup.h"
 #include "view/scroll.h"
 
 #include <string.h>
@@ -18,6 +19,7 @@
 #define DEFAULT_FONT_SIZE 13.0f
 #define BLINK_SECONDS 0.53
 #define BLINK_LIMIT 20
+#define HOVER_SECONDS 0.4
 
 typedef enum {
     DRAG_NONE,
@@ -57,6 +59,15 @@ static struct {
 
     unsigned blink_generation;
     int blinks;
+    bool typing;
+
+    char *popup;
+    Match popup_place;
+    bool popup_of_mouse;
+    float mouse_x;
+    float mouse_y;
+    double mouse_moved;
+    bool hover_ticking;
 
     bool saving;
     bool save_again;
@@ -113,6 +124,7 @@ static void blink(void *generation) {
     }
 
     app.blinks++;
+    app.typing &= app.blinks < 2;
     platform_redraw();
     platform_after(BLINK_SECONDS, blink, generation);
 }
@@ -190,8 +202,112 @@ static void schedule_recovery(void) {
 }
 
 
+static bool inside(Box box, float x, float y) {
+    return x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+}
+
+static bool over_find_bar(float x, float y) {
+    return app.finding && inside(find_bar_box(&app.view), x, y);
+}
+
+static void close_popup(void) {
+    if (app.popup) {
+        free(app.popup);
+        app.popup = NULL;
+        platform_redraw();
+    }
+}
+
+static void open_popup(char *text, Match place, bool of_mouse) {
+    close_popup();
+    app.popup = text;
+    app.popup_place = place;
+    app.popup_of_mouse = of_mouse;
+    platform_redraw();
+}
+
+static bool touches(const Problem *problem, size_t offset) {
+    // One without any text still shows under the character that it is at.
+    size_t end = problem->end > problem->start ? problem->end : problem->end + 1;
+
+    return offset >= problem->start && offset < end;
+}
+
+// Returns NULL if there are none. The place is where all of them are.
+static char *problems_at(size_t offset, Match *place) {
+    size_t count;
+    const Problem *problems = server_problems(app.server, &count);
+    char *text = NULL;
+    size_t length = 0;
+    *place = (Match){0, SIZE_MAX};
+
+    for (size_t i = 0; i < count && problems[i].start <= offset; i++) {
+        if (touches(&problems[i], offset)) {
+            size_t size = strlen(problems[i].message) + sizeof "\n\n";
+            text = reallocate(text, length + size);
+            length += (size_t)snprintf(text + length, size, "%s%s", length ? "\n\n" : "", problems[i].message);
+            place->start = problems[i].start;
+            place->end = problems[i].end < place->end ? problems[i].end : place->end;
+        }
+    }
+
+    return text;
+}
+
+static void hover_tick(void *unused) {
+    (void)unused;
+    double left = app.mouse_moved + HOVER_SECONDS - platform_time();
+    app.hover_ticking = left > 0;
+
+    if (left > 0) {
+        platform_after(left, hover_tick, NULL);
+        return;
+    }
+
+    size_t offset;
+
+    if (app.active && !app.popup && app.drag == DRAG_NONE && !over_find_bar(app.mouse_x, app.mouse_y) &&
+        view_character_at(&app.view, &app.editor, app.mouse_x, app.mouse_y, &offset)) {
+        Match place;
+        char *text = problems_at(offset, &place);
+
+        if (text) {
+            open_popup(text, place, true);
+        }
+    }
+}
+
+static void go_to_problem(bool forward) {
+    size_t count;
+    const Problem *problems = server_problems(app.server, &count);
+    size_t head = app.editor.selections[0].head;
+    const Problem *found = NULL;
+
+    if (count == 0) {
+        return;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        const Problem *problem = &problems[forward ? i : count - 1 - i];
+
+        if (forward ? problem->start > head : problem->start < head) {
+            found = problem;
+            break;
+        }
+    }
+
+    found = found ? found : &problems[forward ? 0 : count - 1];
+    app.find_focused = false;
+    editor_select(&app.editor, found->start, found->start);
+    scroll_to_cursor(&app.view, &app.editor, REVEAL_CENTER);
+    Match place;
+    char *text = problems_at(found->start, &place);
+    open_popup(text, place, false);
+}
+
 static void refresh(uint64_t revision_before) {
     if (app.editor.revision != revision_before) {
+        app.typing = true;
         syntax_update(app.syntax, app.editor.buffer);
         server_update(app.server, app.editor.buffer);
         platform_title(app.path, modified());
@@ -238,6 +354,8 @@ static void set_document(char *bytes, size_t length, char *path, FileStamp stamp
     app.view.scroll_x = 0;
     app.view.scroll_y = 0;
     app.view.widest = 0;
+    close_popup();
+    app.typing = false;
     app.find_missing = false;
     app.find_origin = 0;
     platform_title(app.path, false);
@@ -518,6 +636,12 @@ static void set_font_size(float size) {
 
 static bool run_app_command(Command command) {
     switch (command) {
+    case COMMAND_NEXT_PROBLEM:
+        go_to_problem(true);
+        return true;
+    case COMMAND_PREVIOUS_PROBLEM:
+        go_to_problem(false);
+        return true;
     case COMMAND_NEW:
         new_document();
         return true;
@@ -570,6 +694,12 @@ static bool run_app_command(Command command) {
 
 static void run(Command command, bool extend) {
     uint64_t before = app.editor.revision;
+    bool popup = app.popup;
+    close_popup();
+
+    if (popup && command == COMMAND_CANCEL) {
+        return;
+    }
 
     if (run_app_command(command)) {
         refresh(before);
@@ -624,6 +754,7 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
     uint64_t before = app.editor.revision;
     uint64_t field_before = app.field.revision;
     bool composed = editor->composition.length > 0;
+    close_popup();
     editor_compose(editor, "", 0, 0);
 
     if (start != NO_REPLACEMENT) {
@@ -648,6 +779,7 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
 
 void app_compose(const char *text, size_t length, size_t cursor) {
     uint64_t before = app.editor.revision;
+    close_popup();
     editor_compose(focused(), text, length, cursor);
 
     if (focused() == &app.editor) {
@@ -694,10 +826,6 @@ Box app_cursor_box(void) {
 }
 
 
-static bool inside(Box box, float x, float y) {
-    return x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
-}
-
 static size_t field_offset(float x) {
     Box box = find_bar_box(&app.view);
     View inner = find_bar_view(&app.view, &app.field);
@@ -707,9 +835,7 @@ static size_t field_offset(float x) {
 }
 
 bool app_over_text(float x, float y) {
-    bool over_bar = app.finding && inside(find_bar_box(&app.view), x, y);
-
-    return over_bar || x < app.view.width - SCROLLBAR_WIDTH;
+    return over_find_bar(x, y) || x < app.view.width - SCROLLBAR_WIDTH;
 }
 
 static Match unit_at(size_t offset, int clicks) {
@@ -754,10 +880,11 @@ static void drag_tick(void *unused) {
 }
 
 void app_mouse_down(float x, float y, int clicks, bool extend) {
+    close_popup();
     app.drag_x = x;
     app.drag_y = y;
 
-    if (app.finding && inside(find_bar_box(&app.view), x, y)) {
+    if (over_find_bar(x, y)) {
         size_t offset = field_offset(x);
         app.find_focused = true;
         app.drag = DRAG_FIELD;
@@ -826,7 +953,29 @@ void app_mouse_up(void) {
     app.drag = DRAG_NONE;
 }
 
+void app_mouse_move(float x, float y) {
+    app.mouse_x = x;
+    app.mouse_y = y;
+    app.mouse_moved = platform_time();
+
+    if (app.popup && app.popup_of_mouse) {
+        size_t offset;
+        bool over = view_character_at(&app.view, &app.editor, x, y, &offset) && offset >= app.popup_place.start &&
+                    offset < app.popup_place.end;
+
+        if (!over) {
+            close_popup();
+        }
+    }
+
+    if (!app.hover_ticking) {
+        app.hover_ticking = true;
+        platform_after(HOVER_SECONDS, hover_tick, NULL);
+    }
+}
+
 void app_scroll(float x, float y) {
+    close_popup();
     scroll_by(&app.view, &app.editor, (double)x, (double)y);
     platform_redraw();
 }
@@ -853,6 +1002,7 @@ void app_set_dark(bool dark) {
 
 void app_set_active(bool active) {
     app.active = active;
+    close_popup();
 
     if (active) {
         reload_if_changed();
@@ -868,8 +1018,15 @@ const Frame *app_draw(void) {
     char *query = app.finding ? query_text(&length) : NULL;
     bool in_field = focused() == &app.field;
     frame_begin(&app.frame, theme->background);
+    size_t problem_count;
+    const Problem *problems = server_problems(app.server, &problem_count);
     draw_editor(&app.frame, &app.view, &app.editor, theme,
-                (DrawOptions){app.syntax, query, length, cursor_visible() && !in_field});
+                (DrawOptions){app.syntax, query, length, cursor_visible() && !in_field, problems, problem_count,
+                              !app.typing && !app.popup});
+
+    if (app.popup) {
+        draw_popup(&app.frame, &app.view, theme, view_character(&app.view, &app.editor, app.popup_place.start), app.popup);
+    }
 
     if (app.finding) {
         draw_find_bar(&app.frame, &app.view, &app.field, theme,
@@ -945,6 +1102,7 @@ void app_stop(void) {
     free(app.path);
     free(app.orphan);
     free(app.input_text);
+    free(app.popup);
     unsigned generation = app.blink_generation + 1;
     memset(&app, 0, sizeof app);
     app.blink_generation = generation;

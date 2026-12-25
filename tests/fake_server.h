@@ -73,3 +73,31 @@ static inline void begin_server(const char *abilities) {
     free_sent(&sent);
     say(answer);
 }
+
+typedef struct {
+    int line;
+    int start;
+    int end;
+    int severity;
+    const char *message;
+} SaidProblem;
+
+// The last one has no message.
+static inline void say_problems(const char *uri, int version, const SaidProblem *problems) {
+    char message[4096];
+    int length = snprintf(message, sizeof message,
+                          "{\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"%s\",\"version\":%d,"
+                          "\"diagnostics\":[{\"message\":\"It has no place.\"}",
+                          uri, version);
+
+    for (; problems->message; problems++) {
+        length += snprintf(message + length, sizeof message - (size_t)length,
+                           ",{\"range\":{\"start\":{\"line\":%d,\"character\":%d},\"end\":{\"line\":%d,"
+                           "\"character\":%d}},\"severity\":%d,\"message\":\"%s\"}",
+                           problems->line, problems->start, problems->line, problems->end, problems->severity,
+                           problems->message);
+    }
+
+    snprintf(message + length, sizeof message - (size_t)length, "]}}");
+    say(message);
+}

@@ -206,6 +206,8 @@ static uint32_t key_of(NSEvent *event) {
         return KEY_TAB;
     case 53:
         return KEY_ESCAPE;
+    case 100:
+        return KEY_F8;
     default: {
         // Some layouts have other letters while Command is held, so that shortcuts
         // work with a Russian or Greek keyboard. Control needs those letters too.
@@ -419,6 +421,7 @@ static bool document_range(NSRange range, size_t *start, size_t *end) {
 - (void)mouseMoved:(NSEvent *)event {
     NSPoint point = [self pointOf:event];
     bool text = app_over_text((float)point.x, (float)point.y) && NSPointInRect(point, self.bounds);
+    app_mouse_move((float)point.x, (float)point.y);
     [text ? NSCursor.IBeamCursor : NSCursor.arrowCursor set];
 }
 

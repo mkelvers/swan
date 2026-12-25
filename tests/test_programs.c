@@ -95,9 +95,41 @@ static void test_programs(void) {
     free(said);
 }
 
+static Server *server;
+
+static bool has_problems(void) {
+    size_t count;
+    const Problem *problems = server_problems(server, &count);
+
+    return count > 0 && strstr(problems[0].message, "studio.h") && problems[0].start == 9 && problems[0].end == 19;
+}
+
+static bool has_none(void) {
+    size_t count;
+    server_problems(server, &count);
+
+    return count == 0;
+}
+
+// Uses the real server that comes with the developer tools.
+static void test_clangd(void) {
+    static const char code[] = "#include <studio.h>\n\nint main(void)\n{\n    printf(\"Hello\\n\");\n    return 0;\n}\n";
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/swan.c", getenv("HOME"));
+    Buffer *text = buffer_new(strdup(code), sizeof code - 1);
+    server = server_open(NULL, path, text);
+    CHECK(wait_for(has_problems, 30));
+    buffer_replace(text, 12, 13, "", 0);
+    server_update(server, text);
+    CHECK(wait_for(has_none, 30));
+    server_close(server);
+    buffer_free(text);
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1);
     use_languages(arguments[1]);
     test_programs();
+    test_clangd();
     printf("programs: passed\n");
 }

@@ -30,5 +30,6 @@ Box app_cursor_box(void);
 void app_mouse_down(float x, float y, int clicks, bool extend);
 void app_mouse_drag(float x, float y);
 void app_mouse_up(void);
+void app_mouse_move(float x, float y);
 void app_scroll(float x, float y);
 bool app_over_text(float x, float y);

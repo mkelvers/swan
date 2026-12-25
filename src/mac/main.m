@@ -21,6 +21,8 @@ static void add_command(NSMenu *menu, NSString *title, Command command, SEL acti
 
     if (keymap_shortcut(command, &key, &modifiers) && key < KEY_LEFT) {
         equivalent = [NSString stringWithFormat:@"%C", (unichar)key];
+    } else if (key == KEY_F8) {
+        equivalent = [NSString stringWithFormat:@"%C", (unichar)NSF8FunctionKey];
     }
 
     NSMenuItem *item = [menu addItemWithTitle:title action:action keyEquivalent:equivalent];
@@ -69,6 +71,10 @@ static void build_menus(void) {
     add_command(edit, @"Find", COMMAND_FIND, run);
     add_command(edit, @"Find Next", COMMAND_FIND_NEXT, run);
     add_command(edit, @"Find Previous", COMMAND_FIND_PREVIOUS, run);
+
+    NSMenu *go = add_menu(@"Go");
+    add_command(go, @"Next Problem", COMMAND_NEXT_PROBLEM, run);
+    add_command(go, @"Previous Problem", COMMAND_PREVIOUS_PROBLEM, run);
 
     NSMenu *view = add_menu(@"View");
     add_command(view, @"Zoom In", COMMAND_ZOOM_IN, run);

@@ -65,6 +65,34 @@ size_t view_offset_at(const View *view, const Editor *editor, float x, float y) 
     return past_middle ? place.offset + size : place.offset;
 }
 
+bool view_character_at(const View *view, const Editor *editor, float x, float y, size_t *offset) {
+    double top = (double)y - (double)VIEW_TOP + view->scroll_y;
+    double left = (double)(x - view_text_left(view, editor)) + view->scroll_x;
+
+    if (top < 0 || x < view_text_left(view, editor) || x >= view->width) {
+        return false;
+    }
+
+    size_t line = (size_t)(top / (double)view->font.line_height);
+
+    if (line >= buffer_line_count(editor->buffer)) {
+        return false;
+    }
+
+    size_t column = (size_t)(left / (double)view->font.cell_width);
+    *offset = walk_to_column(editor->buffer, line, column, editor->tab_width).offset;
+
+    return *offset < buffer_line_end(editor->buffer, line);
+}
+
+Box view_character(const View *view, const Editor *editor, size_t offset) {
+    size_t line = buffer_line_at(editor->buffer, offset);
+    size_t column = walk_to_offset(editor->buffer, line, offset, editor->tab_width).column;
+    double x = (double)view_text_left(view, editor) + (double)column * (double)view->font.cell_width - view->scroll_x;
+
+    return (Box){view_snap(view, x), view_line_top(view, line), view->font.cell_width, view->font.line_height};
+}
+
 Box view_cursor(const View *view, const Editor *editor) {
     size_t head = editor->selections[0].head;
     size_t line = buffer_line_at(editor->buffer, head);
