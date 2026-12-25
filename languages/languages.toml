@@ -17,6 +17,14 @@ roots = ["go.work", "go.mod"]
 server = "gopls"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-go", rev = "2346a3ab1bb3857b48b29d779a1ef9799a248cd7" }
 
+[language.javascript]
+files = ["*.js", "*.mjs", "*.cjs", "*.jsx"]
+line_comments = ["//"]
+code_in_strings = ["${"] # `a ${b}`
+roots = ["jsconfig.json", "package.json"]
+server = "typescript"
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-javascript", rev = "44c892e0be055ac465d5eeddae6d3e194424e7de" } # v0.25.0
+
 [language.rust]
 files = ["*.rs"]
 line_comments = ["//"]
