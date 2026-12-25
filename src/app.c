@@ -5,6 +5,7 @@
 #include "editor/pairs.h"
 #include "files/document.h"
 #include "files/recovery.h"
+#include "syntax/install.h"
 #include "syntax/syntax.h"
 #include "text/allocate.h"
 #include "text/walk.h"
@@ -208,6 +209,13 @@ static void refresh(uint64_t revision_before) {
 static void open_syntax(void) {
     syntax_close(app.syntax);
     app.syntax = syntax_open(app.path, app.editor.buffer);
+}
+
+static void language_installed(void) {
+    if (!app.syntax) {
+        open_syntax();
+        platform_redraw();
+    }
 }
 
 static void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool byte_order_mark) {
@@ -912,13 +920,11 @@ void app_start(const char *path) {
     app.field.single_line = true;
     set_document(NULL, 0, NULL, (FileStamp){0}, false);
 
-    if (restore_orphan()) {
-        return;
-    }
-
-    if (path) {
+    if (!restore_orphan() && path) {
         app_open(path);
     }
+
+    install_languages(language_installed);
 }
 
 void app_stop(void) {

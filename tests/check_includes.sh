@@ -21,7 +21,7 @@ check syntax 'text/|syntax/|platform\.h'
 
 standard='assert|inttypes|math|stdbool|stddef|stdatomic|stdint|stdio|stdlib|string'
 found=$(find src -name '*.[ch]' -not -path 'src/mac/*' -exec grep -Hn '^#include <' {} + |
-    grep -Ev "<($standard)\.h>|^src/syntax/syntax\.c:[0-9]+:#include <tree_sitter/api\.h>")
+    grep -Ev "<($standard)\.h>|^src/syntax/syntax\.c:[0-9]+:#include <tree_sitter/api\.h>|^src/syntax/languages\.c:[0-9]+:#include <tomlc17\.h>")
 
 if [ -n "$found" ]; then
     echo "Only standard C headers are allowed outside a system's folder:"

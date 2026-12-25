@@ -275,31 +275,20 @@ double platform_time(void) {
     return (double)clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9;
 }
 
-
 static const char *recovery_folder(void) {
     static char folder[PATH_MAX];
-    const char *home = getenv("HOME");
+    char *data = folder[0] ? NULL : platform_data_folder();
 
-    if (folder[0] || !home) {
-        return folder[0] ? folder : NULL;
-    }
+    if (data) {
+        snprintf(folder, sizeof folder, "%s/Recovery", data);
+        free(data);
 
-    static const char *const parts[] = {"Library", "Application Support", "Swan", "Recovery"};
-    char path[PATH_MAX];
-    snprintf(path, sizeof path, "%s", home);
-
-    for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
-        size_t length = strlen(path);
-        snprintf(path + length, sizeof path - length, "/%s", parts[i]);
-
-        if (mkdir(path, 0700) != 0 && errno != EEXIST) {
-            return NULL;
+        if (!platform_make_folder(folder)) {
+            folder[0] = 0;
         }
     }
 
-    snprintf(folder, sizeof folder, "%s", path);
-
-    return folder;
+    return folder[0] ? folder : NULL;
 }
 
 static bool take_lock(const char *lock_path) {

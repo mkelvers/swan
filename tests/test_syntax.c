@@ -38,6 +38,10 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
     return true;
 }
 
+FileStamp platform_stamp(const char *path) {
+    return (FileStamp){.file = access(path, F_OK) == 0};
+}
+
 void platform_redraw(void) {
     redraws++;
 }

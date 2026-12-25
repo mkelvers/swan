@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform.h"
 #include "test.h"
 
 #include <glob.h>
@@ -13,30 +14,36 @@ typedef struct {
     const char *second;
 } Example;
 
-// Moves to another home folder, with the languages that the build made.
-static inline void use_languages(const char *home) {
-    char languages[PATH_MAX];
+static inline void link_folder(const char *folder, const char *home, const char *place) {
+    char target[PATH_MAX];
     char path[PATH_MAX];
-    CHECK(realpath("build/languages", languages));
-    mkdir(home, 0700);
-    snprintf(path, sizeof path, "%s/.swan", home);
-    mkdir(path, 0700);
-    snprintf(path, sizeof path, "%s/.swan/languages", home);
-    CHECK(symlink(languages, path) == 0 || access(path, F_OK) == 0);
+    CHECK(realpath(folder, target));
+    snprintf(path, sizeof path, "%s/%s", home, place);
+    *strrchr(path, '/') = 0;
+    CHECK(platform_make_folder(path));
+    snprintf(path, sizeof path, "%s/%s", home, place);
+    CHECK(symlink(target, path) == 0 || access(path, F_OK) == 0);
+}
+
+// Moves to another home folder, with the languages of this repository.
+static inline void use_languages(const char *home) {
+    mkdir("build/languages", 0700);
+    link_folder("languages", home, ".config/swan");
+    link_folder("build/languages", home, "Library/Application Support/Swan/Languages");
     CHECK(setenv("HOME", home, 1) == 0);
 }
 
 static inline glob_t find_samples(void) {
-    glob_t folders;
+    glob_t queries;
     glob_t samples;
-    CHECK(glob("languages/*/language.toml", 0, NULL, &folders) == 0);
-    CHECK(glob("languages/*/sample.*", 0, NULL, &samples) == 0 && samples.gl_pathc == folders.gl_pathc);
-    globfree(&folders);
+    CHECK(glob("languages/queries/*", 0, NULL, &queries) == 0);
+    CHECK(glob("tests/languages/*/sample.*", 0, NULL, &samples) == 0 && samples.gl_pathc == queries.gl_pathc);
+    globfree(&queries);
 
     return samples;
 }
 
-// Every languages/<name>/examples.txt has pairs of lines under each heading. The path is that of the sample.
+// Every tests/languages/<name>/examples.txt has pairs of lines under each heading. The path is that of the sample.
 static inline void for_each_language(const char *heading, void (*test)(const char *path, const Example *, size_t)) {
     glob_t samples = find_samples();
 

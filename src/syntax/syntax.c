@@ -22,7 +22,7 @@
 #define BLOCK_LINES 50
 #define LONG_LINE_BYTES (BLOCK_BYTES / 2)
 
-enum { BLOCK_LIMIT = 64, CONSTANT_IF_UPPERCASE = KIND_COUNT, TYPE_IF_CAPITALIZED, NAME_COUNT };
+enum { BLOCK_LIMIT = 64, CONSTANT_IF_UPPERCASE = KIND_COUNT, TYPE_IF_CAPITALIZED, NO_KIND };
 
 static const char *const kind_names[] = {
     [KIND_TEXT] = "text",
@@ -251,16 +251,6 @@ static void parse(Syntax *syntax) {
     platform_background(run_job, job_done, job);
 }
 
-static int kind_named(const char *name) {
-    for (int kind = KIND_TEXT; kind < NAME_COUNT; kind++) {
-        if (strcmp(name, kind_names[kind]) == 0) {
-            return kind;
-        }
-    }
-
-    return NAME_COUNT;
-}
-
 static bool supports(const TSLanguage *grammar) {
     TSParser *parser = ts_parser_new();
     bool supported = ts_parser_set_language(parser, grammar);
@@ -298,31 +288,72 @@ static TSQuery *compile_rules(const Language *language) {
     return rules;
 }
 
-static bool find_kinds(Language *language) {
+// The names that grammars use for the same kinds.
+static const struct {
+    const char *name;
+    Kind kind;
+} other_names[] = {
+    {"variable", KIND_TEXT},   {"property", KIND_TEXT},       {"embedded", KIND_TEXT},
+    {"escape", KIND_STRING},   {"character", KIND_STRING},    {"float", KIND_NUMBER},
+    {"boolean", KIND_CONSTANT}, {"constructor", KIND_TYPE},   {"tag", KIND_TYPE},
+    {"delimiter", KIND_PUNCTUATION},
+};
+
+static int kind_named(const char *name) {
+    // A name such as function.method narrows down the one before the dot.
+    size_t length = strcspn(name, ".");
+
+    for (int kind = KIND_TEXT; kind < NO_KIND; kind++) {
+        if (strncmp(name, kind_names[kind], length) == 0 && !kind_names[kind][length]) {
+            return kind;
+        }
+    }
+
+    for (size_t i = 0; i < sizeof other_names / sizeof *other_names; i++) {
+        if (strncmp(name, other_names[i].name, length) == 0 && !other_names[i].name[length]) {
+            return (int)other_names[i].kind;
+        }
+    }
+
+    return NO_KIND;
+}
+
+static void find_kinds(Language *language) {
     uint32_t count = ts_query_capture_count(language->rules);
     language->kinds = allocate(count);
 
     for (uint32_t i = 0; i < count; i++) {
         uint32_t length;
-        const char *name = ts_query_capture_name_for_id(language->rules, i, &length);
-        int kind = kind_named(name);
-
-        if (kind == NAME_COUNT) {
-            char problem[200];
-            snprintf(problem, sizeof problem, "highlights.scm uses @%s, which isn't a kind that Swan has.", name);
-            language_report(language, problem);
-            return false;
-        }
-
-        language->kinds[i] = (unsigned char)kind;
+        language->kinds[i] = (unsigned char)kind_named(ts_query_capture_name_for_id(language->rules, i, &length));
     }
+}
 
-    return true;
+// Tree-sitter leaves conditions such as #match? to Swan, which has none. Without its condition a rule would
+// colour far too much, so it isn't used at all.
+static void disable_conditional_rules(TSQuery *rules) {
+    for (uint32_t i = 0; i < ts_query_pattern_count(rules); i++) {
+        uint32_t count;
+        const TSQueryPredicateStep *steps = ts_query_predicates_for_pattern(rules, i, &count);
+
+        for (uint32_t j = 0; j < count; j++) {
+            bool first = j == 0 || steps[j - 1].type == TSQueryPredicateStepTypeDone;
+
+            if (first && steps[j].type == TSQueryPredicateStepTypeString) {
+                uint32_t length;
+                const char *name = ts_query_string_value_for_id(rules, steps[j].value_id, &length);
+
+                if (length > 0 && name[length - 1] == '?') {
+                    ts_query_disable_pattern(rules, i);
+                    break;
+                }
+            }
+        }
+    }
 }
 
 // This takes a few milliseconds, so each language does it once.
 static bool prepare(Language *language) {
-    if (language->prepared) {
+    if (language->prepared || !language->installed) {
         return language->rules;
     }
 
@@ -340,9 +371,9 @@ static bool prepare(Language *language) {
 
     language->rules = compile_rules(language);
 
-    if (language->rules && !find_kinds(language)) {
-        ts_query_delete(language->rules);
-        language->rules = NULL;
+    if (language->rules) {
+        disable_conditional_rules(language->rules);
+        find_kinds(language);
     }
 
     return language->rules;
@@ -454,6 +485,10 @@ static size_t find_matches(Syntax *syntax, size_t start, size_t end) {
                 .kind = syntax->language->kinds[capture.index],
             };
 
+            if (found.kind == NO_KIND) {
+                continue;
+            }
+
             if (found.kind == CONSTANT_IF_UPPERCASE) {
                 if (!is_uppercase(syntax->text, found.start, found.end)) {
                     continue;
@@ -542,13 +577,13 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
 }
 
 static bool begins_line_comment(const Syntax *syntax, size_t offset) {
-    const char *opening = NULL;
+    const char *opening;
 
-    while ((opening = language_setting(syntax->language, "line_comments", opening))) {
+    for (int i = 0; (opening = language_setting(syntax->language, "line_comments", i)); i++) {
         char text[16];
         size_t length = strlen(opening);
 
-        if (length <= sizeof text && buffer_read(syntax->text, offset, length, text) == length &&
+        if (length > 0 && length <= sizeof text && buffer_read(syntax->text, offset, length, text) == length &&
             memcmp(text, opening, length) == 0) {
             return true;
         }

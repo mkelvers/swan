@@ -2,6 +2,8 @@
 
 #include "test.h"
 
+#include <unistd.h>
+
 FakeState fake;
 
 typedef struct {
@@ -205,18 +207,27 @@ int platform_ask(const char *title, const char *detail, const char *const *butto
     return answer;
 }
 
+// Languages are real files, and all of them are in the home folder.
+static bool in_home(const char *path) {
+    const char *home = getenv("HOME");
+
+    return strncmp(path, home, strlen(home)) == 0;
+}
+
 FileStamp platform_stamp(const char *path) {
     FakeFile *file = file_at(path);
+
+    if (!file && in_home(path)) {
+        return (FileStamp){.file = access(path, F_OK) == 0};
+    }
 
     return file ? file->stamp : (FileStamp){0};
 }
 
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {
     FakeFile *file = file_at(path);
-    const char *languages = platform_language_folder();
 
-    // The languages are the only real files.
-    if (!file && strncmp(path, languages, strlen(languages)) == 0) {
+    if (!file && in_home(path)) {
         *bytes = read_file(path, length);
         return true;
     }
