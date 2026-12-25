@@ -5,6 +5,7 @@
 #include "editor/pairs.h"
 #include "files/document.h"
 #include "files/recovery.h"
+#include "syntax/syntax.h"
 #include "text/allocate.h"
 #include "text/walk.h"
 #include "view/draw.h"
@@ -25,6 +26,7 @@ typedef enum {
 
 static struct {
     Editor editor;
+    Syntax *syntax;
     char *path;
     FileStamp stamp;
     bool byte_order_mark;
@@ -187,6 +189,7 @@ static void schedule_recovery(void) {
 
 static void refresh(uint64_t revision_before) {
     if (app.editor.revision != revision_before) {
+        syntax_update(app.syntax, app.editor.buffer);
         platform_title(app.path, modified());
         app.find_missing = false;
         app.find_origin = selection_start(&app.editor.selections[0]);
@@ -202,11 +205,17 @@ static void refresh(uint64_t revision_before) {
     platform_redraw();
 }
 
+static void open_syntax(void) {
+    syntax_close(app.syntax);
+    app.syntax = syntax_open(app.path, app.editor.buffer);
+}
+
 static void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool byte_order_mark) {
     editor_close(&app.editor);
     editor_open(&app.editor, bytes, length);
     free(app.path);
     app.path = path;
+    open_syntax();
     app.stamp = stamp;
     app.byte_order_mark = byte_order_mark;
     app.saved_revision = app.editor.revision;
@@ -283,6 +292,7 @@ static void save(bool choose_path) {
         // The save panel has already asked about replacing an existing file.
         free(app.path);
         app.path = path;
+        open_syntax();
         app.stamp = platform_stamp(path);
     }
 
@@ -910,6 +920,7 @@ void app_start(const char *path) {
 }
 
 void app_stop(void) {
+    syntax_close(app.syntax);
     editor_close(&app.editor);
     editor_close(&app.field);
     frame_free(&app.frame);
