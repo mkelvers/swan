@@ -10,7 +10,7 @@ CORE := $(EDITOR) $(wildcard src/*.c src/view/*.c src/files/*.c)
 MAC := $(filter-out src/mac/main.m,$(wildcard src/mac/*.c src/mac/*.m))
 HEADERS := $(wildcard src/*.h src/*/*.h tests/*.h)
 APP := $(BUILD)/Zen.app
-TESTS := $(addprefix $(BUILD)/,text_small text editor app)
+TESTS := $(addprefix $(BUILD)/,text_small text editor app mac_files mac_view)
 
 .PHONY: app run test check check-windows
 
@@ -36,6 +36,8 @@ test: check $(TESTS)
 			echo "$(BUILD)/editor $$((seed * 8)) 200"; \
 			echo "$(BUILD)/app $$((seed * 8)) 200"; \
 		done; \
+		echo "$(BUILD)/mac_files $$(mktemp -d $(CURDIR)/$(BUILD)/scratch/files.XXXXXX)"; \
+		echo "$(BUILD)/mac_view tests/data/sample.c $$(mktemp -d $(CURDIR)/$(BUILD)/scratch/view.XXXXXX)"; \
 	} | xargs -P $(JOBS) -L 1 sh -c '"$$@" || { echo "FAILED: $$*"; exit 255; }' _
 	@echo "all tests passed"
 
@@ -59,6 +61,14 @@ $(BUILD)/editor: $(EDITOR) tests/test_editor.c tests/fake_platform.c $(HEADERS)
 $(BUILD)/app: $(CORE) tests/test_app.c tests/fake_platform.c $(HEADERS)
 	@mkdir -p $(BUILD)
 	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 $(CORE) tests/fake_platform.c tests/test_app.c -o $@
+
+$(BUILD)/mac_files: $(TEXT) src/mac/files.c tests/test_mac_files.c $(HEADERS)
+	@mkdir -p $(BUILD)
+	clang $(CFLAGS) $(SANITIZE) $(TEXT) src/mac/files.c tests/test_mac_files.c -o $@
+
+$(BUILD)/mac_view: $(CORE) $(MAC) tests/test_mac_view.m $(HEADERS)
+	@mkdir -p $(BUILD)
+	clang $(CFLAGS) $(SANITIZE) -fobjc-arc $(CORE) $(MAC) tests/test_mac_view.m $(FRAMEWORKS) -o $@
 
 # Shows only that the shared code still compiles for Windows. Needs zig.
 check-windows:
