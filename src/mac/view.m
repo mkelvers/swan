@@ -6,8 +6,6 @@
 #include "text/unicode.h"
 #include "view/theme.h"
 
-// Input methods count in UTF-16 units and the app counts in bytes. These convert
-// within the short stretch of text the app hands out around the cursor.
 
 static NSUInteger units_in(const char *text, size_t length) {
     NSUInteger units = 0;
@@ -36,8 +34,8 @@ static size_t bytes_in(const char *text, size_t length, NSUInteger units) {
 @implementation EditorView {
     Renderer *_renderer;
     CAMetalLayer *_metalLayer;
-    BOOL _connected; // AppKit reports sizes while the window is still being made.
-    BOOL _reported;  // The input system left the current key to the editor.
+    BOOL _connected;
+    BOOL _reported;
 }
 
 - (instancetype)initWithRenderer:(Renderer *)renderer {
@@ -78,7 +76,6 @@ static size_t bytes_in(const char *text, size_t length, NSUInteger units) {
     return YES;
 }
 
-// AppKit's usual updateLayer is never called for a Metal layer, but this is.
 - (void)displayLayer:(CALayer *)layer {
     CGFloat scale = _metalLayer.contentsScale;
     CGSize size = CGSizeMake(round(self.bounds.size.width * scale), round(self.bounds.size.height * scale));
@@ -144,7 +141,6 @@ static size_t bytes_in(const char *text, size_t length, NSUInteger units) {
     }
 }
 
-// Commands from the menu. The standard names make them work in system dialogs too.
 
 - (void)runCommand:(NSMenuItem *)item {
     app_command((Command)item.tag);
@@ -174,7 +170,6 @@ static size_t bytes_in(const char *text, size_t length, NSUInteger units) {
     app_command(COMMAND_SELECT_ALL);
 }
 
-// Keyboard
 
 static uint32_t character_of(NSEvent *event, NSEventModifierFlags flags) {
     NSString *typed = [event charactersByApplyingModifiers:flags].lowercaseString;
@@ -222,8 +217,6 @@ static uint32_t key_of(NSEvent *event) {
     }
 }
 
-// The sign a key types with the modifiers being held. Nordic keyboards need Option
-// for [ and ], so there the modifiers belong to the sign and not to the shortcut.
 static uint32_t sign_of(NSEvent *event) {
     NSEventModifierFlags typing = NSEventModifierFlagShift | NSEventModifierFlagOption;
     uint32_t sign = character_of(event, event.modifierFlags & typing);
@@ -242,7 +235,6 @@ static unsigned modifiers_of(NSEvent *event) {
     return modifiers;
 }
 
-// Runs the shortcut for a key and says whether there was one.
 static bool run_shortcut(NSEvent *event) {
     unsigned modifiers = modifiers_of(event);
 
@@ -279,18 +271,15 @@ static bool run_shortcut(NSEvent *event) {
     [self interpretKeyEvents:@[ event ]];
 }
 
-// The input system also reports keys as commands. keyDown handles those.
 - (void)doCommandBySelector:(SEL)selector {
     _reported = YES;
 }
 
-// Input methods
 
 static NSString *plain_text(id string) {
     return [string isKindOfClass:NSAttributedString.class] ? [string string] : string;
 }
 
-// Turns a range from the input system into offsets in the document.
 static bool document_range(NSRange range, size_t *start, size_t *end) {
     InputContext context = app_input_context();
 
@@ -404,7 +393,6 @@ static bool document_range(NSRange range, size_t *start, size_t *end) {
     return NSNotFound;
 }
 
-// Mouse
 
 - (NSPoint)pointOf:(NSEvent *)event {
     return [self convertPoint:event.locationInWindow fromView:nil];
@@ -454,7 +442,6 @@ static bool document_range(NSRange range, size_t *start, size_t *end) {
     app_scroll((float)-x, (float)-y);
 }
 
-// Files dropped on the window
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
     return NSDragOperationCopy;

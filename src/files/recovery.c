@@ -5,7 +5,6 @@
 #include <inttypes.h>
 #include <string.h>
 
-// The header is one line of numbers, then the path, then the text itself.
 #define HEADER_FORMAT "swan-recovery 1 %" PRId64 " %" PRId64 " %" PRId64 " %d %zu\n"
 #define HEADER_SCAN "swan-recovery 1 %" SCNd64 " %" SCNd64 " %" SCNd64 " %d %zu"
 

@@ -6,13 +6,7 @@
 #include <stdint.h>
 #include <string.h>
 
-// A piece tree. Text lives in blocks that are never changed once written, and a
-// balanced tree lists the pieces of those blocks that make up the document.
-// Nodes are shared between copies and duplicated only when an edit reaches one,
-// which is what makes copies for undo and background saving nearly free.
 
-// Finding a line scans at most one piece, so this bounds that scan. Tests set it
-// very low to put piece boundaries everywhere.
 #ifndef PIECE_LIMIT
 #define PIECE_LIMIT ((size_t)16 * 1024)
 #endif
@@ -41,7 +35,7 @@ typedef struct {
 struct Buffer {
     Node *root;
     Storage *storage;
-    Places *places; // NULL until a line longer than a piece is walked.
+    Places *places;
 };
 
 static uint32_t count_newlines(const char *text, size_t length) {
@@ -120,7 +114,6 @@ static Node *new_node(const char *text, size_t length, uint32_t newlines) {
     return node;
 }
 
-// Trades one ownership of `node` for a node that is safe to change.
 static Node *own(Node *node) {
     if (node->owners == 1) {
         return node;
@@ -145,8 +138,6 @@ static uint32_t next_random(void) {
     return state;
 }
 
-// Picking the root in proportion to size keeps the tree balanced on average, in
-// any order of edits. This and split() both consume the nodes they are given.
 static Node *merge(Node *left, Node *right) {
     if (!left) {
         return right;
@@ -231,7 +222,6 @@ static Node *build(const char *text, size_t length) {
     return node;
 }
 
-// Finds the piece holding `offset` and where that piece begins.
 static const Node *find(const Node *node, size_t offset, size_t *piece_start) {
     size_t base = 0;
 
@@ -252,8 +242,6 @@ static const Node *find(const Node *node, size_t offset, size_t *piece_start) {
     return NULL;
 }
 
-// Steady typing lands here: the last piece written simply grows, so a paragraph
-// is one piece rather than one per keystroke.
 static bool extend(Buffer *buffer, size_t offset, const char *text, size_t length) {
     Storage *storage = buffer->storage;
     size_t piece_start;

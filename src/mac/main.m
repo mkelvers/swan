@@ -14,7 +14,6 @@ static NSMenu *add_menu(NSString *title) {
     return item.submenu;
 }
 
-// Shows the same shortcut the editor itself listens for.
 static void add_command(NSMenu *menu, NSString *title, Command command, SEL action) {
     uint32_t key = 0;
     unsigned modifiers = 0;
@@ -83,7 +82,7 @@ static void build_menus(void) {
 }
 
 @implementation AppDelegate {
-    NSString *_path; // A file to open once the app has started.
+    NSString *_path;
     BOOL _started;
 }
 

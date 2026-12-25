@@ -148,8 +148,6 @@ static bool write_text(int file, const Buffer *text) {
     return succeeded;
 }
 
-// An ordinary fsync leaves data in the drive's own cache. Some network disks
-// don't support the stronger form, so fall back to what they have.
 static bool flush_to_disk(int file) {
     return fcntl(file, F_FULLFSYNC) == 0 || fsync(file) == 0;
 }
@@ -172,8 +170,6 @@ static void sync_folder(const char *path) {
     }
 }
 
-// Added to the name of a recovery file that is still being written. The name says
-// which run it belongs to, so it can be removed once that run is gone.
 #define UNFINISHED ".tmp"
 
 bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length, const Buffer *text,
@@ -279,8 +275,6 @@ double platform_time(void) {
     return (double)clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9;
 }
 
-// Each run owns one recovery file and keeps a lock beside it. The system drops the
-// lock however the run ends, so a file whose lock is free was left by a crash.
 
 static const char *recovery_folder(void) {
     static char folder[PATH_MAX];
@@ -308,7 +302,6 @@ static const char *recovery_folder(void) {
     return folder;
 }
 
-// Returns whether the lock is now ours. It is held until this process ends.
 static bool take_lock(const char *lock_path) {
     int file = open(lock_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
 

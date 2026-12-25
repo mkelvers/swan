@@ -7,8 +7,6 @@
 #define OPTION MODIFIER_OPTION
 #define COMMAND MODIFIER_COMMAND
 
-// VS Code's defaults on the Mac. The first entry for a command is the one shown
-// in menus.
 static const struct {
     uint32_t key;
     unsigned modifiers;
