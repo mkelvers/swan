@@ -38,16 +38,16 @@ static void build_menus(void) {
     NSApp.mainMenu = [NSMenu new];
     SEL run = @selector(runCommand:);
 
-    NSMenu *app = add_menu(@"Zen");
-    [app addItemWithTitle:@"About Zen" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    NSMenu *app = add_menu(@"Swan");
+    [app addItemWithTitle:@"About Swan" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
     [app addItem:NSMenuItem.separatorItem];
-    [app addItemWithTitle:@"Hide Zen" action:@selector(hide:) keyEquivalent:@"h"];
+    [app addItemWithTitle:@"Hide Swan" action:@selector(hide:) keyEquivalent:@"h"];
     NSMenuItem *others = [app addItemWithTitle:@"Hide Others"
                                         action:@selector(hideOtherApplications:)
                                  keyEquivalent:@"h"];
     others.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
     [app addItem:NSMenuItem.separatorItem];
-    [app addItemWithTitle:@"Quit Zen" action:@selector(terminate:) keyEquivalent:@"q"];
+    [app addItemWithTitle:@"Quit Swan" action:@selector(terminate:) keyEquivalent:@"q"];
 
     NSMenu *file = add_menu(@"File");
     add_command(file, @"New", COMMAND_NEW, run);

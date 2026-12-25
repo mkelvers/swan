@@ -207,7 +207,7 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
         unsigned number = atomic_fetch_add(&counter, 1);
         int written = kind == WRITE_RECOVERY
                           ? snprintf(temporary, sizeof temporary, "%s" UNFINISHED, target)
-                          : snprintf(temporary, sizeof temporary, "%.*s.zen-save-%d-%u", folder_length, target,
+                          : snprintf(temporary, sizeof temporary, "%.*s.swan-save-%d-%u", folder_length, target,
                                      getpid(), number);
 
         if (written >= (int)sizeof temporary) {
@@ -290,7 +290,7 @@ static const char *recovery_folder(void) {
         return folder[0] ? folder : NULL;
     }
 
-    static const char *const parts[] = {"Library", "Application Support", "Zen", "Recovery"};
+    static const char *const parts[] = {"Library", "Application Support", "Swan", "Recovery"};
     char path[PATH_MAX];
     snprintf(path, sizeof path, "%s", home);
 

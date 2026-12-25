@@ -101,7 +101,7 @@ enum { MASK_SIZE = 2048, COLOR_SIZE = 1024 };
     _pipeline = library ? [_device newRenderPipelineStateWithDescriptor:descriptor error:&error] : nil;
 
     if (!_pipeline) {
-        NSLog(@"zen: can't draw with this graphics card: %@", error);
+        NSLog(@"swan: can't draw with this graphics card: %@", error);
         abort();
     }
 

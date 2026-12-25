@@ -65,7 +65,7 @@ static bool holds(const char *path, char byte, size_t length) {
 // A run that was killed can leave the name this one is about to use.
 static void test_leftover_name(void) {
     char name[64];
-    snprintf(name, sizeof name, ".zen-save-%d-0", getpid());
+    snprintf(name, sizeof name, ".swan-save-%d-0", getpid());
     const char *leftover = in_folder(name);
     int file = open(leftover, O_WRONLY | O_CREAT | O_EXCL, 0600);
     CHECK(file >= 0 && close(file) == 0);
@@ -84,7 +84,7 @@ static void test_keeps_attributes(void) {
     Buffer *text = filled('a', 100);
     CHECK(save(path, text, error) && holds(path, 'a', 100));
     CHECK(chmod(path, 0751) == 0);
-    CHECK(setxattr(path, "zen.test", "tag", 3, 0, 0) == 0);
+    CHECK(setxattr(path, "swan.test", "tag", 3, 0, 0) == 0);
 
     const char *link = in_folder("link");
     CHECK(symlink("script", link) == 0);
@@ -95,7 +95,7 @@ static void test_keeps_attributes(void) {
     char tag[4] = {0};
     CHECK(lstat(link, &status) == 0 && S_ISLNK(status.st_mode));
     CHECK(stat(path, &status) == 0 && (status.st_mode & 07777) == 0751);
-    CHECK(getxattr(path, "zen.test", tag, 3, 0, 0) == 3 && strcmp(tag, "tag") == 0);
+    CHECK(getxattr(path, "swan.test", tag, 3, 0, 0) == 3 && strcmp(tag, "tag") == 0);
     buffer_free(text);
     buffer_free(more);
 }
@@ -226,8 +226,8 @@ static void test_killed_while_recovering(void) {
     int result;
     CHECK(waitpid(child, &result, 0) == child && WIFSIGNALED(result) && WTERMSIG(result) == SIGXFSZ);
 
-    const char *recovery = in_folder("Library/Application Support/Zen/Recovery");
-    const char *unrelated = in_folder("Library/Application Support/Zen/Recovery/notes.txt.tmp");
+    const char *recovery = in_folder("Library/Application Support/Swan/Recovery");
+    const char *unrelated = in_folder("Library/Application Support/Swan/Recovery/notes.txt.tmp");
     int file = open(unrelated, O_WRONLY | O_CREAT | O_EXCL, 0600);
     CHECK(file >= 0 && close(file) == 0);
 

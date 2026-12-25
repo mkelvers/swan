@@ -277,7 +277,7 @@ static void test_dead_keys(EditorView *view) {
 }
 
 static NSArray<NSString *> *recovery_files(NSString *folder) {
-    NSString *path = [folder stringByAppendingPathComponent:@"Library/Application Support/Zen/Recovery"];
+    NSString *path = [folder stringByAppendingPathComponent:@"Library/Application Support/Swan/Recovery"];
     NSArray *names = [NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:NULL];
 
     return [names filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"self ENDSWITH '.txt'"]];

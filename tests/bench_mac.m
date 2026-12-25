@@ -1,6 +1,6 @@
 // Measures how fast and how light the editor is.
 //
-// Usage: bench <path to the Zen executable> <empty folder>
+// Usage: bench <path to the Swan executable> <empty folder>
 //
 // Each file size is measured in a process of its own, so memory doesn't add up.
 

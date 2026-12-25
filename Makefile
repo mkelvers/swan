@@ -9,21 +9,30 @@ EDITOR := $(TEXT) $(wildcard src/editor/*.c)
 CORE := $(EDITOR) $(wildcard src/*.c src/view/*.c src/files/*.c)
 MAC := $(filter-out src/mac/main.m,$(wildcard src/mac/*.c src/mac/*.m))
 HEADERS := $(wildcard src/*.h src/*/*.h tests/*.h)
-APP := $(BUILD)/Zen.app
+APP := $(BUILD)/Swan.app
 TESTS := $(addprefix $(BUILD)/,text_small text editor app mac_files mac_view)
 
 .PHONY: app run test check check-windows bench
 
-app: $(APP)/Contents/MacOS/Zen
+app: $(APP)/Contents/MacOS/Swan $(APP)/Contents/Resources/Icon.icns
+	codesign --force --sign - $(APP)
 
 run: app
 	open $(APP)
 
-$(APP)/Contents/MacOS/Zen: $(CORE) $(MAC) src/mac/main.m src/mac/Info.plist $(HEADERS)
+$(APP)/Contents/MacOS/Swan: $(CORE) $(MAC) src/mac/main.m src/mac/Info.plist $(HEADERS)
 	@mkdir -p $(dir $@)
 	cp src/mac/Info.plist $(APP)/Contents/Info.plist
 	clang $(CFLAGS) -O2 -fobjc-arc $(CORE) $(MAC) src/mac/main.m $(FRAMEWORKS) -o $@
-	codesign --force --sign - $(APP)
+
+# macOS scales these down itself. Given its own small sizes, it frames them in grey.
+$(APP)/Contents/Resources/Icon.icns: src/mac/icon.svg
+	@mkdir -p $(dir $@) $(BUILD)/swan.iconset
+	@for size in 128 256 512; do \
+		sips -s format png -z $$size $$size $< --out $(BUILD)/swan.iconset/icon_$${size}x$${size}.png; \
+		sips -s format png -z $$((size * 2)) $$((size * 2)) $< --out $(BUILD)/swan.iconset/icon_$${size}x$${size}@2x.png; \
+	done > /dev/null
+	iconutil --convert icns $(BUILD)/swan.iconset --output $@
 
 # Every line of the list is one process. They don't depend on each other, so they
 # all share the same pool.
@@ -35,8 +44,8 @@ test: check $(TESTS)
 			echo "$(BUILD)/editor $$((seed * 8)) 200"; \
 			echo "$(BUILD)/app $$((seed * 8)) 200"; \
 		done; \
-		echo "$(BUILD)/mac_files $$(mktemp -d -t zen-files)"; \
-		echo "$(BUILD)/mac_view tests/data/sample.c $$(mktemp -d -t zen-view)"; \
+		echo "$(BUILD)/mac_files $$(mktemp -d -t swan-files)"; \
+		echo "$(BUILD)/mac_view tests/data/sample.c $$(mktemp -d -t swan-view)"; \
 	} | xargs -P $(JOBS) -L 1 sh -c '"$$@" || { echo "FAILED: $$*"; exit 255; }' _
 	@echo "all tests passed"
 
@@ -78,7 +87,7 @@ check-windows:
 
 # Measures speed and memory. It opens real windows for a moment.
 bench: app $(BUILD)/bench
-	$(BUILD)/bench $(APP)/Contents/MacOS/Zen $$(mktemp -d -t zen-bench)
+	$(BUILD)/bench $(APP)/Contents/MacOS/Swan $$(mktemp -d -t swan-bench)
 
 $(BUILD)/bench: $(CORE) $(MAC) tests/bench_mac.m $(HEADERS)
 	@mkdir -p $(BUILD)

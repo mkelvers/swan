@@ -169,7 +169,7 @@ static void test_recovery(void) {
     CHECK(strcmp(fake_contents("/a.txt"), "unsaved saved") == 0);
     app_stop();
 
-    fake_file("/recovery/broken", "zen-recovery 1 0 0 0 0 999999\nshort");
+    fake_file("/recovery/broken", "swan-recovery 1 0 0 0 0 999999\nshort");
     fake.orphan = "/recovery/broken";
     start(NULL);
     CHECK(!fake.modified && fake_contents("/recovery/broken"));
