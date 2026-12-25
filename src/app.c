@@ -615,7 +615,9 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
     } else if (composed || editor == &app.field) {
         editor_insert(editor, text, length, EDIT_TYPE);
     } else {
-        pairs_type(editor, text, length);
+        bool opens = length == 1 && pairs_closing(text[0]);
+        bool may_add = !opens || !syntax_in_string_or_comment(app.syntax, editor->selections[0].head);
+        pairs_type(editor, text, length, may_add);
     }
 
     if (editor == &app.field) {

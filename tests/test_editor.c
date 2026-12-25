@@ -129,7 +129,7 @@ static void test_commands(void) {
 
 static void type(Editor *editor, const char *text) {
     for (; *text; text++) {
-        pairs_type(editor, text, 1);
+        pairs_type(editor, text, 1, true);
     }
 }
 
@@ -399,7 +399,7 @@ static void fuzz(uint64_t seed) {
 
         if (action % 3 == 0) {
             const char *text = typed[random_number(&random) % 10];
-            pairs_type(&editor, text, strlen(text));
+            pairs_type(&editor, text, strlen(text), true);
         } else {
             Command command = (Command)(COMMAND_LEFT + (int)(random_number(&random) % (COMMAND_PASTE - COMMAND_LEFT + 1)));
             editor_run(&editor, command, action % 2 == 0, 3);
@@ -441,7 +441,7 @@ static void fuzz_pairs(uint64_t seed) {
         uint32_t action = random_number(&random);
 
         if (action % 5 < 3) {
-            pairs_type(&editor, typed[random_number(&random) % 8], 1);
+            pairs_type(&editor, typed[random_number(&random) % 8], 1, true);
         } else {
             editor_run(&editor, commands[random_number(&random) % 10], action % 7 == 0, 1);
         }
