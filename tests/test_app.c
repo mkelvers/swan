@@ -1,7 +1,7 @@
 #include "examples.h"
 
 #include "app.h"
-#include "fake_platform.h"
+#include "fake_server.h"
 #include "view/theme.h"
 
 #include <math.h>
@@ -461,6 +461,78 @@ static void fuzz(uint64_t seed) {
     stop();
 }
 
+static bool shows(const char *wanted) {
+    const Frame *frame = app_draw();
+    char *text = calloc(frame->text_length + 1, 1);
+    char letters[256];
+    size_t length = 0;
+    memcpy(text, frame->text, frame->text_length);
+
+    // Spaces aren't drawn.
+    for (; *wanted; wanted++) {
+        if (*wanted != ' ') {
+            letters[length++] = *wanted;
+        }
+    }
+
+    letters[length] = 0;
+    bool found = strstr(text, letters);
+    free(text);
+
+    return found;
+}
+
+static size_t cursor_offset(void) {
+    InputContext context = app_input_context();
+
+    return context.base + context.selection_start;
+}
+
+static void test_problems(void) {
+    fake_file("/a.c", "int a = one;\nint b = two;\n");
+    start("/a.c");
+    begin_server("{\"textDocumentSync\":2}");
+    const SaidProblem problems[] = {{0, 8, 11, 1, "one is unknown"}, {1, 8, 11, 2, "two is unknown"}, {0}};
+    say_problems("file:///a.c", 1, problems);
+    // The message of the cursor's line is next to it.
+    CHECK(shows("one is unknown") && !shows("two is unknown"));
+    CHECK(app_key(KEY_DOWN, 0) && shows("two is unknown") && !shows("one is unknown"));
+
+    CHECK(app_key(KEY_F8, 0) && cursor_offset() == 21 && shows("two is unknown"));
+    CHECK(app_key(KEY_F8, 0) && cursor_offset() == 8 && shows("one is unknown"));
+    CHECK(app_key(KEY_F8, MODIFIER_SHIFT) && cursor_offset() == 21);
+
+    // Escape closes what F8 opened, and keeps the cursor.
+    size_t open = app_draw()->count;
+    CHECK(app_key(KEY_ESCAPE, 0) && app_draw()->count != open && cursor_offset() == 21);
+
+    // The mouse has to rest on a problem.
+    app_command(COMMAND_DOCUMENT_END);
+    Box cursor = app_cursor_box();
+    CHECK(!shows("one is unknown"));
+    float cell = 13 * 0.6f;
+    float x = cursor.x + 9.5f * cell;
+    float y = cursor.y - 1.5f * cursor.height;
+    app_mouse_move(x, y);
+    fake_wait(0.2);
+    CHECK(!shows("one is unknown"));
+    fake_wait(0.3);
+    CHECK(shows("one is unknown"));
+    app_mouse_move(x + cell, y);
+    CHECK(shows("one is unknown"));
+    app_mouse_move(x + 4 * cell, y);
+    fake_wait(1);
+    CHECK(!shows("one is unknown"));
+
+    // While typing, the message waits.
+    CHECK(app_key(KEY_UP, 0) && shows("two is unknown"));
+    type("x");
+    CHECK(!shows("two is unknown"));
+    fake_wait(2);
+    CHECK(shows("two is unknown"));
+    stop();
+}
+
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
@@ -480,6 +552,7 @@ int main(int count, char **arguments) {
     test_mouse();
     test_colors();
     test_idle();
+    test_problems();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

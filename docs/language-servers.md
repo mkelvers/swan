@@ -7,7 +7,7 @@ A language server is a separate program that understands one language. Swan tell
 C comes first, with [clangd](https://clangd.llvm.org). When everything works there, the other languages get tested.
 
 1. **Connection.** Built. Swan starts the server and keeps it up to date.
-2. **Errors.** Mistakes are underlined, with a message.
+2. **Errors.** Built. Mistakes are underlined, with a message.
 3. **Suggestions.** A list while you type.
 4. **Extras.** Information about the code under the mouse, and going to a definition.
 
@@ -19,6 +19,13 @@ C comes first, with [clangd](https://clangd.llvm.org). When everything works the
 - Without a server, or if it crashes, Swan stays a normal editor. It starts a crashed server again twice.
 - Nothing waits for the server. Typing sends only what changed, and the answers come when they are ready.
 - Files over 16 MB get no server.
+
+## Errors
+
+- Red is an error, orange a warning, and grey a hint. The line number gets the colour too, except for hints.
+- The message of the line that the cursor is on is shown next to the code. While you type, it waits for a second.
+- Rest the mouse on an underlined part, or press F8 and Shift F8 to go through all of them, to read the whole message.
+- After an edit, the lines under the code move along with it until the server has looked again.
 
 ## Structure
 

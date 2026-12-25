@@ -2,6 +2,7 @@
 
 #include "frame.h"
 #include "layout.h"
+#include "server/server.h"
 #include "theme.h"
 
 typedef struct {
@@ -9,6 +10,9 @@ typedef struct {
     const char *query;
     size_t query_length;
     bool cursor_visible;
+    const Problem *problems;
+    size_t problem_count;
+    bool message_visible;
 } DrawOptions;
 void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *theme, DrawOptions options);
 typedef struct {

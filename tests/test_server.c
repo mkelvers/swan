@@ -144,6 +144,61 @@ static void test_conversation(void) {
     fake_reset();
 }
 
+static void change(Server *server, Buffer *text, size_t start, size_t end, const char *new) {
+    buffer_replace(text, start, end, new, strlen(new));
+    server_update(server, text);
+}
+
+static void check_problem(const Server *server, size_t index, size_t start, size_t end, const char *message) {
+    size_t count;
+    const Problem *problems = server_problems(server, &count);
+    CHECK(index < count);
+    CHECK(problems[index].start == start && problems[index].end == end);
+    CHECK(strcmp(problems[index].message, message) == 0);
+}
+
+static void test_problems(void) {
+    Buffer *text = text_of("int \xF0\x9F\x98\x80 = one;\nint b = two;\n");
+    Server *server = server_open(NULL, "/a b.c", text);
+    begin_server("{\"textDocumentSync\":2}");
+    size_t count;
+    server_problems(server, &count);
+    CHECK(count == 0);
+    const SaidProblem none[] = {{0}};
+    const SaidProblem two[] = {{1, 8, 11, 2, "second"}, {0, 9, 12, 1, "first"}, {0}};
+    const SaidProblem far[] = {{99, 0, 5, 1, "far"}, {0}};
+    say_problems("file:///a%20b.c", 1, two);
+    server_problems(server, &count);
+    CHECK(count == 2);
+    check_problem(server, 0, 11, 14, "first");
+    check_problem(server, 1, 24, 27, "second");
+    CHECK(server_problems(server, &count)[0].severity == PROBLEM_ERROR);
+    CHECK(server_problems(server, &count)[1].severity == PROBLEM_WARNING);
+
+    // They follow the text until the server has looked again, and what is about an older text or another file is ignored.
+    change(server, text, 0, 0, "ab");
+    check_problem(server, 0, 13, 16, "first");
+    change(server, text, 16, 16, "s");
+    check_problem(server, 0, 13, 16, "first");
+    check_problem(server, 1, 27, 30, "second");
+    change(server, text, 14, 15, "");
+    check_problem(server, 0, 13, 15, "first");
+    say_problems("file:///a%20b.c", 1, none);
+    say_problems("file:///other.c", 4, none);
+    server_problems(server, &count);
+    CHECK(count == 2);
+    change(server, text, 12, 18, "");
+    check_problem(server, 0, 20, 23, "second");
+    say_problems("file:///a b.c", 5, far);
+    check_problem(server, 0, buffer_length(text), buffer_length(text), "far");
+    CHECK(fake_program_end());
+    server_problems(server, &count);
+    CHECK(count == 0);
+    server_close(server);
+    buffer_free(text);
+    fake_reset();
+}
+
 static void test_trouble(void) {
     Buffer *text = text_of("x");
     fake.programs_missing = true;
@@ -249,6 +304,7 @@ int main(int count, char **arguments) {
         test_inbox();
         test_positions();
         test_conversation();
+        test_problems();
         test_trouble();
     }
 

@@ -33,6 +33,9 @@ struct Server {
     bool wants_saves;
     int last_request;
     int initialize_request;
+
+    Problem *problems;
+    size_t problem_count;
 };
 
 static char *copy_text(const char *text) {
@@ -63,6 +66,37 @@ static char *uri_for(const char *path) {
     uri[length] = 0;
 
     return uri;
+}
+
+static int hex_value(char digit) {
+    if (digit >= '0' && digit <= '9') {
+        return digit - '0';
+    }
+
+    digit = (char)(digit | 0x20);
+
+    return digit >= 'a' && digit <= 'f' ? digit - 'a' + 10 : -1;
+}
+
+// Servers don't all escape the same characters, so only the paths can be compared.
+static char *path_in(const char *uri) {
+    if (!uri || strncmp(uri, "file://", 7) != 0) {
+        return NULL;
+    }
+
+    char *path = copy_text(uri + 7);
+    size_t length = 0;
+
+    for (const char *byte = path; *byte; byte++) {
+        int high = *byte == '%' ? hex_value(byte[1]) : -1;
+        int low = high >= 0 ? hex_value(byte[2]) : -1;
+        path[length++] = low >= 0 ? (char)(high << 4 | low) : *byte;
+        byte += low >= 0 ? 2 : 0;
+    }
+
+    path[length] = 0;
+
+    return path;
 }
 
 static bool holds_root(const Language *language, const char *folder) {
@@ -210,6 +244,8 @@ static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
     yyjson_mut_val *document = yyjson_mut_obj_add_obj(message, abilities, "textDocument");
     yyjson_mut_val *synchronization = yyjson_mut_obj_add_obj(message, document, "synchronization");
     yyjson_mut_obj_add_bool(message, synchronization, "didSave", true);
+    yyjson_mut_val *problems = yyjson_mut_obj_add_obj(message, document, "publishDiagnostics");
+    yyjson_mut_obj_add_bool(message, problems, "versionSupport", true);
 }
 
 static void send_initialize(Server *server) {
@@ -250,7 +286,19 @@ static void start(Server *server) {
     }
 }
 
+static void clear_problems(Server *server) {
+    for (size_t i = 0; i < server->problem_count; i++) {
+        free(server->problems[i].message);
+    }
+
+    free(server->problems);
+    server->problems = NULL;
+    server->problem_count = 0;
+}
+
 static void forget_program(Server *server) {
+    clear_problems(server);
+    platform_redraw();
     server->process = NULL;
     server->ready = false;
     inbox_clear(&server->inbox);
@@ -316,6 +364,91 @@ static void answer(Server *server, const char *method, yyjson_val *id, yyjson_va
     send(server, message);
 }
 
+static size_t read_position(const Server *server, yyjson_val *position) {
+    return position_offset(server->text, (Position){yyjson_get_uint(yyjson_obj_get(position, "line")),
+                                                    yyjson_get_uint(yyjson_obj_get(position, "character"))});
+}
+
+static int by_start(const void *a, const void *b) {
+    const Problem *x = a;
+    const Problem *y = b;
+
+    if (x->start != y->start) {
+        return x->start < y->start ? -1 : 1;
+    }
+
+    return (int)x->severity - (int)y->severity;
+}
+
+static void read_problems(Server *server, yyjson_val *parameters) {
+    char *path = path_in(yyjson_get_str(yyjson_obj_get(parameters, "uri")));
+    bool ours = path && strcmp(path, server->path) == 0;
+    yyjson_val *version = yyjson_obj_get(parameters, "version");
+    free(path);
+
+    // The places are those of an older text, and newer ones are on their way.
+    if (!ours || (yyjson_is_int(version) && yyjson_get_sint(version) != server->version)) {
+        return;
+    }
+
+    clear_problems(server);
+    yyjson_val *list = yyjson_obj_get(parameters, "diagnostics");
+    server->problems = allocate(yyjson_arr_size(list) * sizeof *server->problems);
+    yyjson_arr_iter items = yyjson_arr_iter_with(list);
+
+    for (yyjson_val *item; (item = yyjson_arr_iter_next(&items));) {
+        const char *message = yyjson_get_str(yyjson_obj_get(item, "message"));
+        yyjson_val *range = yyjson_obj_get(item, "range");
+        int severity = yyjson_get_int(yyjson_obj_get(item, "severity"));
+
+        if (!message || !range) {
+            continue;
+        }
+
+        Problem problem = {.start = read_position(server, yyjson_obj_get(range, "start")),
+                           .end = read_position(server, yyjson_obj_get(range, "end")),
+                           .severity = PROBLEM_ERROR,
+                           .message = copy_text(message)};
+        problem.severity = severity >= PROBLEM_ERROR && severity <= PROBLEM_HINT ? (Severity)severity : PROBLEM_ERROR;
+        problem.end = problem.end < problem.start ? problem.start : problem.end;
+        server->problems[server->problem_count++] = problem;
+    }
+
+    qsort(server->problems, server->problem_count, sizeof *server->problems, by_start);
+    platform_redraw();
+}
+
+static void move_problems(Server *server, Change change) {
+    size_t kept = 0;
+
+    for (size_t i = 0; i < server->problem_count; i++) {
+        Problem problem = server->problems[i];
+        bool visible = problem.end > problem.start;
+
+        if (problem.start >= change.old_end) {
+            problem.start = problem.start - change.old_end + change.new_end;
+        } else if (problem.start > change.start) {
+            problem.start = change.new_end;
+        }
+
+        if (problem.end >= change.old_end && problem.end > change.start) {
+            problem.end = problem.end - change.old_end + change.new_end;
+        } else if (problem.end > change.start) {
+            problem.end = change.start;
+        }
+
+        problem.end = problem.end < problem.start ? problem.start : problem.end;
+
+        if (visible && problem.end == problem.start) {
+            free(problem.message);
+        } else {
+            server->problems[kept++] = problem;
+        }
+    }
+
+    server->problem_count = kept;
+}
+
 static void handle(Server *server, yyjson_val *message) {
     const char *method = yyjson_get_str(yyjson_obj_get(message, "method"));
     yyjson_val *id = yyjson_obj_get(message, "id");
@@ -325,6 +458,8 @@ static void handle(Server *server, yyjson_val *message) {
         answer(server, method, id, parameters);
     } else if (!method && yyjson_is_int(id) && yyjson_get_sint(id) == server->initialize_request) {
         initialized(server, yyjson_obj_get(message, "result"));
+    } else if (method && strcmp(method, "textDocument/publishDiagnostics") == 0) {
+        read_problems(server, parameters);
     }
 }
 
@@ -349,6 +484,7 @@ static void receive(void *context, const char *bytes, size_t length) {
 }
 
 static void set_document(Server *server, const char *path, const Buffer *text) {
+    clear_problems(server);
     free(server->path);
     free(server->uri);
     buffer_free(server->text);
@@ -435,8 +571,15 @@ void server_update(Server *server, const Buffer *text) {
         send_changed(server, text, around_newlines(server->text, text, change));
     }
 
+    move_problems(server, change);
     buffer_free(server->text);
     server->text = buffer_copy(text);
+}
+
+const Problem *server_problems(const Server *server, size_t *count) {
+    *count = server ? server->problem_count : 0;
+
+    return server ? server->problems : NULL;
 }
 
 void server_saved(Server *server) {
@@ -460,6 +603,7 @@ void server_close(Server *server) {
         platform_stop(server->process);
     }
 
+    clear_problems(server);
     inbox_clear(&server->inbox);
     buffer_free(server->text);
     free(server->root);
