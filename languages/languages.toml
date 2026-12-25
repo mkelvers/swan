@@ -1,15 +1,10 @@
-# Copy this file and the queries folder to ~/.swan. Swan installs the language the next time it starts.
-# See docs/languages.md.
-
 [language.c]
 files = ["*.c", "*.h"]
 line_comments = ["//"]
-empty_strings = ["''"] # An error until a character is typed in it.
+empty_strings = ["''"]
 roots = ["compile_commands.json", ".clangd"]
 server = "clangd"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-c", rev = "b780e47fc780ddc8da13afa35a3f4ed5c157823d" }
-
-# Swan runs it from your PATH. It only uses `run`, and doesn't install servers.
 
 [server.clangd]
 version = "23.1.0"
