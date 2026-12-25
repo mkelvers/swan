@@ -167,6 +167,15 @@ static const TypeCase type_cases[] = {
     {"\"|\"", "\"", "\"\"|\""},
     {"|", "\"\\\"", "\"\\\"|\""},
     {"|", "(]", "(]|)"},
+
+    // Selected text is wrapped and stays selected.
+    {"a ^b c| d", "(", "a (^b c|) d"},
+    {"a |b\nc^ d", "{", "a {|b\nc^} d"},
+    {"^a|", "\"'", "\"'^a|'\""},
+    {"^a|", ")", ")|"},
+    {"a^ \n\t|b", "(", "a(|b"},
+    {"^\"|a", "'", "'|a"},
+    {"^\"|a", "(", "(^\"|)a"},
 };
 
 static void test_pairs(void) {
@@ -248,6 +257,18 @@ static void test_pair_undo(void) {
     editor_redo(&editor);
     editor_redo(&editor);
     expect(&editor, "foo(bar);|");
+    editor_close(&editor);
+
+    set(&editor, "a ^b| c");
+    type(&editor, "([");
+    expect(&editor, "a ([^b|]) c");
+    editor_undo(&editor);
+    expect(&editor, "a (^b|) c");
+    type(&editor, "x");
+    editor_undo(&editor);
+    expect(&editor, "a (^b|) c");
+    editor_undo(&editor);
+    expect(&editor, "a ^b| c");
     editor_close(&editor);
 
     // The closing bracket is still known after undoing part of what is inside.

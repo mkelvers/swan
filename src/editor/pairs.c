@@ -53,6 +53,35 @@ static bool steps_over(const Editor *editor, char typed) {
     return around[1] == typed && !(is_quote(typed) && around[0] == '\\');
 }
 
+// Selected blanks are replaced, and so is a quote by another quote.
+static bool may_wrap(const Buffer *buffer, size_t start, size_t end, char open) {
+    char byte;
+
+    if (is_quote(open) && end - start == 1 && buffer_read(buffer, start, 1, &byte) && is_quote(byte)) {
+        return false;
+    }
+
+    while (start < end && buffer_read(buffer, start, 1, &byte)) {
+        if (!byte || !strchr(" \t\r\n", byte)) {
+            return true;
+        }
+
+        start++;
+    }
+
+    return false;
+}
+
+static void wrap(Editor *editor, char open, char close) {
+    Selection selection = editor->selections[0];
+    size_t start = selection_start(&selection);
+    size_t end = selection_end(&selection);
+    editor_checkpoint(editor, EDIT_OTHER, 0);
+    editor_change(editor, end, end, &close, 1);
+    editor_change(editor, start, start, &open, 1);
+    editor_select(editor, selection.anchor + 1, selection.head + 1);
+}
+
 void pairs_type(Editor *editor, const char *text, size_t length) {
     Selection *selection = &editor->selections[0];
     size_t head = selection->head;
@@ -72,6 +101,11 @@ void pairs_type(Editor *editor, const char *text, size_t length) {
     }
 
     char close = pairs_closing(typed);
+
+    if (close && may_wrap(editor->buffer, selection_start(selection), selection_end(selection), typed)) {
+        wrap(editor, typed, close);
+        return;
+    }
 
     if (!close || selection->anchor != head || !may_close(editor->buffer, head, typed)) {
         editor_insert(editor, text, length, EDIT_TYPE);
