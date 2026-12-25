@@ -62,4 +62,4 @@ src/mac/process.c           runs the program
 
 ## Cost in a year
 
-The protocol is stable, and servers announce what they can do, so new versions of them should keep working. Taking it out again means deleting `src/server`, `src/mac/process.c` and their few calls in `src/app.c`.
+The protocol is stable, and servers announce what they can do, so new versions of them should keep working. Taking it out again means deleting `src/server`, `src/mac/process.c` and their few calls in the files directly in `src/`.

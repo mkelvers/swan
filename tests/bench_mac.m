@@ -1,7 +1,7 @@
 
 #include "examples.h"
 
-#import "mac/window.h"
+#import "mac/window/window.h"
 
 #include "app.h"
 

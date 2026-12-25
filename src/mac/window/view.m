@@ -1,0 +1,133 @@
+#import "view.h"
+
+#import <QuartzCore/CAMetalLayer.h>
+
+#include "app.h"
+#include "view/theme.h"
+
+@implementation EditorView {
+    Renderer *_renderer;
+    CAMetalLayer *_metalLayer;
+    BOOL _connected;
+}
+
+- (instancetype)initWithRenderer:(Renderer *)renderer {
+    self = [super initWithFrame:NSMakeRect(0, 0, 900, 640)];
+    _renderer = renderer;
+    self.wantsLayer = YES;
+    self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;
+    [self registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
+    NSTrackingAreaOptions options = NSTrackingMouseMoved | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
+    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil]];
+
+    return self;
+}
+
+- (CALayer *)makeBackingLayer {
+    _metalLayer = [CAMetalLayer layer];
+    _metalLayer.device = _renderer.device;
+    _metalLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    // Shows each frame together with the window's own changes, so that text stays
+    // still while the window is being resized.
+    _metalLayer.presentsWithTransaction = YES;
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    _metalLayer.colorspace = space;
+    CGColorSpaceRelease(space);
+
+    return _metalLayer;
+}
+
+- (BOOL)isFlipped {
+    return YES;
+}
+
+- (BOOL)isOpaque {
+    return YES;
+}
+
+- (BOOL)acceptsFirstResponder {
+    return YES;
+}
+
+- (void)displayLayer:(CALayer *)layer {
+    CGFloat scale = _metalLayer.contentsScale;
+    CGSize size = CGSizeMake(round(self.bounds.size.width * scale), round(self.bounds.size.height * scale));
+
+    if (!_connected || size.width < 1 || size.height < 1) {
+        return;
+    }
+
+    if (!CGSizeEqualToSize(_metalLayer.drawableSize, size)) {
+        _metalLayer.drawableSize = size;
+    }
+
+    id<CAMetalDrawable> drawable = [_metalLayer nextDrawable];
+
+    if (!drawable) {
+        return;
+    }
+
+    id<MTLCommandBuffer> commands = [_renderer.queue commandBuffer];
+    [_renderer draw:app_draw() into:drawable.texture with:commands];
+    [commands commit];
+    [commands waitUntilScheduled];
+    [drawable present];
+}
+
+- (void)syncWithWindow {
+    _connected = YES;
+    CGFloat scale = self.window ? self.window.backingScaleFactor : 2;
+    _metalLayer.contentsScale = scale;
+    NSAppearanceName name =
+        [self.effectiveAppearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
+    bool dark = [name isEqualToString:NSAppearanceNameDarkAqua];
+    uint32_t color = theme_for(dark)->background;
+    self.window.backgroundColor = [NSColor colorWithSRGBRed:(CGFloat)(color >> 24) / 255
+                                                      green:(CGFloat)(color >> 16 & 0xFF) / 255
+                                                       blue:(CGFloat)(color >> 8 & 0xFF) / 255
+                                                      alpha:1];
+    app_set_dark(dark);
+    app_resize((float)self.bounds.size.width, (float)self.bounds.size.height, (float)scale);
+}
+
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+
+    if (_connected) {
+        [self syncWithWindow];
+    }
+}
+
+- (void)viewDidChangeBackingProperties {
+    [super viewDidChangeBackingProperties];
+
+    if (_connected) {
+        [self syncWithWindow];
+    }
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+
+    if (_connected) {
+        [self syncWithWindow];
+    }
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    return NSDragOperationCopy;
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    NSURL *url = [NSURL URLFromPasteboard:sender.draggingPasteboard];
+
+    if (!url.isFileURL) {
+        return NO;
+    }
+
+    app_open(url.fileSystemRepresentation);
+
+    return YES;
+}
+
+@end
