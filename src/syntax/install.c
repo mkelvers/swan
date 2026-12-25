@@ -1,0 +1,144 @@
+#include "install.h"
+
+#include "languages.h"
+#include "platform.h"
+#include "text/allocate.h"
+
+#include <string.h>
+
+typedef struct {
+    size_t index;
+    Language *language;
+    GrammarSource source;
+    bool succeeded;
+    void (*installed)(void);
+} Job;
+
+static bool fetch(const GrammarSource *source, const char *folder) {
+    const char *const start[] = {"git", "init", "--quiet", folder, NULL};
+    const char *const fetch[] = {"git",     "-C", folder,      "fetch",          "--quiet",
+                                 "--depth=1", "--", source->git, source->revision, NULL};
+    const char *const checkout[] = {"git", "-C", folder, "checkout", "--quiet", "--detach", "FETCH_HEAD", NULL};
+
+    return platform_run(start) && platform_run(fetch) && platform_run(checkout);
+}
+
+static bool compile(const char *source, const char *library) {
+    char *folder = path_join(source, "src");
+    char *parser = path_join(folder, "parser.c");
+    char *scanner = path_join(folder, "scanner.c");
+    bool has_scanner = platform_stamp(scanner).file != 0;
+    const char *const arguments[] = {"cc", "-shared", "-fPIC", "-O2",  "-w",
+                                     "-I", folder,    "-o",    library, parser, has_scanner ? scanner : NULL, NULL};
+    bool succeeded = platform_run(arguments);
+    free(folder);
+    free(parser);
+    free(scanner);
+
+    return succeeded;
+}
+
+static bool copy_rules(const char *source, const char *folder) {
+    char *from = path_join(source, "queries/" RULES_FILE);
+    char *to = path_join(folder, RULES_FILE);
+    char *rules;
+    size_t length;
+    FileStamp stamp;
+    char error[ERROR_LIMIT];
+    bool succeeded = platform_read(from, &rules, &length, &stamp, error);
+
+    if (succeeded) {
+        Buffer *text = buffer_new(rules, length);
+        platform_write(to, WRITE_DOCUMENT, "", 0, text, &stamp, error);
+        buffer_free(text);
+    }
+
+    free(from);
+    free(to);
+
+    return succeeded;
+}
+
+static bool install(const Language *language, const GrammarSource *grammar, const char *temporary) {
+    if (!fetch(grammar, temporary) || !platform_make_folder(language->folder)) {
+        return false;
+    }
+
+    char *source = path_join(temporary, grammar->path ? grammar->path : ".");
+    char *unfinished = path_join(language->folder, strrchr(temporary, '/') + 1);
+    char *parser = path_join(language->folder, PARSER_FILE);
+
+    // Not every grammar has rules. In a repository with several, they may be at the top.
+    if (!copy_rules(source, language->folder)) {
+        copy_rules(temporary, language->folder);
+    }
+
+    // The parser arrives last and all at once, because a language that has one counts as installed.
+    bool succeeded = compile(source, unfinished) && platform_move(unfinished, parser);
+
+    if (succeeded) {
+        // The system checks a new library for a tenth of a second, which opening a file shouldn't have to wait for.
+        char error[ERROR_LIMIT];
+        platform_load(parser, "", error);
+    } else {
+        platform_delete(unfinished);
+    }
+
+    free(source);
+    free(unfinished);
+    free(parser);
+
+    return succeeded;
+}
+
+static void run(void *context) {
+    Job *job = context;
+    char *temporary = platform_temporary_folder();
+
+    if (temporary) {
+        job->succeeded = install(job->language, &job->source, temporary);
+        platform_delete_folder(temporary);
+        free(temporary);
+    }
+}
+
+static void install_next(Job *job);
+
+static void done(void *context) {
+    Job *job = context;
+
+    if (job->succeeded) {
+        job->language->installed = true;
+        job->installed();
+    } else {
+        language_report(job->language, "Couldn't install it. Swan tries again the next time it starts.");
+    }
+
+    job->index++;
+    install_next(job);
+}
+
+static void install_next(Job *job) {
+    size_t count;
+    Language *languages = languages_all(&count);
+
+    while (job->index < count && languages[job->index].installed) {
+        job->index++;
+    }
+
+    if (job->index == count) {
+        free(job);
+        return;
+    }
+
+    job->language = &languages[job->index];
+    job->succeeded = false;
+    language_source(job->language, &job->source);
+    platform_background(run, done, job);
+}
+
+void install_languages(void (*installed)(void)) {
+    Job *job = allocate(sizeof *job);
+    *job = (Job){.installed = installed};
+    install_next(job);
+}

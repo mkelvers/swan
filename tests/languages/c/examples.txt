@@ -1,0 +1,43 @@
+== colours
+#include <a.h>
+kkkkkkkk sssss
+#define LIMIT 20
+kkkkkkk ccccc ..
+#define ADD(a) a
+kkkkkkk fffp.p .
+typedef enum { RED, green } Color;
+kkkkkkk kkkk p cccp ..... p tttttp
+static const char *names[] = {"é", 'x'};
+kkkkkk kkkkk tttt ......pp . psssp ssspp
+unsigned int run(Color a) {
+tttttttt ttt fffpttttt .p p
+    // run() twice
+    //////////////
+    a.b->go(MAX_2, NULL, 0x1F);
+    .p.ppffpcccccp ccccp nnnnpp
+    return go(1.5f) == true;
+    kkkkkk ffpnnnnp .. ccccp
+}
+p
+
+== inside a string or comment
+f("a" "b""c", 'd', L"e");
+   ^^  ^^ ^^   ^^   ^^^
+g("", "\n"); /**//* a */ h();
+   ^   ^^^    ^^^ ^^^^^^
+#include <a.h>
+          ^^^^
+i(); // it's
+      ^^^^^^^
+char c = '';
+          ^
+//
+ ^^
+
+== pairs
+f("a (b", '(', '"');
+f("a (b", '(', '"');
+/* a */ (
+/* a */ ()
+"[" {
+"[" {}

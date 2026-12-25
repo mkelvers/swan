@@ -1,22 +1,201 @@
 #include "languages.h"
 
-#include <stddef.h>
-#include <string.h>
+#include "platform.h"
+#include "text/allocate.h"
 
-#include "language_list.h"
+#include <stdint.h>
+#include <string.h>
+#include <tomlc17.h>
+
+static Language *languages;
+static size_t language_count;
+
+static char *join(const char *first, const char *between, const char *second) {
+    size_t size = strlen(first) + strlen(between) + strlen(second) + 1;
+    char *joined = allocate(size);
+    snprintf(joined, size, "%s%s%s", first, between, second);
+
+    return joined;
+}
+
+char *path_join(const char *folder, const char *name) {
+    return join(folder, "/", name);
+}
+
+static bool file_exists(const char *folder, const char *name) {
+    char *path = path_join(folder, name);
+    bool exists = platform_stamp(path).file != 0;
+    free(path);
+
+    return exists;
+}
+
+static bool read_file(const char *folder, const char *name, char **text, size_t *length, char error[ERROR_LIMIT]) {
+    FileStamp stamp;
+    char *path = path_join(folder, name);
+    bool succeeded = platform_read(path, text, length, &stamp, error);
+    free(path);
+
+    return succeeded;
+}
+
+static const char *text_in(toml_datum_t table, const char *key) {
+    toml_datum_t value = toml_get(table, key);
+
+    return value.type == TOML_STRING ? value.u.s : NULL;
+}
+
+bool language_source(const Language *language, GrammarSource *source) {
+    toml_datum_t grammar = toml_get(*language->settings, "grammar");
+    *source = (GrammarSource){text_in(grammar, "git"), text_in(grammar, "rev"), text_in(grammar, "path")};
+    source->revision = source->revision ? source->revision : "HEAD";
+
+    return source->git;
+}
+
+static void add_language(const char *data, const char *name, const toml_datum_t *settings) {
+    Language language = {.name = name, .settings = settings};
+    GrammarSource source;
+
+    if (settings->type != TOML_TABLE || !language_source(&language, &source)) {
+        return;
+    }
+
+    char *folder = join(name, "-", source.revision);
+    char *all = path_join(data, "Languages");
+    language.folder = path_join(all, folder);
+    language.installed = file_exists(language.folder, PARSER_FILE);
+    free(folder);
+    free(all);
+    languages[language_count++] = language;
+}
+
+static void read_languages(void) {
+    char *config = platform_config_folder();
+    char *data = platform_data_folder();
+    char *text;
+    size_t length;
+    char error[ERROR_LIMIT];
+    toml_datum_t table = {0};
+
+    // The languages keep pointing into the result, so it is never freed.
+    if (config && data && read_file(config, "languages.toml", &text, &length, error)) {
+        toml_result_t result = toml_parse(text, length < INT32_MAX ? (int)length : INT32_MAX);
+        free(text);
+
+        if (result.ok) {
+            table = toml_get(result.toptab, "language");
+        } else {
+            fprintf(stderr, "swan: languages.toml: %s\n", result.errmsg);
+        }
+    }
+
+    int count = table.type == TOML_TABLE ? table.u.tab.size : 0;
+    languages = allocate((size_t)count * sizeof *languages);
+
+    for (int i = 0; i < count; i++) {
+        add_language(data, table.u.tab.key[i], &table.u.tab.value[i]);
+    }
+
+    free(config);
+    free(data);
+}
+
+Language *languages_all(size_t *count) {
+    if (!languages) {
+        read_languages();
+    }
+
+    *count = language_count;
+
+    return languages;
+}
+
+const char *language_setting(const Language *language, const char *name, int index) {
+    toml_datum_t values = toml_get(*language->settings, name);
+
+    if (values.type != TOML_ARRAY || index >= values.u.arr.size) {
+        return NULL;
+    }
+
+    return values.u.arr.elem[index].type == TOML_STRING ? values.u.arr.elem[index].u.s : "";
+}
+
+bool language_has(const Language *language, const char *name, const char *value) {
+    const char *found;
+
+    for (int i = 0; (found = language_setting(language, name, i)); i++) {
+        if (*found && strcmp(found, value) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static bool matches(const char *pattern, const char *file) {
+    if (*pattern != '*') {
+        return strcmp(pattern, file) == 0;
+    }
+
+    size_t length = strlen(file);
+    size_t size = strlen(pattern + 1);
+
+    return length > size && strcmp(file + length - size, pattern + 1) == 0;
+}
 
 Language *language_for(const char *path) {
-    size_t length = strlen(path);
+    size_t count;
+    Language *all = languages_all(&count);
+    const char *slash = strrchr(path, '/');
 
-    for (size_t i = 0; i < sizeof languages / sizeof *languages; i++) {
-        for (const char *const *ending = languages[i].endings; *ending; ending++) {
-            size_t size = strlen(*ending);
+    for (size_t i = 0; i < count; i++) {
+        const char *pattern;
 
-            if (length > size && strcmp(path + length - size, *ending) == 0) {
-                return &languages[i];
+        for (int j = 0; (pattern = language_setting(&all[i], "files", j)); j++) {
+            if (matches(pattern, slash ? slash + 1 : path)) {
+                return &all[i];
             }
         }
     }
 
     return NULL;
+}
+
+void language_report(const Language *language, const char *problem) {
+    fprintf(stderr, "swan: %s: %s\n", language->name, problem);
+}
+
+const struct TSLanguage *language_load_grammar(const Language *language) {
+    char error[ERROR_LIMIT] = "The grammar is empty.";
+    char *path = path_join(language->folder, PARSER_FILE);
+    char *function = join("tree_sitter", "_", language->name);
+    PlatformFunction found = platform_load(path, function, error);
+    const struct TSLanguage *grammar = found ? ((const struct TSLanguage *(*)(void))found)() : NULL;
+    free(path);
+    free(function);
+
+    if (!grammar) {
+        language_report(language, error);
+    }
+
+    return grammar;
+}
+
+// Your own rules win over those that came with the grammar.
+char *language_read_rules(const Language *language, size_t *length) {
+    char *config = platform_config_folder();
+    char *queries = config ? join(config, "/queries/", language->name) : NULL;
+    char *rules = NULL;
+    char error[ERROR_LIMIT];
+
+    if (!(queries && read_file(queries, RULES_FILE, &rules, length, error)) &&
+        !read_file(language->folder, RULES_FILE, &rules, length, error)) {
+        language_report(language, "It has no " RULES_FILE ".");
+    }
+
+    free(config);
+    free(queries);
+
+    return rules;
 }

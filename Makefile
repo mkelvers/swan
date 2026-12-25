@@ -10,17 +10,22 @@ SYNTAX := $(TEXT) $(wildcard src/syntax/*.c)
 EDITOR := $(TEXT) $(wildcard src/editor/*.c)
 CORE := $(EDITOR) $(wildcard src/*.c src/view/*.c src/files/*.c src/syntax/*.c)
 MAC := $(filter-out src/mac/main.m,$(wildcard src/mac/*.c src/mac/*.m))
+MAC_FILES := $(wildcard src/mac/*.c)
+# The tests with a platform of their own load real languages too.
+SYSTEM := src/mac/system.c
 HEADERS := $(wildcard src/*.h src/*/*.h tests/*.h)
 PLAIN_C := $(CORE) $(wildcard src/mac/*.c tests/*.c) $(filter-out src/mac/%,$(HEADERS))
 APP := $(BUILD)/Swan.app
 # The test includes syntax.c, to look at the trees that it keeps to itself.
-SYNTAX_TEST := $(filter-out src/syntax/syntax.c,$(SYNTAX)) tests/test_syntax.c
-TESTS := $(addprefix $(BUILD)/,text_small text editor app grammars syntax syntax_threads mac_files mac_view)
+SYNTAX_TEST := $(TEXT) src/syntax/languages.c $(SYSTEM) tests/test_syntax.c
+TESTS := $(addprefix $(BUILD)/,text_small text editor app grammars languages_test syntax syntax_threads mac_files mac_view)
 
-LANGUAGES := c rust go typescript
-PARSERS := $(addprefix $(BUILD)/parsers/,tree-sitter.o $(LANGUAGES:=.o))
-GENERATED := $(addprefix $(BUILD)/include/,tree_sitter/api.h language_list.h)
-fetch = $$(python3 tools/grammars.py fetch $(BUILD)/sources $(1))
+LIBRARIES := $(BUILD)/libraries/tree-sitter.o $(BUILD)/libraries/tomlc17.o
+LIBRARY_HEADERS := $(BUILD)/include/tree_sitter/api.h $(BUILD)/include/tomlc17.h
+# The tests use the languages that Swan itself installs from languages/languages.toml.
+LANGUAGES := $(BUILD)/languages/installed
+SAMPLES := $(wildcard tests/languages/*/sample.*)
+fetch = $$(python3 tools/fetch.py $(BUILD)/sources $(1))
 
 .DELETE_ON_ERROR:
 .PHONY: app run test check check-windows bench
@@ -31,28 +36,34 @@ app: $(APP)/Contents/MacOS/Swan $(APP)/Contents/Resources/Icon.icns
 run: app
 	open $(APP)
 
-$(APP)/Contents/MacOS/Swan: $(CORE) $(MAC) src/mac/main.m src/mac/Info.plist $(HEADERS) $(PARSERS) $(GENERATED)
+$(APP)/Contents/MacOS/Swan: $(CORE) $(MAC) src/mac/main.m src/mac/Info.plist $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
 	@mkdir -p $(dir $@)
 	cp src/mac/Info.plist $(APP)/Contents/Info.plist
-	clang $(CFLAGS) -O2 -fobjc-arc $(CORE) $(MAC) src/mac/main.m $(PARSERS) $(FRAMEWORKS) -o $@
+	clang $(CFLAGS) -O2 -fobjc-arc $(CORE) $(MAC) src/mac/main.m $(LIBRARIES) $(FRAMEWORKS) -o $@
 
-$(BUILD)/parsers/tree-sitter.o: languages.toml tools/grammars.py
+$(BUILD)/libraries/tree-sitter.o: tools/libraries.toml tools/fetch.py
 	@mkdir -p $(dir $@)
 	source=$(call fetch,tree-sitter) && \
 		clang $(FETCHED_CFLAGS) -I$$source/lib/include -I$$source/lib/src -c $$source/lib/src/lib.c -o $@
 
-$(BUILD)/include/tree_sitter/api.h: languages.toml tools/grammars.py
+$(BUILD)/libraries/tomlc17.o: tools/libraries.toml tools/fetch.py
+	@mkdir -p $(dir $@)
+	source=$(call fetch,tomlc17) && clang $(FETCHED_CFLAGS) -c $$source/src/tomlc17.c -o $@
+
+$(BUILD)/include/tree_sitter/api.h: tools/libraries.toml tools/fetch.py
 	@mkdir -p $(dir $@)
 	source=$(call fetch,tree-sitter) && cp $$source/lib/include/tree_sitter/api.h $@
 
-$(BUILD)/include/language_list.h: languages.toml tools/grammars.py Makefile $(LANGUAGES:%=src/syntax/queries/%.scm)
+$(BUILD)/include/tomlc17.h: tools/libraries.toml tools/fetch.py
 	@mkdir -p $(dir $@)
-	python3 tools/grammars.py list $(LANGUAGES) > $@
+	source=$(call fetch,tomlc17) && cp $$source/src/tomlc17.h $@
 
-# Some grammars add a scanner.c to their parser.c, and -r joins them into one file.
-$(BUILD)/parsers/%.o: languages.toml tools/grammars.py
-	@mkdir -p $(dir $@)
-	source=$(call fetch,$*) && clang $(FETCHED_CFLAGS) -I$$source/src -r $$source/src/*.c -o $@
+$(LANGUAGES): languages/languages.toml $(BUILD)/install_languages
+	$(BUILD)/install_languages $(BUILD)/home
+	touch $@
+
+$(BUILD)/install_languages: $(SYNTAX) $(MAC_FILES) tests/install_languages.c $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
+	clang $(CFLAGS) $(SANITIZE) $(SYNTAX) $(MAC_FILES) tests/install_languages.c $(LIBRARIES) -o $@
 
 # macOS scales these down itself. Given its own small sizes, it frames them in grey.
 $(APP)/Contents/Resources/Icon.icns: src/mac/icon.svg
@@ -65,7 +76,7 @@ $(APP)/Contents/Resources/Icon.icns: src/mac/icon.svg
 
 # Every line of the list is one process. They don't depend on each other, so they
 # all share the same pool.
-test: check $(TESTS)
+test: check $(TESTS) $(LANGUAGES)
 	@{ \
 		for seed in $$(seq 0 5 195); do echo "$(BUILD)/text $$seed 5"; done; \
 		for seed in 0 25 50 75 100 125 150 175; do \
@@ -75,7 +86,8 @@ test: check $(TESTS)
 			echo "$(BUILD)/syntax $$seed 25"; \
 			echo "$(BUILD)/syntax_threads $$seed 25"; \
 		done; \
-		echo "$(BUILD)/grammars $(PLAIN_C) $(addprefix tests/data/sample.,rs go ts)"; \
+		echo "$(BUILD)/grammars $(PLAIN_C) $(SAMPLES)"; \
+		echo "$(BUILD)/languages_test $$(mktemp -d -t swan-languages)"; \
 		echo "$(BUILD)/mac_files $$(mktemp -d -t swan-files)"; \
 		echo "$(BUILD)/mac_view tests/data/sample.c $$(mktemp -d -t swan-view)"; \
 	} | xargs -P $(JOBS) -L 1 sh -c '"$$@" || { echo "FAILED: $$*"; exit 255; }' _
@@ -94,52 +106,50 @@ $(BUILD)/text: $(TEXT) tests/test_text.c $(HEADERS)
 	@mkdir -p $(BUILD)
 	clang $(CFLAGS) -O2 $(TEXT) tests/test_text.c -o $@
 
-$(BUILD)/editor: $(EDITOR) tests/test_editor.c tests/fake_platform.c $(HEADERS)
+$(BUILD)/editor: $(EDITOR) $(SYSTEM) tests/test_editor.c tests/fake_platform.c $(HEADERS)
 	@mkdir -p $(BUILD)
-	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 $(EDITOR) tests/fake_platform.c tests/test_editor.c -o $@
+	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 $(EDITOR) $(SYSTEM) tests/fake_platform.c tests/test_editor.c -o $@
 
-$(BUILD)/app: $(CORE) tests/test_app.c tests/fake_platform.c $(HEADERS) $(PARSERS) $(GENERATED)
+$(BUILD)/app: $(CORE) $(SYSTEM) tests/test_app.c tests/fake_platform.c $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
 	@mkdir -p $(BUILD)
-	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 $(CORE) tests/fake_platform.c tests/test_app.c $(PARSERS) -o $@
+	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 $(CORE) $(SYSTEM) tests/fake_platform.c tests/test_app.c $(LIBRARIES) -o $@
 
-$(BUILD)/grammars: src/syntax/languages.c tests/test_grammars.c $(HEADERS) $(PARSERS) $(GENERATED)
-	clang $(CFLAGS) $(SANITIZE) src/syntax/languages.c tests/test_grammars.c $(PARSERS) -o $@
+$(BUILD)/grammars: $(TEXT) $(MAC_FILES) src/syntax/languages.c tests/test_grammars.c $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
+	clang $(CFLAGS) $(SANITIZE) $(TEXT) $(MAC_FILES) src/syntax/languages.c tests/test_grammars.c $(LIBRARIES) -o $@
 
-$(BUILD)/syntax: $(SYNTAX) tests/test_syntax.c $(HEADERS) $(PARSERS) $(GENERATED)
-	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=60000 -DBLOCK_BYTES=500 $(SYNTAX_TEST) $(PARSERS) -o $@
+$(BUILD)/syntax: $(SYNTAX) $(SYSTEM) tests/test_syntax.c $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
+	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=60000 -DBLOCK_BYTES=500 $(SYNTAX_TEST) $(LIBRARIES) -o $@
 
-$(BUILD)/syntax_threads: $(SYNTAX) tests/test_syntax.c $(HEADERS) $(PARSERS) $(GENERATED)
+$(BUILD)/syntax_threads: $(SYNTAX) $(SYSTEM) tests/test_syntax.c $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
 	clang $(CFLAGS) -g -O1 -fsanitize=thread -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=60000 -DBLOCK_BYTES=500 $(SYNTAX_TEST) \
-		$(PARSERS) -o $@
+		$(LIBRARIES) -o $@
 
-$(BUILD)/mac_files: $(TEXT) src/mac/files.c tests/test_mac_files.c $(HEADERS)
-	@mkdir -p $(BUILD)
-	clang $(CFLAGS) $(SANITIZE) $(TEXT) src/mac/files.c tests/test_mac_files.c -o $@
+$(BUILD)/languages_test: $(SYNTAX) $(MAC_FILES) tests/test_languages.c $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
+	clang $(CFLAGS) $(SANITIZE) $(SYNTAX) $(MAC_FILES) tests/test_languages.c $(LIBRARIES) -o $@
 
-$(BUILD)/mac_view: $(CORE) $(MAC) tests/test_mac_view.m $(HEADERS) $(PARSERS) $(GENERATED)
+$(BUILD)/mac_files: $(TEXT) $(MAC_FILES) tests/test_mac_files.c $(HEADERS)
 	@mkdir -p $(BUILD)
-	clang $(CFLAGS) $(SANITIZE) -fobjc-arc $(CORE) $(MAC) tests/test_mac_view.m $(PARSERS) $(FRAMEWORKS) -framework Carbon -o $@
+	clang $(CFLAGS) $(SANITIZE) $(TEXT) $(MAC_FILES) tests/test_mac_files.c -o $@
+
+$(BUILD)/mac_view: $(CORE) $(MAC) tests/test_mac_view.m $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
+	@mkdir -p $(BUILD)
+	clang $(CFLAGS) $(SANITIZE) -fobjc-arc $(CORE) $(MAC) tests/test_mac_view.m $(LIBRARIES) $(FRAMEWORKS) -framework Carbon -o $@
 
 # Shows only that the shared code still compiles for Windows. Needs zig.
-check-windows: $(GENERATED)
+check-windows: $(LIBRARY_HEADERS)
 	@mkdir -p $(BUILD)/windows
 	@printf '%s\n' $(CORE) | xargs -P $(JOBS) -I{} sh -c \
 		'zig cc -target x86_64-windows-gnu -std=c17 -Wall -Wextra -Isrc -isystem $(BUILD)/include -c "$$1" -o "$(BUILD)/windows/$$(basename "$$1").o"' _ {}
 	@source=$(call fetch,tree-sitter) && zig cc -target x86_64-windows-gnu -std=c17 -w \
 		-I$$source/lib/include -I$$source/lib/src -c $$source/lib/src/lib.c -o $(BUILD)/windows/tree-sitter.o
-	@set -e; for language in $(LANGUAGES); do \
-		source=$(call fetch,$$language); \
-		for file in $$source/src/*.c; do \
-			zig cc -target x86_64-windows-gnu -std=c17 -w -I$$source/src -c $$file \
-				-o $(BUILD)/windows/$$language-$$(basename $$file).o; \
-		done; \
-	done
-	@echo "windows: the core and the parsers compile"
+	@source=$(call fetch,tomlc17) && zig cc -target x86_64-windows-gnu -std=c17 -w \
+		-c $$source/src/tomlc17.c -o $(BUILD)/windows/tomlc17.o
+	@echo "windows: the core and its libraries compile"
 
 # Measures speed and memory. It opens real windows for a moment.
-bench: app $(BUILD)/bench
+bench: app $(BUILD)/bench $(LANGUAGES)
 	$(BUILD)/bench $(APP)/Contents/MacOS/Swan $$(mktemp -d -t swan-bench)
 
-$(BUILD)/bench: $(CORE) $(MAC) tests/bench_mac.m $(HEADERS) $(PARSERS) $(GENERATED)
+$(BUILD)/bench: $(CORE) $(MAC) tests/bench_mac.m $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
 	@mkdir -p $(BUILD)
-	clang $(CFLAGS) -O2 -fobjc-arc $(CORE) $(MAC) tests/bench_mac.m $(PARSERS) $(FRAMEWORKS) -o $@
+	clang $(CFLAGS) -O2 -fobjc-arc $(CORE) $(MAC) tests/bench_mac.m $(LIBRARIES) $(FRAMEWORKS) -o $@

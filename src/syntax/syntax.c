@@ -4,7 +4,6 @@
 #include "platform.h"
 #include "text/allocate.h"
 
-#include <assert.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -23,7 +22,7 @@
 #define BLOCK_LINES 50
 #define LONG_LINE_BYTES (BLOCK_BYTES / 2)
 
-enum { BLOCK_LIMIT = 64, CONSTANT_IF_UPPERCASE = KIND_COUNT, TYPE_IF_CAPITALIZED };
+enum { BLOCK_LIMIT = 64, CONSTANT_IF_UPPERCASE = KIND_COUNT, TYPE_IF_CAPITALIZED, NO_KIND };
 
 static const char *const kind_names[] = {
     [KIND_TEXT] = "text",
@@ -72,7 +71,6 @@ struct Syntax {
     Buffer *text;
     Job *job;
     const Language *language;
-    const TSQuery *rules;
     TSQueryCursor *cursor;
     Block blocks[BLOCK_LIMIT];
     size_t block_count;
@@ -253,32 +251,150 @@ static void parse(Syntax *syntax) {
     platform_background(run_job, job_done, job);
 }
 
-// Compiling the rules takes a few milliseconds, so each language does it once and keeps them.
-static const TSQuery *compiled_rules(Language *language) {
-    if (!language->compiled_rules) {
-        uint32_t mistake;
-        TSQueryError error;
-        language->compiled_rules = ts_query_new(language->grammar(), language->rules,
-                                                (uint32_t)strlen(language->rules), &mistake, &error);
-        assert(language->compiled_rules);
+static bool supports(const TSLanguage *grammar) {
+    TSParser *parser = ts_parser_new();
+    bool supported = ts_parser_set_language(parser, grammar);
+    ts_parser_delete(parser);
+
+    return supported;
+}
+
+static TSQuery *compile_rules(const Language *language) {
+    size_t length;
+    char *text = language_read_rules(language, &length);
+
+    if (!text) {
+        return NULL;
     }
 
-    return language->compiled_rules;
+    uint32_t mistake = 0;
+    TSQueryError error;
+    TSQuery *rules = ts_query_new(language->grammar, text, (uint32_t)length, &mistake, &error);
+
+    if (!rules) {
+        size_t line = 1;
+
+        for (size_t i = 0; i < mistake && i < length; i++) {
+            line += text[i] == '\n';
+        }
+
+        char problem[80];
+        snprintf(problem, sizeof problem, "highlights.scm has a mistake on line %zu.", line);
+        language_report(language, problem);
+    }
+
+    free(text);
+
+    return rules;
+}
+
+// The names that grammars use for the same kinds.
+static const struct {
+    const char *name;
+    Kind kind;
+} other_names[] = {
+    {"variable", KIND_TEXT},
+    {"property", KIND_TEXT},
+    {"embedded", KIND_TEXT},
+    {"escape", KIND_STRING},
+    {"character", KIND_STRING},
+    {"float", KIND_NUMBER},
+    {"boolean", KIND_CONSTANT},
+    {"constructor", KIND_TYPE},
+    {"tag", KIND_TYPE},
+    {"delimiter", KIND_PUNCTUATION},
+};
+
+static int kind_named(const char *name) {
+    // A name such as function.method narrows down the one before the dot.
+    size_t length = strcspn(name, ".");
+
+    for (int kind = KIND_TEXT; kind < NO_KIND; kind++) {
+        if (strncmp(name, kind_names[kind], length) == 0 && !kind_names[kind][length]) {
+            return kind;
+        }
+    }
+
+    for (size_t i = 0; i < sizeof other_names / sizeof *other_names; i++) {
+        if (strncmp(name, other_names[i].name, length) == 0 && !other_names[i].name[length]) {
+            return (int)other_names[i].kind;
+        }
+    }
+
+    return NO_KIND;
+}
+
+static void find_kinds(Language *language) {
+    uint32_t count = ts_query_capture_count(language->rules);
+    language->kinds = allocate(count);
+
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t length;
+        language->kinds[i] = (unsigned char)kind_named(ts_query_capture_name_for_id(language->rules, i, &length));
+    }
+}
+
+// Tree-sitter leaves conditions such as #match? to Swan, which has none. Without its condition a rule would
+// colour far too much, so it isn't used at all.
+static void disable_conditional_rules(TSQuery *rules) {
+    for (uint32_t i = 0; i < ts_query_pattern_count(rules); i++) {
+        uint32_t count;
+        const TSQueryPredicateStep *steps = ts_query_predicates_for_pattern(rules, i, &count);
+
+        for (uint32_t j = 0; j < count; j++) {
+            bool first = j == 0 || steps[j - 1].type == TSQueryPredicateStepTypeDone;
+
+            if (first && steps[j].type == TSQueryPredicateStepTypeString) {
+                uint32_t length;
+                const char *name = ts_query_string_value_for_id(rules, steps[j].value_id, &length);
+
+                if (length > 0 && name[length - 1] == '?') {
+                    ts_query_disable_pattern(rules, i);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+// This takes a few milliseconds, so each language does it once.
+static bool prepare(Language *language) {
+    if (language->prepared || !language->installed) {
+        return language->rules;
+    }
+
+    language->prepared = true;
+    language->grammar = language_load_grammar(language);
+
+    if (!language->grammar) {
+        return false;
+    }
+
+    if (!supports(language->grammar)) {
+        language_report(language, "The parser was made for another version of Tree-sitter.");
+        return false;
+    }
+
+    language->rules = compile_rules(language);
+
+    if (language->rules) {
+        disable_conditional_rules(language->rules);
+        find_kinds(language);
+    }
+
+    return language->rules;
 }
 
 Syntax *syntax_open(const char *path, const Buffer *text) {
     Language *language = path ? language_for(path) : NULL;
 
-    if (!language) {
+    if (!language || !prepare(language)) {
         return NULL;
     }
 
     Syntax *syntax = allocate(sizeof *syntax);
     *syntax = (Syntax){.language = language, .parser = ts_parser_new(), .text = buffer_copy(text)};
-    bool supported = ts_parser_set_language(syntax->parser, language->grammar());
-    assert(supported);
-    (void)supported;
-    syntax->rules = compiled_rules(language);
+    ts_parser_set_language(syntax->parser, language->grammar);
     syntax->cursor = ts_query_cursor_new();
     parse(syntax);
 
@@ -325,18 +441,6 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
     }
 }
 
-static int kind_named(const char *name) {
-    for (int kind = KIND_TEXT; kind <= TYPE_IF_CAPITALIZED; kind++) {
-        if (strcmp(name, kind_names[kind]) == 0) {
-            return kind;
-        }
-    }
-
-    assert(!"a rule uses an unknown kind");
-
-    return KIND_TEXT;
-}
-
 static bool is_uppercase(const Buffer *text, size_t start, size_t end) {
     char name[64];
     size_t length = buffer_read(text, start, end - start < sizeof name ? end - start : sizeof name, name);
@@ -375,18 +479,21 @@ static size_t find_matches(Syntax *syntax, size_t start, size_t end) {
     size_t count = 0;
     TSQueryMatch match;
     ts_query_cursor_set_byte_range(syntax->cursor, (uint32_t)start, (uint32_t)end);
-    ts_query_cursor_exec(syntax->cursor, syntax->rules, ts_tree_root_node(syntax->tree));
+    ts_query_cursor_exec(syntax->cursor, syntax->language->rules, ts_tree_root_node(syntax->tree));
 
     while (ts_query_cursor_next_match(syntax->cursor, &match)) {
         for (uint16_t i = 0; i < match.capture_count; i++) {
             TSQueryCapture capture = match.captures[i];
-            uint32_t length;
             Match found = {
                 .start = ts_node_start_byte(capture.node),
                 .end = ts_node_end_byte(capture.node),
                 .rule = match.pattern_index,
-                .kind = kind_named(ts_query_capture_name_for_id(syntax->rules, capture.index, &length)),
+                .kind = syntax->language->kinds[capture.index],
             };
+
+            if (found.kind == NO_KIND) {
+                continue;
+            }
 
             if (found.kind == CONSTANT_IF_UPPERCASE) {
                 if (!is_uppercase(syntax->text, found.start, found.end)) {
@@ -475,15 +582,32 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
     return (Kind)syntax->blocks[index].kinds[offset - syntax->blocks[index].start];
 }
 
+static bool begins_line_comment(const Syntax *syntax, size_t offset) {
+    const char *opening;
+
+    for (int i = 0; (opening = language_setting(syntax->language, "line_comments", i)); i++) {
+        char text[16];
+        size_t length = strlen(opening);
+
+        if (length > 0 && length <= sizeof text && buffer_read(syntax->text, offset, length, text) == length &&
+            memcmp(text, opening, length) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static bool in_string_or_comment(Syntax *syntax, size_t offset) {
     if (!syntax->tree || offset == 0 || offset > buffer_length(syntax->text)) {
         return false;
     }
 
-    // An empty '' is an error in C, so no rule matches it while its character is still to be typed.
-    char around[2] = {0};
+    char around[3] = {0};
+    buffer_read(syntax->text, offset - 1, 2, around);
 
-    if (buffer_read(syntax->text, offset - 1, 2, around) == 2 && memcmp(around, "''", 2) == 0) {
+    // An empty '' is an error in C, so no rule matches it while its character is still to be typed.
+    if (language_has(syntax->language, "empty_strings", around)) {
         return true;
     }
 
@@ -501,9 +625,8 @@ static bool in_string_or_comment(Syntax *syntax, size_t offset) {
         }
 
         // Text typed right after a line comment still belongs to it, unless the comment includes the line break.
-        char opening[2];
-        bool to_line_end = match.kind == KIND_COMMENT && around[0] != '\n' &&
-                           buffer_read(syntax->text, match.start, 2, opening) == 2 && memcmp(opening, "//", 2) == 0;
+        bool to_line_end =
+            match.kind == KIND_COMMENT && around[0] != '\n' && begins_line_comment(syntax, match.start);
 
         if (offset < match.end || (offset == match.end && to_line_end)) {
             inside = match.kind != KIND_TEXT;
@@ -513,14 +636,19 @@ static bool in_string_or_comment(Syntax *syntax, size_t offset) {
     return inside;
 }
 
+// "${" in the settings means that a { typed after a $ begins code, even inside a string.
+static bool opens_code(const Syntax *syntax, size_t offset, char open) {
+    char text[] = {0, open, 0};
+
+    return offset > 0 && buffer_read(syntax->text, offset - 1, 1, text) == 1 &&
+           language_has(syntax->language, "code_in_strings", text);
+}
+
 bool syntax_may_pair(Syntax *syntax, size_t offset, char open) {
     if (!syntax) {
         return true;
     }
 
-    char before;
-    bool opens_code = syntax->language->template_strings && open == '{' && offset > 0 &&
-                      buffer_read(syntax->text, offset - 1, 1, &before) == 1 && before == '$';
-
-    return !strchr(syntax->language->unpaired, open) && (opens_code || !in_string_or_comment(syntax, offset));
+    return !language_has(syntax->language, "unpaired", (char[]){open, 0}) &&
+           (opens_code(syntax, offset, open) || !in_string_or_comment(syntax, offset));
 }

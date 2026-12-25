@@ -1,13 +1,35 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 
+struct TSLanguage;
+struct toml_datum_t;
 typedef struct {
-    const char *const *endings;
-    const char *unpaired; // Opening characters that get no closing one.
-    bool template_strings;
-    const struct TSLanguage *(*grammar)(void);
-    const char *rules;
-    struct TSQuery *compiled_rules;
+    const char *name;
+    const struct toml_datum_t *settings;
+    char *folder; // Where it is installed.
+    bool installed;
+    bool prepared;
+    const struct TSLanguage *grammar;
+    struct TSQuery *rules; // NULL if the language is broken.
+    unsigned char *kinds;  // What each name in the rules stands for.
 } Language;
+typedef struct {
+    const char *git;
+    const char *revision;
+    const char *path;
+} GrammarSource;
+#define PARSER_FILE "parser.so"
+#define RULES_FILE "highlights.scm"
+Language *languages_all(size_t *count);
 Language *language_for(const char *path);
+bool language_source(const Language *language, GrammarSource *source);
+// Returns NULL when the setting has no more values.
+const char *language_setting(const Language *language, const char *name, int index);
+bool language_has(const Language *language, const char *name, const char *value);
+// Both return NULL and report the problem if it can't be done.
+const struct TSLanguage *language_load_grammar(const Language *language);
+char *language_read_rules(const Language *language, size_t *length);
+void language_report(const Language *language, const char *problem);
+char *path_join(const char *folder, const char *name);

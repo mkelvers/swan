@@ -1,9 +1,10 @@
 
-#include "test.h"
+#include "examples.h"
 
 #import "mac/window.h"
 
 #include "app.h"
+#include "view/theme.h"
 
 #import <Carbon/Carbon.h>
 #import <objc/runtime.h>
@@ -295,6 +296,19 @@ static void test_window_draws(void) {
     method_setImplementation(method, (IMP)original);
 }
 
+static void test_language_loads(void) {
+    app_resize(760, 460, 2);
+    app_set_dark(true);
+    const Frame *frame = app_draw();
+    size_t keywords = 0;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        keywords += frame->items[i].color == theme_for(true)->kinds[KIND_KEYWORD];
+    }
+
+    CHECK(keywords > 20);
+}
+
 static void test_saving(NSString *folder, NSString *path) {
     wait_for(1.5);
     CHECK(recovery_files(folder).count == 1);
@@ -314,7 +328,7 @@ int main(int count, char **arguments) {
         NSString *folder = @(arguments[2]);
         NSString *path = [folder stringByAppendingPathComponent:@"sample.c"];
         CHECK([NSFileManager.defaultManager copyItemAtPath:@(arguments[1]) toPath:path error:NULL]);
-        setenv("HOME", arguments[2], 1);
+        use_languages(arguments[2]);
         [NSApplication sharedApplication];
         window_open();
         renderer = [window_view() valueForKey:@"renderer"];
@@ -322,6 +336,7 @@ int main(int count, char **arguments) {
         [window_view() syncWithWindow];
         app_set_active(true);
         test_window_draws();
+        test_language_loads();
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);
         write_picture([folder stringByAppendingPathComponent:@"light.png"], 760, 460, false);
 

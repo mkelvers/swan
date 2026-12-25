@@ -242,6 +242,35 @@ static void test_killed_while_recovering(void) {
     CHECK(others == 1 && access(unrelated, F_OK) == 0);
 }
 
+static void test_folders(void) {
+    char *data = platform_data_folder();
+    CHECK(strcmp(data, in_folder("Library/Application Support/Swan")) == 0);
+    free(data);
+    char *config = platform_config_folder();
+    CHECK(strcmp(config, in_folder(".swan")) == 0);
+    free(config);
+
+    char *temporary = platform_temporary_folder();
+    char *other = platform_temporary_folder();
+    CHECK(temporary && other && strcmp(temporary, other) != 0);
+    char inside[PATH_MAX];
+    snprintf(inside, sizeof inside, "%s/a/b", temporary);
+    CHECK(platform_make_folder(inside) && platform_make_folder(inside));
+    CHECK(platform_move(temporary, in_folder("moved")) && access(temporary, F_OK) != 0);
+    CHECK(access(in_folder("moved/a/b"), F_OK) == 0);
+    platform_delete_folder(in_folder("moved"));
+    platform_delete_folder(other);
+    CHECK(access(in_folder("moved"), F_OK) != 0 && access(other, F_OK) != 0);
+    free(temporary);
+    free(other);
+    CHECK(save(in_folder("file"), filled('a', 1), (char[ERROR_LIMIT]){0}));
+    CHECK(!platform_make_folder(in_folder("file/a")));
+
+    CHECK(platform_run((const char *const[]){"true", NULL}) && !platform_run((const char *const[]){"false", NULL}));
+    CHECK(!platform_run((const char *const[]){"no-such-program", NULL}));
+    CHECK(unsetenv("HOME") == 0 && !platform_config_folder() && !platform_data_folder());
+}
+
 static void in_own_process(void (*test)(void)) {
     pid_t child = fork();
     CHECK(child >= 0);
@@ -265,5 +294,6 @@ int main(int count, char **arguments) {
     CHECK(setenv("HOME", folder, 1) == 0);
     in_own_process(test_recovery);
     in_own_process(test_killed_while_recovering);
+    in_own_process(test_folders);
     printf("mac files: passed\n");
 }

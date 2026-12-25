@@ -1,5 +1,5 @@
 
-#include "test.h"
+#include "examples.h"
 
 #import "mac/window.h"
 
@@ -195,7 +195,7 @@ int main(int count, char **arguments) {
         }
 
         char path[4096];
-        setenv("HOME", arguments[2], 1);
+        use_languages(arguments[2]);
         snprintf(path, sizeof path, "%s/file.c", arguments[2]);
         make_file(path, 1, false);
         printf("  launch with a 1 MB file\n");

@@ -54,6 +54,18 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
 void platform_delete(const char *path);
 const char *platform_recovery_path(void);
 char *platform_recovery_orphan(void);
+// Each returns NULL if there is no such place.
+char *platform_config_folder(void);
+char *platform_data_folder(void);
+char *platform_temporary_folder(void);
+bool platform_make_folder(const char *path);
+void platform_delete_folder(const char *path);
+bool platform_move(const char *from, const char *to);
+// Waits until the program is done, so call it in the background.
+bool platform_run(const char *const *arguments);
+typedef void (*PlatformFunction)(void);
+// A library stays loaded until Swan quits.
+PlatformFunction platform_load(const char *path, const char *function, char error[ERROR_LIMIT]);
 void platform_background(void (*work)(void *), void (*done)(void *), void *context);
 void platform_after(double seconds, void (*callback)(void *), void *context);
 double platform_time(void);

@@ -1,5 +1,5 @@
+#include "examples.h"
 #include "syntax/languages.h"
-#include "test.h"
 
 #include <stdbool.h>
 #include <tree_sitter/api.h>
@@ -34,14 +34,10 @@ static int count_errors(TSParser *parser, const char *path, const char *text, si
 }
 
 static int count_file_errors(TSParser *parser, const char *path) {
-    FILE *file = fopen(path, "rb");
-    CHECK(file && fseek(file, 0, SEEK_END) == 0);
-    long length = ftell(file);
-    CHECK(length > 0 && fseek(file, 0, SEEK_SET) == 0);
-    char *text = malloc((size_t)length);
-    CHECK(text && fread(text, 1, (size_t)length, file) == (size_t)length);
-    fclose(file);
-    int errors = count_errors(parser, path, text, (size_t)length);
+    size_t length;
+    char *text = read_file(path, &length);
+    CHECK(length > 0);
+    int errors = count_errors(parser, path, text, length);
     free(text);
 
     return errors;
@@ -49,11 +45,13 @@ static int count_file_errors(TSParser *parser, const char *path) {
 
 int main(int count, char **paths) {
     CHECK(count > 1);
+    use_languages("build/home");
     TSParser *parser = ts_parser_new();
     int errors = 0;
 
     for (int i = 1; i < count; i++) {
-        CHECK(language_for(paths[i]) && ts_parser_set_language(parser, language_for(paths[i])->grammar()));
+        const Language *language = language_for(paths[i]);
+        CHECK(language && ts_parser_set_language(parser, language_load_grammar(language)));
         errors += count_file_errors(parser, paths[i]);
     }
 
