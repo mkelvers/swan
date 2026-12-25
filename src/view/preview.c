@@ -4,6 +4,7 @@
 #include "text/walk.h"
 
 #include <math.h>
+#include <string.h>
 
 enum { ROW_LIMIT = 16, SHORTEST = 48, LONGEST_LINE = 1000, LINES_BELOW = 48, ROWS_AFTER = 4 };
 
@@ -71,7 +72,8 @@ void draw_preview(Frame *frame, Box box, View *view, const Editor *editor, Synta
     frame_clip(frame, first, view->width, view->height);
     frame_move(frame, first, box.x, box.y + header);
     first = frame->count;
-    draw_source_header(frame, view, theme, path, "Enter opens it", true);
+    const char *slash = strrchr(path, '/');
+    draw_source_header(frame, view, theme, slash ? slash + 1 : path, "", true);
     frame_clip(frame, first, box.width, header);
     frame_move(frame, first, box.x, box.y);
 }

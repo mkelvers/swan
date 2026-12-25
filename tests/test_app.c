@@ -706,14 +706,14 @@ static void answer_definition(const char *path, int line, int character) {
     CHECK(say_result("textDocument/definition", answer));
 }
 
+static bool on_right(void) {
+    return app_cursor_box().x > 400;
+}
+
 // Another file shows in a preview first.
 static void open_definition(const char *path, int line, int character) {
     answer_definition(path, line, character);
-    CHECK(shows("Enter opens it") && app_key(KEY_ENTER, 0) && !shows("Enter opens it"));
-}
-
-static bool on_right(void) {
-    return app_cursor_box().x > 400;
+    CHECK(shows(strrchr(path, '/') + 1) && app_key(KEY_ENTER, 0) && shows("read only"));
 }
 
 static void test_definition(void) {
@@ -837,7 +837,7 @@ static void test_preview(void) {
     }
 
     fake_file("/a.c", "\n\n\nSize one;\nint two;\n");
-    fake_file("/size.h", text);
+    fake_file("/shapes/size.h", text);
     start("/a.c");
     app_resize(800, 600, 2);
     begin_server(extras);
@@ -845,10 +845,10 @@ static void test_preview(void) {
     float y;
     point_at(1, 3, &x, &y);
     app_follow(x, y);
-    answer_definition("/size.h", 2, 2);
+    answer_definition("/shapes/size.h", 2, 2);
 
     // What comes before the name is part of it, and nothing on the left moves.
-    CHECK(shows("typedef struct") && shows("int width") && shows("size.h") && !shows("read only"));
+    CHECK(shows("typedef struct") && shows("int width") && shows("size.h") && !shows("/shapes") && !shows("read only"));
     CHECK(!on_right() && cursor_offset() == 4 && shows("Size one") && !shows("n40;"));
 
     // It scrolls by whole lines and stays inside its box.
@@ -861,43 +861,43 @@ static void test_preview(void) {
     CHECK(cursor_offset() == 4);
     app_mouse_down(x, y + 5 * height, 1, false);
     app_mouse_up();
-    CHECK(shows("Enter opens it") && cursor_offset() == 4);
+    CHECK(shows("size.h") && cursor_offset() == 4);
 
     // Escape, Close, typing and a click elsewhere close it.
     CHECK(app_key(KEY_ESCAPE, 0) && !shows("size.h") && !app_close_source());
     app_command(COMMAND_DEFINE);
-    answer_definition("/size.h", 2, 2);
+    answer_definition("/shapes/size.h", 2, 2);
     CHECK(app_close_source() && !shows("size.h"));
     app_command(COMMAND_DEFINE);
-    answer_definition("/size.h", 2, 2);
+    answer_definition("/shapes/size.h", 2, 2);
     type("x");
     CHECK(!shows("size.h") && fake.modified && shows("Sxize one"));
     app_command(COMMAND_DEFINE);
-    answer_definition("/size.h", 2, 2);
+    answer_definition("/shapes/size.h", 2, 2);
     app_mouse_down(x, y, 1, false);
     app_mouse_up();
     CHECK(!shows("size.h"));
 
     // Its file name opens it at the definition, also after scrolling.
     app_follow(x, y);
-    answer_definition("/size.h", 2, 2);
+    answer_definition("/shapes/size.h", 2, 2);
     CHECK(app_key(KEY_PAGE_DOWN, 0));
     app_mouse_down(x, y + 1.3f * height, 1, false);
     app_mouse_up();
-    CHECK(on_right() && shows("read only") && shows("typedef struct") && !shows("Enter opens it"));
+    CHECK(on_right() && shows("read only") && shows("typedef struct"));
     CHECK(cursor_offset() == 34 && app_key('-', MODIFIER_CONTROL) && !on_right());
 
     // There it needs no preview.
     app_command(COMMAND_DEFINE);
-    answer_definition("/size.h", 1, 8);
-    CHECK(on_right() && !shows("Enter opens it"));
+    answer_definition("/shapes/size.h", 1, 8);
+    CHECK(on_right() && cursor_offset() == 25);
     CHECK(app_close_source() && !on_right());
 
     // Every size of the window leaves it inside.
     for (int size = 60; size <= 600; size += 20) {
         app_resize((float)size * 1.5f, (float)size, 2);
         app_command(COMMAND_DEFINE);
-        answer_definition("/size.h", 2, 2);
+        answer_definition("/shapes/size.h", 2, 2);
         size_t open = app_draw()->count;
         CHECK(app_key(KEY_ESCAPE, 0) && app_draw()->count != open);
     }
