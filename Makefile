@@ -67,7 +67,7 @@ $(BUILD)/mac_files: $(TEXT) src/mac/files.c tests/test_mac_files.c $(HEADERS)
 
 $(BUILD)/mac_view: $(CORE) $(MAC) tests/test_mac_view.m $(HEADERS)
 	@mkdir -p $(BUILD)
-	clang $(CFLAGS) $(SANITIZE) -fobjc-arc $(CORE) $(MAC) tests/test_mac_view.m $(FRAMEWORKS) -o $@
+	clang $(CFLAGS) $(SANITIZE) -fobjc-arc $(CORE) $(MAC) tests/test_mac_view.m $(FRAMEWORKS) -framework Carbon -o $@
 
 # Shows only that the shared code still compiles for Windows. Needs zig.
 check-windows:

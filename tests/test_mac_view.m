@@ -9,6 +9,7 @@
 
 #include "app.h"
 
+#import <Carbon/Carbon.h>
 #import <objc/runtime.h>
 
 static Renderer *renderer;
@@ -100,6 +101,81 @@ static void test_input_methods(EditorView *view) {
     CHECK([line_before_cursor() isEqualToString:@""]);
 }
 
+// Keys are looked up in one of the system's own layouts, whichever one the user
+// has chosen. That choice is never changed.
+static NSData *layout;
+
+static void use_layout(NSString *name) {
+    NSString *identifier = [@"com.apple.keylayout." stringByAppendingString:name];
+    NSDictionary *wanted = @{(__bridge NSString *)kTISPropertyInputSourceID : identifier};
+    NSArray *sources = CFBridgingRelease(TISCreateInputSourceList((__bridge CFDictionaryRef)wanted, true));
+    CHECK(sources.count == 1);
+    TISInputSourceRef source = (__bridge TISInputSourceRef)sources.firstObject;
+    layout = (__bridge NSData *)TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+    CHECK(layout);
+}
+
+static NSString *layout_characters(unsigned short code, NSEventModifierFlags flags) {
+    UInt32 modifiers = 0;
+    modifiers |= flags & NSEventModifierFlagShift ? shiftKey : 0;
+    modifiers |= flags & NSEventModifierFlagControl ? controlKey : 0;
+    modifiers |= flags & NSEventModifierFlagOption ? optionKey : 0;
+    modifiers |= flags & NSEventModifierFlagCommand ? cmdKey : 0;
+    UInt32 dead = 0;
+    UniCharCount length = 0;
+    UniChar characters[8];
+    UCKeyTranslate(layout.bytes, code, kUCKeyActionDown, modifiers >> 8, LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask,
+                   &dead, 8, &length, characters);
+
+    return [NSString stringWithCharacters:characters length:length];
+}
+
+static void press(EditorView *view, unsigned short code, NSEventModifierFlags flags) {
+    [view keyDown:key(layout_characters(code, flags), code, flags)];
+}
+
+static int interpreted; // How many keys reached the input method.
+
+// Every printable key must be typed, not taken by a shortcut. This covers å, æ and
+// ø, dead keys, and signs such as @ { } [ ] \ | that need Option.
+static void test_typing_on_layouts(EditorView *view) {
+    NSEventModifierFlags shift = NSEventModifierFlagShift;
+    NSEventModifierFlags option = NSEventModifierFlagOption;
+    NSEventModifierFlags held[] = {0, shift, option, shift | option};
+
+    for (NSString *name in @[ @"Danish", @"Norwegian", @"Swedish-Pro", @"Finnish", @"Icelandic", @"Faroese" ]) {
+        use_layout(name);
+
+        for (int i = 0; i < 4; i++) {
+            for (unsigned short code = 0; code <= kVK_ANSI_Grave; code++) {
+                if (code == kVK_Return || code == kVK_Tab) {
+                    continue;
+                }
+
+                interpreted = 0;
+                press(view, code, held[i]);
+                CHECK(interpreted == 1);
+            }
+        }
+    }
+}
+
+static void test_layouts(EditorView *view) {
+    Method characters = class_getInstanceMethod(NSEvent.class, @selector(charactersByApplyingModifiers:));
+    Method interpret = class_getInstanceMethod(EditorView.class, @selector(interpretKeyEvents:));
+    IMP characters_before =
+        method_setImplementation(characters, imp_implementationWithBlock(^(NSEvent *event, NSEventModifierFlags flags) {
+                                     return layout_characters(event.keyCode, flags);
+                                 }));
+    IMP interpret_before =
+        method_setImplementation(interpret, imp_implementationWithBlock(^(id self, NSArray<NSEvent *> *events) {
+                                     interpreted++;
+                                 }));
+    test_typing_on_layouts(view);
+    method_setImplementation(characters, characters_before);
+    method_setImplementation(interpret, interpret_before);
+}
+
 static NSArray<NSString *> *recovery_files(NSString *folder) {
     NSString *path = [folder stringByAppendingPathComponent:@"Library/Application Support/Zen/Recovery"];
     NSArray *names = [NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:NULL];
@@ -174,6 +250,7 @@ int main(int count, char **arguments) {
         app_command(COMMAND_CANCEL);
 
         test_input_methods(window_view());
+        test_layouts(window_view());
         test_saving(folder, path);
         app_compose("にほん", 9, 9);
         write_picture([folder stringByAppendingPathComponent:@"composing.png"], 760, 460, true);
