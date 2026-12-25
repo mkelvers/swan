@@ -242,6 +242,32 @@ static void test_killed_while_recovering(void) {
     CHECK(others == 1 && access(unrelated, F_OK) == 0);
 }
 
+static int by_name(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static void test_languages(void) {
+    size_t count = 1;
+    char expected[PATH_MAX];
+    snprintf(expected, sizeof expected, "%s/.swan/languages", folder);
+    CHECK(strcmp(platform_language_folder(), expected) == 0);
+    char **names = platform_list(platform_language_folder(), &count);
+    CHECK(count == 0);
+    free(names);
+
+    CHECK(mkdir(in_folder(".swan"), 0700) == 0 && mkdir(in_folder(".swan/languages"), 0700) == 0);
+    CHECK(mkdir(in_folder(".swan/languages/one"), 0700) == 0 && mkdir(in_folder(".swan/languages/two"), 0700) == 0);
+    names = platform_list(platform_language_folder(), &count);
+    CHECK(count == 2);
+    qsort(names, count, sizeof *names, by_name);
+    CHECK(strcmp(names[0], "one") == 0 && strcmp(names[1], "two") == 0);
+    free(names[0]);
+    free(names[1]);
+    free(names);
+
+    CHECK(unsetenv("HOME") == 0 && !platform_language_folder());
+}
+
 static void in_own_process(void (*test)(void)) {
     pid_t child = fork();
     CHECK(child >= 0);
@@ -265,5 +291,6 @@ int main(int count, char **arguments) {
     CHECK(setenv("HOME", folder, 1) == 0);
     in_own_process(test_recovery);
     in_own_process(test_killed_while_recovering);
+    in_own_process(test_languages);
     printf("mac files: passed\n");
 }

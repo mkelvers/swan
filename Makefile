@@ -10,6 +10,7 @@ SYNTAX := $(TEXT) $(wildcard src/syntax/*.c)
 EDITOR := $(TEXT) $(wildcard src/editor/*.c)
 CORE := $(EDITOR) $(wildcard src/*.c src/view/*.c src/files/*.c src/syntax/*.c)
 MAC := $(filter-out src/mac/main.m,$(wildcard src/mac/*.c src/mac/*.m))
+MAC_FILES := $(wildcard src/mac/*.c)
 HEADERS := $(wildcard src/*.h src/*/*.h tests/*.h)
 PLAIN_C := $(CORE) $(wildcard src/mac/*.c tests/*.c) $(filter-out src/mac/%,$(HEADERS))
 APP := $(BUILD)/Swan.app
@@ -114,9 +115,9 @@ $(BUILD)/syntax_threads: $(SYNTAX) tests/test_syntax.c $(HEADERS) $(PARSERS) $(G
 	clang $(CFLAGS) -g -O1 -fsanitize=thread -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=60000 -DBLOCK_BYTES=500 $(SYNTAX_TEST) \
 		$(PARSERS) -o $@
 
-$(BUILD)/mac_files: $(TEXT) src/mac/files.c tests/test_mac_files.c $(HEADERS)
+$(BUILD)/mac_files: $(TEXT) $(MAC_FILES) tests/test_mac_files.c $(HEADERS)
 	@mkdir -p $(BUILD)
-	clang $(CFLAGS) $(SANITIZE) $(TEXT) src/mac/files.c tests/test_mac_files.c -o $@
+	clang $(CFLAGS) $(SANITIZE) $(TEXT) $(MAC_FILES) tests/test_mac_files.c -o $@
 
 $(BUILD)/mac_view: $(CORE) $(MAC) tests/test_mac_view.m $(HEADERS) $(PARSERS) $(GENERATED)
 	@mkdir -p $(BUILD)
