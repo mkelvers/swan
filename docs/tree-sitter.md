@@ -6,7 +6,7 @@ Status: built. To add a language, see [languages.md](languages.md).
 
 Swan is an editor, and languages are added on top. It shows syntax colours for the languages you choose, and typing stays as fast as without them.
 
-Not in this plan: language servers, code folding, symbol search, and one language inside another, such as SQL in a string.
+Not in this plan: [language servers](language-servers.md), code folding, symbol search, and one language inside another, such as SQL in a string.
 
 ## Decided
 

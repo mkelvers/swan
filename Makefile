@@ -7,8 +7,9 @@ FRAMEWORKS := -framework AppKit -framework Metal -framework QuartzCore -framewor
 
 TEXT := $(wildcard src/text/*.c)
 SYNTAX := $(TEXT) $(wildcard src/syntax/*.c)
+SERVER := $(SYNTAX) $(wildcard src/server/*.c)
 EDITOR := $(TEXT) $(wildcard src/editor/*.c)
-CORE := $(EDITOR) $(wildcard src/*.c src/view/*.c src/files/*.c src/syntax/*.c)
+CORE := $(EDITOR) $(wildcard src/*.c src/view/*.c src/files/*.c src/syntax/*.c src/server/*.c)
 MAC := $(filter-out src/mac/main.m,$(wildcard src/mac/*.c src/mac/*.m))
 MAC_FILES := $(wildcard src/mac/*.c)
 # The tests with a platform of their own load real languages too.
@@ -18,10 +19,10 @@ PLAIN_C := $(CORE) $(wildcard src/mac/*.c tests/*.c) $(filter-out src/mac/%,$(HE
 APP := $(BUILD)/Swan.app
 # The test includes syntax.c, to look at the trees that it keeps to itself.
 SYNTAX_TEST := $(TEXT) src/syntax/languages.c $(SYSTEM) tests/test_syntax.c
-TESTS := $(addprefix $(BUILD)/,text_small text editor app grammars languages_test syntax syntax_threads mac_files mac_view)
+TESTS := $(addprefix $(BUILD)/,text_small text editor app grammars languages_test syntax syntax_threads server programs mac_files mac_view)
 
-LIBRARIES := $(BUILD)/libraries/tree-sitter.o $(BUILD)/libraries/tomlc17.o
-LIBRARY_HEADERS := $(BUILD)/include/tree_sitter/api.h $(BUILD)/include/tomlc17.h
+LIBRARIES := $(BUILD)/libraries/tree-sitter.o $(BUILD)/libraries/tomlc17.o $(BUILD)/libraries/yyjson.o
+LIBRARY_HEADERS := $(BUILD)/include/tree_sitter/api.h $(BUILD)/include/tomlc17.h $(BUILD)/include/yyjson.h
 # The tests use the languages that Swan itself installs from languages/languages.toml.
 LANGUAGES := $(BUILD)/languages/installed
 SAMPLES := $(wildcard tests/languages/*/sample.*)
@@ -50,6 +51,13 @@ $(BUILD)/libraries/tomlc17.o: tools/libraries.toml tools/fetch.py
 	@mkdir -p $(dir $@)
 	source=$(call fetch,tomlc17) && clang $(FETCHED_CFLAGS) -c $$source/src/tomlc17.c -o $@
 
+# Swan needs only standard JSON from memory.
+YYJSON_CFLAGS := -DYYJSON_DISABLE_UTILS=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_INCR_READER=1 -DYYJSON_DISABLE_FILE=1
+
+$(BUILD)/libraries/yyjson.o: tools/libraries.toml tools/fetch.py
+	@mkdir -p $(dir $@)
+	source=$(call fetch,yyjson) && clang $(FETCHED_CFLAGS) $(YYJSON_CFLAGS) -c $$source/src/yyjson.c -o $@
+
 $(BUILD)/include/tree_sitter/api.h: tools/libraries.toml tools/fetch.py
 	@mkdir -p $(dir $@)
 	source=$(call fetch,tree-sitter) && cp $$source/lib/include/tree_sitter/api.h $@
@@ -57,6 +65,10 @@ $(BUILD)/include/tree_sitter/api.h: tools/libraries.toml tools/fetch.py
 $(BUILD)/include/tomlc17.h: tools/libraries.toml tools/fetch.py
 	@mkdir -p $(dir $@)
 	source=$(call fetch,tomlc17) && cp $$source/src/tomlc17.h $@
+
+$(BUILD)/include/yyjson.h: tools/libraries.toml tools/fetch.py
+	@mkdir -p $(dir $@)
+	source=$(call fetch,yyjson) && cp $$source/src/yyjson.h $@
 
 $(LANGUAGES): languages/languages.toml $(BUILD)/install_languages
 	$(BUILD)/install_languages $(BUILD)/home
@@ -85,9 +97,11 @@ test: check $(TESTS) $(LANGUAGES)
 			echo "$(BUILD)/app $$((seed * 8)) 200"; \
 			echo "$(BUILD)/syntax $$seed 25"; \
 			echo "$(BUILD)/syntax_threads $$seed 25"; \
+			echo "$(BUILD)/server $$seed 25"; \
 		done; \
 		echo "$(BUILD)/grammars $(PLAIN_C) $(SAMPLES)"; \
 		echo "$(BUILD)/languages_test $$(mktemp -d -t swan-languages)"; \
+		echo "$(BUILD)/programs $$(mktemp -d -t swan-programs)"; \
 		echo "$(BUILD)/mac_files $$(mktemp -d -t swan-files)"; \
 		echo "$(BUILD)/mac_view tests/data/sample.c $$(mktemp -d -t swan-view)"; \
 	} | xargs -P $(JOBS) -L 1 sh -c '"$$@" || { echo "FAILED: $$*"; exit 255; }' _
@@ -127,6 +141,12 @@ $(BUILD)/syntax_threads: $(SYNTAX) $(SYSTEM) tests/test_syntax.c $(HEADERS) $(LI
 $(BUILD)/languages_test: $(SYNTAX) $(MAC_FILES) tests/test_languages.c $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
 	clang $(CFLAGS) $(SANITIZE) $(SYNTAX) $(MAC_FILES) tests/test_languages.c $(LIBRARIES) -o $@
 
+$(BUILD)/server: $(SERVER) $(SYSTEM) tests/test_server.c tests/fake_platform.c $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
+	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 $(SERVER) $(SYSTEM) tests/fake_platform.c tests/test_server.c $(LIBRARIES) -o $@
+
+$(BUILD)/programs: $(SERVER) $(MAC_FILES) tests/test_programs.c $(HEADERS) $(LIBRARIES) $(LIBRARY_HEADERS)
+	clang $(CFLAGS) $(SANITIZE) $(SERVER) $(MAC_FILES) tests/test_programs.c $(LIBRARIES) -framework CoreFoundation -o $@
+
 $(BUILD)/mac_files: $(TEXT) $(MAC_FILES) tests/test_mac_files.c $(HEADERS)
 	@mkdir -p $(BUILD)
 	clang $(CFLAGS) $(SANITIZE) $(TEXT) $(MAC_FILES) tests/test_mac_files.c -o $@
@@ -144,6 +164,8 @@ check-windows: $(LIBRARY_HEADERS)
 		-I$$source/lib/include -I$$source/lib/src -c $$source/lib/src/lib.c -o $(BUILD)/windows/tree-sitter.o
 	@source=$(call fetch,tomlc17) && zig cc -target x86_64-windows-gnu -std=c17 -w \
 		-c $$source/src/tomlc17.c -o $(BUILD)/windows/tomlc17.o
+	@source=$(call fetch,yyjson) && zig cc -target x86_64-windows-gnu -std=c17 -w $(YYJSON_CFLAGS) \
+		-c $$source/src/yyjson.c -o $(BUILD)/windows/yyjson.o
 	@echo "windows: the core and its libraries compile"
 
 # Measures speed and memory. It opens real windows for a moment.

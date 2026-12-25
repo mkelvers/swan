@@ -1,0 +1,75 @@
+#pragma once
+
+#include "fake_platform.h"
+
+#include <yyjson.h>
+
+typedef struct {
+    yyjson_doc *messages[64];
+    size_t count;
+} Sent;
+
+static inline Sent take_sent(void) {
+    Sent sent = {0};
+    size_t length;
+    char *bytes = fake_program_read(&length);
+    CHECK(bytes);
+
+    for (size_t i = 0; i < length;) {
+        size_t size;
+        int header;
+        CHECK(sscanf(bytes + i, "Content-Length: %zu %n", &size, &header) == 1);
+        i += (size_t)header;
+        CHECK(i + size <= length && sent.count < sizeof sent.messages / sizeof *sent.messages);
+        yyjson_doc *message = yyjson_read(bytes + i, size, 0);
+        CHECK(message);
+        sent.messages[sent.count++] = message;
+        i += size;
+    }
+
+    free(bytes);
+
+    return sent;
+}
+
+static inline void free_sent(Sent *sent) {
+    for (size_t i = 0; i < sent->count; i++) {
+        yyjson_doc_free(sent->messages[i]);
+    }
+
+    sent->count = 0;
+}
+
+static inline yyjson_val *sent_at(const Sent *sent, size_t index) {
+    CHECK(index < sent->count);
+
+    return yyjson_doc_get_root(sent->messages[index]);
+}
+
+static inline bool is_call(yyjson_val *message, const char *method) {
+    return yyjson_equals_str(yyjson_obj_get(message, "method"), method);
+}
+
+static inline void say(const char *body) {
+    char header[64];
+    int size = snprintf(header, sizeof header, "Content-Length: %zu\r\n\r\n", strlen(body));
+    CHECK(fake_program_write(header, (size_t)size));
+    fake_program_write(body, strlen(body));
+}
+
+static inline int request_id(yyjson_val *message) {
+    CHECK(yyjson_is_int(yyjson_obj_get(message, "id")));
+
+    return yyjson_get_int(yyjson_obj_get(message, "id"));
+}
+
+// Answers the request to start, and takes what Swan says before and after.
+static inline void begin_server(const char *abilities) {
+    Sent sent = take_sent();
+    CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "initialize"));
+    char answer[4096];
+    snprintf(answer, sizeof answer, "{\"jsonrpc\":\"2.0\",\"id\":%d,\"result\":{\"capabilities\":%s}}",
+             request_id(sent_at(&sent, 0)), abilities);
+    free_sent(&sent);
+    say(answer);
+}

@@ -27,6 +27,8 @@ Language *language_for(const char *path);
 bool language_source(const Language *language, GrammarSource *source);
 // Returns NULL when the setting has no more values.
 const char *language_setting(const Language *language, const char *name, int index);
+// The program that understands the language, and then its arguments. Returns NULL when there are no more.
+const char *language_server(const Language *language, int index);
 bool language_has(const Language *language, const char *name, const char *value);
 // Both return NULL and report the problem if it can't be done.
 const struct TSLanguage *language_load_grammar(const Language *language);
