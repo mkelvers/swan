@@ -183,17 +183,17 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         view->widest = length > view->widest ? length : view->widest;
     }
 
+    // Text scrolled sideways must not show under the line numbers.
+    frame_rectangle(frame, 0, 0, text_left - 2, view->height, theme->background);
+
     if (options.cursor_visible) {
         Box cursor = view_cursor(view, editor);
         bool visible = cursor.x >= text_left - 1 && cursor.y + cursor.height > 0 && cursor.y < view->height;
 
         if (visible) {
-            frame_rectangle(frame, cursor.x, cursor.y, cursor.width, cursor.height, theme->accent);
+            frame_rectangle(frame, cursor.x - 1, cursor.y, cursor.width, cursor.height, theme->accent);
         }
     }
-
-    // Text scrolled sideways must not show under the line numbers.
-    frame_rectangle(frame, 0, 0, text_left - 1, view->height, theme->background);
 
     for (size_t line = first; line <= last; line++) {
         draw_line_number(&row, line, view_line_top(view, line), text_left, line == current);
@@ -269,7 +269,7 @@ void draw_find_bar(Frame *frame, const View *view, const Editor *field, const Th
             i += size;
         }
 
-        frame_rectangle(frame, column_x(&row, column), y, 2, view->font.line_height, theme->accent);
+        frame_rectangle(frame, column_x(&row, column) - 1, y, 2, view->font.line_height, theme->accent);
     }
 
     for (size_t i = 0; state.missing && i < sizeof missing_label - 1; i++) {
