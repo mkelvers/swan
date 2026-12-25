@@ -188,12 +188,11 @@ static void schedule_recovery(void) {
 
 // Keeping the screen and the file state in step with the text
 
-static void update_find(bool jump);
-
 static void refresh(uint64_t revision_before) {
     if (app.editor.revision != revision_before) {
         platform_title(app.path, modified());
         app.find_missing = false;
+        app.find_origin = selection_start(&app.editor.selections[0]);
 
         if (modified()) {
             schedule_recovery();
@@ -218,6 +217,7 @@ static void set_document(char *bytes, size_t length, char *path, FileStamp stamp
     app.view.scroll_y = 0;
     app.view.widest = 0;
     app.find_missing = false;
+    app.find_origin = 0;
     platform_title(app.path, false);
     restart_blink();
     platform_redraw();
