@@ -34,14 +34,10 @@ static int count_errors(TSParser *parser, const char *path, const char *text, si
 }
 
 static int count_file_errors(TSParser *parser, const char *path) {
-    FILE *file = fopen(path, "rb");
-    CHECK(file && fseek(file, 0, SEEK_END) == 0);
-    long length = ftell(file);
-    CHECK(length > 0 && fseek(file, 0, SEEK_SET) == 0);
-    char *text = malloc((size_t)length);
-    CHECK(text && fread(text, 1, (size_t)length, file) == (size_t)length);
-    fclose(file);
-    int errors = count_errors(parser, path, text, (size_t)length);
+    size_t length;
+    char *text = read_file(path, &length);
+    CHECK(length > 0);
+    int errors = count_errors(parser, path, text, length);
     free(text);
 
     return errors;

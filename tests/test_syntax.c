@@ -1,4 +1,4 @@
-#include "test.h"
+#include "examples.h"
 
 #include "syntax/syntax.c"
 
@@ -177,13 +177,9 @@ static void check_tree(Syntax *syntax, const Buffer *text) {
 }
 
 static Buffer *load(const char *path) {
-    FILE *file = fopen(path, "rb");
-    CHECK(file && fseek(file, 0, SEEK_END) == 0);
-    size_t length = (size_t)ftell(file);
-    CHECK(length < SYNTAX_LIMIT && fseek(file, 0, SEEK_SET) == 0);
-    char *bytes = malloc(length + 1);
-    CHECK(fread(bytes, 1, length, file) == length);
-    fclose(file);
+    size_t length;
+    char *bytes = read_file(path, &length);
+    CHECK(length < SYNTAX_LIMIT);
 
     return buffer_new(bytes, length);
 }
@@ -202,147 +198,82 @@ static void test_languages(void) {
     buffer_free(text);
 }
 
-typedef struct {
-    const char *path;
-    const char *lines[20][2];
-} Example;
+static Buffer *join_code(const Example *examples, size_t count) {
+    Buffer *text = buffer_new(NULL, 0);
 
-static size_t join_lines(const Example *example, char code[1000]) {
-    size_t count = 0;
-    code[0] = 0;
-
-    for (; example->lines[count][0]; count++) {
-        strcat(strcat(code, count > 0 ? "\n" : ""), example->lines[count][0]);
+    for (size_t i = 0; i < count; i++) {
+        size_t end = buffer_length(text);
+        buffer_replace(text, end, end, "\n", i > 0);
+        end = buffer_length(text);
+        buffer_replace(text, end, end, examples[i].first, strlen(examples[i].first));
     }
 
-    return count;
+    return text;
 }
 
-static const Example kind_examples[] = {
-    {"a.c", {
-        {"#include <a.h>", "kkkkkkkk sssss"},
-        {"#define LIMIT 20", "kkkkkkk ccccc ............."},
-        {"#define ADD(a) a", "kkkkkkk fffp.p ............."},
-        {"typedef enum { RED, green } Color;", "kkkkkkk kkkk p cccp ..... p tttttp"},
-        {"static const char *names[] = {\"é\", 'x'};", "kkkkkk kkkkk tttt ......pp . pssssp ssspp"},
-        {"unsigned int run(Color a) {", "tttttttt ttt fffpttttt .p p"},
-        {"    // run() twice", "    ////////////////"},
-        {"    a.b->go(MAX_2, NULL, 0x1F);", "    .p.ppffpcccccp ccccp nnnnpp"},
-        {"    return go(1.5f) == true;", "    kkkkkk ffpnnnnp .. ccccp"},
-        {"}", "p"},
-    }},
-    {"a.rs", {
-        {"#[derive(Debug)] // a", "kpkkkkkkptttttpp // /"},
-        {"/// b", "/// /"},
-        {"pub fn go<'a, T>(x: &'a T) -> Result<u8> {", "kkk kk ffpttp tpp.p .tt tp .. ttttttpttp p"},
-        {"    let mut y = Some(MAX_2) == None;", "    kkk kkk . . ttttpcccccp .. ttttp"},
-        {"    /* c /* d */ e */", "    // / // / // / //"},
-        {"    self.run::<i32>(0x1F, 1.5, true, 'c');", "    kkkkpfffppptttppnnnnp nnnp ccccp ssspp"},
-        {"    'out: loop { std::mem::swap(r#\"a\"#); }", "    ttttp kkkk p ...pp...ppffffpsssssspp p"},
-        {"    println!(\"{x}\", Shape::Round);", "    ffffffffpsssssp tttttpptttttpp"},
-        {"}", "p"},
-    }},
-    {"a.go", {
-        {"package main // a", "kkkkkkk .... // /"},
-        {"", ""},
-        {"import str \"strings\"", "kkkkkk ... sssssssss"},
-        {"", ""},
-        {"type Set[T any] struct{ items map[T]bool }", "kkkk tttp. tttp kkkkkkp ..... kkkptptttt p"},
-        {"", ""},
-        {"func (s *Set[T]) Add(item T) (int, error) {", "kkkk p. .tttptpp fffp.... tp ptttp tttttp p"},
-        {"    x := []rune{'a', 0x1F, 1.5, 2i}", "    . .. ppttttpsssp nnnnp nnnp nnp"},
-        {"    /* b */ defer s.lock.Unlock()", "    // / // kkkkk .p....pffffffpp"},
-        {"    return len(x), fmt.Errorf(`c %d`, nil)", "    kkkkkk fffp.pp ...pffffffpss sssp cccp"},
-        {"}", "p"},
-        {"", ""},
-        {"type Shape interface{ Area() float64 }", "kkkk ttttt kkkkkkkkkp ffffpp ttttttt p"},
-    }},
-    {"a.ts", {
-        {"import { a, type B } from \"c\"; // d", "kkkkkk p .p kkkk c p kkkk sssp // /"},
-        {"export const go = async (x: number): Promise<B[]> => {", "kkkkkk kkkkk ff . kkkkk p.p ttttttpp tttttttptppp .. p"},
-        {"    if (x === MAX_2 && !this.b?.run(null)) return `a ${x + \"b\"} c`;", "    kk p. ... ccccc .. .kkkkp.ppfffpccccpp kkkkkk ss pp. . sssp ssp"},
-        {"    /* e */ const y = new Map<string, B>([[\"f\", /\"g/i]]);", "    // / // kkkkk . . kkk tttpttttttp tppppsssp ssssnpppp"},
-        {"};", "pp"},
-        {"@Sealed class A extends B { #n = 0x1F; get size() { return 1.5; } }", "ktttttt kkkkk t kkkkkkk c p .. . nnnnp kkk ffffpp p kkkkkk nnnp p p"},
-        {"type T = `h-${B}` | keyof typeof y;", "kkkk t . ssspptps . kkkkk kkkkkk .p"},
-    }},
-};
+static bool begins_character(char byte) {
+    return ((unsigned char)byte & 0xC0) != 0x80;
+}
 
-static void test_kinds(const Example *example) {
-    const char *const (*lines)[2] = example->lines;
+// The second line has a letter for the kind of each character.
+static void test_kinds(const char *path, const Example *examples, size_t count) {
     static const char letters[KIND_COUNT + 1] = ".ks/nftcp";
-    char code[1000];
-    size_t count = join_lines(example, code);
-    Buffer *text = buffer_new(NULL, 0);
-    replace_all(text, code, strlen(code));
-    Syntax *syntax = syntax_open(example->path, text);
+    Buffer *text = join_code(examples, count);
+    Syntax *syntax = syntax_open(path, text);
     check_tree(syntax, text);
     size_t offset = 0;
 
     for (size_t i = 0; i < count; i++, offset++) {
-        for (size_t j = 0; j < strlen(lines[i][0]); j++, offset++) {
+        const char *mark = examples[i].second;
+
+        for (const char *code = examples[i].first; *code; code++, offset++) {
             char actual = letters[syntax_kind_at(syntax, offset)];
 
-            if (lines[i][0][j] != ' ' && actual != lines[i][1][j]) {
-                fprintf(stderr, "%s\n%*s is '%c', not '%c'\n", lines[i][0], (int)j + 1, "^", actual, lines[i][1][j]);
-                CHECK(!"wrong kind");
+            if (begins_character(*code)) {
+                if (*code != ' ' && actual != *mark) {
+                    fprintf(stderr, "%s\n%s\n%s\n%*s should be '%c'\n", path, examples[i].first, examples[i].second,
+                            (int)(mark - examples[i].second) + 1, "^", actual);
+                    CHECK(!"wrong kind");
+                }
+
+                mark += *mark != 0;
             }
+        }
+
+        if (*mark) {
+            fprintf(stderr, "%s\n%s\n%s\n%*s is past the end\n", path, examples[i].first, examples[i].second,
+                    (int)(mark - examples[i].second) + 1, "^");
+            CHECK(!"too many marks");
         }
     }
 
     syntax_close(syntax);
     buffer_free(text);
-    CHECK(syntax_kind_at(NULL, 0) == KIND_TEXT);
 }
 
-// A ^ marks each place that is inside a string or comment.
-static const Example inside_examples[] = {
-    {"a.c", {
-        {"f(\"a\" \"b\"\"c\", 'd', L\"e\");", "   ^^  ^^ ^^   ^^   ^^^   "},
-        {"g(\"\", \"\\n\"); /**//* a */ h();", "   ^   ^^^    ^^^ ^^^^^^      "},
-        {"#include <a.h>", "          ^^^^ "},
-        {"i(); // it's", "      ^^^^^^^"},
-        {"char c = '';", "          ^  "},
-        {"//", " ^^"},
-    }},
-    {"a.rs", {
-        {"/// it's", " ^^^^^^^^"},
-        {"f(\"a\", r#\"b\"#, '');", "   ^^   ^^^^^   ^   "},
-        {"/* /* a */ b */ g();", " ^^^^^^^^^^^^^^      "},
-        {"//! c", " ^^^^^"},
-        {"", " "},
-        {"/// d", " ^^^^^"},
-    }},
-    {"a.go", {
-        {"f(\"a\", `b\"`, 'c', ``)", "   ^^   ^^^   ^^   ^  "},
-        {"/* d */ g()", " ^^^^^^     "},
-        {"// it's", " ^^^^^^^"},
-        {"", " "},
-    }},
-    {"a.ts", {
-        {"f(`a${b(\"c\")}d`, /\"/);", "   ^^    ^^  ^^   ^^   "},
-        {"// it's", " ^^^^^^^"},
-    }},
-};
-
-static void test_strings_and_comments(const Example *example) {
-    const char *const (*lines)[2] = example->lines;
-    char code[1000];
-    size_t count = join_lines(example, code);
-    Buffer *text = buffer_new(NULL, 0);
-    replace_all(text, code, strlen(code));
-    Syntax *syntax = syntax_open(example->path, text);
+// The second line has a ^ for each place that is inside a string or comment.
+static void test_strings_and_comments(const char *path, const Example *examples, size_t count) {
+    Buffer *text = join_code(examples, count);
+    Syntax *syntax = syntax_open(path, text);
     size_t offset = 0;
 
     for (size_t i = 0; i < count; i++) {
-        CHECK(strlen(lines[i][1]) == strlen(lines[i][0]) + 1);
+        const char *mark = examples[i].second;
+        size_t length = strlen(examples[i].first);
 
-        for (size_t j = 0; j <= strlen(lines[i][0]); j++, offset++) {
-            if (in_string_or_comment(syntax, offset) != (lines[i][1][j] == '^')) {
-                fprintf(stderr, "%s\n%*s is wrong\n", lines[i][0], (int)j + 1, "^");
-                CHECK(!"wrong place");
+        for (size_t j = 0; j <= length; j++, offset++) {
+            if (begins_character(examples[i].first[j])) {
+                if (in_string_or_comment(syntax, offset) != (*mark == '^')) {
+                    fprintf(stderr, "%s\n%s\n%s\n%*s is wrong\n", path, examples[i].first, examples[i].second,
+                            (int)(mark - examples[i].second) + 1, "^");
+                    CHECK(!"wrong place");
+                }
+
+                mark += *mark != 0;
             }
         }
+
+        CHECK(!*mark);
     }
 
     CHECK(!in_string_or_comment(syntax, offset));
@@ -481,18 +412,19 @@ static void test_close_while_parsing(void) {
 }
 
 static void fuzz(uint64_t seed) {
-    static const char *const files[] = {"src/app.c", "src/text/undo.c", "src/view/layout.c", "src/platform.h",
-                                        "languages/rust/sample.rs", "languages/go/sample.go", "languages/typescript/sample.ts"};
+    static const char *const sources[] = {"src/app.c", "src/text/undo.c", "src/view/layout.c", "src/platform.h"};
     static const char *const parts[] = {
         "x", "(", ")", "{", "}", "\"", "'", ";", "\n", "\r\n", "/*", "*/", "// ", "\\", "#if A\n", "\n#endif\n",
         "return 1;", "int f(void) {\n    g();\n}\n", " ", "é", "è", "漢", "\xFF", "\xC3", "\xA9", "->a", ", b", "\t",
-        "r#\"", "\"#", "/// a\n", "'a", "fn f() {}\n", "`", "func f() {}\n", "${",
+        "r#\"", "\"#", "/// a\n", "'a", "`", "${", "</", "=>",
     };
     static const double paces[] = {0, 0.0004, 1};
     enum { COPIES = 5 };
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 3;
     seconds_per_look = paces[random_number(&random) % 3];
-    const char *path = files[random_number(&random) % (sizeof files / sizeof *files)];
+    glob_t samples = find_samples();
+    size_t source = random_number(&random) % (sizeof sources / sizeof *sources + samples.gl_pathc);
+    const char *path = source < samples.gl_pathc ? samples.gl_pathv[source] : sources[source - samples.gl_pathc];
     Buffer *text = load(path);
     Buffer *copies[COPIES] = {buffer_copy(text)};
     Syntax *syntax = syntax_open(path, text);
@@ -511,7 +443,19 @@ static void fuzz(uint64_t seed) {
             buffer_restore(text, copies[0]);
         } else {
             const char *part = parts[random_number(&random) % (sizeof parts / sizeof *parts)];
+            char line[200];
             size_t start = random_number(&random) % (length + 1);
+
+            // Its own lines are parts too, so that each language gets code that means something in it.
+            if (action == 3 && buffer_length(copies[0]) > 0) {
+                size_t number = random_number(&random) % buffer_line_count(copies[0]);
+                size_t size = buffer_read(copies[0], buffer_line_start(copies[0], number), sizeof line - 1, line);
+                line[size] = 0;
+                line[strcspn(line, "\n") + (strchr(line, '\n') != NULL)] = 0;
+                part = line;
+                start = buffer_line_start(text, buffer_line_at(text, start));
+            }
+
             size_t removed = action < 7 ? random_number(&random) % 40 : 0;
             buffer_replace(text, start, start + (removed < length - start ? removed : length - start), part,
                            strlen(part));
@@ -541,6 +485,7 @@ static void fuzz(uint64_t seed) {
     }
 
     buffer_free(text);
+    globfree(&samples);
     finish_work();
     seconds_per_look = 0;
 }
@@ -552,14 +497,8 @@ int main(int count, char **arguments) {
     test_languages();
     test_split_characters();
 
-    for (size_t i = 0; i < sizeof kind_examples / sizeof *kind_examples; i++) {
-        test_kinds(&kind_examples[i]);
-    }
-
-    for (size_t i = 0; i < sizeof inside_examples / sizeof *inside_examples; i++) {
-        test_strings_and_comments(&inside_examples[i]);
-    }
-
+    for_each_language("colours", test_kinds);
+    for_each_language("inside a string or comment", test_strings_and_comments);
     test_long_lines();
 
     for (int i = 0; i < 2; i++) {

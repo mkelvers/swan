@@ -1,0 +1,37 @@
+== colours
+#[derive(Debug)] // a
+kpkkkkkkptttttpp // /
+/// b
+/// /
+pub fn go<'a, T>(x: &'a T) -> Result<u8> {
+kkk kk ffpttp tpp.p .tt tp .. ttttttpttp p
+    let mut y = Some(MAX_2) == None;
+    kkk kkk . . ttttpcccccp .. ttttp
+    /* c /* d */ e */
+    // / // / // / //
+    self.run::<i32>(0x1F, 1.5, true, 'c');
+    kkkkpfffppptttppnnnnp nnnp ccccp ssspp
+    'out: loop { std::mem::swap(r#"a"#); }
+    ttttp kkkk p ...pp...ppffffpsssssspp p
+    println!("{x}", Shape::Round);
+    ffffffffpsssssp tttttpptttttpp
+}
+p
+
+== inside a string or comment
+/// it's
+ ^^^^^^^^
+f("a", r#"b"#, '');
+   ^^   ^^^^^   ^
+/* /* a */ b */ g();
+ ^^^^^^^^^^^^^^
+//! c
+ ^^^^^
+
+
+/// d
+ ^^^^^
+
+== pairs
+f(&'a, 'b', (
+f(&'a, 'b', ())

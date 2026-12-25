@@ -1,4 +1,4 @@
-#include "test.h"
+#include "examples.h"
 
 #include "app.h"
 #include "fake_platform.h"
@@ -277,40 +277,39 @@ static void test_pairs(void) {
     stop();
 }
 
-static void test_pairs_in_code(void) {
-    static const char *const cases[][3] = {
-        {"/a.c", "f(\"a (b\", '(', '\"');", "f(\"a (b\", '(', '\"');"},
-        {"/a.c", "// (a\n[", "// (a\n[]"},
-        {"/a.c", "/* a */ (", "/* a */ ()"},
-        {"/a.c", "\"[\" {", "\"[\" {}"},
-        {"/a.ts", "`a (${[f(\"(", "`a (${[f(\"(\")]}`"},
-        {"/a.ts", "`${a + (b)} (`", "`${a + (b)} (`"},
-        {"/a.go", "\"${", "\"${\""},
-        {"/a.rs", "f(&'a, 'b', (", "f(&'a, 'b', ())"},
-    };
+static void check_typing(const char *path, const char *typed, const char *expected) {
+    fake_file(path, "");
+    start(path);
 
-    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
-        fake_file(cases[i][0], "");
-        start(cases[i][0]);
-
-        for (const char *c = cases[i][1]; *c; c++) {
-            if (*c == '\n') {
-                app_key(KEY_ENTER, 0);
-            } else {
-                type((char[]){*c, 0});
-            }
+    for (const char *c = typed; *c; c++) {
+        if (*c == '\n') {
+            app_key(KEY_ENTER, 0);
+        } else {
+            type((char[]){*c, 0});
         }
-
-        app_command(COMMAND_SELECT_ALL);
-        app_command(COMMAND_COPY);
-
-        if (strcmp(fake.clipboard, cases[i][2]) != 0) {
-            fprintf(stderr, "expected: %s\n  actual: %s\n", cases[i][2], fake.clipboard);
-            abort();
-        }
-
-        stop();
     }
+
+    app_command(COMMAND_SELECT_ALL);
+    app_command(COMMAND_COPY);
+
+    if (strcmp(fake.clipboard, expected) != 0) {
+        fprintf(stderr, "%s\nexpected: %s\n  actual: %s\n", path, expected, fake.clipboard);
+        abort();
+    }
+
+    stop();
+}
+
+// The second line is what typing the first one gives.
+static void test_pairs_of_language(const char *path, const Example *examples, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        check_typing(path, examples[i].first, examples[i].second);
+    }
+}
+
+static void test_pairs_in_code(void) {
+    for_each_language("pairs", test_pairs_of_language);
+    check_typing("/a.c", "// (a\n[", "// (a\n[]");
 
     // Selected text is still wrapped.
     fake_file("/a.c", "// a");
