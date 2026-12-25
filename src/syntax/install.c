@@ -76,7 +76,11 @@ static bool install(const Language *language, const GrammarSource *grammar, cons
     // The parser arrives last and all at once, because a language that has one counts as installed.
     bool succeeded = compile(source, unfinished) && platform_move(unfinished, parser);
 
-    if (!succeeded) {
+    if (succeeded) {
+        // The system checks a new library for a tenth of a second, which opening a file shouldn't have to wait for.
+        char error[ERROR_LIMIT];
+        platform_load(parser, "", error);
+    } else {
         platform_delete(unfinished);
     }
 
