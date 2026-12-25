@@ -350,7 +350,8 @@ void app_open(const char *path) {
         return;
     }
 
-    LoadedFile file;
+    // A path that doesn't exist yet becomes a new document that saves there.
+    LoadedFile file = {0};
     char error[ERROR_LIMIT];
 
     if (exists(platform_stamp(path)) && !document_load(path, &file, error)) {
@@ -359,11 +360,6 @@ void app_open(const char *path) {
         snprintf(title, sizeof title, "Couldn’t open “%.150s”", slash ? slash + 1 : path);
         tell(title, error);
         return;
-    }
-
-    // A path that doesn't exist yet becomes a new document that saves there.
-    if (!exists(platform_stamp(path))) {
-        file = (LoadedFile){0};
     }
 
     set_document(file.bytes, file.length, duplicate(path), file.stamp, file.byte_order_mark);
