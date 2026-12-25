@@ -85,7 +85,6 @@ static bool joins_hangul(uint32_t previous, uint32_t next) {
     }
 }
 
-// Unicode Standard Annex #29, rules GB3 to GB999.
 size_t unicode_cluster(const char *text, size_t length) {
     if (length == 0) {
         return 0;

@@ -5,7 +5,6 @@
 
 #include <math.h>
 
-// These drive the whole editor the way a system would: keys, text, mouse and time.
 
 enum { SAVE = 0, DONT_SAVE = 1, CANCEL = 2 };
 
@@ -308,7 +307,6 @@ static void test_idle(void) {
     stop();
 }
 
-// Random input of every kind must never crash or draw nonsense.
 static void fuzz(uint64_t seed) {
     static const char *const typed[] = {"a", "é", "\t", "漢字", "👩‍👩‍👧", "x\ny", " ", "\xFF", "\x01", "(", "\""};
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 9;

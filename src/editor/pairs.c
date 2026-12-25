@@ -25,7 +25,6 @@ static bool is_quote(char byte) {
     return pairs_closing(byte) == byte && byte;
 }
 
-// Whether something added after `head` would enclose nothing by mistake.
 static bool may_close(const Buffer *buffer, size_t head, char open) {
     // Otherwise apostrophes would get a partner.
     if (is_quote(open) && head > 0 && walk_is_word(buffer, head - 1)) {
@@ -53,7 +52,6 @@ static bool steps_over(const Editor *editor, char typed) {
     return around[1] == typed && !(is_quote(typed) && around[0] == '\\');
 }
 
-// Selected blanks are replaced, and so is a quote by another quote.
 static bool may_wrap(const Buffer *buffer, size_t start, size_t end, char open) {
     char byte;
 

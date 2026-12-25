@@ -75,7 +75,6 @@ size_t selection_end(const Selection *selection) {
     return selection->anchor > selection->head ? selection->anchor : selection->head;
 }
 
-// Forgets the pairs that don't have all of [start, end) inside.
 static void leave_pairs(Editor *editor, size_t start, size_t end) {
     size_t length = buffer_length(editor->buffer);
 

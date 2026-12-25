@@ -5,8 +5,6 @@
 #include "editor/pairs.h"
 #include "fake_platform.h"
 
-// Editor states are written as text with `|` at the cursor and `^` at the other
-// end of the selection.
 static void set(Editor *editor, const char *state) {
     char *bytes = malloc(strlen(state) + 1);
     size_t length = 0;
@@ -370,7 +368,6 @@ static void test_keymap(void) {
     CHECK(keymap_command('a', 0, &extend) == COMMAND_NONE);
 }
 
-// Every pair being followed must still be there, on one line, with the cursor inside.
 static void check_pairs(const Editor *editor) {
     const Buffer *buffer = editor->buffer;
     size_t start = selection_start(&editor->selections[0]);
@@ -389,8 +386,6 @@ static void check_pairs(const Editor *editor) {
     }
 }
 
-// Random commands must keep the cursor on the text, and undoing everything must
-// bring back the exact original.
 static void fuzz(uint64_t seed) {
     static const char *const starts[] = {"", "a\n  b\n\tc", "x\r\n  y {\r\n", "é👩‍👩‍👧 漢\n\n\n  z"};
     static const char *const typed[] = {"a", " ", "é", "{", "👍🏽", "\n", "}", "(", ")", "\""};
@@ -432,7 +427,6 @@ static void fuzz(uint64_t seed) {
     editor_close(&editor);
 }
 
-// Stays around the cursor, so that pairs live through many edits, moves and undos.
 static void fuzz_pairs(uint64_t seed) {
     static const char *const typed[] = {"a", " ", "(", ")", "[", "]", "\"", "'"};
     static const Command commands[] = {

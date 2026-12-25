@@ -12,7 +12,6 @@ static Buffer *buffer_of(const char *text) {
     return buffer_new(bytes, strlen(text));
 }
 
-// The same operations on a flat array, simple enough to be obviously right.
 typedef struct {
     char *bytes;
     size_t length;
@@ -40,8 +39,6 @@ typedef enum {
     CHECK_EVERY_OFFSET,
 } Thoroughness;
 
-// The text itself is always compared in full. Line lookups are slow to check at
-// every offset of a large document, so sampling covers the steps in between.
 static void check_same(const Buffer *buffer, const Model *model, Thoroughness thoroughness) {
     CHECK(buffer_length(buffer) == model->length);
     char *bytes = malloc(model->length + 1);
@@ -292,7 +289,6 @@ static void fuzz_walk(uint64_t seed) {
     buffer_free(buffer);
 }
 
-// Takes one character at a time from the start of the line, remembering nothing.
 static Place plain_walk(const Buffer *buffer, size_t line, size_t offset, size_t column, int tab_width) {
     Place place = {buffer_line_start(buffer, line), 0};
     size_t end = buffer_line_end(buffer, line);
@@ -326,8 +322,6 @@ static void check_places(const Buffer *buffer, size_t offset, size_t extra_colum
     CHECK(place.offset == expected.offset && place.column == expected.column);
 }
 
-// An accent that arrives one byte at a time joins the character before it only once
-// complete, by an edit that begins after the place where they meet.
 static void test_place_before_split_accent(void) {
     enum { LENGTH = 16 * 1024 };
     char *bytes = malloc(LENGTH + 1);
@@ -359,7 +353,6 @@ static size_t random_text(uint64_t *random, size_t pieces, char *out) {
     return length;
 }
 
-// Remembered places must never show, whatever happens to the text around them.
 static void fuzz_places(uint64_t seed) {
     enum { LONGEST_PART = 16, COPIES = 4 };
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 5;
@@ -422,7 +415,6 @@ static void fuzz_places(uint64_t seed) {
     buffer_free(buffer);
 }
 
-// However long the lines are, there must be a place near where they are being used.
 static void test_places_stay_near(void) {
     enum { GAP = 100, LENGTH = 5000 * GAP };
     Places *places = places_new();
