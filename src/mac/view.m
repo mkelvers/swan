@@ -212,6 +212,16 @@ static uint32_t key_of(NSEvent *event) {
     }
 }
 
+// The sign a key types with the modifiers being held. Nordic keyboards need Option
+// for [ and ], so there the modifiers belong to the sign and not to the shortcut.
+static uint32_t sign_of(NSEvent *event) {
+    NSEventModifierFlags typing = NSEventModifierFlagShift | NSEventModifierFlagOption;
+    NSString *typed = [event charactersByApplyingModifiers:event.modifierFlags & typing];
+    unichar sign = typed.length ? [typed characterAtIndex:0] : 0;
+
+    return [NSCharacterSet.letterCharacterSet characterIsMember:sign] ? 0 : sign;
+}
+
 static unsigned modifiers_of(NSEvent *event) {
     NSEventModifierFlags flags = event.modifierFlags;
     unsigned modifiers = 0;
@@ -235,6 +245,10 @@ static unsigned modifiers_of(NSEvent *event) {
         }
 
         if (modifiers & MODIFIER_COMMAND) {
+            if (app_key(sign_of(event), MODIFIER_COMMAND)) {
+                return;
+            }
+
             [super keyDown:event];
             return;
         }

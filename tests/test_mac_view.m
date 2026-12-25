@@ -160,6 +160,43 @@ static void test_typing_on_layouts(EditorView *view) {
     }
 }
 
+// Signs move between layouts, so a shortcut follows the sign and not the key.
+static void test_signs_on_layouts(EditorView *view) {
+    app_command(COMMAND_LINE_END);
+    NSEventModifierFlags command = NSEventModifierFlagCommand;
+    NSEventModifierFlags option = NSEventModifierFlagOption;
+    NSEventModifierFlags control = NSEventModifierFlagControl;
+
+    for (NSString *name in @[ @"Danish", @"Norwegian", @"Swedish-Pro", @"Finnish" ]) {
+        use_layout(name);
+        app_command(COMMAND_ZOOM_RESET);
+        float height = app_cursor_box().height;
+        press(view, kVK_ANSI_Minus, command); // The + key.
+        CHECK(app_cursor_box().height > height);
+        press(view, kVK_ANSI_0, command);
+        CHECK(app_cursor_box().height == height);
+        press(view, kVK_ANSI_Slash, command); // The - key.
+        CHECK(app_cursor_box().height < height);
+        press(view, kVK_ANSI_0, command);
+
+        // [ and ] need Option here. VS Code also wants Control.
+        NSString *line = line_before_cursor();
+        press(view, kVK_ANSI_9, command | option);
+        CHECK(line_before_cursor().length > line.length);
+        press(view, kVK_ANSI_8, command | option);
+        CHECK([line_before_cursor() isEqualToString:line]);
+        press(view, kVK_ANSI_9, command | option | control);
+        CHECK(line_before_cursor().length > line.length);
+        press(view, kVK_ANSI_8, command | option | control);
+        CHECK([line_before_cursor() isEqualToString:line]);
+    }
+
+    // Option types plain letters here, and those must not select the line.
+    use_layout(@"Bulgarian");
+    press(view, kVK_ANSI_L, command | option);
+    CHECK(app_input_context().selection_start == app_input_context().selection_end);
+}
+
 static void test_layouts(EditorView *view) {
     Method characters = class_getInstanceMethod(NSEvent.class, @selector(charactersByApplyingModifiers:));
     Method interpret = class_getInstanceMethod(EditorView.class, @selector(interpretKeyEvents:));
@@ -172,6 +209,7 @@ static void test_layouts(EditorView *view) {
                                      interpreted++;
                                  }));
     test_typing_on_layouts(view);
+    test_signs_on_layouts(view);
     method_setImplementation(characters, characters_before);
     method_setImplementation(interpret, interpret_before);
 }
