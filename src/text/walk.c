@@ -1,0 +1,227 @@
+#include "walk.h"
+
+#include "unicode.h"
+
+#include <string.h>
+
+typedef enum {
+    KIND_SPACE,
+    KIND_NEWLINE,
+    KIND_PUNCTUATION,
+    KIND_WORD,
+} Kind;
+
+static bool is_plain(char byte) {
+    return byte >= 0x20 && byte < 0x7F;
+}
+
+size_t walk_cluster(const Buffer *buffer, size_t offset, char *out) {
+    size_t available;
+    const char *chunk = buffer_chunk(buffer, offset, &available);
+
+    if (!chunk) {
+        return 0;
+    }
+
+    // Nothing can join two plain characters, so most text needs no table lookup.
+    if (available > 1 && is_plain(chunk[0]) && is_plain(chunk[1])) {
+        out[0] = chunk[0];
+        return 1;
+    }
+
+    size_t length = buffer_read(buffer, offset, CLUSTER_LIMIT, out);
+
+    return unicode_cluster(out, length);
+}
+
+size_t walk_next(const Buffer *buffer, size_t offset) {
+    char cluster[CLUSTER_LIMIT];
+
+    return offset + walk_cluster(buffer, offset, cluster);
+}
+
+size_t walk_previous(const Buffer *buffer, size_t offset) {
+    if (offset == 0) {
+        return 0;
+    }
+
+    // Clusters can only be told apart going forward, so step back to a point that
+    // is safe to start from and walk up to `offset`.
+    size_t line_start = buffer_line_start(buffer, buffer_line_at(buffer, offset - 1));
+    size_t start = offset - line_start > CLUSTER_LIMIT * 4 ? offset - CLUSTER_LIMIT * 4 : line_start;
+
+    for (size_t i = offset; i > start + 1; i--) {
+        char pair[2];
+        buffer_read(buffer, i - 2, 2, pair);
+
+        if (is_plain(pair[0]) && is_plain(pair[1])) {
+            start = i - 1;
+            break;
+        }
+    }
+
+    char byte;
+
+    while (start < offset && buffer_read(buffer, start, 1, &byte) && ((unsigned char)byte & 0xC0) == 0x80) {
+        start++;
+    }
+
+    if (start == offset) {
+        return offset - 1;
+    }
+
+    for (;;) {
+        size_t next = walk_next(buffer, start);
+
+        if (next >= offset) {
+            return start;
+        }
+
+        start = next;
+    }
+}
+
+static Kind kind_at(const Buffer *buffer, size_t offset) {
+    char byte = '\n';
+    buffer_read(buffer, offset, 1, &byte);
+
+    if (byte == '\n' || byte == '\r') {
+        return KIND_NEWLINE;
+    }
+
+    if (byte == ' ' || byte == '\t') {
+        return KIND_SPACE;
+    }
+
+    bool punctuation = byte && strchr("`~!@#$%^&*()-=+[{]}\\|;:'\",.<>/?", byte);
+
+    return punctuation ? KIND_PUNCTUATION : KIND_WORD;
+}
+
+static size_t run_start(const Buffer *buffer, size_t offset, Kind kind) {
+    while (offset > 0) {
+        size_t previous = walk_previous(buffer, offset);
+
+        if (kind_at(buffer, previous) != kind) {
+            break;
+        }
+
+        offset = previous;
+    }
+
+    return offset;
+}
+
+static size_t run_end(const Buffer *buffer, size_t offset, Kind kind) {
+    size_t length = buffer_length(buffer);
+
+    while (offset < length && kind_at(buffer, offset) == kind) {
+        offset = walk_next(buffer, offset);
+    }
+
+    return offset;
+}
+
+void walk_word(const Buffer *buffer, size_t offset, size_t *start, size_t *end) {
+    size_t line_start = buffer_line_start(buffer, buffer_line_at(buffer, offset));
+    bool line_over = offset == buffer_length(buffer) || kind_at(buffer, offset) == KIND_NEWLINE;
+
+    if (line_over && offset == line_start) {
+        *start = offset;
+        *end = offset;
+        return;
+    }
+
+    Kind kind = kind_at(buffer, line_over ? walk_previous(buffer, offset) : offset);
+
+    // Clicking just after a word means the word, not the gap that follows it.
+    if (!line_over && kind != KIND_WORD && offset > line_start) {
+        Kind before = kind_at(buffer, walk_previous(buffer, offset));
+        kind = before == KIND_WORD ? before : kind;
+    }
+
+    *start = run_start(buffer, offset, kind);
+    *end = run_end(buffer, offset, kind);
+}
+
+size_t walk_word_left(const Buffer *buffer, size_t offset) {
+    offset = run_start(buffer, offset, KIND_SPACE);
+
+    if (offset == 0) {
+        return 0;
+    }
+
+    size_t previous = walk_previous(buffer, offset);
+    Kind kind = kind_at(buffer, previous);
+
+    return kind == KIND_NEWLINE ? previous : run_start(buffer, offset, kind);
+}
+
+size_t walk_word_right(const Buffer *buffer, size_t offset) {
+    offset = run_end(buffer, offset, KIND_SPACE);
+
+    if (offset == buffer_length(buffer)) {
+        return offset;
+    }
+
+    Kind kind = kind_at(buffer, offset);
+
+    return kind == KIND_NEWLINE ? walk_next(buffer, offset) : run_end(buffer, offset, kind);
+}
+
+size_t walk_columns(const char *cluster, size_t length, size_t column, int tab_width) {
+    if (cluster[0] == '\t') {
+        size_t width = (size_t)tab_width;
+
+        return width - column % width;
+    }
+
+    return (size_t)unicode_width(cluster, length);
+}
+
+// Walks from the start of a line until the next character would pass either limit.
+static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, size_t column_limit, int tab_width) {
+    Place place = {buffer_line_start(buffer, line), 0};
+    size_t end = buffer_line_end(buffer, line);
+    end = offset_limit < end ? offset_limit : end;
+
+    while (place.offset < end) {
+        size_t available;
+        const char *chunk = buffer_chunk(buffer, place.offset, &available);
+        size_t room = end - place.offset < available ? end - place.offset : available;
+        size_t columns_left = column_limit - place.column;
+        room = columns_left < room ? columns_left : room;
+        size_t plain = 0;
+
+        while (plain < room && is_plain(chunk[plain])) {
+            plain++;
+        }
+
+        // The last one may join with what follows, so leave it to the slow path.
+        if (plain > 1) {
+            place.offset += plain - 1;
+            place.column += plain - 1;
+        }
+
+        char cluster[CLUSTER_LIMIT];
+        size_t size = walk_cluster(buffer, place.offset, cluster);
+        size_t columns = walk_columns(cluster, size, place.column, tab_width);
+
+        if (place.offset + size > end || place.column + columns > column_limit) {
+            break;
+        }
+
+        place.offset += size;
+        place.column += columns;
+    }
+
+    return place;
+}
+
+Place walk_to_offset(const Buffer *buffer, size_t line, size_t offset, int tab_width) {
+    return walk_line(buffer, line, offset, SIZE_MAX, tab_width);
+}
+
+Place walk_to_column(const Buffer *buffer, size_t line, size_t column, int tab_width) {
+    return walk_line(buffer, line, SIZE_MAX, column, tab_width);
+}
