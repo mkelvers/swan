@@ -8,6 +8,8 @@ void app_start(const char *path);
 void app_stop(void);
 void app_open(const char *path);
 bool app_may_close(void);
+// Closes the source on the right if the keyboard goes there. Returns false if it does not.
+bool app_close_right(void);
 void app_resize(float width, float height, float scale);
 void app_set_dark(bool dark);
 void app_set_active(bool active);
@@ -28,7 +30,7 @@ typedef struct {
 InputContext app_input_context(void);
 Box app_cursor_box(void);
 void app_mouse_down(float x, float y, int clicks, bool extend);
-// Goes to the definition of what is there.
+// Goes to the definition of what is there. Another file opens on the right.
 void app_follow(float x, float y);
 void app_mouse_drag(float x, float y);
 void app_mouse_up(void);

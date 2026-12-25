@@ -153,9 +153,9 @@ static void change(Server *server, Buffer *text, size_t start, size_t end, const
     server_update(server, text);
 }
 
-static void check_problem(const Server *server, size_t index, size_t start, size_t end, const char *message) {
+static void check_problem(Server *server, size_t index, size_t start, size_t end, const char *message) {
     size_t count;
-    const Problem *problems = server_problems(server, &count);
+    const Problem *problems = server_problems(server, "/a b.c", &count);
     CHECK(index < count);
     CHECK(problems[index].start == start && problems[index].end == end);
     CHECK(strcmp(problems[index].message, message) == 0);
@@ -166,18 +166,18 @@ static void test_problems(void) {
     Server *server = server_open(NULL, "/a b.c", text);
     begin_server("{\"textDocumentSync\":2}");
     size_t count;
-    server_problems(server, &count);
+    server_problems(server, "/a b.c", &count);
     CHECK(count == 0);
     const SaidProblem none[] = {{0}};
     const SaidProblem two[] = {{1, 8, 11, 2, "second"}, {0, 9, 12, 1, "first"}, {0}};
     const SaidProblem far[] = {{99, 0, 5, 1, "far"}, {0}};
     say_problems("file:///a%20b.c", 1, two);
-    server_problems(server, &count);
+    server_problems(server, "/a b.c", &count);
     CHECK(count == 2);
     check_problem(server, 0, 11, 14, "first");
     check_problem(server, 1, 24, 27, "second");
-    CHECK(server_problems(server, &count)[0].severity == PROBLEM_ERROR);
-    CHECK(server_problems(server, &count)[1].severity == PROBLEM_WARNING);
+    CHECK(server_problems(server, "/a b.c", &count)[0].severity == PROBLEM_ERROR);
+    CHECK(server_problems(server, "/a b.c", &count)[1].severity == PROBLEM_WARNING);
 
     // They follow the text until the server has looked again, and what is about an older text or another file is ignored.
     change(server, text, 0, 0, "ab");
@@ -189,14 +189,14 @@ static void test_problems(void) {
     check_problem(server, 0, 13, 15, "first");
     say_problems("file:///a%20b.c", 1, none);
     say_problems("file:///other.c", 4, none);
-    server_problems(server, &count);
+    server_problems(server, "/a b.c", &count);
     CHECK(count == 2);
     change(server, text, 12, 18, "");
     check_problem(server, 0, 20, 23, "second");
     say_problems("file:///a b.c", 5, far);
     check_problem(server, 0, buffer_length(text), buffer_length(text), "far");
     CHECK(fake_program_end());
-    server_problems(server, &count);
+    server_problems(server, "/a b.c", &count);
     CHECK(count == 0);
     server_close(server);
     buffer_free(text);
@@ -273,12 +273,12 @@ static void defined(const char *path, Position position) {
 }
 
 static void check_description(Server *server, const char *result, const char *wanted) {
-    CHECK(server_describe(server, 0, described) && say_result("textDocument/hover", result));
+    CHECK(server_describe(server, "/a.c", 0, described) && say_result("textDocument/hover", result));
     CHECK(strcmp(heard, wanted) == 0);
 }
 
 static void check_definition(Server *server, const char *result, const char *wanted) {
-    CHECK(server_define(server, 0, defined) && say_result("textDocument/definition", result));
+    CHECK(server_define(server, "/a.c", 0, defined) && say_result("textDocument/definition", result));
     CHECK(strcmp(heard, wanted) == 0);
 }
 
@@ -286,7 +286,7 @@ static void test_questions(void) {
     Buffer *text = text_of("a;\n");
     Server *server = server_open(NULL, "/a.c", text);
     begin_server("{\"textDocumentSync\":2,\"hoverProvider\":true}");
-    CHECK(!server_define(server, 0, defined));
+    CHECK(!server_define(server, "/a.c", 0, defined));
     server_close(server);
     server = server_open(NULL, "/a.c", text);
     begin_server("{\"textDocumentSync\":2,\"hoverProvider\":{},\"definitionProvider\":true}");
@@ -306,11 +306,59 @@ static void test_questions(void) {
 
     // An answer about an older text is of no use.
     snprintf(heard, sizeof heard, "silence");
-    CHECK(server_define(server, 0, defined));
+    CHECK(server_define(server, "/a.c", 0, defined));
     change(server, text, 0, 1, "b");
     CHECK(say_result("textDocument/definition", place) && strcmp(heard, "silence") == 0);
     server_close(server);
     buffer_free(text);
+    fake_reset();
+}
+
+static void test_second_file(void) {
+    Buffer *text = text_of("a;\n");
+    Buffer *shown = text_of("b;\n\nc;\n");
+    Server *server = server_open(NULL, "/a.c", text);
+    server_show(server, "/b.h", shown);
+    begin_server("{\"textDocumentSync\":2,\"hoverProvider\":true}");
+    Sent sent = take_sent();
+    CHECK(sent.count == 3 && is_call(sent_at(&sent, 2), "textDocument/didOpen"));
+    CHECK(yyjson_equals_str(at(sent_at(&sent, 2), "params.textDocument.uri"), "file:///b.h"));
+    free_sent(&sent);
+
+    size_t count;
+    const SaidProblem problems[] = {{2, 0, 1, 1, "wrong"}, {0}};
+    say_problems("file:///b.h", 1, problems);
+    CHECK(server_problems(server, "/b.h", &count)[0].start == 4 && count == 1);
+    server_problems(server, "/a.c", &count);
+    CHECK(count == 0);
+    CHECK(server_describe(server, "/b.h", 4, described));
+    sent = take_sent();
+    CHECK(yyjson_equals_str(at(sent_at(&sent, 0), "params.textDocument.uri"), "file:///b.h"));
+    CHECK(yyjson_get_int(at(sent_at(&sent, 0), "params.position.line")) == 2);
+    free_sent(&sent);
+
+    // The same file is never open twice, whichever side goes to it.
+    server_show(server, "/a.c", text);
+    CHECK(!server_describe(server, "/b.h", 0, described));
+    server_show(server, "/b.h", shown);
+    server = server_open(server, "/b.h", shown);
+    sent = take_sent();
+    static const char *const calls[] = {"didClose", "didOpen", "didClose", "didClose", "didOpen"};
+    CHECK(sent.count == 5);
+
+    for (size_t i = 0; i < 5; i++) {
+        CHECK(strcmp(yyjson_get_str(at(sent_at(&sent, i), "method")) + sizeof "textDocument/" - 1, calls[i]) == 0);
+    }
+
+    free_sent(&sent);
+    // Another server's language isn't its business.
+    server_show(server, "/notes.txt", text);
+    server_show(server, NULL, NULL);
+    sent = take_sent();
+    CHECK(sent.count == 0);
+    server_close(server);
+    buffer_free(text);
+    buffer_free(shown);
     fake_reset();
 }
 
@@ -468,6 +516,7 @@ int main(int count, char **arguments) {
         test_suggestions();
         test_filter();
         test_questions();
+        test_second_file();
         test_trouble();
     }
 

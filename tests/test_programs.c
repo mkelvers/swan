@@ -96,17 +96,18 @@ static void test_programs(void) {
 }
 
 static Server *server;
+static char open_path[PATH_MAX];
 
 static bool has_problems(void) {
     size_t count;
-    const Problem *problems = server_problems(server, &count);
+    const Problem *problems = server_problems(server, open_path, &count);
 
     return count > 0 && strstr(problems[0].message, "studio.h") && problems[0].start == 9 && problems[0].end == 19;
 }
 
 static bool has_none(void) {
     size_t count;
-    server_problems(server, &count);
+    server_problems(server, open_path, &count);
 
     return count == 0;
 }
@@ -141,10 +142,9 @@ static bool has_reply(void) {
 // Uses the real server that comes with the developer tools.
 static void test_clangd(void) {
     static const char code[] = "#include <studio.h>\n\nint main(void)\n{\n    printf(\"Hello\\n\");\n    return 0;\n}\n";
-    char path[PATH_MAX];
-    snprintf(path, sizeof path, "%s/swan.c", getenv("HOME"));
+    snprintf(open_path, sizeof open_path, "%s/swan.c", getenv("HOME"));
     Buffer *text = buffer_new(strdup(code), sizeof code - 1);
-    server = server_open(NULL, path, text);
+    server = server_open(NULL, open_path, text);
     CHECK(wait_for(has_problems, 30));
     buffer_replace(text, 12, 13, "", 0);
     server_update(server, text);
@@ -163,14 +163,33 @@ static void test_clangd(void) {
     buffer_replace(text, 0, buffer_length(text), last, sizeof last - 1);
     server_update(server, text);
     size_t one = (size_t)(strstr(last, "one +") - last);
-    CHECK(server_describe(server, one, described) && wait_for(has_reply, 10));
+    CHECK(server_describe(server, open_path, one, described) && wait_for(has_reply, 10));
     CHECK(strstr(reply, "variable one") && strstr(reply, "int one"));
     replied = false;
-    CHECK(server_define(server, one, defined) && wait_for(has_reply, 10));
+    CHECK(server_define(server, open_path, one, defined) && wait_for(has_reply, 10));
     CHECK(strstr(reply, "/swan.c:1:4"));
     replied = false;
-    CHECK(server_define(server, one + 6, defined) && wait_for(has_reply, 10));
+    CHECK(server_define(server, open_path, one + 6, defined) && wait_for(has_reply, 10));
     CHECK(strstr(reply, "stdio.h:"));
+
+    // From there it goes on to the next file.
+    char header[PATH_MAX];
+    snprintf(header, sizeof header, "%.*s", (int)strcspn(reply, ":"), reply);
+    size_t length;
+    char *bytes = read_file(header, &length);
+    Buffer *shown = buffer_new(bytes, length);
+    size_t include = 0;
+    char around[16];
+
+    while (buffer_read(shown, include, 11, around) == 11 && memcmp(around, "\n#include <", 11) != 0) {
+        include++;
+    }
+
+    server_show(server, header, shown);
+    replied = false;
+    CHECK(server_define(server, header, include + 14, defined) && wait_for(has_reply, 10));
+    CHECK(strstr(reply, ".h:") && strncmp(reply, header, strlen(header)) != 0);
+    buffer_free(shown);
     server_close(server);
     buffer_free(text);
 }

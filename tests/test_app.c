@@ -699,45 +699,180 @@ static void test_information(void) {
     stop();
 }
 
+static void answer_definition(const char *path, int line, int character) {
+    char answer[256];
+    snprintf(answer, sizeof answer, "[{\"uri\":\"file://%s\",\"range\":{\"start\":{\"line\":%d,\"character\":%d}}}]", path,
+             line, character);
+    CHECK(say_result("textDocument/definition", answer));
+}
+
+static bool on_right(void) {
+    return app_cursor_box().x > 400;
+}
+
 static void test_definition(void) {
     fake_file("/a.c", "int one;\nint a = one;\n");
     fake_file("/b.h", "\n\nint two;\n");
+    fake_file("/c.h", "int three;\n");
     start("/a.c");
+    app_resize(800, 600, 2);
     CHECK(app_key(KEY_F12, 0) && shows("No definition found."));
     begin_server(extras);
-    app_command(COMMAND_DOCUMENT_END);
-    app_command(COMMAND_UP);
-    app_command(COMMAND_LINE_END);
-    app_command(COMMAND_LEFT);
-    CHECK(app_key(KEY_F12, 0));
-    CHECK(say_result("textDocument/definition", "[{\"uri\":\"file:///a.c\",\"range\":{\"start\":{\"line\":0,"
-                                                "\"character\":4}}}]"));
-    fake_wait(0);
-    CHECK(cursor_offset() == 4 && !shows("No definition found."));
-
-    static const char other[] = "[{\"uri\":\"file:///b.h\",\"range\":{\"start\":{\"line\":2,\"character\":4}}}]";
+    CHECK(!app_close_right() && app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right());
     float x;
     float y;
     point_at(5, 0, &x, &y);
+    type("//");
     app_follow(x, y);
-    CHECK(say_result("textDocument/definition", other));
-    fake_wait(0);
-    CHECK(strcmp(fake.title, "/b.h") == 0 && cursor_offset() == 6 && fake.programs_started == 1);
+    answer_definition("/b.h", 2, 4);
+    // The file on the left stays as it is, without a question.
+    CHECK(strcmp(fake.title, "/a.c") == 0 && fake.modified && fake.programs_started == 1);
+    CHECK(on_right() && cursor_offset() == 6 && shows("int two") && shows("//int one") && shows("read only"));
 
-    // Back to the first file, and then to where it all began.
-    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/a.c") == 0 && cursor_offset() == 5);
-    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 20);
-    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 20);
-
-    // Unsaved changes are asked about first, and Cancel stays.
+    // Nothing changes it.
     type("x");
+    app_compose("x", 1, 1);
+    static const Command edits[] = {COMMAND_NEWLINE, COMMAND_LINE_BELOW, COMMAND_LINE_ABOVE, COMMAND_TAB, COMMAND_INDENT,
+                                    COMMAND_OUTDENT, COMMAND_DELETE_LEFT, COMMAND_DELETE_RIGHT, COMMAND_DELETE_WORD_LEFT,
+                                    COMMAND_DELETE_WORD_RIGHT, COMMAND_DELETE_LINE_LEFT, COMMAND_DELETE_LINE_RIGHT,
+                                    COMMAND_DELETE_LINE, COMMAND_MOVE_LINE_UP, COMMAND_MOVE_LINE_DOWN,
+                                    COMMAND_COPY_LINE_UP, COMMAND_COPY_LINE_DOWN, COMMAND_UNDO, COMMAND_REDO, COMMAND_CUT,
+                                    COMMAND_PASTE, COMMAND_SUGGEST};
+
+    for (size_t i = 0; i < sizeof edits / sizeof *edits; i++) {
+        app_command(edits[i]);
+        CHECK(cursor_offset() == 6 && app_input_context().composition->length == 0);
+    }
+
+    InputContext context = app_input_context();
+    CHECK(context.length - context.selection_start >= 4 && memcmp(context.text + context.selection_start, "two;", 4) == 0);
+
+    // Another definition opens in the same place, and the way back ends on the left.
+    CHECK(app_key(KEY_F12, 0));
+    answer_definition("/c.h", 0, 4);
+    CHECK(shows("int three") && !shows("int two") && cursor_offset() == 4);
+    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && cursor_offset() == 6 && on_right());
+    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !on_right() && cursor_offset() == 5);
+    type("y");
+    CHECK(shows("//inty one"));
+
+    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && on_right());
+    CHECK(app_key(KEY_LEFT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right() && !app_close_right());
+    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_close_right() && !on_right());
+    CHECK(!shows("int two") && !app_close_right() && fake.programs_stopped == 0);
+
+    // What can't be opened says why.
     app_command(COMMAND_DEFINE);
-    CHECK(say_result("textDocument/definition", other));
-    fake_answer(CANCEL);
-    fake_wait(0);
-    CHECK(strcmp(fake.title, "/a.c") == 0 && fake.modified);
+    answer_definition("/missing.h", 0, 0);
+    CHECK(shows("/missing.h") && !on_right() && !shows("read only"));
+    CHECK(app_key(KEY_F12, 0) && say_result("textDocument/definition", "null") && shows("No definition found."));
+    stop();
+}
+
+static void test_same_file(void) {
+    char text[4000] = "";
+
+    for (int i = 0; i < 200; i++) {
+        snprintf(text + strlen(text), sizeof text - strlen(text), "int n%d;\n", i);
+    }
+
+    fake_file("/a.c", text);
+    fake_file("/b.h", "int two;\nint more;\n");
+    fake_link("/private/a.c", "/a.c");
+    start("/a.c");
+    app_resize(800, 600, 2);
+    begin_server(extras);
+
+    // A definition in the open file only moves the cursor. Servers follow links.
+    app_command(COMMAND_RIGHT);
     app_command(COMMAND_DEFINE);
-    CHECK(say_result("textDocument/definition", "null") && shows("No definition found."));
+    answer_definition("/private/a.c", 150, 4);
+    CHECK(!on_right() && !shows("read only") && shows("n150") && !shows("int n0;"));
+    size_t offset = cursor_offset();
+    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1 && shows("int n0;"));
+    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1);
+
+    // The same goes for the file on the right, and from there back to the one on the left.
+    app_command(COMMAND_DEFINE);
+    answer_definition("/b.h", 0, 4);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/b.h", 1, 4);
+    CHECK(on_right() && cursor_offset() == 13);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/a.c", 150, 4);
+    CHECK(!on_right() && cursor_offset() == offset && shows("int two") && shows("read only"));
+    CHECK(app_key('-', MODIFIER_CONTROL) && on_right() && cursor_offset() == 13);
+
+    // Closing the right side forgets only the places there.
+    CHECK(app_close_right() && app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1 && !shows("int two"));
+
+    // Opening the same file on the left closes the right side.
+    app_command(COMMAND_DEFINE);
+    answer_definition("/b.h", 0, 4);
+    CHECK(shows("read only"));
+    app_open("/b.h");
+    CHECK(!on_right() && !shows("read only") && shows("int two"));
+    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !shows("read only"));
+
+    // A file on the right that changes on the disk is read again.
+    app_command(COMMAND_DEFINE);
+    answer_definition("/a.c", 150, 4);
+    fake_file("/a.c", "int changed;\n");
+    app_set_active(true);
+    CHECK(shows("int changed") && shows("read only"));
+    stop();
+}
+
+static void test_right_side(void) {
+    fake_file("/a.c", "int one;\n");
+    fake_file("/b.h", "int two;\nint two_more;\n");
+    start("/a.c");
+    app_resize(800, 600, 2);
+    begin_server(extras);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/b.h", 1, 4);
+
+    // The mouse, information, problems and Find work there too.
+    float x;
+    float y;
+    point_at(5, 0, &x, &y);
+    app_mouse_down(x, y, 2, false);
+    app_mouse_up();
+    InputContext context = app_input_context();
+    CHECK(context.selection_start == 4 && context.selection_end == 7);
+    CHECK(app_key('f', MODIFIER_COMMAND) && app_key('g', MODIFIER_COMMAND) && app_cursor_box().x > 400);
+    type("one");
+    CHECK(shows("results"));
+    CHECK(app_key(KEY_LEFT, MODIFIER_COMMAND | MODIFIER_OPTION) && !shows("results"));
+    app_mouse_move(x, y);
+    fake_wait(0.5);
+    CHECK(say_result("textDocument/hover", "{\"contents\":\"about two\"}") && shows("about two") && !on_right());
+    app_mouse_move(20, y);
+    fake_wait(1);
+    CHECK(!shows("about two"));
+    const SaidProblem problems[] = {{0, 4, 7, 1, "two is wrong"}, {0}};
+    say_problems("file:///b.h", 1, problems);
+    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_key(KEY_F8, 0));
+    CHECK(cursor_offset() == 4 && shows("two is wrong"));
+
+    // A click goes to its side, also on the header.
+    app_mouse_down(100, 200, 1, false);
+    app_mouse_up();
+    CHECK(!on_right());
+    app_mouse_down(500, 4, 1, false);
+    app_mouse_up();
+    CHECK(on_right() && !app_over_text(500, 4) && app_over_text(500, 200));
+    app_resize(360, 200, 2);
+    CHECK(shows("b.h"));
+    app_command(COMMAND_ZOOM_IN);
+    CHECK(app_close_right());
+
+    // The server hears about both files again after a crash.
+    app_command(COMMAND_DEFINE);
+    answer_definition("/b.h", 0, 4);
+    CHECK(fake_program_end());
+    begin_server(extras);
+    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", "{\"contents\":\"back\"}") && shows("back"));
     stop();
 }
 
@@ -761,6 +896,7 @@ static void fuzz_server(uint64_t seed) {
     fake_file("/a.c", "int abc;\n\"ab\";\nab.a\n");
     start("/a.c");
     fake_file("/b.c", "ab;\nabc");
+    app_resize(400, 300, 2);
     begin_server(everything);
 
     for (int step = 0; step < 150; step++) {
@@ -813,6 +949,22 @@ static void fuzz_server(uint64_t seed) {
             random_place(&random, place, sizeof place);
             snprintf(message, sizeof message, "{\"uri\":\"file:///%s\",\"contents\":\"word\\n\\nword\",%s}",
                      random_number(&random) % 2 ? "a.c" : "b.c", place);
+            switch (random_number(&random) % 5) {
+            case 0:
+                app_command(COMMAND_FOCUS_LEFT);
+                break;
+            case 1:
+                app_command(COMMAND_FOCUS_RIGHT);
+                break;
+            case 2:
+                app_close_right();
+                break;
+            case 3:
+                fake_answer(DONT_SAVE);
+                app_open(random_number(&random) % 2 ? "/a.c" : "/b.c");
+                fake_forget_answers();
+                break;
+            }
             say_result(random_number(&random) % 2 ? "textDocument/hover" : "textDocument/definition", message);
             break;
         default: {
@@ -841,7 +993,7 @@ static void fuzz_server(uint64_t seed) {
             say("{\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":2,\"completionProvider\":{},\"hoverProvider\":true}}}");
         }
 
-        // Going to another file asks about unsaved changes.
+        // Opening another file asks about unsaved changes.
         fake_answer(random_number(&random) % 2 ? DONT_SAVE : CANCEL);
         fake_wait(random_number(&random) % 4 ? 0 : 0.6);
         fake_forget_answers();
@@ -876,6 +1028,8 @@ int main(int count, char **arguments) {
     test_suggestions();
     test_information();
     test_definition();
+    test_same_file();
+    test_right_side();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

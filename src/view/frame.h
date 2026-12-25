@@ -24,5 +24,7 @@ typedef struct {
 void frame_begin(Frame *frame, uint32_t background);
 void frame_free(Frame *frame);
 void frame_rectangle(Frame *frame, float x, float y, float width, float height, uint32_t color);
+// Moves everything from the first item on.
+void frame_move(Frame *frame, size_t first, float x, float y);
 void frame_character(Frame *frame, float x, float y, float width, float height, uint32_t color, const char *text,
                      size_t length);

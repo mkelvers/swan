@@ -18,13 +18,21 @@ typedef enum {
     SYNC_CHANGES,
 } Sync;
 
-struct Server {
+typedef struct {
     const Language *language;
-    char *root;
-    char *path;
+    char *path; // NULL if none is open.
     char *uri;
     Buffer *text;
     int version;
+    Problem *problems;
+    size_t problem_count;
+} Document;
+
+struct Server {
+    const Language *language;
+    char *root;
+    Document edited;
+    Document shown;
 
     PlatformProcess *process; // NULL if it couldn't start or gave up.
     int starts;
@@ -34,9 +42,6 @@ struct Server {
     bool wants_saves;
     int last_request;
     int initialize_request;
-
-    Problem *problems;
-    size_t problem_count;
 
     bool suggests;
     char triggers[32];
@@ -202,11 +207,11 @@ static int send_request(Server *server, yyjson_mut_doc *message) {
     return server->last_request;
 }
 
-static yyjson_mut_doc *new_document_call(const Server *server, const char *method, yyjson_mut_val **parameters,
+static yyjson_mut_doc *new_document_call(const Document *about, const char *method, yyjson_mut_val **parameters,
                                          yyjson_mut_val **document) {
     yyjson_mut_doc *message = new_call(method, parameters);
     *document = yyjson_mut_obj_add_obj(message, *parameters, "textDocument");
-    yyjson_mut_obj_add_str(message, *document, "uri", server->uri);
+    yyjson_mut_obj_add_str(message, *document, "uri", about->uri);
 
     return message;
 }
@@ -226,28 +231,28 @@ static void add_position(yyjson_mut_doc *message, yyjson_mut_val *object, const 
     yyjson_mut_obj_add_uint(message, value, "character", position.unit);
 }
 
-static void send_opened(Server *server) {
+static void send_opened(Server *server, const Document *opened) {
     yyjson_mut_val *parameters;
     yyjson_mut_val *document;
-    yyjson_mut_doc *message = new_document_call(server, "textDocument/didOpen", &parameters, &document);
-    yyjson_mut_obj_add_str(message, document, "languageId", server->language->name);
-    yyjson_mut_obj_add_int(message, document, "version", server->version);
-    add_text(message, document, server->text, 0, buffer_length(server->text));
+    yyjson_mut_doc *message = new_document_call(opened, "textDocument/didOpen", &parameters, &document);
+    yyjson_mut_obj_add_str(message, document, "languageId", opened->language->name);
+    yyjson_mut_obj_add_int(message, document, "version", opened->version);
+    add_text(message, document, opened->text, 0, buffer_length(opened->text));
     send(server, message);
 }
 
 static void send_changed(Server *server, const Buffer *text, Change change) {
     yyjson_mut_val *parameters;
     yyjson_mut_val *document;
-    yyjson_mut_doc *message = new_document_call(server, "textDocument/didChange", &parameters, &document);
-    yyjson_mut_obj_add_int(message, document, "version", server->version);
+    yyjson_mut_doc *message = new_document_call(&server->edited, "textDocument/didChange", &parameters, &document);
+    yyjson_mut_obj_add_int(message, document, "version", server->edited.version);
     yyjson_mut_val *changes = yyjson_mut_obj_add_arr(message, parameters, "contentChanges");
     yyjson_mut_val *edit = yyjson_mut_arr_add_obj(message, changes);
 
     if (server->sync == SYNC_CHANGES) {
         yyjson_mut_val *range = yyjson_mut_obj_add_obj(message, edit, "range");
-        add_position(message, range, "start", server->text, change.start);
-        add_position(message, range, "end", server->text, change.old_end);
+        add_position(message, range, "start", server->edited.text, change.start);
+        add_position(message, range, "end", server->edited.text, change.old_end);
         add_text(message, edit, text, change.start, change.new_end);
     } else {
         add_text(message, edit, text, 0, buffer_length(text));
@@ -256,10 +261,10 @@ static void send_changed(Server *server, const Buffer *text, Change change) {
     send(server, message);
 }
 
-static void send_about_document(Server *server, const char *method) {
+static void send_about_document(Server *server, const Document *about, const char *method) {
     yyjson_mut_val *parameters;
     yyjson_mut_val *document;
-    send(server, new_document_call(server, method, &parameters, &document));
+    send(server, new_document_call(about, method, &parameters, &document));
 }
 
 static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
@@ -318,14 +323,14 @@ static void start(Server *server) {
     }
 }
 
-static void clear_problems(Server *server) {
-    for (size_t i = 0; i < server->problem_count; i++) {
-        free(server->problems[i].message);
+static void clear_problems(Document *document) {
+    for (size_t i = 0; i < document->problem_count; i++) {
+        free(document->problems[i].message);
     }
 
-    free(server->problems);
-    server->problems = NULL;
-    server->problem_count = 0;
+    free(document->problems);
+    document->problems = NULL;
+    document->problem_count = 0;
 }
 
 static void clear_suggestions(Server *server) {
@@ -350,7 +355,8 @@ static void forget_question(Server *server) {
 static void forget_program(Server *server) {
     forget_question(server);
     clear_suggestions(server);
-    clear_problems(server);
+    clear_problems(&server->edited);
+    clear_problems(&server->shown);
     platform_redraw();
 
     if (server->suggested) {
@@ -416,7 +422,11 @@ static void initialized(Server *server, yyjson_val *result) {
     yyjson_mut_val *parameters;
     send(server, new_call("initialized", &parameters));
     server->ready = true;
-    send_opened(server);
+    send_opened(server, &server->edited);
+
+    if (server->shown.path) {
+        send_opened(server, &server->shown);
+    }
 }
 
 // A server may wait for its answer, so every question gets one.
@@ -595,20 +605,28 @@ static int by_start(const void *a, const void *b) {
     return (int)x->severity - (int)y->severity;
 }
 
+static Document *find_document(Server *server, const char *path) {
+    if (path && strcmp(path, server->edited.path) == 0) {
+        return &server->edited;
+    }
+
+    return path && server->shown.path && strcmp(path, server->shown.path) == 0 ? &server->shown : NULL;
+}
+
 static void read_problems(Server *server, yyjson_val *parameters) {
     char *path = path_in(yyjson_get_str(yyjson_obj_get(parameters, "uri")));
-    bool ours = path && strcmp(path, server->path) == 0;
+    Document *document = find_document(server, path);
     yyjson_val *version = yyjson_obj_get(parameters, "version");
     free(path);
 
     // The places are those of an older text, and newer ones are on their way.
-    if (!ours || (yyjson_is_int(version) && yyjson_get_sint(version) != server->version)) {
+    if (!document || (yyjson_is_int(version) && yyjson_get_sint(version) != document->version)) {
         return;
     }
 
-    clear_problems(server);
+    clear_problems(document);
     yyjson_val *list = yyjson_obj_get(parameters, "diagnostics");
-    server->problems = allocate(yyjson_arr_size(list) * sizeof *server->problems);
+    document->problems = allocate(yyjson_arr_size(list) * sizeof *document->problems);
     yyjson_arr_iter items = yyjson_arr_iter_with(list);
 
     for (yyjson_val *item; (item = yyjson_arr_iter_next(&items));) {
@@ -620,24 +638,24 @@ static void read_problems(Server *server, yyjson_val *parameters) {
             continue;
         }
 
-        Problem problem = {.start = read_position(server->text, yyjson_obj_get(range, "start")),
-                           .end = read_position(server->text, yyjson_obj_get(range, "end")),
+        Problem problem = {.start = read_position(document->text, yyjson_obj_get(range, "start")),
+                           .end = read_position(document->text, yyjson_obj_get(range, "end")),
                            .severity = PROBLEM_ERROR,
                            .message = copy_text(message)};
         problem.severity = severity >= PROBLEM_ERROR && severity <= PROBLEM_HINT ? (Severity)severity : PROBLEM_ERROR;
         problem.end = problem.end < problem.start ? problem.start : problem.end;
-        server->problems[server->problem_count++] = problem;
+        document->problems[document->problem_count++] = problem;
     }
 
-    qsort(server->problems, server->problem_count, sizeof *server->problems, by_start);
+    qsort(document->problems, document->problem_count, sizeof *document->problems, by_start);
     platform_redraw();
 }
 
-static void move_problems(Server *server, Change change) {
+static void move_problems(Document *document, Change change) {
     size_t kept = 0;
 
-    for (size_t i = 0; i < server->problem_count; i++) {
-        Problem problem = server->problems[i];
+    for (size_t i = 0; i < document->problem_count; i++) {
+        Problem problem = document->problems[i];
         bool visible = problem.end > problem.start;
 
         if (problem.start >= change.old_end) {
@@ -657,11 +675,11 @@ static void move_problems(Server *server, Change change) {
         if (visible && problem.end == problem.start) {
             free(problem.message);
         } else {
-            server->problems[kept++] = problem;
+            document->problems[kept++] = problem;
         }
     }
 
-    server->problem_count = kept;
+    document->problem_count = kept;
 }
 
 static char *add_paragraph(char *text, yyjson_val *part) {
@@ -766,18 +784,38 @@ static void receive(void *context, const char *bytes, size_t length) {
     }
 }
 
-static void set_document(Server *server, const char *path, const Buffer *text) {
-    clear_problems(server);
-    server_forget_suggestions(server);
+static void clear_document(Document *document) {
+    clear_problems(document);
+    free(document->path);
+    free(document->uri);
+    buffer_free(document->text);
+    document->path = NULL;
+    document->uri = NULL;
+    document->text = NULL;
+}
+
+static void open_document(Server *server, Document *document, const Language *language, const char *path,
+                          const Buffer *text) {
+    document->language = language;
+    document->path = copy_text(path);
+    document->uri = uri_for(path);
+    document->text = buffer_copy(text);
+    document->version++;
+
+    if (server->ready) {
+        send_opened(server, document);
+    }
+}
+
+static void close_document(Server *server, Document *document) {
     server->describe_request = 0;
     server->define_request = 0;
-    free(server->path);
-    free(server->uri);
-    buffer_free(server->text);
-    server->path = copy_text(path);
-    server->uri = uri_for(path);
-    server->text = buffer_copy(text);
-    server->version++;
+
+    if (document->path && server->ready) {
+        send_about_document(server, document, "textDocument/didClose");
+    }
+
+    clear_document(document);
 }
 
 Server *server_open(Server *previous, const char *path, const Buffer *text) {
@@ -789,7 +827,7 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
         return NULL;
     }
 
-    if (previous && strcmp(previous->path, path) == 0) {
+    if (previous && strcmp(previous->edited.path, path) == 0) {
         server_update(previous, text);
         return previous;
     }
@@ -802,17 +840,11 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
 
     if (same && previous->process) {
         free(root);
-
-        if (previous->ready) {
-            send_about_document(previous, "textDocument/didClose");
-        }
-
+        server_forget_suggestions(previous);
+        close_document(previous, &previous->shown);
+        close_document(previous, &previous->edited);
         previous->language = language;
-        set_document(previous, path, text);
-
-        if (previous->ready) {
-            send_opened(previous);
-        }
+        open_document(previous, &previous->edited, language, path, text);
 
         return previous;
     }
@@ -820,10 +852,24 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
     server_close(previous);
     Server *server = allocate(sizeof *server);
     *server = (Server){.language = language, .root = root};
-    set_document(server, path, text);
+    open_document(server, &server->edited, language, path, text);
     start(server);
 
     return server;
+}
+
+void server_show(Server *server, const char *path, const Buffer *text) {
+    if (!server) {
+        return;
+    }
+
+    close_document(server, &server->shown);
+    const Language *language = path ? language_for(path) : NULL;
+    bool same = language && language_server(language, 0) == language_server(server->language, 0);
+
+    if (same && strcmp(path, server->edited.path) != 0 && buffer_length(text) <= TEXT_LIMIT) {
+        open_document(server, &server->shown, language, path, text);
+    }
 }
 
 static bool splits_newline(const Buffer *text, size_t offset) {
@@ -849,27 +895,28 @@ static Change around_newlines(const Buffer *before, const Buffer *after, Change 
 void server_update(Server *server, const Buffer *text) {
     Change change;
 
-    if (!server || !buffer_difference(server->text, text, &change)) {
+    if (!server || !buffer_difference(server->edited.text, text, &change)) {
         return;
     }
 
-    server->version++;
+    server->edited.version++;
     server->describe_request = 0;
     server->define_request = 0;
 
     if (server->ready && server->sync != SYNC_NONE) {
-        send_changed(server, text, around_newlines(server->text, text, change));
+        send_changed(server, text, around_newlines(server->edited.text, text, change));
     }
 
-    move_problems(server, change);
-    buffer_free(server->text);
-    server->text = buffer_copy(text);
+    move_problems(&server->edited, change);
+    buffer_free(server->edited.text);
+    server->edited.text = buffer_copy(text);
 }
 
-const Problem *server_problems(const Server *server, size_t *count) {
-    *count = server ? server->problem_count : 0;
+const Problem *server_problems(Server *server, const char *path, size_t *count) {
+    const Document *document = server ? find_document(server, path) : NULL;
+    *count = document ? document->problem_count : 0;
 
-    return server ? server->problems : NULL;
+    return document ? document->problems : NULL;
 }
 
 bool server_triggers(const Server *server, char typed) {
@@ -877,7 +924,7 @@ bool server_triggers(const Server *server, char typed) {
 }
 
 TextEdit server_edit_now(const Server *server, TextEdit edit) {
-    size_t length = buffer_length(server->text);
+    size_t length = buffer_length(server->edited.text);
     size_t head = server->answer_offset + length - server->answer_length;
     edit.start = edit.start >= server->answer_offset ? edit.start + length - server->answer_length : edit.start;
     edit.end = edit.end >= server->answer_offset ? edit.end + length - server->answer_length : edit.end;
@@ -912,8 +959,8 @@ bool server_suggest(Server *server, size_t offset, char trigger, void (*answered
     cancel_question(server);
     yyjson_mut_val *parameters;
     yyjson_mut_val *document;
-    yyjson_mut_doc *message = new_document_call(server, "textDocument/completion", &parameters, &document);
-    add_position(message, parameters, "position", server->text, offset);
+    yyjson_mut_doc *message = new_document_call(&server->edited, "textDocument/completion", &parameters, &document);
+    add_position(message, parameters, "position", server->edited.text, offset);
     yyjson_mut_val *reason = yyjson_mut_obj_add_obj(message, parameters, "context");
     yyjson_mut_obj_add_int(message, reason, "triggerKind", trigger ? 2 : 1);
 
@@ -921,7 +968,7 @@ bool server_suggest(Server *server, size_t offset, char trigger, void (*answered
         yyjson_mut_obj_add_strncpy(message, reason, "triggerCharacter", &trigger, 1);
     }
 
-    server->suggest_text = buffer_copy(server->text);
+    server->suggest_text = buffer_copy(server->edited.text);
     server->suggest_offset = offset;
     server->suggested = answered;
     server->suggest_request = send_request(server, message);
@@ -929,33 +976,38 @@ bool server_suggest(Server *server, size_t offset, char trigger, void (*answered
     return true;
 }
 
-static int ask_about(Server *server, const char *method, size_t offset) {
+static int ask_about(Server *server, const Document *about, const char *method, size_t offset) {
     yyjson_mut_val *parameters;
     yyjson_mut_val *document;
-    yyjson_mut_doc *message = new_document_call(server, method, &parameters, &document);
-    add_position(message, parameters, "position", server->text, offset);
+    yyjson_mut_doc *message = new_document_call(about, method, &parameters, &document);
+    add_position(message, parameters, "position", about->text, offset);
 
     return send_request(server, message);
 }
 
-bool server_describe(Server *server, size_t offset, void (*answered)(const char *text)) {
-    if (!server || !server->ready || !server->describes) {
+bool server_describe(Server *server, const char *path, size_t offset, void (*answered)(const char *text)) {
+    const Document *document = server ? find_document(server, path) : NULL;
+
+    if (!document || !server->ready || !server->describes) {
         return false;
     }
 
     server->described = answered;
-    server->describe_request = ask_about(server, "textDocument/hover", offset);
+    server->describe_request = ask_about(server, document, "textDocument/hover", offset);
 
     return true;
 }
 
-bool server_define(Server *server, size_t offset, void (*answered)(const char *path, Position position)) {
-    if (!server || !server->ready || !server->defines) {
+bool server_define(Server *server, const char *path, size_t offset,
+                   void (*answered)(const char *path, Position position)) {
+    const Document *document = server ? find_document(server, path) : NULL;
+
+    if (!document || !server->ready || !server->defines) {
         return false;
     }
 
     server->defined = answered;
-    server->define_request = ask_about(server, "textDocument/definition", offset);
+    server->define_request = ask_about(server, document, "textDocument/definition", offset);
 
     return true;
 }
@@ -969,7 +1021,7 @@ const Suggestion *server_suggestions(const Server *server, size_t *count, bool *
 
 void server_saved(Server *server) {
     if (server && server->ready && server->wants_saves) {
-        send_about_document(server, "textDocument/didSave");
+        send_about_document(server, &server->edited, "textDocument/didSave");
     }
 }
 
@@ -989,12 +1041,10 @@ void server_close(Server *server) {
         platform_stop(server->process);
     }
 
-    clear_problems(server);
+    clear_document(&server->edited);
+    clear_document(&server->shown);
     clear_suggestions(server);
     inbox_clear(&server->inbox);
-    buffer_free(server->text);
     free(server->root);
-    free(server->path);
-    free(server->uri);
     free(server);
 }

@@ -40,3 +40,10 @@ void frame_character(Frame *frame, float x, float y, float width, float height, 
     push(frame, (DrawItem){x, y, width, height, color, (uint32_t)frame->text_length, (uint32_t)length});
     frame->text_length += length;
 }
+
+void frame_move(Frame *frame, size_t first, float x, float y) {
+    for (size_t i = first; i < frame->count; i++) {
+        frame->items[i].x += x;
+        frame->items[i].y += y;
+    }
+}

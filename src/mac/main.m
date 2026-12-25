@@ -21,6 +21,9 @@ static void add_command(NSMenu *menu, NSString *title, Command command, SEL acti
 
     if (keymap_shortcut(command, &key, &modifiers) && key < KEY_LEFT) {
         equivalent = [NSString stringWithFormat:@"%C", (unichar)key];
+    } else if (key == KEY_LEFT || key == KEY_RIGHT) {
+        unichar arrow = key == KEY_LEFT ? NSLeftArrowFunctionKey : NSRightArrowFunctionKey;
+        equivalent = [NSString stringWithFormat:@"%C", arrow];
     } else if (key == KEY_F8 || key == KEY_F12) {
         equivalent = [NSString stringWithFormat:@"%C", (unichar)(key == KEY_F8 ? NSF8FunctionKey : NSF12FunctionKey)];
     }
@@ -77,6 +80,9 @@ static void build_menus(void) {
     NSMenu *go = add_menu(@"Go");
     add_command(go, @"Go to Definition", COMMAND_DEFINE, run);
     add_command(go, @"Back", COMMAND_GO_BACK, run);
+    add_command(go, @"Left Side", COMMAND_FOCUS_LEFT, run);
+    add_command(go, @"Right Side", COMMAND_FOCUS_RIGHT, run);
+    [go addItem:NSMenuItem.separatorItem];
     add_command(go, @"Show Information", COMMAND_DESCRIBE, run);
     [go addItem:NSMenuItem.separatorItem];
     add_command(go, @"Next Problem", COMMAND_NEXT_PROBLEM, run);

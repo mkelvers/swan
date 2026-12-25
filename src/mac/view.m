@@ -146,6 +146,13 @@ static size_t bytes_in(const char *text, size_t length, NSUInteger units) {
     app_command((Command)item.tag);
 }
 
+// Close in the menu comes here before it reaches the window. The red button doesn't.
+- (void)performClose:(id)sender {
+    if (!app_close_right()) {
+        [self.window performClose:sender];
+    }
+}
+
 - (void)undo:(id)sender {
     app_command(COMMAND_UNDO);
 }

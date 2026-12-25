@@ -2,8 +2,10 @@
 
 #include "editor/find.h"
 #include "scroll.h"
+#include "text/allocate.h"
 #include "text/unicode.h"
 #include "text/walk.h"
+#include "words.h"
 
 #include <math.h>
 #include <string.h>
@@ -403,5 +405,35 @@ void draw_find_bar(Frame *frame, const View *view, const Editor *field, const Th
     for (size_t i = 0; state.missing && i < sizeof missing_label - 1; i++) {
         frame_character(frame, view_snap(view, (double)(label_left + (float)i * cell)), y, cell,
                         view->font.line_height, theme->danger, missing_label + i, 1);
+    }
+}
+
+float source_header_height(const View *view) {
+    return ceilf(view->font.line_height) + 11;
+}
+
+void draw_source_header(Frame *frame, const View *view, const Theme *theme, const char *path, bool focused) {
+    static const char label[] = "read only";
+    const float across = 12;
+    const float y = 5;
+    float cell = view->font.cell_width;
+    float height = source_header_height(view);
+    float label_left = view->width - across - (float)(sizeof label - 1) * cell;
+    float columns = (label_left - across) / cell - 2;
+    size_t room = columns > 0 ? (size_t)columns : 0;
+    const char *slash = strrchr(path, '/');
+    const char *name = slash ? slash + 1 : path;
+    frame_rectangle(frame, 0, 0, view->width, height, theme->raised);
+    frame_rectangle(frame, 0, height - 1, view->width, 1, theme->border);
+    size_t used = draw_words(frame, view, across, y, name, room, focused ? theme->text : theme->muted) + 2;
+    draw_words(frame, view, label_left, y, label, sizeof label, theme->muted);
+
+    if (slash > path && used < room) {
+        size_t length = (size_t)(slash - path);
+        char *folder = allocate(length + 1);
+        memcpy(folder, path, length);
+        folder[length] = 0;
+        draw_words(frame, view, across + (float)used * cell, y, folder, room - used, theme->muted);
+        free(folder);
     }
 }
