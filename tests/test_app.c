@@ -533,6 +533,187 @@ static void test_problems(void) {
     stop();
 }
 
+static void check_document(const char *wanted) {
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+
+    if (strcmp(fake_contents("/a.c"), wanted) != 0) {
+        fprintf(stderr, "got \"%s\"\n", fake_contents("/a.c"));
+        abort();
+    }
+}
+
+static const char suggesting[] =
+    "{\"textDocumentSync\":2,\"completionProvider\":{\"triggerCharacters\":[\".\",\"\\\"\"]}}";
+
+static void test_suggestions(void) {
+    static const char items[] = "{\"isIncomplete\":false,\"items\":[{\"label\":\"printf\",\"detail\":\"int\"},"
+                                "{\"label\":\"private\"},{\"label\":\"zebra\"},"
+                                "{\"label\":\"primes\",\"additionalTextEdits\":[{\"newText\":\"#use primes\\n\","
+                                "\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,"
+                                "\"character\":0}}}]}]}";
+    fake_file("/a.c", "int a;\n");
+    start("/a.c");
+    begin_server(suggesting);
+    app_command(COMMAND_DOCUMENT_END);
+    type("p");
+    type("r");
+    CHECK(say_suggestions(items) && shows("printf int") && shows("primes") && !shows("zebra"));
+    // The first answer was complete, so Swan doesn't ask again.
+    type("i");
+    CHECK(!say_suggestions(items) && shows("private"));
+    type("v");
+    CHECK(shows("private") && !shows("printf"));
+    CHECK(app_key(KEY_BACKSPACE, 0) && shows("printf"));
+
+    // Best first: primes, printf, private. Enter takes the second.
+    CHECK(app_key(KEY_DOWN, 0) && app_key(KEY_ENTER, 0) && !shows("private"));
+    check_document("int a;\nprintf");
+    CHECK(app_key(KEY_ENTER, 0));
+    check_document("int a;\nprintf\n");
+
+    // One that needs a change elsewhere is undone in one step.
+    type("p");
+    CHECK(say_suggestions(items) && app_key(KEY_TAB, 0));
+    check_document("#use primes\nint a;\nprintf\nprimes");
+    CHECK(cursor_offset() == strlen("#use primes\nint a;\nprintf\nprimes"));
+    app_command(COMMAND_UNDO);
+    check_document("int a;\nprintf\np");
+
+    // Nothing to add, so Enter is a new line.
+    type("rintf");
+    CHECK(say_suggestions(items) && shows("printf int") && app_key(KEY_ENTER, 0));
+    check_document("int a;\nprintf\nprintf\n");
+
+    // Escape and moving away close the list. The shortcut opens it anywhere.
+    app_command(COMMAND_SUGGEST);
+    CHECK(say_suggestions(items) && shows("zebra") && app_key(KEY_ESCAPE, 0) && !shows("zebra"));
+    CHECK(app_key(' ', MODIFIER_CONTROL) && say_suggestions(items) && shows("zebra"));
+    CHECK(app_key(KEY_LEFT, 0) && !shows("zebra"));
+    app_command(COMMAND_DOCUMENT_END);
+
+    // Not in comments or numbers.
+    type("// p");
+    CHECK(!say_suggestions(items));
+    app_command(COMMAND_DELETE_LINE_LEFT);
+    type("1");
+    type("e");
+    CHECK(!say_suggestions(items));
+    app_command(COMMAND_DELETE_LINE_LEFT);
+
+    // The answer may end with the quote that Swan has already added.
+    type("\"");
+    CHECK(say_suggestions("[{\"label\":\"file.h\\\"\",\"textEdit\":{\"newText\":\"file.h\\\"\",\"range\":{\"start\":"
+                          "{\"line\":3,\"character\":1},\"end\":{\"line\":3,\"character\":1}}}}]"));
+    CHECK(app_key(KEY_ENTER, 0));
+    check_document("int a;\nprintf\nprintf\n\"file.h\"");
+
+    // A click takes what it is on, and a crash leaves nothing behind.
+    app_command(COMMAND_NEWLINE);
+    app_command(COMMAND_SUGGEST);
+    CHECK(say_suggestions(items));
+    Box cursor = app_cursor_box();
+    CHECK(!app_over_text(cursor.x + 5, cursor.y + 1.5f * cursor.height));
+    app_mouse_down(cursor.x + 5, cursor.y + 2.5f * cursor.height, 1, false);
+    app_mouse_up();
+    check_document("int a;\nprintf\nprintf\n\"file.h\"\nprintf");
+    app_command(COMMAND_SUGGEST);
+    CHECK(say_suggestions(items) && shows("printf int") && fake_program_end() && !shows("printf int"));
+    CHECK(app_key(KEY_DOWN, 0));
+    stop();
+}
+
+static void random_place(uint64_t *random, char *text, size_t size) {
+    unsigned line = random_number(random) % 6;
+    unsigned character = random_number(random) % 12;
+    snprintf(text, size, "\"range\":{\"start\":{\"line\":%u,\"character\":%u},\"end\":{\"line\":%u,\"character\":%u}}", line,
+             character, line + random_number(random) % 2, character + random_number(random) % 3);
+}
+
+// A server that answers at any time, also with nonsense.
+static void fuzz_server(uint64_t seed) {
+    static const char *const words[] = {"a", "ab", "b", ".", "\"", "\n", " ", "(", "\xC3\xA6", "x"};
+    static const uint32_t keys[] = {KEY_UP, KEY_DOWN, KEY_ENTER, KEY_TAB, KEY_BACKSPACE, KEY_ESCAPE, KEY_LEFT, KEY_PAGE_DOWN,
+                                    KEY_F8, KEY_DELETE};
+    uint64_t random = seed * 0x9E3779B97F4A7C15u + 7;
+    fake_file("/a.c", "int abc;\n\"ab\";\nab.a\n");
+    start("/a.c");
+    begin_server(suggesting);
+
+    for (int step = 0; step < 150; step++) {
+        const char *word = words[random_number(&random) % 10];
+        float x = (float)(random_number(&random) % 400);
+        float y = (float)(random_number(&random) % 300);
+        char place[256];
+        char message[2048];
+
+        switch (random_number(&random) % 12) {
+        case 0:
+        case 1:
+        case 2:
+            type(word);
+            break;
+        case 3:
+        case 4:
+            app_key(keys[random_number(&random) % 10], 0);
+            break;
+        case 5:
+            app_command(COMMAND_SUGGEST);
+            break;
+        case 6:
+            app_command(random_number(&random) % 2 ? COMMAND_UNDO : COMMAND_REDO);
+            break;
+        case 7:
+            app_mouse_move(x, y);
+            app_scroll(0, y - 150);
+            break;
+        case 8:
+            app_mouse_down(x, y, 1, false);
+            app_mouse_up();
+            break;
+        case 9:
+            random_place(&random, place, sizeof place);
+            snprintf(message, sizeof message,
+                     "{\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file:///a.c\","
+                     "\"diagnostics\":[{%s,\"message\":\"a long message that needs more than one row of the popup\"}]}}",
+                     place);
+            say(message);
+            break;
+        default: {
+            char other[256];
+            random_place(&random, place, sizeof place);
+            random_place(&random, other, sizeof other);
+            snprintf(message, sizeof message,
+                     "{\"isIncomplete\":%s,\"items\":[{\"label\":\"abc\"},{\"label\":\"b\",\"textEdit\":{\"newText\":\"b\\\"\","
+                     "%s}},{\"label\":\"ab\",\"additionalTextEdits\":[{\"newText\":\"\\n\",%s}]},{\"label\":\"\"}]}",
+                     random_number(&random) % 2 ? "true" : "false", place, other);
+            say_suggestions(message);
+            break;
+        }
+        }
+
+        if (random_number(&random) % 60 == 0) {
+            fake_program_end();
+            size_t length;
+            char *bytes = fake_program_read(&length);
+            free(bytes);
+
+            if (!bytes) {
+                break;
+            }
+
+            say("{\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":2,\"completionProvider\":{}}}}");
+        }
+
+        fake_wait(random_number(&random) % 4 ? 0 : 0.6);
+        const Frame *frame = app_draw();
+        CHECK(frame->count > 0 && frame->count < 200000);
+        CHECK(cursor_offset() <= 100000);
+    }
+
+    stop();
+}
+
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
@@ -553,9 +734,11 @@ int main(int count, char **arguments) {
     test_colors();
     test_idle();
     test_problems();
+    test_suggestions();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);
+        fuzz_server(seed);
     }
 
     printf("app: passed, seeds %llu to %llu\n", (unsigned long long)first, (unsigned long long)(first + rounds - 1));

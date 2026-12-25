@@ -13,6 +13,7 @@
 #include "view/draw.h"
 #include "view/popup.h"
 #include "view/scroll.h"
+#include "view/suggestion_list.h"
 
 #include <string.h>
 
@@ -56,6 +57,11 @@ static struct {
     int drag_clicks;
     Match drag_origin;
     bool drag_ticking;
+
+    bool suggesting; // Also while the first answer is on its way.
+    size_t suggest_start;
+    float suggest_scrolled;
+    SuggestionList suggestions;
 
     unsigned blink_generation;
     int blinks;
@@ -226,6 +232,232 @@ static void open_popup(char *text, Match place, bool of_mouse) {
     platform_redraw();
 }
 
+static void close_suggestions(void) {
+    if (app.suggesting) {
+        app.suggesting = false;
+        suggestions_clear(&app.suggestions);
+        server_forget_suggestions(app.server);
+        platform_redraw();
+    }
+}
+
+static size_t word_start(size_t offset) {
+    const Buffer *buffer = app.editor.buffer;
+
+    while (offset > 0 && walk_is_word(buffer, walk_previous(buffer, offset))) {
+        offset = walk_previous(buffer, offset);
+    }
+
+    return offset;
+}
+
+static void filter_suggestions(void) {
+    size_t count;
+    bool incomplete;
+    const Suggestion *suggestions = server_suggestions(app.server, &count, &incomplete);
+    size_t length = app.editor.selections[0].head - app.suggest_start;
+    char *typed = allocate(length);
+    length = buffer_read(app.editor.buffer, app.suggest_start, length, typed);
+    Box word = view_character(&app.view, &app.editor, app.suggest_start);
+    suggestions_filter(&app.suggestions, suggestions, count, typed, length, suggestion_rows(&app.view, word));
+    free(typed);
+    platform_redraw();
+}
+
+static void suggestions_arrived(void) {
+    if (!app.suggesting) {
+        return;
+    }
+
+    filter_suggestions();
+
+    if (app.suggestions.count == 0) {
+        close_suggestions();
+    } else {
+        close_popup();
+    }
+}
+
+static void ask_for_suggestions(char trigger) {
+    size_t head = app.editor.selections[0].head;
+    app.suggest_start = word_start(head);
+
+    if (server_suggest(app.server, head, trigger, suggestions_arrived)) {
+        app.suggesting = true;
+    } else {
+        close_suggestions();
+    }
+}
+
+static bool in_code(size_t offset) {
+    Kind kind = syntax_kind_at(app.syntax, offset);
+
+    return kind != KIND_COMMENT && kind != KIND_STRING;
+}
+
+static void suggest_after_typing(const char *text, size_t length) {
+    const Buffer *buffer = app.editor.buffer;
+    size_t head = app.editor.selections[0].head;
+
+    if (length == 1 && server_triggers(app.server, *text)) {
+        close_suggestions();
+        ask_for_suggestions(*text);
+        return;
+    }
+
+    if (head == 0 || !walk_is_word(buffer, walk_previous(buffer, head))) {
+        close_suggestions();
+        return;
+    }
+
+    char first;
+    size_t start = word_start(head);
+    bool number = buffer_read(buffer, start, 1, &first) && first >= '0' && first <= '9';
+    size_t count;
+    bool incomplete;
+    server_suggestions(app.server, &count, &incomplete);
+
+    if (app.suggesting && count > 0 && start == app.suggest_start) {
+        filter_suggestions();
+
+        if (incomplete || app.suggestions.count == 0) {
+            ask_for_suggestions(0);
+        }
+    } else if (app.suggesting || (!number && in_code(head - 1))) {
+        ask_for_suggestions(0);
+    }
+}
+
+static void suggest_after_deleting(void) {
+    if (!app.suggesting) {
+        return;
+    }
+
+    if (app.editor.selections[0].head > app.suggest_start) {
+        suggest_after_typing("", 0);
+    } else {
+        close_suggestions();
+    }
+}
+
+static int by_place(const void *a, const void *b) {
+    const TextEdit *x = a;
+    const TextEdit *y = b;
+
+    return (x->start < y->start) - (x->start > y->start);
+}
+
+static const Suggestion *selected_suggestion(void) {
+    size_t count;
+    bool incomplete;
+    const Suggestion *suggestions = server_suggestions(app.server, &count, &incomplete);
+
+    return &suggestions[app.suggestions.shown[app.suggestions.selected]];
+}
+
+// Then Enter should start a new line, as if the list weren't there.
+static bool already_typed(const Suggestion *suggestion) {
+    size_t length = strlen(suggestion->edits[0].text);
+    TextEdit edit = server_edit_now(app.server, suggestion->edits[0]);
+
+    if (suggestion->edit_count > 1 || edit.end - edit.start != length) {
+        return false;
+    }
+
+    char *typed = allocate(length);
+    buffer_read(app.editor.buffer, edit.start, length, typed);
+    bool same = memcmp(typed, edit.text, length) == 0;
+    free(typed);
+
+    return same;
+}
+
+static void accept_suggestion(void) {
+    Editor *editor = &app.editor;
+    const Suggestion *suggestion = selected_suggestion();
+    size_t head = editor->selections[0].head;
+    TextEdit *edits = allocate(suggestion->edit_count * sizeof *edits);
+
+    for (size_t i = 0; i < suggestion->edit_count; i++) {
+        edits[i] = server_edit_now(app.server, suggestion->edits[i]);
+    }
+
+    const char *text = edits[0].text;
+    size_t length = strlen(text);
+    char closing;
+
+    // It can end with the quote that Swan already added.
+    if (length > 0 && edits[0].end == head && editor_at_pair_end(editor) &&
+        buffer_read(editor->buffer, head, 1, &closing) == 1 && closing == text[length - 1]) {
+        edits[0].end++;
+    }
+
+    qsort(edits, suggestion->edit_count, sizeof *edits, by_place);
+    editor_checkpoint(editor, EDIT_OTHER, head);
+
+    // From the end of the text to its start, so that no edit moves another.
+    for (size_t i = 0; i < suggestion->edit_count; i++) {
+        size_t size = strlen(edits[i].text);
+        editor_change(editor, edits[i].start, edits[i].end, edits[i].text, size);
+
+        if (edits[i].text == text) {
+            editor_select(editor, edits[i].start + size, edits[i].start + size);
+        }
+    }
+
+    free(edits);
+    editor_moved(editor);
+    close_suggestions();
+    scroll_to_cursor(&app.view, editor, REVEAL_NEAREST);
+}
+
+static bool suggestions_visible(void) {
+    return app.suggesting && app.suggestions.count > 0 && focused() == &app.editor;
+}
+
+static Box suggestions_box(void) {
+    size_t count;
+    bool incomplete;
+
+    return suggestion_box(&app.view, view_character(&app.view, &app.editor, app.suggest_start),
+                          server_suggestions(app.server, &count, &incomplete), &app.suggestions);
+}
+
+static bool over_suggestions(float x, float y) {
+    return suggestions_visible() && inside(suggestions_box(), x, y);
+}
+
+// Returns false if the command isn't for the list.
+static bool run_in_suggestions(Command command) {
+    switch (command) {
+    case COMMAND_UP:
+        suggestions_move(&app.suggestions, -1);
+        return true;
+    case COMMAND_DOWN:
+        suggestions_move(&app.suggestions, 1);
+        return true;
+    case COMMAND_PAGE_UP:
+        suggestions_move(&app.suggestions, -(long)app.suggestions.rows);
+        return true;
+    case COMMAND_PAGE_DOWN:
+        suggestions_move(&app.suggestions, (long)app.suggestions.rows);
+        return true;
+    case COMMAND_CANCEL:
+        close_suggestions();
+        return true;
+    case COMMAND_NEWLINE:
+    case COMMAND_TAB:
+        if (already_typed(selected_suggestion())) {
+            return false;
+        }
+
+        accept_suggestion();
+        return true;
+    default:
+        return false;
+    }
+}
+
 static bool touches(const Problem *problem, size_t offset) {
     // One without any text still shows under the character that it is at.
     size_t end = problem->end > problem->start ? problem->end : problem->end + 1;
@@ -266,7 +498,7 @@ static void hover_tick(void *unused) {
 
     size_t offset;
 
-    if (app.active && !app.popup && app.drag == DRAG_NONE && !over_find_bar(app.mouse_x, app.mouse_y) &&
+    if (app.active && !app.popup && !suggestions_visible() && app.drag == DRAG_NONE && !over_find_bar(app.mouse_x, app.mouse_y) &&
         view_character_at(&app.view, &app.editor, app.mouse_x, app.mouse_y, &offset)) {
         Match place;
         char *text = problems_at(offset, &place);
@@ -343,6 +575,7 @@ static void language_installed(void) {
 }
 
 static void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool byte_order_mark) {
+    close_suggestions();
     editor_close(&app.editor);
     editor_open(&app.editor, bytes, length);
     free(app.path);
@@ -636,6 +869,10 @@ static void set_font_size(float size) {
 
 static bool run_app_command(Command command) {
     switch (command) {
+    case COMMAND_SUGGEST:
+        app.find_focused = false;
+        ask_for_suggestions(0);
+        return true;
     case COMMAND_NEXT_PROBLEM:
         go_to_problem(true);
         return true;
@@ -701,6 +938,15 @@ static void run(Command command, bool extend) {
         return;
     }
 
+    if (suggestions_visible() && !extend && run_in_suggestions(command)) {
+        refresh(before);
+        return;
+    }
+
+    if (command != COMMAND_DELETE_LEFT) {
+        close_suggestions();
+    }
+
     if (run_app_command(command)) {
         refresh(before);
         return;
@@ -717,6 +963,10 @@ static void run(Command command, bool extend) {
     }
 
     refresh(before);
+
+    if (command == COMMAND_DELETE_LEFT) {
+        suggest_after_deleting();
+    }
 }
 
 void app_command(Command command) {
@@ -775,11 +1025,18 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
     }
 
     refresh(before);
+
+    if (editor == &app.field || start != NO_REPLACEMENT) {
+        close_suggestions();
+    } else {
+        suggest_after_typing(text, length);
+    }
 }
 
 void app_compose(const char *text, size_t length, size_t cursor) {
     uint64_t before = app.editor.revision;
     close_popup();
+    close_suggestions();
     editor_compose(focused(), text, length, cursor);
 
     if (focused() == &app.editor) {
@@ -835,6 +1092,10 @@ static size_t field_offset(float x) {
 }
 
 bool app_over_text(float x, float y) {
+    if (over_suggestions(x, y)) {
+        return false;
+    }
+
     return over_find_bar(x, y) || x < app.view.width - SCROLLBAR_WIDTH;
 }
 
@@ -881,6 +1142,16 @@ static void drag_tick(void *unused) {
 
 void app_mouse_down(float x, float y, int clicks, bool extend) {
     close_popup();
+
+    if (over_suggestions(x, y)) {
+        uint64_t before = app.editor.revision;
+        app.suggestions.selected = suggestion_at(&app.view, suggestions_box(), &app.suggestions, y);
+        accept_suggestion();
+        refresh(before);
+        return;
+    }
+
+    close_suggestions();
     app.drag_x = x;
     app.drag_y = y;
 
@@ -976,6 +1247,17 @@ void app_mouse_move(float x, float y) {
 
 void app_scroll(float x, float y) {
     close_popup();
+
+    if (over_suggestions(app.mouse_x, app.mouse_y)) {
+        app.suggest_scrolled += y;
+        long rows = (long)(app.suggest_scrolled / app.view.font.line_height);
+        app.suggest_scrolled -= (float)rows * app.view.font.line_height;
+        suggestions_scroll(&app.suggestions, rows);
+        platform_redraw();
+        return;
+    }
+
+    close_suggestions();
     scroll_by(&app.view, &app.editor, (double)x, (double)y);
     platform_redraw();
 }
@@ -983,6 +1265,11 @@ void app_scroll(float x, float y) {
 
 void app_resize(float width, float height, float scale) {
     bool scale_changed = scale != app.view.scale;
+
+    if (scale_changed || width != app.view.width || height != app.view.height) {
+        close_suggestions();
+    }
+
     app.view.width = width;
     app.view.height = height;
     app.view.scale = scale;
@@ -1003,6 +1290,7 @@ void app_set_dark(bool dark) {
 void app_set_active(bool active) {
     app.active = active;
     close_popup();
+    close_suggestions();
 
     if (active) {
         reload_if_changed();
@@ -1022,7 +1310,7 @@ const Frame *app_draw(void) {
     const Problem *problems = server_problems(app.server, &problem_count);
     draw_editor(&app.frame, &app.view, &app.editor, theme,
                 (DrawOptions){app.syntax, query, length, cursor_visible() && !in_field, problems, problem_count,
-                              !app.typing && !app.popup});
+                              !app.typing && !app.popup && !suggestions_visible()});
 
     if (app.popup) {
         draw_popup(&app.frame, &app.view, theme, view_character(&app.view, &app.editor, app.popup_place.start), app.popup);
@@ -1031,6 +1319,12 @@ const Frame *app_draw(void) {
     if (app.finding) {
         draw_find_bar(&app.frame, &app.view, &app.field, theme,
                       (FindBarState){in_field, cursor_visible(), app.find_missing});
+    }
+
+    if (suggestions_visible()) {
+        bool incomplete;
+        const Suggestion *suggestions = server_suggestions(app.server, &length, &incomplete);
+        draw_suggestions(&app.frame, &app.view, theme, suggestions_box(), suggestions, &app.suggestions);
     }
 
     free(query);
@@ -1094,6 +1388,7 @@ void app_start(const char *path) {
 }
 
 void app_stop(void) {
+    close_suggestions();
     syntax_close(app.syntax);
     server_close(app.server);
     editor_close(&app.editor);

@@ -5,6 +5,7 @@
 #include "positions.h"
 #include "syntax/languages.h"
 #include "text/allocate.h"
+#include "text/walk.h"
 
 #include <string.h>
 #include <yyjson.h>
@@ -36,6 +37,19 @@ struct Server {
 
     Problem *problems;
     size_t problem_count;
+
+    bool suggests;
+    char triggers[32];
+    int suggest_request; // 0 if no answer is expected.
+    Buffer *suggest_text;
+    size_t suggest_offset;
+    void (*suggested)(void);
+    size_t answer_offset;
+    size_t answer_length;
+    yyjson_doc *suggest_answer; // The suggestions point into it.
+    Suggestion *suggestions;
+    size_t suggestion_count;
+    bool suggestions_incomplete;
 };
 
 static char *copy_text(const char *text) {
@@ -246,6 +260,10 @@ static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
     yyjson_mut_obj_add_bool(message, synchronization, "didSave", true);
     yyjson_mut_val *problems = yyjson_mut_obj_add_obj(message, document, "publishDiagnostics");
     yyjson_mut_obj_add_bool(message, problems, "versionSupport", true);
+    yyjson_mut_val *suggestions = yyjson_mut_obj_add_obj(message, document, "completion");
+    yyjson_mut_obj_add_bool(message, suggestions, "contextSupport", true);
+    yyjson_mut_val *item = yyjson_mut_obj_add_obj(message, suggestions, "completionItem");
+    yyjson_mut_obj_add_bool(message, item, "snippetSupport", false);
 }
 
 static void send_initialize(Server *server) {
@@ -296,9 +314,35 @@ static void clear_problems(Server *server) {
     server->problem_count = 0;
 }
 
+static void clear_suggestions(Server *server) {
+    for (size_t i = 0; i < server->suggestion_count; i++) {
+        free(server->suggestions[i].edits);
+    }
+
+    free(server->suggestions);
+    server->suggestions = NULL;
+    server->suggestion_count = 0;
+    yyjson_doc_free(server->suggest_answer);
+    server->suggest_answer = NULL;
+}
+
+static void forget_question(Server *server) {
+    if (server->suggest_request) {
+        buffer_free(server->suggest_text);
+        server->suggest_request = 0;
+    }
+}
+
 static void forget_program(Server *server) {
+    forget_question(server);
+    clear_suggestions(server);
     clear_problems(server);
     platform_redraw();
+
+    if (server->suggested) {
+        server->suggested();
+    }
+
     server->process = NULL;
     server->ready = false;
     inbox_clear(&server->inbox);
@@ -332,6 +376,18 @@ static void initialized(Server *server, yyjson_val *result) {
     int kind = yyjson_get_int(change);
     server->sync = kind == SYNC_FULL || kind == SYNC_CHANGES ? (Sync)kind : SYNC_NONE;
     server->wants_saves = yyjson_get_bool(save) || yyjson_is_obj(save);
+    yyjson_val *suggestions = yyjson_obj_get(abilities, "completionProvider");
+    yyjson_arr_iter triggers = yyjson_arr_iter_with(yyjson_obj_get(suggestions, "triggerCharacters"));
+    server->suggests = yyjson_is_obj(suggestions);
+    size_t length = 0;
+
+    for (yyjson_val *trigger; (trigger = yyjson_arr_iter_next(&triggers)) && length + 1 < sizeof server->triggers;) {
+        if (yyjson_get_len(trigger) == 1) {
+            server->triggers[length++] = *yyjson_get_str(trigger);
+        }
+    }
+
+    server->triggers[length] = 0;
     yyjson_mut_val *parameters;
     send(server, new_call("initialized", &parameters));
     server->ready = true;
@@ -364,9 +420,139 @@ static void answer(Server *server, const char *method, yyjson_val *id, yyjson_va
     send(server, message);
 }
 
-static size_t read_position(const Server *server, yyjson_val *position) {
-    return position_offset(server->text, (Position){yyjson_get_uint(yyjson_obj_get(position, "line")),
-                                                    yyjson_get_uint(yyjson_obj_get(position, "character"))});
+static size_t read_position(const Buffer *text, yyjson_val *position) {
+    return position_offset(text, (Position){yyjson_get_uint(yyjson_obj_get(position, "line")),
+                                            yyjson_get_uint(yyjson_obj_get(position, "character"))});
+}
+
+static Kind kind_of(int kind) {
+    enum {
+        METHOD = 2,
+        FUNCTION,
+        CONSTRUCTOR,
+        CLASS = 7,
+        INTERFACE,
+        VALUE = 12,
+        ENUMERATION,
+        KEYWORD,
+        FILE_NAME = 17,
+        FOLDER = 19,
+        MEMBER,
+        CONSTANT,
+        STRUCTURE,
+        TYPE_PARAMETER = 25,
+    };
+
+    switch (kind) {
+    case METHOD:
+    case FUNCTION:
+    case CONSTRUCTOR:
+        return KIND_FUNCTION;
+    case CLASS:
+    case INTERFACE:
+    case ENUMERATION:
+    case STRUCTURE:
+    case TYPE_PARAMETER:
+        return KIND_TYPE;
+    case VALUE:
+    case MEMBER:
+    case CONSTANT:
+        return KIND_CONSTANT;
+    case KEYWORD:
+        return KIND_KEYWORD;
+    case FILE_NAME:
+    case FOLDER:
+        return KIND_STRING;
+    default:
+        return KIND_TEXT;
+    }
+}
+
+static TextEdit read_edit(const Buffer *text, yyjson_val *edit) {
+    yyjson_val *range = yyjson_obj_get(edit, "range");
+
+    return (TextEdit){read_position(text, yyjson_obj_get(range, "start")),
+                      read_position(text, yyjson_obj_get(range, "end")), yyjson_get_str(yyjson_obj_get(edit, "newText"))};
+}
+
+static size_t word_start(const Buffer *text, size_t offset) {
+    while (offset > 0) {
+        size_t previous = walk_previous(text, offset);
+
+        if (!walk_is_word(text, previous)) {
+            break;
+        }
+
+        offset = previous;
+    }
+
+    return offset;
+}
+
+static bool is_edit(const Buffer *text, TextEdit edit) {
+    return edit.text && edit.start <= edit.end && edit.end <= buffer_length(text);
+}
+
+static bool read_suggestion(const Server *server, yyjson_val *item, size_t start_of_word, Suggestion *suggestion) {
+    const Buffer *text = server->suggest_text;
+    const char *label = yyjson_get_str(yyjson_obj_get(item, "label"));
+    const char *filter = yyjson_get_str(yyjson_obj_get(item, "filterText"));
+    const char *order = yyjson_get_str(yyjson_obj_get(item, "sortText"));
+    const char *plain = yyjson_get_str(yyjson_obj_get(item, "insertText"));
+    yyjson_val *edit = yyjson_obj_get(item, "textEdit");
+    yyjson_val *others = yyjson_obj_get(item, "additionalTextEdits");
+
+    if (!label) {
+        return false;
+    }
+
+    TextEdit main = edit ? read_edit(text, edit)
+                         : (TextEdit){start_of_word, server->suggest_offset, plain ? plain : label};
+
+    if (!is_edit(text, main) || main.start > server->suggest_offset || main.end < server->suggest_offset) {
+        return false;
+    }
+
+    *suggestion = (Suggestion){.label = label + strspn(label, " "),
+                               .detail = yyjson_get_str(yyjson_obj_get(item, "detail")),
+                               .filter = filter ? filter : label,
+                               .order = order ? order : label,
+                               .kind = kind_of(yyjson_get_int(yyjson_obj_get(item, "kind"))),
+                               .edits = allocate((yyjson_arr_size(others) + 1) * sizeof(TextEdit)),
+                               .edit_count = 1};
+    suggestion->edits[0] = main;
+    yyjson_arr_iter edits = yyjson_arr_iter_with(others);
+
+    for (yyjson_val *other; (other = yyjson_arr_iter_next(&edits));) {
+        TextEdit next = read_edit(text, other);
+
+        if (is_edit(text, next)) {
+            suggestion->edits[suggestion->edit_count++] = next;
+        }
+    }
+
+    return true;
+}
+
+// Takes the message.
+static void read_suggestions(Server *server, yyjson_doc *message) {
+    yyjson_val *result = yyjson_obj_get(yyjson_doc_get_root(message), "result");
+    yyjson_val *list = yyjson_is_arr(result) ? result : yyjson_obj_get(result, "items");
+    yyjson_arr_iter items = yyjson_arr_iter_with(list);
+    size_t start = word_start(server->suggest_text, server->suggest_offset);
+    clear_suggestions(server);
+    server->suggest_answer = message;
+    server->answer_offset = server->suggest_offset;
+    server->answer_length = buffer_length(server->suggest_text);
+    server->suggestions = allocate(yyjson_arr_size(list) * sizeof *server->suggestions);
+    server->suggestions_incomplete = yyjson_get_bool(yyjson_obj_get(result, "isIncomplete"));
+
+    for (yyjson_val *item; (item = yyjson_arr_iter_next(&items));) {
+        server->suggestion_count += read_suggestion(server, item, start, &server->suggestions[server->suggestion_count]);
+    }
+
+    forget_question(server);
+    server->suggested();
 }
 
 static int by_start(const void *a, const void *b) {
@@ -405,8 +591,8 @@ static void read_problems(Server *server, yyjson_val *parameters) {
             continue;
         }
 
-        Problem problem = {.start = read_position(server, yyjson_obj_get(range, "start")),
-                           .end = read_position(server, yyjson_obj_get(range, "end")),
+        Problem problem = {.start = read_position(server->text, yyjson_obj_get(range, "start")),
+                           .end = read_position(server->text, yyjson_obj_get(range, "end")),
                            .severity = PROBLEM_ERROR,
                            .message = copy_text(message)};
         problem.severity = severity >= PROBLEM_ERROR && severity <= PROBLEM_HINT ? (Severity)severity : PROBLEM_ERROR;
@@ -449,7 +635,9 @@ static void move_problems(Server *server, Change change) {
     server->problem_count = kept;
 }
 
-static void handle(Server *server, yyjson_val *message) {
+// Returns true if it keeps the message.
+static bool handle(Server *server, yyjson_doc *document) {
+    yyjson_val *message = yyjson_doc_get_root(document);
     const char *method = yyjson_get_str(yyjson_obj_get(message, "method"));
     yyjson_val *id = yyjson_obj_get(message, "id");
     yyjson_val *parameters = yyjson_obj_get(message, "params");
@@ -460,7 +648,13 @@ static void handle(Server *server, yyjson_val *message) {
         initialized(server, yyjson_obj_get(message, "result"));
     } else if (method && strcmp(method, "textDocument/publishDiagnostics") == 0) {
         read_problems(server, parameters);
+    } else if (!method && yyjson_is_int(id) && server->suggest_request &&
+               yyjson_get_sint(id) == server->suggest_request) {
+        read_suggestions(server, document);
+        return true;
     }
+
+    return false;
 }
 
 static void receive(void *context, const char *bytes, size_t length) {
@@ -472,8 +666,10 @@ static void receive(void *context, const char *bytes, size_t length) {
 
     while (server->process && (state = inbox_next(&server->inbox, &body, &size)) == INBOX_MESSAGE) {
         yyjson_doc *message = yyjson_read(body, size, 0);
-        handle(server, yyjson_doc_get_root(message));
-        yyjson_doc_free(message);
+
+        if (!handle(server, message)) {
+            yyjson_doc_free(message);
+        }
     }
 
     if (server->process && state == INBOX_BROKEN) {
@@ -485,6 +681,7 @@ static void receive(void *context, const char *bytes, size_t length) {
 
 static void set_document(Server *server, const char *path, const Buffer *text) {
     clear_problems(server);
+    server_forget_suggestions(server);
     free(server->path);
     free(server->uri);
     buffer_free(server->text);
@@ -582,6 +779,70 @@ const Problem *server_problems(const Server *server, size_t *count) {
     return server ? server->problems : NULL;
 }
 
+bool server_triggers(const Server *server, char typed) {
+    return server && server->ready && typed && strchr(server->triggers, typed);
+}
+
+TextEdit server_edit_now(const Server *server, TextEdit edit) {
+    size_t length = buffer_length(server->text);
+    size_t head = server->answer_offset + length - server->answer_length;
+    edit.start = edit.start >= server->answer_offset ? edit.start + length - server->answer_length : edit.start;
+    edit.end = edit.end >= server->answer_offset ? edit.end + length - server->answer_length : edit.end;
+    edit.start = edit.start > head && edit.end <= head ? head : edit.start;
+
+    return edit;
+}
+
+static void cancel_question(Server *server) {
+    if (server->suggest_request) {
+        yyjson_mut_val *parameters;
+        yyjson_mut_doc *message = new_call("$/cancelRequest", &parameters);
+        yyjson_mut_obj_add_int(message, parameters, "id", server->suggest_request);
+        send(server, message);
+    }
+
+    forget_question(server);
+}
+
+void server_forget_suggestions(Server *server) {
+    if (server) {
+        cancel_question(server);
+        clear_suggestions(server);
+    }
+}
+
+bool server_suggest(Server *server, size_t offset, char trigger, void (*answered)(void)) {
+    if (!server || !server->ready || !server->suggests) {
+        return false;
+    }
+
+    cancel_question(server);
+    yyjson_mut_val *parameters;
+    yyjson_mut_val *document;
+    yyjson_mut_doc *message = new_document_call(server, "textDocument/completion", &parameters, &document);
+    add_position(message, parameters, "position", server->text, offset);
+    yyjson_mut_val *reason = yyjson_mut_obj_add_obj(message, parameters, "context");
+    yyjson_mut_obj_add_int(message, reason, "triggerKind", trigger ? 2 : 1);
+
+    if (trigger) {
+        yyjson_mut_obj_add_strncpy(message, reason, "triggerCharacter", &trigger, 1);
+    }
+
+    server->suggest_text = buffer_copy(server->text);
+    server->suggest_offset = offset;
+    server->suggested = answered;
+    server->suggest_request = send_request(server, message);
+
+    return true;
+}
+
+const Suggestion *server_suggestions(const Server *server, size_t *count, bool *incomplete) {
+    *count = server ? server->suggestion_count : 0;
+    *incomplete = server && server->suggestions_incomplete;
+
+    return server ? server->suggestions : NULL;
+}
+
 void server_saved(Server *server) {
     if (server && server->ready && server->wants_saves) {
         send_about_document(server, "textDocument/didSave");
@@ -594,6 +855,7 @@ void server_close(Server *server) {
     }
 
     if (server->process) {
+        forget_question(server);
         yyjson_mut_doc *shutdown = new_message();
         yyjson_mut_obj_add_str(shutdown, yyjson_mut_doc_get_root(shutdown), "method", "shutdown");
         send_request(server, shutdown);
@@ -604,6 +866,7 @@ void server_close(Server *server) {
     }
 
     clear_problems(server);
+    clear_suggestions(server);
     inbox_clear(&server->inbox);
     buffer_free(server->text);
     free(server->root);
