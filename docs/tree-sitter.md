@@ -80,7 +80,7 @@ I measured this against the version with four languages built in:
 | Opening the first C, Go, Rust or TypeScript file, up to 130 KB | 3 to 18 ms | 0 to 0.9 ms more |
 | Typing a letter in it, at the median | up to 1.3 ms | up to 1.3 ms |
 
-All six languages take 5 MB, and installing them took about 10 seconds.
+The six languages of that time took 5 MB, and installing them took about 10 seconds. Now there is only C.
 
 ### Knowing what changed
 
@@ -100,6 +100,6 @@ The shared code compiles for Windows, which is all that `make check-windows` sho
 
 ## Cost in a year
 
-Raising the version of a grammar now and then, and checking that our colour rules still match it. JavaScript, TypeScript and TSX share most of their rules, so a change to one often belongs in all three.
+Raising the version of a grammar now and then, and checking that our colour rules still match it.
 
 If Swan is ever signed for others to download, macOS will refuse the parsers unless Swan gets the entitlement `com.apple.security.cs.disable-library-validation`.
