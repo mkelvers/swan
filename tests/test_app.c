@@ -623,6 +623,97 @@ static void test_suggestions(void) {
     stop();
 }
 
+static const char extras[] = "{\"textDocumentSync\":2,\"hoverProvider\":true,\"definitionProvider\":true}";
+
+static void point_at(float column, float line, float *x, float *y) {
+    app_command(COMMAND_DOCUMENT_START);
+    Box cursor = app_cursor_box();
+    *x = cursor.x + (column + 0.5f) * 13 * 0.6f;
+    *y = cursor.y + (line + 0.5f) * cursor.height;
+}
+
+static void test_information(void) {
+    static const char answer[] = "{\"contents\":\"int one\"}";
+    fake_file("/a.c", "int a = one;\n");
+    start("/a.c");
+    begin_server(extras);
+    float x;
+    float y;
+    point_at(9, 0, &x, &y);
+    app_mouse_move(x, y);
+    fake_wait(0.5);
+    CHECK(say_result("textDocument/hover", answer) && shows("intone"));
+    app_mouse_move(x + 7, y);
+    CHECK(shows("intone"));
+    app_mouse_move(x - 26, y);
+    CHECK(!shows("intone"));
+    fake_wait(0.5);
+
+    // An answer that comes after the mouse has left isn't shown.
+    app_mouse_move(x, y);
+    fake_wait(0.5);
+    app_mouse_move(x, y + 100);
+    CHECK(say_result("textDocument/hover", answer) && !shows("intone"));
+
+    // What is wrong comes first.
+    const SaidProblem problems[] = {{0, 8, 11, 1, "unknown"}, {0}};
+    say_problems("file:///a.c", 1, problems);
+    app_mouse_move(x, y);
+    fake_wait(0.5);
+    CHECK(shows("unknown") && say_result("textDocument/hover", answer) && shows("unknownintone"));
+    CHECK(app_key(KEY_ESCAPE, 0) && !shows("unknownintone"));
+
+    // With the keyboard, also right after a word, and always with an answer.
+    app_command(COMMAND_LINE_END);
+    app_command(COMMAND_LEFT);
+    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", answer) && shows("intone"));
+    app_command(COMMAND_DOCUMENT_START);
+    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", "null") && shows("No information found."));
+    stop();
+}
+
+static void test_definition(void) {
+    fake_file("/a.c", "int one;\nint a = one;\n");
+    fake_file("/b.h", "\n\nint two;\n");
+    start("/a.c");
+    CHECK(app_key(KEY_F12, 0) && shows("No definition found."));
+    begin_server(extras);
+    app_command(COMMAND_DOCUMENT_END);
+    app_command(COMMAND_UP);
+    app_command(COMMAND_LINE_END);
+    app_command(COMMAND_LEFT);
+    CHECK(app_key(KEY_F12, 0));
+    CHECK(say_result("textDocument/definition", "[{\"uri\":\"file:///a.c\",\"range\":{\"start\":{\"line\":0,"
+                                                "\"character\":4}}}]"));
+    fake_wait(0);
+    CHECK(cursor_offset() == 4 && !shows("No definition found."));
+
+    static const char other[] = "[{\"uri\":\"file:///b.h\",\"range\":{\"start\":{\"line\":2,\"character\":4}}}]";
+    float x;
+    float y;
+    point_at(5, 0, &x, &y);
+    app_follow(x, y);
+    CHECK(say_result("textDocument/definition", other));
+    fake_wait(0);
+    CHECK(strcmp(fake.title, "/b.h") == 0 && cursor_offset() == 6 && fake.programs_started == 1);
+
+    // Back to the first file, and then to where it all began.
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/a.c") == 0 && cursor_offset() == 5);
+    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 20);
+    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 20);
+
+    // Unsaved changes are asked about first, and Cancel stays.
+    type("x");
+    app_command(COMMAND_DEFINE);
+    CHECK(say_result("textDocument/definition", other));
+    fake_answer(CANCEL);
+    fake_wait(0);
+    CHECK(strcmp(fake.title, "/a.c") == 0 && fake.modified);
+    app_command(COMMAND_DEFINE);
+    CHECK(say_result("textDocument/definition", "null") && shows("No definition found."));
+    stop();
+}
+
 static void random_place(uint64_t *random, char *text, size_t size) {
     unsigned line = random_number(random) % 6;
     unsigned character = random_number(random) % 12;
@@ -630,15 +721,20 @@ static void random_place(uint64_t *random, char *text, size_t size) {
              character, line + random_number(random) % 2, character + random_number(random) % 3);
 }
 
+static const char everything[] =
+    "{\"textDocumentSync\":2,\"hoverProvider\":true,\"definitionProvider\":true,"
+    "\"completionProvider\":{\"triggerCharacters\":[\".\"]}}";
+
 // A server that answers at any time, also with nonsense.
 static void fuzz_server(uint64_t seed) {
     static const char *const words[] = {"a", "ab", "b", ".", "\"", "\n", " ", "(", "\xC3\xA6", "x"};
     static const uint32_t keys[] = {KEY_UP, KEY_DOWN, KEY_ENTER, KEY_TAB, KEY_BACKSPACE, KEY_ESCAPE, KEY_LEFT, KEY_PAGE_DOWN,
-                                    KEY_F8, KEY_DELETE};
+                                    KEY_F8, KEY_DELETE, KEY_F12};
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 7;
     fake_file("/a.c", "int abc;\n\"ab\";\nab.a\n");
     start("/a.c");
-    begin_server(suggesting);
+    fake_file("/b.c", "ab;\nabc");
+    begin_server(everything);
 
     for (int step = 0; step < 150; step++) {
         const char *word = words[random_number(&random) % 10];
@@ -655,20 +751,27 @@ static void fuzz_server(uint64_t seed) {
             break;
         case 3:
         case 4:
-            app_key(keys[random_number(&random) % 10], 0);
+            app_key(keys[random_number(&random) % 11], 0);
             break;
         case 5:
-            app_command(COMMAND_SUGGEST);
+            app_command(random_number(&random) % 2 ? COMMAND_SUGGEST : COMMAND_DESCRIBE);
             break;
         case 6:
-            app_command(random_number(&random) % 2 ? COMMAND_UNDO : COMMAND_REDO);
+            fake_answer(DONT_SAVE);
+            app_command(random_number(&random) % 2 ? COMMAND_UNDO : COMMAND_GO_BACK);
+            fake_forget_answers();
             break;
         case 7:
             app_mouse_move(x, y);
             app_scroll(0, y - 150);
             break;
         case 8:
-            app_mouse_down(x, y, 1, false);
+            if (random_number(&random) % 2) {
+                app_follow(x, y);
+            } else {
+                app_mouse_down(x, y, 1, false);
+            }
+
             app_mouse_up();
             break;
         case 9:
@@ -678,6 +781,12 @@ static void fuzz_server(uint64_t seed) {
                      "\"diagnostics\":[{%s,\"message\":\"a long message that needs more than one row of the popup\"}]}}",
                      place);
             say(message);
+            break;
+        case 10:
+            random_place(&random, place, sizeof place);
+            snprintf(message, sizeof message, "{\"uri\":\"file:///%s\",\"contents\":\"word\\n\\nword\",%s}",
+                     random_number(&random) % 2 ? "a.c" : "b.c", place);
+            say_result(random_number(&random) % 2 ? "textDocument/hover" : "textDocument/definition", message);
             break;
         default: {
             char other[256];
@@ -702,10 +811,13 @@ static void fuzz_server(uint64_t seed) {
                 break;
             }
 
-            say("{\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":2,\"completionProvider\":{}}}}");
+            say("{\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":2,\"completionProvider\":{},\"hoverProvider\":true}}}");
         }
 
+        // Going to another file asks about unsaved changes.
+        fake_answer(random_number(&random) % 2 ? DONT_SAVE : CANCEL);
         fake_wait(random_number(&random) % 4 ? 0 : 0.6);
+        fake_forget_answers();
         const Frame *frame = app_draw();
         CHECK(frame->count > 0 && frame->count < 200000);
         CHECK(cursor_offset() <= 100000);
@@ -735,6 +847,8 @@ int main(int count, char **arguments) {
     test_idle();
     test_problems();
     test_suggestions();
+    test_information();
+    test_definition();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

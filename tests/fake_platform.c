@@ -143,6 +143,10 @@ void fake_answer(int button) {
     answers[answer_count++] = button;
 }
 
+void fake_forget_answers(void) {
+    answer_count = 0;
+}
+
 void fake_choose(const char *path) {
     chosen_path = path;
 }

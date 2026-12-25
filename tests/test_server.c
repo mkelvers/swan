@@ -128,14 +128,18 @@ static void test_conversation(void) {
     CHECK(yyjson_get_int(at(sent_at(&sent, 2), "error.code")) == -32601);
     free_sent(&sent);
 
-    // A file next to it keeps the program, and one elsewhere gets a new one.
+    // A file next to it keeps the program, and so does one without a project. One of another project gets a new one.
     server = server_open(server, "/work/my code/b.c", text);
     CHECK(fake.programs_started == 1);
     sent = take_sent();
     CHECK(sent.count == 2 && is_call(sent_at(&sent, 0), "textDocument/didClose"));
     CHECK(yyjson_equals_str(at(sent_at(&sent, 1), "params.textDocument.uri"), "file:///work/my%20code/b.c"));
     free_sent(&sent);
-    server = server_open(server, "/elsewhere/c.c", text);
+    server = server_open(server, "/system/stdio.h", text);
+    CHECK(fake.programs_started == 1);
+    fake_file("/other/.clangd", "");
+    server = server_open(server, "/other/src/c.c", text);
+    CHECK(strcmp(fake.program_folder, "/other") == 0);
     CHECK(fake.programs_started == 2 && fake.programs_stopped == 1);
     server = server_open(server, "/elsewhere/notes.txt", text);
     CHECK(!server && fake.programs_stopped == 2);
@@ -253,6 +257,58 @@ static void test_suggestions(void) {
     CHECK(count == 2 && fake_program_end() && answers == 2);
     server_suggestions(server, &count, &incomplete);
     CHECK(count == 0);
+    server_close(server);
+    buffer_free(text);
+    fake_reset();
+}
+
+static char heard[256];
+
+static void described(const char *text) {
+    snprintf(heard, sizeof heard, "%s", text ? text : "nothing");
+}
+
+static void defined(const char *path, Position position) {
+    snprintf(heard, sizeof heard, "%s:%zu:%zu", path ? path : "nowhere", position.line, position.unit);
+}
+
+static void check_description(Server *server, const char *result, const char *wanted) {
+    CHECK(server_describe(server, 0, described) && say_result("textDocument/hover", result));
+    CHECK(strcmp(heard, wanted) == 0);
+}
+
+static void check_definition(Server *server, const char *result, const char *wanted) {
+    CHECK(server_define(server, 0, defined) && say_result("textDocument/definition", result));
+    CHECK(strcmp(heard, wanted) == 0);
+}
+
+static void test_questions(void) {
+    Buffer *text = text_of("a;\n");
+    Server *server = server_open(NULL, "/a.c", text);
+    begin_server("{\"textDocumentSync\":2,\"hoverProvider\":true}");
+    CHECK(!server_define(server, 0, defined));
+    server_close(server);
+    server = server_open(NULL, "/a.c", text);
+    begin_server("{\"textDocumentSync\":2,\"hoverProvider\":{},\"definitionProvider\":true}");
+    check_description(server, "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"int a\"}}", "int a");
+    check_description(server, "{\"contents\":\"int a\"}", "int a");
+    check_description(server, "{\"contents\":[{\"language\":\"c\",\"value\":\"int a\"},\"\",\"More.\"]}", "int a\n\nMore.");
+    check_description(server, "{\"contents\":\"\"}", "nothing");
+    check_description(server, "null", "nothing");
+    static const char place[] = "{\"uri\":\"file:///my%20b.h\",\"range\":{\"start\":{\"line\":3,\"character\":4}}}";
+    char list[256];
+    snprintf(list, sizeof list, "[%s,{}]", place);
+    check_definition(server, place, "/my b.h:3:4");
+    check_definition(server, list, "/my b.h:3:4");
+    check_definition(server, "[]", "nowhere:0:0");
+    check_definition(server, "null", "nowhere:0:0");
+    check_definition(server, "{\"uri\":\"jar:x\"}", "nowhere:0:0");
+
+    // An answer about an older text is of no use.
+    snprintf(heard, sizeof heard, "silence");
+    CHECK(server_define(server, 0, defined));
+    change(server, text, 0, 1, "b");
+    CHECK(say_result("textDocument/definition", place) && strcmp(heard, "silence") == 0);
     server_close(server);
     buffer_free(text);
     fake_reset();
@@ -411,6 +467,7 @@ int main(int count, char **arguments) {
         test_problems();
         test_suggestions();
         test_filter();
+        test_questions();
         test_trouble();
     }
 

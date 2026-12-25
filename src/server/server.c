@@ -50,6 +50,13 @@ struct Server {
     Suggestion *suggestions;
     size_t suggestion_count;
     bool suggestions_incomplete;
+
+    bool describes;
+    bool defines;
+    int describe_request;
+    int define_request;
+    void (*described)(const char *text);
+    void (*defined)(const char *path, Position position);
 };
 
 static char *copy_text(const char *text) {
@@ -130,7 +137,8 @@ static bool holds_root(const Language *language, const char *folder) {
 }
 
 // The nearest folder with one of the language's project files, or else the folder that the file is in.
-static char *find_root(const Language *language, const char *path) {
+static char *find_root(const Language *language, const char *path, bool *in_project) {
+    *in_project = true;
     char *folder = copy_text(path);
     char *slash = strrchr(folder, '/');
     size_t own = slash == folder ? 1 : (size_t)(slash - folder);
@@ -143,6 +151,7 @@ static char *find_root(const Language *language, const char *path) {
         }
     }
 
+    *in_project = false;
     memcpy(folder, path, own);
     folder[own] = 0;
 
@@ -264,6 +273,11 @@ static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
     yyjson_mut_obj_add_bool(message, suggestions, "contextSupport", true);
     yyjson_mut_val *item = yyjson_mut_obj_add_obj(message, suggestions, "completionItem");
     yyjson_mut_obj_add_bool(message, item, "snippetSupport", false);
+    yyjson_mut_val *description = yyjson_mut_obj_add_obj(message, document, "hover");
+    yyjson_mut_val *formats = yyjson_mut_obj_add_arr(message, description, "contentFormat");
+    yyjson_mut_arr_add_str(message, formats, "plaintext");
+    yyjson_mut_val *definition = yyjson_mut_obj_add_obj(message, document, "definition");
+    yyjson_mut_obj_add_bool(message, definition, "linkSupport", false);
 }
 
 static void send_initialize(Server *server) {
@@ -345,6 +359,8 @@ static void forget_program(Server *server) {
 
     server->process = NULL;
     server->ready = false;
+    server->describe_request = 0;
+    server->define_request = 0;
     inbox_clear(&server->inbox);
 }
 
@@ -358,6 +374,13 @@ static void ended(void *context) {
     if (again) {
         start(server);
     }
+}
+
+// Some say true, and some describe what they can do.
+static bool is_offered(yyjson_val *abilities, const char *name) {
+    yyjson_val *ability = yyjson_obj_get(abilities, name);
+
+    return yyjson_get_bool(ability) || yyjson_is_obj(ability);
 }
 
 static void initialized(Server *server, yyjson_val *result) {
@@ -388,6 +411,8 @@ static void initialized(Server *server, yyjson_val *result) {
     }
 
     server->triggers[length] = 0;
+    server->describes = is_offered(abilities, "hoverProvider");
+    server->defines = is_offered(abilities, "definitionProvider");
     yyjson_mut_val *parameters;
     send(server, new_call("initialized", &parameters));
     server->ready = true;
@@ -420,9 +445,13 @@ static void answer(Server *server, const char *method, yyjson_val *id, yyjson_va
     send(server, message);
 }
 
+static Position position_in(yyjson_val *position) {
+    return (Position){yyjson_get_uint(yyjson_obj_get(position, "line")),
+                      yyjson_get_uint(yyjson_obj_get(position, "character"))};
+}
+
 static size_t read_position(const Buffer *text, yyjson_val *position) {
-    return position_offset(text, (Position){yyjson_get_uint(yyjson_obj_get(position, "line")),
-                                            yyjson_get_uint(yyjson_obj_get(position, "character"))});
+    return position_offset(text, position_in(position));
 }
 
 static Kind kind_of(int kind) {
@@ -635,23 +664,81 @@ static void move_problems(Server *server, Change change) {
     server->problem_count = kept;
 }
 
+static char *add_paragraph(char *text, yyjson_val *part) {
+    const char *more = yyjson_is_str(part) ? yyjson_get_str(part) : yyjson_get_str(yyjson_obj_get(part, "value"));
+
+    if (!more || !*more) {
+        return text;
+    }
+
+    size_t length = text ? strlen(text) : 0;
+    size_t size = length + strlen(more) + sizeof "\n\n";
+    text = reallocate(text, size);
+    snprintf(text + length, size - length, "%s%s", length ? "\n\n" : "", more);
+
+    return text;
+}
+
+static void read_description(Server *server, yyjson_val *result) {
+    yyjson_val *contents = yyjson_obj_get(result, "contents");
+    char *text = yyjson_is_arr(contents) ? NULL : add_paragraph(NULL, contents);
+    yyjson_arr_iter parts = yyjson_arr_iter_with(contents);
+
+    for (yyjson_val *part; (part = yyjson_arr_iter_next(&parts));) {
+        text = add_paragraph(text, part);
+    }
+
+    server->describe_request = 0;
+    server->described(text);
+    free(text);
+}
+
+static void read_definition(Server *server, yyjson_val *result) {
+    yyjson_val *place = yyjson_is_arr(result) ? yyjson_arr_get_first(result) : result;
+    char *path = path_in(yyjson_get_str(yyjson_obj_get(place, "uri")));
+    server->define_request = 0;
+    server->defined(path, position_in(yyjson_obj_get(yyjson_obj_get(place, "range"), "start")));
+    free(path);
+}
+
 // Returns true if it keeps the message.
 static bool handle(Server *server, yyjson_doc *document) {
     yyjson_val *message = yyjson_doc_get_root(document);
     const char *method = yyjson_get_str(yyjson_obj_get(message, "method"));
     yyjson_val *id = yyjson_obj_get(message, "id");
     yyjson_val *parameters = yyjson_obj_get(message, "params");
+    yyjson_val *result = yyjson_obj_get(message, "result");
 
     if (method && id) {
         answer(server, method, id, parameters);
-    } else if (!method && yyjson_is_int(id) && yyjson_get_sint(id) == server->initialize_request) {
-        initialized(server, yyjson_obj_get(message, "result"));
-    } else if (method && strcmp(method, "textDocument/publishDiagnostics") == 0) {
-        read_problems(server, parameters);
-    } else if (!method && yyjson_is_int(id) && server->suggest_request &&
-               yyjson_get_sint(id) == server->suggest_request) {
+        return false;
+    }
+
+    if (method) {
+        if (strcmp(method, "textDocument/publishDiagnostics") == 0) {
+            read_problems(server, parameters);
+        }
+
+        return false;
+    }
+
+    // 0 stands for no question.
+    int request = yyjson_is_int(id) ? yyjson_get_int(id) : 0;
+
+    if (request == 0) {
+        return false;
+    }
+
+    if (request == server->initialize_request) {
+        server->initialize_request = 0;
+        initialized(server, result);
+    } else if (request == server->suggest_request) {
         read_suggestions(server, document);
         return true;
+    } else if (request == server->describe_request) {
+        read_description(server, result);
+    } else if (request == server->define_request) {
+        read_definition(server, result);
     }
 
     return false;
@@ -682,6 +769,8 @@ static void receive(void *context, const char *bytes, size_t length) {
 static void set_document(Server *server, const char *path, const Buffer *text) {
     clear_problems(server);
     server_forget_suggestions(server);
+    server->describe_request = 0;
+    server->define_request = 0;
     free(server->path);
     free(server->uri);
     buffer_free(server->text);
@@ -705,9 +794,11 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
         return previous;
     }
 
-    char *root = find_root(language, path);
+    bool in_project;
+    char *root = find_root(language, path, &in_project);
     // Languages with the same server share its settings, and so the text itself.
-    bool same = previous && language_server(previous->language, 0) == program && strcmp(previous->root, root) == 0;
+    bool same = previous && language_server(previous->language, 0) == program &&
+                (!in_project || strcmp(previous->root, root) == 0);
 
     if (same && previous->process) {
         free(root);
@@ -763,6 +854,8 @@ void server_update(Server *server, const Buffer *text) {
     }
 
     server->version++;
+    server->describe_request = 0;
+    server->define_request = 0;
 
     if (server->ready && server->sync != SYNC_NONE) {
         send_changed(server, text, around_newlines(server->text, text, change));
@@ -832,6 +925,37 @@ bool server_suggest(Server *server, size_t offset, char trigger, void (*answered
     server->suggest_offset = offset;
     server->suggested = answered;
     server->suggest_request = send_request(server, message);
+
+    return true;
+}
+
+static int ask_about(Server *server, const char *method, size_t offset) {
+    yyjson_mut_val *parameters;
+    yyjson_mut_val *document;
+    yyjson_mut_doc *message = new_document_call(server, method, &parameters, &document);
+    add_position(message, parameters, "position", server->text, offset);
+
+    return send_request(server, message);
+}
+
+bool server_describe(Server *server, size_t offset, void (*answered)(const char *text)) {
+    if (!server || !server->ready || !server->describes) {
+        return false;
+    }
+
+    server->described = answered;
+    server->describe_request = ask_about(server, "textDocument/hover", offset);
+
+    return true;
+}
+
+bool server_define(Server *server, size_t offset, void (*answered)(const char *path, Position position)) {
+    if (!server || !server->ready || !server->defines) {
+        return false;
+    }
+
+    server->defined = answered;
+    server->define_request = ask_about(server, "textDocument/definition", offset);
 
     return true;
 }

@@ -4,18 +4,18 @@ A language server is a separate program that understands one language. Swan tell
 
 ## Plan
 
-C comes first, with [clangd](https://clangd.llvm.org). When everything works there, the other languages get tested.
+C comes first, with [clangd](https://clangd.llvm.org), and works. The other languages still have to be tested.
 
 1. **Connection.** Built. Swan starts the server and keeps it up to date.
 2. **Errors.** Built. Mistakes are underlined, with a message.
 3. **Suggestions.** Built. A list while you type.
-4. **Extras.** Information about the code under the mouse, and going to a definition.
+4. **Extras.** Built. Information about the code under the mouse, and going to a definition.
 
 ## Decided
 
 - You choose the server in `~/.swan/languages.toml`, as with the languages themselves. See [languages.md](languages.md#language-servers).
 - Swan runs the server that is on your computer. It doesn't download any yet. On a Mac, clangd comes with Apple's developer tools, which Swan needs anyway.
-- One server runs at a time. The next file keeps it if it is of the same project. Otherwise it stops, and the right one starts.
+- One server runs at a time. The next file keeps it if it is of the same project, or of none, such as a header of the system. Otherwise it stops, and the right one starts.
 - Without a server, or if it crashes, Swan stays a normal editor. It starts a crashed server again twice.
 - Nothing waits for the server. Typing sends only what changed, and the answers come when they are ready.
 - Files over 16 MB get no server.
@@ -34,6 +34,12 @@ C comes first, with [clangd](https://clangd.llvm.org). When everything works the
 - Those that begin with what you typed come first, and then the order is the server's.
 - A dot in front of a clangd suggestion means that it also adds the `#include` it needs. One undo takes back both.
 - Swan doesn't ask in comments and strings, or in numbers.
+
+## Information and definitions
+
+- Rest the mouse on a word, or press Command I, to see what it is. Mistakes come first.
+- F12 or a Command click goes to the definition, also in another file. Control minus goes back.
+- Going to another file asks about unsaved changes first, because Swan has one file open at a time.
 
 ## Structure
 
