@@ -14,7 +14,7 @@
 // Finding a line scans at most one piece, so this bounds that scan. Tests set it
 // very low to put piece boundaries everywhere.
 #ifndef PIECE_LIMIT
-#define PIECE_LIMIT ((size_t)64 * 1024)
+#define PIECE_LIMIT ((size_t)16 * 1024)
 #endif
 
 typedef struct Node {

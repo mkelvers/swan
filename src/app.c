@@ -55,6 +55,7 @@ static struct {
 
     bool saving;
     bool save_again;
+    bool save_again_as;
     bool quit_after_save;
 
     bool recovery_scheduled;
@@ -187,12 +188,11 @@ static void schedule_recovery(void) {
 
 // Keeping the screen and the file state in step with the text
 
-static void update_find(bool jump);
-
 static void refresh(uint64_t revision_before) {
     if (app.editor.revision != revision_before) {
         platform_title(app.path, modified());
         app.find_missing = false;
+        app.find_origin = selection_start(&app.editor.selections[0]);
 
         if (modified()) {
             schedule_recovery();
@@ -217,6 +217,7 @@ static void set_document(char *bytes, size_t length, char *path, FileStamp stamp
     app.view.scroll_y = 0;
     app.view.widest = 0;
     app.find_missing = false;
+    app.find_origin = 0;
     platform_title(app.path, false);
     restart_blink();
     platform_redraw();
@@ -244,13 +245,16 @@ static void save_done(void *context) {
         tell(title, job->error);
         app.quit_after_save = false;
         app.save_again = false;
+        app.save_again_as = false;
     }
 
     save_job_free(job);
 
     if (app.save_again) {
+        bool choose_path = app.save_again_as;
         app.save_again = false;
-        save(false);
+        app.save_again_as = false;
+        save(choose_path);
     } else if (app.quit_after_save) {
         app.quit_after_save = false;
         platform_quit();
@@ -268,6 +272,7 @@ static bool exists(FileStamp stamp) {
 static void save(bool choose_path) {
     if (app.saving) {
         app.save_again = true;
+        app.save_again_as |= choose_path;
         return;
     }
 
@@ -345,7 +350,8 @@ void app_open(const char *path) {
         return;
     }
 
-    LoadedFile file;
+    // A path that doesn't exist yet becomes a new document that saves there.
+    LoadedFile file = {0};
     char error[ERROR_LIMIT];
 
     if (exists(platform_stamp(path)) && !document_load(path, &file, error)) {
@@ -354,11 +360,6 @@ void app_open(const char *path) {
         snprintf(title, sizeof title, "Couldn’t open “%.150s”", slash ? slash + 1 : path);
         tell(title, error);
         return;
-    }
-
-    // A path that doesn't exist yet becomes a new document that saves there.
-    if (!exists(platform_stamp(path))) {
-        file = (LoadedFile){0};
     }
 
     set_document(file.bytes, file.length, duplicate(path), file.stamp, file.byte_order_mark);
