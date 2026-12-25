@@ -30,6 +30,15 @@ typedef struct {
     size_t cursor;
 } Composition;
 
+// A bracket or quote that was closed automatically and still has the cursor
+// inside. Only the text between the two can change without ending this, so `open`
+// counts from the start of the document and `close` from its end, and both stay
+// right through every edit and undo.
+typedef struct {
+    size_t open;
+    size_t close;
+} Pair;
+
 typedef struct {
     Buffer *buffer;
     Selection selections[SELECTION_LIMIT];
@@ -40,6 +49,10 @@ typedef struct {
     EditKind last_edit;
     size_t last_edit_end;
     Composition composition;
+    // From the outermost to the innermost.
+    Pair *pairs;
+    size_t pair_count;
+    size_t pair_capacity;
     const char *newline;
     int tab_width;
     bool indent_with_tabs;
@@ -56,6 +69,9 @@ size_t selection_end(const Selection *selection);
 // Moves the only cursor, dropping any others.
 void editor_select(Editor *editor, size_t anchor, size_t head);
 
+// Call after moving the cursor any other way than by changing the text.
+void editor_moved(Editor *editor);
+
 // Starts an undo step, unless this continues the typing or deleting before it.
 void editor_checkpoint(Editor *editor, EditKind kind, size_t offset);
 
@@ -64,6 +80,15 @@ void editor_change(Editor *editor, size_t start, size_t end, const char *text, s
 
 // Replaces every selection with what the user typed or pasted.
 void editor_insert(Editor *editor, const char *text, size_t length, EditKind kind);
+
+// Remembers that the characters around the cursor are an automatic pair.
+void editor_add_pair(Editor *editor);
+
+// Whether the cursor is just before a closing character that was added automatically.
+bool editor_at_pair_end(const Editor *editor);
+
+// Whether the cursor is in an automatic pair with nothing inside.
+bool editor_in_empty_pair(const Editor *editor);
 
 void editor_undo(Editor *editor);
 void editor_redo(Editor *editor);

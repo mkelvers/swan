@@ -20,6 +20,9 @@ size_t walk_previous(const Buffer *buffer, size_t offset);
 // The word, run of punctuation or run of spaces around `offset`.
 void walk_word(const Buffer *buffer, size_t offset, size_t *start, size_t *end);
 
+// Whether the byte at `offset` belongs to a word.
+bool walk_is_word(const Buffer *buffer, size_t offset);
+
 size_t walk_word_left(const Buffer *buffer, size_t offset);
 size_t walk_word_right(const Buffer *buffer, size_t offset);
 

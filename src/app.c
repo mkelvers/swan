@@ -2,6 +2,7 @@
 
 #include "editor/find.h"
 #include "editor/keymap.h"
+#include "editor/pairs.h"
 #include "files/document.h"
 #include "files/recovery.h"
 #include "text/allocate.h"
@@ -604,13 +605,17 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
     Editor *editor = focused();
     uint64_t before = app.editor.revision;
     uint64_t field_before = app.field.revision;
+    bool composed = editor->composition.length > 0;
     editor_compose(editor, "", 0, 0);
 
     if (start != NO_REPLACEMENT) {
         editor_select(editor, start, end);
+        editor_insert(editor, text, length, EDIT_OTHER);
+    } else if (composed || editor == &app.field) {
+        editor_insert(editor, text, length, EDIT_TYPE);
+    } else {
+        pairs_type(editor, text, length);
     }
-
-    editor_insert(editor, text, length, start == NO_REPLACEMENT ? EDIT_TYPE : EDIT_OTHER);
 
     if (editor == &app.field) {
         update_find(app.field.revision != field_before);

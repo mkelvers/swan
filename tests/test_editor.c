@@ -2,6 +2,7 @@
 
 #include "editor/find.h"
 #include "editor/keymap.h"
+#include "editor/pairs.h"
 #include "fake_platform.h"
 
 // Editor states are written as text with `|` at the cursor and `^` at the other
@@ -94,6 +95,9 @@ static const Case cases[] = {
     {"  a|b", COMMAND_NEWLINE, false, "  a\n  |b"},
     {"  a\n  if {|", COMMAND_NEWLINE, false, "  a\n  if {\n    |"},
     {"\ta(|", COMMAND_NEWLINE, false, "\ta(\n\t\t|"},
+    {"  if {|}", COMMAND_NEWLINE, false, "  if {\n    |\n  }"},
+    {"\tx\r\n\t[^a|]b", COMMAND_NEWLINE, false, "\tx\r\n\t[\r\n\t\t|\r\n\t]b"},
+    {"(|}", COMMAND_NEWLINE, false, "(\n    |}"},
     {"a\r\n|b", COMMAND_NEWLINE, false, "a\r\n\r\n|b"},
     {"  a|b\nc", COMMAND_LINE_BELOW, false, "  ab\n  |\nc"},
     {"  a|b\nc", COMMAND_LINE_ABOVE, false, "  |\n  ab\nc"},
@@ -127,8 +131,166 @@ static void test_commands(void) {
 
 static void type(Editor *editor, const char *text) {
     for (; *text; text++) {
-        editor_insert(editor, text, 1, EDIT_TYPE);
+        pairs_type(editor, text, 1);
     }
+}
+
+typedef struct {
+    const char *before;
+    const char *typed;
+    const char *after;
+} TypeCase;
+
+static const TypeCase type_cases[] = {
+    {"|", "(", "(|)"},
+    {"|", "[{", "[{|}]"},
+    {"|", "\"", "\"|\""},
+    {"a |;", "`", "a `|`;"},
+    {"|\r\nb", "'", "'|'\r\nb"},
+
+    // Only where nothing is about to be enclosed by mistake.
+    {"|a", "(", "(|a"},
+    {"|漢", "(", "(|漢"},
+    {"|(a)", "(", "(|(a)"},
+    {"|\"a\"", "(", "(|)\"a\""},
+    {"|\"a\"", "'", "'|\"a\""},
+    {"don|", "'t", "don't|"},
+    {"é|", "\"", "é\"|"},
+    {"f|", "(", "f(|)"},
+
+    // Stepping over what was added, and nothing else.
+    {"|", "f(a)", "f(a)|"},
+    {"|", "([{}])", "([{}])|"},
+    {"|", "\"a b\";", "\"a b\";|"},
+    {"|", "()))", "()))|"},
+    {"(|)", ")", "()|)"},
+    {"\"|\"", "\"", "\"\"|\""},
+    {"|", "\"\\\"", "\"\\\"|\""},
+    {"|", "(]", "(]|)"},
+
+    // Selected text is wrapped and stays selected.
+    {"a ^b c| d", "(", "a (^b c|) d"},
+    {"a |b\nc^ d", "{", "a {|b\nc^} d"},
+    {"^a|", "\"'", "\"'^a|'\""},
+    {"^a|", ")", ")|"},
+    {"a^ \n\t|b", "(", "a(|b"},
+    {"^\"|a", "'", "'|a"},
+    {"^\"|a", "(", "(^\"|)a"},
+};
+
+static void test_pairs(void) {
+    for (size_t i = 0; i < sizeof type_cases / sizeof *type_cases; i++) {
+        Editor editor;
+        set(&editor, type_cases[i].before);
+        type(&editor, type_cases[i].typed);
+        expect(&editor, type_cases[i].after);
+        editor_close(&editor);
+    }
+}
+
+static void test_pair_tracking(void) {
+    Editor editor;
+
+    // Moving inside the pair keeps it, and leaving forgets it.
+    set(&editor, "x|");
+    type(&editor, "(ab");
+    editor_run(&editor, COMMAND_LEFT, false, 1);
+    editor_run(&editor, COMMAND_RIGHT, false, 1);
+    type(&editor, ")");
+    expect(&editor, "x(ab)|");
+    type(&editor, "(");
+    editor_run(&editor, COMMAND_RIGHT, false, 1);
+    editor_run(&editor, COMMAND_LEFT, false, 1);
+    type(&editor, ")");
+    expect(&editor, "x(ab)()|)");
+    editor_close(&editor);
+
+    // A line break or a change around the pair ends it too.
+    set(&editor, "|");
+    type(&editor, "(");
+    editor_run(&editor, COMMAND_NEWLINE, false, 1);
+    editor_run(&editor, COMMAND_DELETE_RIGHT, false, 1);
+    type(&editor, ")");
+    expect(&editor, "(\n    )|)");
+    editor_close(&editor);
+
+    // Pasted text is left as it is.
+    set(&editor, "|");
+    platform_copy("(", 1);
+    editor_run(&editor, COMMAND_PASTE, false, 1);
+    expect(&editor, "(|");
+    editor_close(&editor);
+}
+
+static void test_pair_deletion(void) {
+    Editor editor;
+    set(&editor, "a|");
+    type(&editor, "([");
+    editor_run(&editor, COMMAND_DELETE_LEFT, false, 1);
+    expect(&editor, "a(|)");
+    editor_run(&editor, COMMAND_DELETE_WORD_LEFT, false, 1);
+    expect(&editor, "a|");
+    type(&editor, "(b");
+    editor_run(&editor, COMMAND_DELETE_LEFT, false, 1);
+    editor_run(&editor, COMMAND_DELETE_LEFT, false, 1);
+    expect(&editor, "a|");
+    editor_undo(&editor);
+    expect(&editor, "a(b|)");
+    editor_close(&editor);
+
+    // A pair the user typed out themselves loses only one side.
+    set(&editor, "(|)");
+    editor_run(&editor, COMMAND_DELETE_LEFT, false, 1);
+    expect(&editor, "|)");
+    editor_close(&editor);
+}
+
+static void test_pair_undo(void) {
+    Editor editor;
+    set(&editor, "|");
+    type(&editor, "foo(bar);");
+    expect(&editor, "foo(bar);|");
+    editor_undo(&editor);
+    expect(&editor, "foo|");
+    editor_undo(&editor);
+    expect(&editor, "|");
+    editor_redo(&editor);
+    editor_redo(&editor);
+    expect(&editor, "foo(bar);|");
+    editor_close(&editor);
+
+    set(&editor, "a ^b| c");
+    type(&editor, "([");
+    expect(&editor, "a ([^b|]) c");
+    editor_undo(&editor);
+    expect(&editor, "a (^b|) c");
+    type(&editor, "x");
+    editor_undo(&editor);
+    expect(&editor, "a (^b|) c");
+    editor_undo(&editor);
+    expect(&editor, "a ^b| c");
+    editor_close(&editor);
+
+    // The closing bracket is still known after undoing part of what is inside.
+    set(&editor, "|");
+    type(&editor, "(one two");
+    editor_undo(&editor);
+    expect(&editor, "(one |)");
+    editor_redo(&editor);
+    expect(&editor, "(one two|)");
+    editor_undo(&editor);
+    type(&editor, ")");
+    expect(&editor, "(one )|");
+    editor_close(&editor);
+
+    // Undoing the pair forgets it, so the bracket already there isn't skipped.
+    set(&editor, "|)");
+    type(&editor, "(");
+    expect(&editor, "(|))");
+    editor_undo(&editor);
+    type(&editor, ")");
+    expect(&editor, ")|)");
+    editor_close(&editor);
 }
 
 static void test_undo(void) {
@@ -208,11 +370,30 @@ static void test_keymap(void) {
     CHECK(keymap_command('a', 0, &extend) == COMMAND_NONE);
 }
 
+// Every pair being followed must still be there, on one line, with the cursor inside.
+static void check_pairs(const Editor *editor) {
+    const Buffer *buffer = editor->buffer;
+    size_t start = selection_start(&editor->selections[0]);
+    size_t end = selection_end(&editor->selections[0]);
+
+    for (size_t i = editor->pair_count; i-- > 0;) {
+        Pair pair = editor->pairs[i];
+        size_t close = buffer_length(buffer) - pair.close;
+        char sides[2];
+        CHECK(pair.open < start && end <= close && close < buffer_length(buffer));
+        CHECK(buffer_read(buffer, pair.open, 1, &sides[0]) && buffer_read(buffer, close, 1, &sides[1]));
+        CHECK(pairs_closing(sides[0]) == sides[1]);
+        CHECK(buffer_line_at(buffer, pair.open) == buffer_line_at(buffer, close));
+        start = pair.open;
+        end = close + 1;
+    }
+}
+
 // Random commands must keep the cursor on the text, and undoing everything must
 // bring back the exact original.
 static void fuzz(uint64_t seed) {
     static const char *const starts[] = {"", "a\n  b\n\tc", "x\r\n  y {\r\n", "é👩‍👩‍👧 漢\n\n\n  z"};
-    static const char *const typed[] = {"a", " ", "é", "{", "👍🏽", "\n"};
+    static const char *const typed[] = {"a", " ", "é", "{", "👍🏽", "\n", "}", "(", ")", "\""};
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 3;
     const char *start = starts[seed % 4];
     Editor editor;
@@ -222,8 +403,8 @@ static void fuzz(uint64_t seed) {
         uint32_t action = random_number(&random);
 
         if (action % 3 == 0) {
-            const char *text = typed[random_number(&random) % 6];
-            editor_insert(&editor, text, strlen(text), EDIT_TYPE);
+            const char *text = typed[random_number(&random) % 10];
+            pairs_type(&editor, text, strlen(text));
         } else {
             Command command = (Command)(COMMAND_LEFT + (int)(random_number(&random) % (COMMAND_PASTE - COMMAND_LEFT + 1)));
             editor_run(&editor, command, action % 2 == 0, 3);
@@ -231,6 +412,7 @@ static void fuzz(uint64_t seed) {
 
         size_t length = buffer_length(editor.buffer);
         CHECK(editor.selections[0].head <= length && editor.selections[0].anchor <= length);
+        check_pairs(&editor);
 
         // Copying lines over and over would double the text without end.
         if (length > 20000) {
@@ -240,6 +422,7 @@ static void fuzz(uint64_t seed) {
 
     for (int i = 0; i < 400; i++) {
         editor_undo(&editor);
+        check_pairs(&editor);
     }
 
     CHECK(buffer_length(editor.buffer) == strlen(start));
@@ -249,11 +432,49 @@ static void fuzz(uint64_t seed) {
     editor_close(&editor);
 }
 
+// Stays around the cursor, so that pairs live through many edits, moves and undos.
+static void fuzz_pairs(uint64_t seed) {
+    static const char *const typed[] = {"a", " ", "(", ")", "[", "]", "\"", "'"};
+    static const Command commands[] = {
+        COMMAND_LEFT, COMMAND_RIGHT, COMMAND_DELETE_LEFT, COMMAND_DELETE_RIGHT,     COMMAND_NEWLINE,
+        COMMAND_UNDO, COMMAND_UNDO,  COMMAND_REDO,        COMMAND_DELETE_WORD_LEFT, COMMAND_INDENT,
+    };
+    uint64_t random = seed * 0x9E3779B97F4A7C15u + 5;
+    Editor editor;
+    set(&editor, "x|\n)");
+
+    for (int step = 0; step < 500; step++) {
+        uint32_t action = random_number(&random);
+
+        if (action % 5 < 3) {
+            pairs_type(&editor, typed[random_number(&random) % 8], 1);
+        } else {
+            editor_run(&editor, commands[random_number(&random) % 10], action % 7 == 0, 1);
+        }
+
+        check_pairs(&editor);
+    }
+
+    while (editor.history.past.count > 0) {
+        editor_undo(&editor);
+        check_pairs(&editor);
+    }
+
+    char text[3];
+    CHECK(buffer_length(editor.buffer) == 3 && buffer_read(editor.buffer, 0, 3, text) == 3);
+    CHECK(memcmp(text, "x\n)", 3) == 0);
+    editor_close(&editor);
+}
+
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 40;
     test_commands();
     test_undo();
+    test_pairs();
+    test_pair_tracking();
+    test_pair_deletion();
+    test_pair_undo();
     test_goal_column();
     test_clipboard();
     test_find();
@@ -261,6 +482,7 @@ int main(int count, char **arguments) {
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);
+        fuzz_pairs(seed);
     }
 
     printf("editor: passed, seeds %llu to %llu\n", (unsigned long long)first, (unsigned long long)(first + rounds - 1));

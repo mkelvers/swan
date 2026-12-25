@@ -1,6 +1,7 @@
 #include "commands.h"
 
 #include "cursor.h"
+#include "pairs.h"
 #include "platform.h"
 #include "text/allocate.h"
 #include "text/walk.h"
@@ -53,7 +54,7 @@ static void move(Editor *editor, Command command, bool extend, size_t page) {
         *selection = (Selection){extend ? selection->anchor : head, head, goal};
     }
 
-    editor->last_edit = EDIT_NONE;
+    editor_moved(editor);
 }
 
 // Backspace inside indentation made of spaces removes one whole level.
@@ -115,8 +116,12 @@ static void delete(Editor *editor, Command command) {
         Selection *selection = &editor->selections[i];
         size_t target = selection->anchor;
         bool had_selection = target != selection->head;
+        bool backspace = command == COMMAND_DELETE_LEFT || command == COMMAND_DELETE_WORD_LEFT;
+        bool whole_pair = backspace && editor_in_empty_pair(editor);
 
-        if (!had_selection) {
+        if (whole_pair) {
+            target = selection->head - 1;
+        } else if (!had_selection) {
             target = delete_target(editor, selection->head, command);
         }
 
@@ -127,7 +132,7 @@ static void delete(Editor *editor, Command command) {
         bool repeats = !had_selection && (command == COMMAND_DELETE_LEFT || command == COMMAND_DELETE_RIGHT);
         editor_checkpoint(editor, repeats ? EDIT_DELETE : EDIT_OTHER, selection->head);
         selection->anchor = target;
-        editor_change(editor, selection_start(selection), selection_end(selection), "", 0);
+        editor_change(editor, selection_start(selection), selection_end(selection) + whole_pair, "", 0);
     }
 }
 
@@ -145,7 +150,7 @@ static void newline(Editor *editor) {
     size_t width = (size_t)editor->tab_width;
     size_t newline_length = strlen(editor->newline);
 
-    char *inserted = allocate(newline_length + indent + width);
+    char *inserted = allocate((newline_length + indent) * 2 + width);
     memcpy(inserted, editor->newline, newline_length);
     size_t length = newline_length + buffer_read(editor->buffer, line_start, indent, inserted + newline_length);
     char before;
@@ -159,7 +164,18 @@ static void newline(Editor *editor) {
         length += width;
     }
 
-    editor_insert(editor, inserted, length, EDIT_OTHER);
+    // The closing bracket goes on a line of its own, below the cursor.
+    char after;
+    size_t below = 0;
+
+    if (opens && buffer_read(editor->buffer, selection_end(selection), 1, &after) && after == pairs_closing(before)) {
+        below = newline_length + indent;
+        memcpy(inserted + length, inserted, below);
+    }
+
+    editor_insert(editor, inserted, length + below, EDIT_OTHER);
+    size_t head = editor->selections[0].head - below;
+    editor_select(editor, head, head);
     free(inserted);
 }
 

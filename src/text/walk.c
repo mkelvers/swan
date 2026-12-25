@@ -98,6 +98,10 @@ static Kind kind_at(const Buffer *buffer, size_t offset) {
     return punctuation ? KIND_PUNCTUATION : KIND_WORD;
 }
 
+bool walk_is_word(const Buffer *buffer, size_t offset) {
+    return kind_at(buffer, offset) == KIND_WORD;
+}
+
 static size_t run_start(const Buffer *buffer, size_t offset, Kind kind) {
     while (offset > 0) {
         size_t previous = walk_previous(buffer, offset);
