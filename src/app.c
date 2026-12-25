@@ -1,0 +1,930 @@
+#include "app.h"
+
+#include "editor/find.h"
+#include "editor/keymap.h"
+#include "files/document.h"
+#include "files/recovery.h"
+#include "text/allocate.h"
+#include "text/walk.h"
+#include "view/draw.h"
+#include "view/scroll.h"
+
+#include <string.h>
+
+#define DEFAULT_FONT_SIZE 13.0f
+#define BLINK_SECONDS 0.53
+// The cursor stops blinking after a while so an idle window does no work.
+#define BLINK_LIMIT 20
+
+typedef enum {
+    DRAG_NONE,
+    DRAG_TEXT,
+    DRAG_FIELD,
+    DRAG_SCROLLBAR,
+} Drag;
+
+static struct {
+    Editor editor;
+    char *path;
+    FileStamp stamp;
+    bool byte_order_mark;
+    uint64_t saved_revision;
+
+    View view;
+    Frame frame;
+    float font_size;
+    bool dark;
+    bool active;
+
+    bool finding;
+    bool find_focused;
+    bool find_missing;
+    Editor field;
+    size_t find_origin;
+
+    Drag drag;
+    float drag_x;
+    float drag_y;
+    float drag_offset;
+    int drag_clicks;
+    Match drag_origin;
+    bool drag_ticking;
+
+    unsigned blink_generation;
+    int blinks;
+
+    bool saving;
+    bool save_again;
+    bool quit_after_save;
+
+    bool recovery_scheduled;
+    bool recovery_running;
+    bool recovery_on_disk;
+    uint64_t recovered_revision;
+    double recovery_seconds;
+    char *orphan;
+
+    char *input_text;
+} app;
+
+static char *duplicate(const char *text) {
+    size_t size = strlen(text) + 1;
+
+    return memcpy(allocate(size), text, size);
+}
+
+static bool modified(void) {
+    return app.editor.revision != app.saved_revision;
+}
+
+static Editor *focused(void) {
+    return app.finding && app.find_focused ? &app.field : &app.editor;
+}
+
+static const char *display_name(void) {
+    const char *slash = app.path ? strrchr(app.path, '/') : NULL;
+
+    if (slash) {
+        return slash + 1;
+    }
+
+    return app.path ? app.path : "Untitled";
+}
+
+static void tell(const char *title, const char *detail) {
+    static const char *const buttons[] = {"OK"};
+    platform_ask(title, detail, buttons, 1);
+}
+
+// Cursor blinking
+
+static bool cursor_visible(void) {
+    return app.active && (app.blinks % 2 == 0 || app.blinks >= BLINK_LIMIT);
+}
+
+static void blink(void *generation) {
+    if ((uintptr_t)generation != app.blink_generation || !app.active || app.blinks >= BLINK_LIMIT) {
+        return;
+    }
+
+    app.blinks++;
+    platform_redraw();
+    platform_after(BLINK_SECONDS, blink, generation);
+}
+
+static void restart_blink(void) {
+    app.blinks = 0;
+    app.blink_generation++;
+    platform_after(BLINK_SECONDS, blink, (void *)(uintptr_t)app.blink_generation);
+}
+
+// Crash recovery
+
+static void schedule_recovery(void);
+
+static void drop_recovery(void) {
+    const char *path = platform_recovery_path();
+
+    if (path && app.recovery_on_disk && !app.recovery_running) {
+        platform_delete(path);
+        app.recovery_on_disk = false;
+        app.recovered_revision = 0;
+    }
+}
+
+static void recovery_done(void *context) {
+    RecoveryJob *job = context;
+    app.recovery_running = false;
+    app.recovery_seconds = job->seconds;
+
+    if (job->succeeded) {
+        app.recovery_on_disk = true;
+        app.recovered_revision = job->revision;
+    }
+
+    // The work recovered from an earlier crash is now safe in this run's file.
+    if (job->succeeded && app.orphan) {
+        platform_delete(app.orphan);
+        free(app.orphan);
+        app.orphan = NULL;
+    }
+
+    recovery_job_free(job);
+
+    if (!modified()) {
+        drop_recovery();
+    } else if (app.recovered_revision != app.editor.revision) {
+        schedule_recovery();
+    }
+}
+
+static void write_recovery(void *unused) {
+    (void)unused;
+    app.recovery_scheduled = false;
+    const char *path = platform_recovery_path();
+    bool needed = modified() && app.recovered_revision != app.editor.revision;
+
+    if (!path || !needed || app.recovery_running) {
+        return;
+    }
+
+    app.recovery_running = true;
+    RecoveryJob *job = recovery_job_new(path, app.path, app.stamp, app.byte_order_mark, app.editor.buffer,
+                                        app.editor.revision);
+    platform_background(recovery_job_run, recovery_done, job);
+}
+
+static void schedule_recovery(void) {
+    if (app.recovery_scheduled || app.recovery_running) {
+        return;
+    }
+
+    // Large files take a while to write, so they are written less often.
+    double delay = app.recovery_seconds * 10;
+    app.recovery_scheduled = true;
+    platform_after(delay > 1 ? delay : 1, write_recovery, NULL);
+}
+
+// Keeping the screen and the file state in step with the text
+
+static void update_find(bool jump);
+
+static void refresh(uint64_t revision_before) {
+    if (app.editor.revision != revision_before) {
+        platform_title(app.path, modified());
+        app.find_missing = false;
+
+        if (modified()) {
+            schedule_recovery();
+        } else {
+            drop_recovery();
+        }
+    }
+
+    restart_blink();
+    platform_redraw();
+}
+
+static void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool byte_order_mark) {
+    editor_close(&app.editor);
+    editor_open(&app.editor, bytes, length);
+    free(app.path);
+    app.path = path;
+    app.stamp = stamp;
+    app.byte_order_mark = byte_order_mark;
+    app.saved_revision = app.editor.revision;
+    app.view.scroll_x = 0;
+    app.view.scroll_y = 0;
+    app.view.widest = 0;
+    app.find_missing = false;
+    platform_title(app.path, false);
+    restart_blink();
+    platform_redraw();
+}
+
+// Saving
+
+static void save(bool choose_path);
+
+static void save_done(void *context) {
+    SaveJob *job = context;
+    app.saving = false;
+
+    if (job->succeeded) {
+        app.saved_revision = job->revision;
+        app.stamp = job->stamp;
+        platform_title(app.path, modified());
+
+        if (!modified()) {
+            drop_recovery();
+        }
+    } else {
+        char title[ERROR_LIMIT];
+        snprintf(title, sizeof title, "Couldn’t save “%s”", display_name());
+        tell(title, job->error);
+        app.quit_after_save = false;
+        app.save_again = false;
+    }
+
+    save_job_free(job);
+
+    if (app.save_again) {
+        app.save_again = false;
+        save(false);
+    } else if (app.quit_after_save) {
+        app.quit_after_save = false;
+        platform_quit();
+    }
+}
+
+static bool same_stamp(FileStamp a, FileStamp b) {
+    return a.file == b.file && a.size == b.size && a.modified == b.modified;
+}
+
+static bool exists(FileStamp stamp) {
+    return stamp.file != 0;
+}
+
+static void save(bool choose_path) {
+    if (app.saving) {
+        app.save_again = true;
+        return;
+    }
+
+    if (!app.path || choose_path) {
+        char *path = platform_choose_save(app.path ? display_name() : "Untitled.txt");
+
+        if (!path) {
+            app.quit_after_save = false;
+            return;
+        }
+
+        // The save panel has already asked about replacing an existing file.
+        free(app.path);
+        app.path = path;
+        app.stamp = platform_stamp(path);
+    }
+
+    FileStamp now = platform_stamp(app.path);
+
+    if (exists(now) && !same_stamp(now, app.stamp)) {
+        static const char *const buttons[] = {"Overwrite", "Cancel"};
+        char title[ERROR_LIMIT];
+        snprintf(title, sizeof title, "“%s” changed on disk", display_name());
+
+        if (platform_ask(title, "Another program changed it. Saving replaces those changes.", buttons, 2) != 0) {
+            app.quit_after_save = false;
+            return;
+        }
+    }
+
+    app.saving = true;
+    SaveJob *job = save_job_new(app.path, app.editor.buffer, app.byte_order_mark, app.editor.revision);
+    platform_background(save_job_run, save_done, job);
+}
+
+// Returns whether the current document can be let go of right now.
+static bool may_discard(bool quitting) {
+    // While a save runs the text on disk isn't final, so wait for it.
+    if (app.saving) {
+        app.quit_after_save = quitting;
+        return false;
+    }
+
+    if (!modified()) {
+        return true;
+    }
+
+    static const char *const buttons[] = {"Save", "Don’t Save", "Cancel"};
+    char title[ERROR_LIMIT];
+    snprintf(title, sizeof title, "Save changes to “%s”?", display_name());
+    int answer = platform_ask(title, "Your changes will be lost if you don’t save them.", buttons, 3);
+
+    if (answer == 0) {
+        app.quit_after_save = quitting;
+        save(false);
+        return false;
+    }
+
+    if (answer != 1) {
+        return false;
+    }
+
+    app.saved_revision = app.editor.revision;
+    drop_recovery();
+
+    return true;
+}
+
+bool app_may_close(void) {
+    return may_discard(true);
+}
+
+void app_open(const char *path) {
+    if (!may_discard(false)) {
+        return;
+    }
+
+    LoadedFile file;
+    char error[ERROR_LIMIT];
+
+    if (exists(platform_stamp(path)) && !document_load(path, &file, error)) {
+        char title[ERROR_LIMIT];
+        const char *slash = strrchr(path, '/');
+        snprintf(title, sizeof title, "Couldn’t open “%.150s”", slash ? slash + 1 : path);
+        tell(title, error);
+        return;
+    }
+
+    // A path that doesn't exist yet becomes a new document that saves there.
+    if (!exists(platform_stamp(path))) {
+        file = (LoadedFile){0};
+    }
+
+    set_document(file.bytes, file.length, duplicate(path), file.stamp, file.byte_order_mark);
+}
+
+static void new_document(void) {
+    if (may_discard(false)) {
+        set_document(NULL, 0, NULL, (FileStamp){0}, false);
+    }
+}
+
+// Picks up changes made by other programs, such as switching git branches.
+static void reload_if_changed(void) {
+    if (!app.path || app.saving || modified()) {
+        return;
+    }
+
+    FileStamp now = platform_stamp(app.path);
+    LoadedFile file;
+    char error[ERROR_LIMIT];
+
+    if (!exists(now) || same_stamp(now, app.stamp) || !document_load(app.path, &file, error)) {
+        return;
+    }
+
+    double scroll_y = app.view.scroll_y;
+    size_t line = buffer_line_at(app.editor.buffer, app.editor.selections[0].head);
+    set_document(file.bytes, file.length, duplicate(app.path), file.stamp, file.byte_order_mark);
+    size_t last = buffer_line_count(app.editor.buffer) - 1;
+    size_t head = buffer_line_start(app.editor.buffer, line < last ? line : last);
+    editor_select(&app.editor, head, head);
+    scroll_by(&app.view, &app.editor, 0, scroll_y);
+}
+
+// Finding
+
+static void close_find(void) {
+    app.finding = false;
+    app.find_focused = false;
+    editor_compose(&app.field, "", 0, 0);
+    platform_redraw();
+}
+
+static char *query_text(size_t *length) {
+    *length = buffer_length(app.field.buffer);
+    char *query = allocate(*length);
+    buffer_read(app.field.buffer, 0, *length, query);
+
+    return query;
+}
+
+static void go_to_match(Match match) {
+    editor_select(&app.editor, match.start, match.end);
+    scroll_to_cursor(&app.view, &app.editor, REVEAL_CENTER);
+}
+
+static void find(bool forward, size_t from) {
+    size_t length;
+    char *query = query_text(&length);
+    const Buffer *buffer = app.editor.buffer;
+    size_t end = buffer_length(buffer);
+    Match match;
+    bool found;
+
+    if (forward) {
+        found = find_first(buffer, query, length, from, end, &match) ||
+                find_first(buffer, query, length, 0, from, &match);
+    } else {
+        found = find_last(buffer, query, length, 0, from, &match) ||
+                find_last(buffer, query, length, from, end, &match);
+    }
+
+    app.find_missing = !found && length > 0;
+
+    if (found) {
+        go_to_match(match);
+    }
+
+    free(query);
+}
+
+static void update_find(bool jump) {
+    if (!jump) {
+        return;
+    }
+
+    if (buffer_length(app.field.buffer) == 0) {
+        app.find_missing = false;
+        editor_select(&app.editor, app.find_origin, app.find_origin);
+        return;
+    }
+
+    find(true, app.find_origin);
+}
+
+static void open_find(void) {
+    const Selection *selection = &app.editor.selections[0];
+    size_t start = selection_start(selection);
+    size_t length = selection_end(selection) - start;
+    bool one_line = buffer_line_at(app.editor.buffer, start) == buffer_line_at(app.editor.buffer, start + length);
+    app.finding = true;
+    app.find_focused = true;
+    app.find_origin = start;
+    app.find_missing = false;
+    editor_run(&app.field, COMMAND_SELECT_ALL, false, 1);
+
+    if (length > 0 && length < 1000 && one_line) {
+        char *text = allocate(length);
+        buffer_read(app.editor.buffer, start, length, text);
+        editor_insert(&app.field, text, length, EDIT_OTHER);
+        editor_run(&app.field, COMMAND_SELECT_ALL, false, 1);
+        free(text);
+    }
+}
+
+static void find_again(bool forward) {
+    const Selection *selection = &app.editor.selections[0];
+
+    if (buffer_length(app.field.buffer) == 0) {
+        open_find();
+        return;
+    }
+
+    find(forward, forward ? selection_end(selection) : selection_start(selection));
+    app.find_origin = selection_start(&app.editor.selections[0]);
+}
+
+// Commands
+
+static void set_font_size(float size) {
+    size = size < 8 ? 8 : size > 40 ? 40 : size;
+    double line = app.view.scroll_y / (double)app.view.font.line_height;
+    app.font_size = size;
+    app.view.font = platform_font(size);
+    app.view.scroll_y = line * (double)app.view.font.line_height;
+}
+
+static bool run_app_command(Command command) {
+    switch (command) {
+    case COMMAND_NEW:
+        new_document();
+        return true;
+    case COMMAND_OPEN: {
+        char *path = platform_choose_open();
+
+        if (path) {
+            app_open(path);
+        }
+
+        free(path);
+        return true;
+    }
+    case COMMAND_SAVE:
+        save(false);
+        return true;
+    case COMMAND_SAVE_AS:
+        save(true);
+        return true;
+    case COMMAND_FIND:
+        open_find();
+        return true;
+    case COMMAND_FIND_NEXT:
+        find_again(true);
+        return true;
+    case COMMAND_FIND_PREVIOUS:
+        find_again(false);
+        return true;
+    case COMMAND_CANCEL:
+        if (app.finding) {
+            close_find();
+        } else {
+            size_t head = app.editor.selections[0].head;
+            editor_select(&app.editor, head, head);
+        }
+        return true;
+    case COMMAND_ZOOM_IN:
+        set_font_size(app.font_size + 1);
+        return true;
+    case COMMAND_ZOOM_OUT:
+        set_font_size(app.font_size - 1);
+        return true;
+    case COMMAND_ZOOM_RESET:
+        set_font_size(DEFAULT_FONT_SIZE);
+        return true;
+    default:
+        return false;
+    }
+}
+
+static void run(Command command, bool extend) {
+    uint64_t before = app.editor.revision;
+
+    if (run_app_command(command)) {
+        refresh(before);
+        return;
+    }
+
+    Editor *editor = focused();
+    uint64_t field_before = app.field.revision;
+    editor_run(editor, command, extend, view_page(&app.view));
+
+    if (editor == &app.field) {
+        update_find(app.field.revision != field_before);
+    } else if (command != COMMAND_SELECT_ALL && command != COMMAND_COPY) {
+        scroll_to_cursor(&app.view, &app.editor, REVEAL_NEAREST);
+    }
+
+    refresh(before);
+}
+
+void app_command(Command command) {
+    run(command, false);
+}
+
+bool app_key(uint32_t key, unsigned modifiers) {
+    bool in_field = focused() == &app.field;
+
+    if (in_field && key == KEY_ENTER) {
+        run(modifiers & MODIFIER_SHIFT ? COMMAND_FIND_PREVIOUS : COMMAND_FIND_NEXT, false);
+        return true;
+    }
+
+    if (in_field && key == KEY_TAB) {
+        app.find_focused = false;
+        refresh(app.editor.revision);
+        return true;
+    }
+
+    bool extend;
+    Command command = keymap_command(key, modifiers, &extend);
+
+    if (command == COMMAND_NONE) {
+        return false;
+    }
+
+    run(command, extend);
+
+    return true;
+}
+
+void app_text(const char *text, size_t length, size_t start, size_t end) {
+    Editor *editor = focused();
+    uint64_t before = app.editor.revision;
+    uint64_t field_before = app.field.revision;
+    editor_compose(editor, "", 0, 0);
+
+    if (start != NO_REPLACEMENT) {
+        editor_select(editor, start, end);
+    }
+
+    editor_insert(editor, text, length, start == NO_REPLACEMENT ? EDIT_TYPE : EDIT_OTHER);
+
+    if (editor == &app.field) {
+        update_find(app.field.revision != field_before);
+    } else {
+        scroll_to_cursor(&app.view, &app.editor, REVEAL_NEAREST);
+    }
+
+    refresh(before);
+}
+
+void app_compose(const char *text, size_t length, size_t cursor) {
+    uint64_t before = app.editor.revision;
+    editor_compose(focused(), text, length, cursor);
+
+    if (focused() == &app.editor) {
+        scroll_to_cursor(&app.view, &app.editor, REVEAL_NEAREST);
+    }
+
+    refresh(before);
+}
+
+InputContext app_input_context(void) {
+    enum { BEFORE = 512, LIMIT = 4096 };
+    const Editor *editor = focused();
+    const Buffer *buffer = editor->buffer;
+    size_t start = selection_start(&editor->selections[0]);
+    size_t end = selection_end(&editor->selections[0]);
+    size_t line_start = buffer_line_start(buffer, buffer_line_at(buffer, start));
+    size_t base = line_start;
+
+    if (start - line_start > BEFORE) {
+        size_t column = walk_previous(buffer, start - BEFORE);
+        base = column > line_start ? column : line_start;
+    }
+
+    free(app.input_text);
+    app.input_text = allocate(LIMIT);
+    size_t length = buffer_read(buffer, base, LIMIT, app.input_text);
+    size_t selected = end - base < length ? end - base : length;
+
+    return (InputContext){app.input_text, length, start - base, selected, base, &editor->composition};
+}
+
+Box app_cursor_box(void) {
+    if (focused() == &app.editor) {
+        return view_cursor(&app.view, &app.editor);
+    }
+
+    Box box = find_bar_box(&app.view);
+    View inner = find_bar_view(&app.view, &app.field);
+    Box cursor = view_cursor(&inner, &app.field);
+    cursor.x += box.x + 12 - view_text_left(&inner, &app.field);
+    cursor.y = box.y + 8;
+
+    return cursor;
+}
+
+// Mouse
+
+static bool inside(Box box, float x, float y) {
+    return x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+}
+
+static size_t field_offset(float x) {
+    Box box = find_bar_box(&app.view);
+    View inner = find_bar_view(&app.view, &app.field);
+    float left = x - box.x - 12 + view_text_left(&inner, &app.field);
+
+    return view_offset_at(&inner, &app.field, left, VIEW_TOP + 1);
+}
+
+bool app_over_text(float x, float y) {
+    bool over_bar = app.finding && inside(find_bar_box(&app.view), x, y);
+
+    return over_bar || x < app.view.width - SCROLLBAR_WIDTH;
+}
+
+// Double click selects by word and triple click by line, also while dragging.
+static Match unit_at(size_t offset, int clicks) {
+    const Buffer *buffer = app.editor.buffer;
+    Match unit = {offset, offset};
+
+    if (clicks == 2) {
+        walk_word(buffer, offset, &unit.start, &unit.end);
+    } else if (clicks >= 3) {
+        size_t line = buffer_line_at(buffer, offset);
+        unit.start = buffer_line_start(buffer, line);
+        unit.end = line + 1 < buffer_line_count(buffer) ? buffer_line_start(buffer, line + 1) : buffer_length(buffer);
+    }
+
+    return unit;
+}
+
+static void drag_text(void) {
+    Match unit = unit_at(view_offset_at(&app.view, &app.editor, app.drag_x, app.drag_y), app.drag_clicks);
+
+    if (unit.start < app.drag_origin.start) {
+        editor_select(&app.editor, app.drag_origin.end, unit.start);
+    } else {
+        editor_select(&app.editor, app.drag_origin.start, unit.end);
+    }
+}
+
+// Keeps scrolling while the pointer is held outside the window.
+static void drag_tick(void *unused) {
+    (void)unused;
+    app.drag_ticking = false;
+    float over = app.drag_y < 0 ? app.drag_y : app.drag_y > app.view.height ? app.drag_y - app.view.height : 0;
+
+    if (app.drag != DRAG_TEXT || over == 0) {
+        return;
+    }
+
+    scroll_by(&app.view, &app.editor, 0, (double)over * 0.3);
+    drag_text();
+    platform_redraw();
+    app.drag_ticking = true;
+    platform_after(1.0 / 60, drag_tick, NULL);
+}
+
+void app_mouse_down(float x, float y, int clicks, bool extend) {
+    app.drag_x = x;
+    app.drag_y = y;
+
+    if (app.finding && inside(find_bar_box(&app.view), x, y)) {
+        size_t offset = field_offset(x);
+        app.find_focused = true;
+        app.drag = DRAG_FIELD;
+        editor_select(&app.field, extend ? app.field.selections[0].anchor : offset, offset);
+
+        if (clicks >= 2) {
+            editor_run(&app.field, COMMAND_SELECT_ALL, false, 1);
+        }
+
+        refresh(app.editor.revision);
+        return;
+    }
+
+    Box handle = scroll_handle(&app.view, &app.editor);
+
+    if (handle.height > 0 && x >= handle.x) {
+        app.drag = DRAG_SCROLLBAR;
+        app.drag_offset = inside(handle, x, y) ? y - handle.y : handle.height / 2;
+        app_mouse_drag(x, y);
+        return;
+    }
+
+    app.find_focused = false;
+    app.drag = DRAG_TEXT;
+    app.drag_clicks = clicks;
+    app.drag_origin = unit_at(view_offset_at(&app.view, &app.editor, x, y), clicks);
+
+    if (extend) {
+        size_t anchor = app.editor.selections[0].anchor;
+        app.drag_origin = (Match){anchor, anchor};
+        drag_text();
+    } else {
+        editor_select(&app.editor, app.drag_origin.start, app.drag_origin.end);
+    }
+
+    refresh(app.editor.revision);
+}
+
+void app_mouse_drag(float x, float y) {
+    app.drag_x = x;
+    app.drag_y = y;
+
+    switch (app.drag) {
+    case DRAG_NONE:
+        return;
+    case DRAG_SCROLLBAR:
+        scroll_drag(&app.view, &app.editor, y - app.drag_offset);
+        break;
+    case DRAG_FIELD:
+        editor_select(&app.field, app.field.selections[0].anchor, field_offset(x));
+        break;
+    case DRAG_TEXT:
+        drag_text();
+
+        if (!app.drag_ticking && (y < 0 || y > app.view.height)) {
+            app.drag_ticking = true;
+            platform_after(1.0 / 60, drag_tick, NULL);
+        }
+        break;
+    }
+
+    refresh(app.editor.revision);
+}
+
+void app_mouse_up(void) {
+    app.drag = DRAG_NONE;
+}
+
+void app_scroll(float x, float y) {
+    scroll_by(&app.view, &app.editor, (double)x, (double)y);
+    platform_redraw();
+}
+
+// Window
+
+void app_resize(float width, float height, float scale) {
+    bool scale_changed = scale != app.view.scale;
+    app.view.width = width;
+    app.view.height = height;
+    app.view.scale = scale;
+
+    if (scale_changed) {
+        app.view.font = platform_font(app.font_size);
+    }
+
+    scroll_by(&app.view, &app.editor, 0, 0);
+    platform_redraw();
+}
+
+void app_set_dark(bool dark) {
+    app.dark = dark;
+    platform_redraw();
+}
+
+void app_set_active(bool active) {
+    app.active = active;
+
+    if (active) {
+        reload_if_changed();
+    }
+
+    restart_blink();
+    platform_redraw();
+}
+
+const Frame *app_draw(void) {
+    const Theme *theme = theme_for(app.dark);
+    size_t length = 0;
+    char *query = app.finding ? query_text(&length) : NULL;
+    bool in_field = focused() == &app.field;
+    frame_begin(&app.frame, theme->background);
+    draw_editor(&app.frame, &app.view, &app.editor, theme,
+                (DrawOptions){query, length, cursor_visible() && !in_field});
+
+    if (app.finding) {
+        draw_find_bar(&app.frame, &app.view, &app.field, theme,
+                      (FindBarState){in_field, cursor_visible(), app.find_missing});
+    }
+
+    free(query);
+
+    return &app.frame;
+}
+
+// Offers unsaved work from a run that crashed. Returns whether it was restored.
+static bool restore_orphan(void) {
+    char *orphan = platform_recovery_orphan();
+    Recovered recovered;
+
+    if (!orphan) {
+        return false;
+    }
+
+    if (!recovery_load(orphan, &recovered)) {
+        free(orphan);
+        return false;
+    }
+
+    static const char *const buttons[] = {"Restore", "Not Now", "Delete"};
+    const char *slash = recovered.path ? strrchr(recovered.path, '/') : NULL;
+    const char *name = slash ? slash + 1 : "Untitled";
+    char title[ERROR_LIMIT];
+    snprintf(title, sizeof title, "Restore unsaved changes to “%.150s”?", name);
+    int answer = platform_ask(title, "Zen closed before they were saved.", buttons, 3);
+
+    if (answer != 0) {
+        if (answer == 2) {
+            platform_delete(orphan);
+        }
+
+        free(recovered.path);
+        free(recovered.bytes);
+        free(orphan);
+        return false;
+    }
+
+    set_document(recovered.bytes, recovered.length, recovered.path, recovered.stamp, recovered.byte_order_mark);
+    app.saved_revision = 0;
+    app.orphan = orphan;
+    platform_title(app.path, true);
+    schedule_recovery();
+
+    return true;
+}
+
+void app_start(const char *path) {
+    app.active = true;
+    app.font_size = DEFAULT_FONT_SIZE;
+    app.view = (View){.width = 800, .height = 600, .scale = 1, .font = platform_font(DEFAULT_FONT_SIZE)};
+    editor_open(&app.field, NULL, 0);
+    app.field.single_line = true;
+    set_document(NULL, 0, NULL, (FileStamp){0}, false);
+
+    if (restore_orphan()) {
+        return;
+    }
+
+    if (path) {
+        app_open(path);
+    }
+}
+
+void app_stop(void) {
+    editor_close(&app.editor);
+    editor_close(&app.field);
+    frame_free(&app.frame);
+    free(app.path);
+    free(app.orphan);
+    free(app.input_text);
+    unsigned generation = app.blink_generation + 1;
+    memset(&app, 0, sizeof app);
+    app.blink_generation = generation;
+}
