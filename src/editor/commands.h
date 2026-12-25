@@ -1,0 +1,67 @@
+#pragma once
+
+#include "editor.h"
+
+typedef enum {
+    COMMAND_NONE,
+
+    // Movement. These extend the selection when asked to.
+    COMMAND_LEFT,
+    COMMAND_RIGHT,
+    COMMAND_UP,
+    COMMAND_DOWN,
+    COMMAND_WORD_LEFT,
+    COMMAND_WORD_RIGHT,
+    COMMAND_LINE_START,
+    COMMAND_LINE_END,
+    COMMAND_PAGE_UP,
+    COMMAND_PAGE_DOWN,
+    COMMAND_DOCUMENT_START,
+    COMMAND_DOCUMENT_END,
+
+    // Editing.
+    COMMAND_NEWLINE,
+    COMMAND_LINE_BELOW,
+    COMMAND_LINE_ABOVE,
+    COMMAND_TAB,
+    COMMAND_INDENT,
+    COMMAND_OUTDENT,
+    COMMAND_DELETE_LEFT,
+    COMMAND_DELETE_RIGHT,
+    COMMAND_DELETE_WORD_LEFT,
+    COMMAND_DELETE_WORD_RIGHT,
+    COMMAND_DELETE_LINE_LEFT,
+    COMMAND_DELETE_LINE_RIGHT,
+    COMMAND_DELETE_LINE,
+    COMMAND_MOVE_LINE_UP,
+    COMMAND_MOVE_LINE_DOWN,
+    COMMAND_COPY_LINE_UP,
+    COMMAND_COPY_LINE_DOWN,
+    COMMAND_SELECT_ALL,
+    COMMAND_SELECT_LINE,
+    COMMAND_UNDO,
+    COMMAND_REDO,
+    COMMAND_CUT,
+    COMMAND_COPY,
+    COMMAND_PASTE,
+
+    // Handled by the app rather than one editor.
+    COMMAND_NEW,
+    COMMAND_OPEN,
+    COMMAND_SAVE,
+    COMMAND_SAVE_AS,
+    COMMAND_FIND,
+    COMMAND_FIND_NEXT,
+    COMMAND_FIND_PREVIOUS,
+    COMMAND_CANCEL,
+    COMMAND_ZOOM_IN,
+    COMMAND_ZOOM_OUT,
+    COMMAND_ZOOM_RESET,
+} Command;
+
+static inline bool command_moves(Command command) {
+    return command >= COMMAND_LEFT && command <= COMMAND_DOCUMENT_END;
+}
+
+// Runs any command up to COMMAND_PASTE. `page` is how many lines a page moves.
+void editor_run(Editor *editor, Command command, bool extend, size_t page);
