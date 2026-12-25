@@ -189,6 +189,7 @@ static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, s
     size_t end = buffer_line_end(buffer, line);
     end = offset_limit < end ? offset_limit : end;
     Place place = buffer_recall(buffer, start, tab_width, end, column_limit);
+    size_t remember_from = place.offset + 1;
 
     while (place.offset < end) {
         size_t available;
@@ -218,7 +219,10 @@ static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, s
 
         place.offset += size;
         place.column += columns;
-        buffer_remember(buffer, start, tab_width, place);
+
+        if (place.offset >= remember_from) {
+            remember_from = buffer_remember(buffer, start, tab_width, place);
+        }
     }
 
     return place;
