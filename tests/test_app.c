@@ -310,8 +310,8 @@ static void test_idle(void) {
 static void fuzz(uint64_t seed) {
     static const char *const typed[] = {"a", "é", "\t", "漢字", "👩‍👩‍👧", "x\ny", " ", "\xFF", "\x01", "(", "\""};
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 9;
-    fake_file("/a.txt", "int main(void) {\n\treturn 0;\n}\n\n漢字 👍🏽 a\r\n");
-    start("/a.txt");
+    fake_file("/a.c", "int main(void) {\n\treturn 0;\n}\n\n漢字 👍🏽 a\r\n");
+    start("/a.c");
 
     for (int step = 0; step < 400; step++) {
         const char *text = typed[random_number(&random) % 11];
