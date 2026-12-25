@@ -21,6 +21,7 @@
 #define BLINK_SECONDS 0.53
 #define BLINK_LIMIT 20
 #define HOVER_SECONDS 0.4
+#define LEAVE_SECONDS 0.3
 #define VISIT_LIMIT 100
 
 typedef enum {
@@ -66,7 +67,6 @@ static struct {
 
     bool suggesting; // Also while the first answer is on its way.
     size_t suggest_start;
-    float suggest_scrolled;
     SuggestionList suggestions;
 
     unsigned blink_generation;
@@ -76,6 +76,10 @@ static struct {
     char *popup;
     Match popup_place;
     bool popup_of_mouse;
+    size_t popup_top;
+    bool popup_leaving;
+    double popup_left;
+    float rows_scrolled;
     bool describing;
     Match described_word;
     Visit destination;
@@ -229,6 +233,7 @@ static bool over_find_bar(float x, float y) {
 
 static void close_popup(void) {
     app.describing = false;
+    app.popup_leaving = false;
 
     if (app.popup) {
         free(app.popup);
@@ -241,6 +246,7 @@ static void open_popup(char *text, Match place, bool of_mouse) {
     close_popup();
     app.popup = text;
     app.popup_place = place;
+    app.popup_top = 0;
     app.popup_of_mouse = of_mouse;
     platform_redraw();
 }
@@ -499,6 +505,47 @@ static char *problems_at(size_t offset, Match *place) {
     return text;
 }
 
+static Box popup_anchor(void) {
+    return view_character(&app.view, &app.editor, app.popup_place.start);
+}
+
+static bool over_popup(float x, float y) {
+    if (!app.popup) {
+        return false;
+    }
+
+    // Reaches over the gap to the word.
+    size_t limit;
+    Box box = popup_box(&app.view, popup_anchor(), app.popup, &limit);
+
+    return inside((Box){box.x, box.y - 3, box.width, box.height + 6}, x, y);
+}
+
+static void leave_popup(void *unused) {
+    (void)unused;
+
+    // The mouse may have come back, and left again a moment ago.
+    if (app.popup_leaving && platform_time() - app.popup_left >= LEAVE_SECONDS - 0.01) {
+        close_popup();
+    }
+}
+
+static long scrolled_rows(float y) {
+    app.rows_scrolled += y;
+    long rows = (long)(app.rows_scrolled / app.view.font.line_height);
+    app.rows_scrolled -= (float)rows * app.view.font.line_height;
+
+    return rows;
+}
+
+static void scroll_popup(float y) {
+    size_t limit;
+    popup_box(&app.view, popup_anchor(), app.popup, &limit);
+    long top = (long)app.popup_top + scrolled_rows(y);
+    app.popup_top = top < 0 ? 0 : (size_t)top > limit ? limit : (size_t)top;
+    platform_redraw();
+}
+
 static void open_note(const char *note) {
     size_t head = app.editor.selections[0].head;
     open_popup(duplicate(note), (Match){head, head}, false);
@@ -506,6 +553,11 @@ static void open_note(const char *note) {
 
 static void described(const char *description) {
     if (!app.describing) {
+        return;
+    }
+
+    if (app.popup_leaving) {
+        app.describing = false;
         return;
     }
 
@@ -1241,7 +1293,7 @@ static size_t field_offset(float x) {
 }
 
 bool app_over_text(float x, float y) {
-    if (over_suggestions(x, y)) {
+    if (over_popup(x, y) || over_suggestions(x, y)) {
         return false;
     }
 
@@ -1290,6 +1342,10 @@ static void drag_tick(void *unused) {
 }
 
 void app_mouse_down(float x, float y, int clicks, bool extend) {
+    if (over_popup(x, y)) {
+        return;
+    }
+
     close_popup();
 
     if (over_suggestions(x, y)) {
@@ -1346,7 +1402,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 void app_follow(float x, float y) {
     size_t offset;
 
-    if (over_find_bar(x, y) || over_suggestions(x, y) ||
+    if (over_popup(x, y) || over_find_bar(x, y) || over_suggestions(x, y) ||
         !view_character_at(&app.view, &app.editor, x, y, &offset)) {
         app_mouse_down(x, y, 1, false);
         return;
@@ -1401,8 +1457,14 @@ void app_mouse_move(float x, float y) {
         bool over = view_character_at(&app.view, &app.editor, x, y, &offset) && offset >= place.start &&
                     offset < place.end;
 
-        if (!over) {
+        if (over || over_popup(x, y)) {
+            app.popup_leaving = false;
+        } else if (!app.popup) {
             close_popup();
+        } else if (!app.popup_leaving) {
+            app.popup_leaving = true;
+            app.popup_left = app.mouse_moved;
+            platform_after(LEAVE_SECONDS, leave_popup, NULL);
         }
     }
 
@@ -1413,13 +1475,15 @@ void app_mouse_move(float x, float y) {
 }
 
 void app_scroll(float x, float y) {
+    if (over_popup(app.mouse_x, app.mouse_y)) {
+        scroll_popup(y);
+        return;
+    }
+
     close_popup();
 
     if (over_suggestions(app.mouse_x, app.mouse_y)) {
-        app.suggest_scrolled += y;
-        long rows = (long)(app.suggest_scrolled / app.view.font.line_height);
-        app.suggest_scrolled -= (float)rows * app.view.font.line_height;
-        suggestions_scroll(&app.suggestions, rows);
+        suggestions_scroll(&app.suggestions, scrolled_rows(y));
         platform_redraw();
         return;
     }
@@ -1480,7 +1544,7 @@ const Frame *app_draw(void) {
                               !app.typing && !app.popup && !suggestions_visible()});
 
     if (app.popup) {
-        draw_popup(&app.frame, &app.view, theme, view_character(&app.view, &app.editor, app.popup_place.start), app.popup);
+        draw_popup(&app.frame, &app.view, theme, popup_anchor(), app.popup, app.popup_top);
     }
 
     if (app.finding) {

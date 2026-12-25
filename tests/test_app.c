@@ -645,8 +645,35 @@ static void test_information(void) {
     CHECK(say_result("textDocument/hover", answer) && shows("intone"));
     app_mouse_move(x + 7, y);
     CHECK(shows("intone"));
+
+    // The popup stays while the mouse is on it, or outside for just a moment.
+    float height = app_cursor_box().height;
+    app_mouse_move(x, y + 1.5f * height);
+    fake_wait(1);
+    CHECK(shows("intone") && !app_over_text(x, y + 1.5f * height));
+    app_mouse_down(x, y + 1.5f * height, 1, false);
+    app_mouse_up();
+    CHECK(shows("intone") && cursor_offset() == 0);
     app_mouse_move(x - 26, y);
+    fake_wait(0.2);
+    app_mouse_move(x, y);
+    fake_wait(0.2);
+    CHECK(shows("intone"));
+    app_mouse_move(x - 26, y);
+    fake_wait(0.35);
     CHECK(!shows("intone"));
+
+    // A long one can be scrolled, but not past its end.
+    app_mouse_move(x, y);
+    fake_wait(0.5);
+    CHECK(say_result("textDocument/hover", "{\"contents\":\"first\\n2\\n3\\n4\\n5\\n6\\n7\\n8\\n9\\n10\\n11\\n12\\n13\\n14"
+                                           "\\n15\\n16\\n17\\nlast\"}"));
+    CHECK(shows("first") && !shows("last"));
+    app_mouse_move(x, y + 3 * height);
+    app_scroll(0, 1000);
+    CHECK(!shows("first") && shows("last"));
+    app_scroll(0, -1000);
+    CHECK(shows("first") && app_key(KEY_ESCAPE, 0) && !shows("first"));
     fake_wait(0.5);
 
     // An answer that comes after the mouse has left isn't shown.
