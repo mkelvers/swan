@@ -183,11 +183,12 @@ size_t walk_columns(const char *cluster, size_t length, size_t column, int tab_w
     return (size_t)unicode_width(cluster, length);
 }
 
-// Walks from the start of a line until the next character would pass either limit.
+// Walks along a line until the next character would pass either limit.
 static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, size_t column_limit, int tab_width) {
-    Place place = {buffer_line_start(buffer, line), 0};
+    size_t start = buffer_line_start(buffer, line);
     size_t end = buffer_line_end(buffer, line);
     end = offset_limit < end ? offset_limit : end;
+    Place place = buffer_recall(buffer, start, tab_width, end, column_limit);
 
     while (place.offset < end) {
         size_t available;
@@ -217,6 +218,7 @@ static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, s
 
         place.offset += size;
         place.column += columns;
+        buffer_remember(buffer, start, tab_width, place);
     }
 
     return place;
