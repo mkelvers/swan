@@ -13,7 +13,6 @@
 #include <sys/xattr.h>
 #include <unistd.h>
 
-// Runs the real file code in a folder of its own, passed as the first argument.
 static char folder[PATH_MAX];
 
 static const char *in_folder(const char *name) {
@@ -44,7 +43,6 @@ static bool save(const char *path, const Buffer *text, char error[ERROR_LIMIT]) 
     return saved;
 }
 
-// Whether the file holds exactly `length` copies of `byte`.
 static bool holds(const char *path, char byte, size_t length) {
     char *bytes;
     size_t actual;
@@ -62,7 +60,6 @@ static bool holds(const char *path, char byte, size_t length) {
     return same;
 }
 
-// A run that was killed can leave the name this one is about to use.
 static void test_leftover_name(void) {
     char name[64];
     snprintf(name, sizeof name, ".swan-save-%d-0", getpid());
@@ -137,8 +134,6 @@ static void test_refuses(void) {
     buffer_free(old);
 }
 
-// Kills a process that keeps saving, at random moments. The file must always be
-// one complete version or the other.
 static void test_killed_while_saving(uint64_t seed) {
     enum { FIRST = 3000000, SECOND = 2000000, ROUNDS = 60 };
     const char *path = in_folder("killed");
@@ -202,8 +197,6 @@ static void test_recovery(void) {
     free(orphan);
 }
 
-// A run that dies halfway through writing must not leave unsaved work behind in a
-// file that nothing ever looks at again.
 static void test_killed_while_recovering(void) {
     pid_t child = fork();
     CHECK(child >= 0);
@@ -249,7 +242,6 @@ static void test_killed_while_recovering(void) {
     CHECK(others == 1 && access(unrelated, F_OK) == 0);
 }
 
-// A process has one recovery file for life, so each of these tests needs its own.
 static void in_own_process(void (*test)(void)) {
     pid_t child = fork();
     CHECK(child >= 0);

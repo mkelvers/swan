@@ -10,11 +10,10 @@
 
 enum {
     KIND_SOLID,
-    KIND_MASK,  // Text, tinted with the item's colour.
-    KIND_COLOR, // Emoji, which bring their own colours.
+    KIND_MASK,
+    KIND_COLOR,
 };
 
-// Matches `Quad` in the shader below. Positions are in pixels.
 typedef struct {
     simd_float4 box;
     simd_float4 source;
@@ -48,7 +47,6 @@ fragment float4 shade(Corner in [[stage_in]], texture2d<float> masks [[texture(0
     return in.color;\n\
 }\n";
 
-// Characters are packed left to right in rows of equal height.
 typedef struct {
     id<MTLTexture> __strong texture;
     uint32_t size;
@@ -72,7 +70,7 @@ enum { MASK_SIZE = 2048, COLOR_SIZE = 1024 };
     float _scale;
     uint32_t _cellWidth;
     uint32_t _cellHeight;
-    uint32_t _margin; // Room for strokes that reach outside their cell.
+    uint32_t _margin;
     float _baseline;
     Atlas _masks;
     Atlas _colors;
@@ -203,7 +201,6 @@ static bool has_color(CTLineRef line) {
     return CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)string);
 }
 
-// Rasterises a character that spans `cells` cells. Returns false when full.
 - (BOOL)rasterise:(const char *)bytes length:(size_t)length cells:(uint32_t)cells into:(Slot *)slot {
     NSString *text = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding] ?: @"\uFFFD";
     CTLineRef line = [self newLine:text font:_font];
@@ -299,7 +296,6 @@ static simd_float4 premultiplied(uint32_t color) {
                             (float)(color >> 8 & 0xFF) / 255 * alpha, alpha);
 }
 
-// Returns false when a character didn't fit in the textures.
 - (BOOL)buildQuads:(const Frame *)frame {
     BOOL complete = YES;
 

@@ -12,11 +12,9 @@
             abort();                                                              \
         }                                                                         \
     } while (0)
-
 static inline uint32_t random_number(uint64_t *state) {
     *state ^= *state << 13;
     *state ^= *state >> 7;
     *state ^= *state << 17;
-
     return (uint32_t)(*state >> 32);
 }

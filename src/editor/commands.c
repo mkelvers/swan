@@ -20,7 +20,6 @@ static char *copy_range(const Buffer *buffer, size_t start, size_t end) {
     return text;
 }
 
-// The lines a selection covers. Ending at the start of a line doesn't include it.
 static Lines selected_lines(const Editor *editor, const Selection *selection) {
     size_t start = selection_start(selection);
     size_t end = selection_end(selection);
@@ -33,7 +32,6 @@ static Lines selected_lines(const Editor *editor, const Selection *selection) {
     return lines;
 }
 
-// Where the line after `line` begins, or the end of the document.
 static size_t line_limit(const Buffer *buffer, size_t line) {
     return line + 1 < buffer_line_count(buffer) ? buffer_line_start(buffer, line + 1) : buffer_length(buffer);
 }
@@ -57,7 +55,6 @@ static void move(Editor *editor, Command command, bool extend, size_t page) {
     editor_moved(editor);
 }
 
-// Backspace inside indentation made of spaces removes one whole level.
 static size_t backspace_target(const Editor *editor, size_t head) {
     size_t line = buffer_line_at(editor->buffer, head);
     size_t start = buffer_line_start(editor->buffer, line);
@@ -353,8 +350,6 @@ static void open_line(Editor *editor, bool below) {
     free(inserted);
 }
 
-// Set while the clipboard holds a whole line copied without a selection, which
-// pastes above the cursor's line instead of into it.
 static struct {
     char *text;
     size_t length;
