@@ -1,6 +1,6 @@
 # Syntax colours with Tree-sitter
 
-Status: steps 1 to 3 are built.
+Status: steps 1 to 4 are built.
 
 ## Goal
 
