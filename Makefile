@@ -17,7 +17,7 @@ APP := $(BUILD)/Swan.app
 SYNTAX_TEST := $(filter-out src/syntax/syntax.c,$(SYNTAX)) tests/test_syntax.c
 TESTS := $(addprefix $(BUILD)/,text_small text editor app grammars syntax syntax_threads mac_files mac_view)
 
-LANGUAGES := c rust go
+LANGUAGES := c rust go typescript
 PARSERS := $(addprefix $(BUILD)/parsers/,tree-sitter.o $(LANGUAGES:=.o))
 GENERATED := $(addprefix $(BUILD)/include/,tree_sitter/api.h language_list.h)
 fetch = $$(python3 tools/grammars.py fetch $(BUILD)/sources $(1))
@@ -75,7 +75,7 @@ test: check $(TESTS)
 			echo "$(BUILD)/syntax $$seed 25"; \
 			echo "$(BUILD)/syntax_threads $$seed 25"; \
 		done; \
-		echo "$(BUILD)/grammars $(PLAIN_C) $(addprefix tests/data/sample.,rs go)"; \
+		echo "$(BUILD)/grammars $(PLAIN_C) $(addprefix tests/data/sample.,rs go ts)"; \
 		echo "$(BUILD)/mac_files $$(mktemp -d -t swan-files)"; \
 		echo "$(BUILD)/mac_view tests/data/sample.c $$(mktemp -d -t swan-view)"; \
 	} | xargs -P $(JOBS) -L 1 sh -c '"$$@" || { echo "FAILED: $$*"; exit 255; }' _

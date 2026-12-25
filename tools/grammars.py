@@ -71,7 +71,10 @@ def list_languages(names):
 
         endings = ", ".join(f'"{pattern[1:]}"' for pattern in patterns)
         unpaired = json.dumps(pins["language"][name].get("unpaired", ""))
-        rows.append(f"    {{(const char *const[]){{{endings}, NULL}}, {unpaired}, tree_sitter_{name}, {name}_rules, NULL}},")
+        templates = "true" if pins["language"][name].get("template_strings") else "false"
+        rows.append(
+            f"    {{(const char *const[]){{{endings}, NULL}}, {unpaired}, {templates}, tree_sitter_{name}, {name}_rules, NULL}},"
+        )
         print(f"const struct TSLanguage *tree_sitter_{name}(void);")
         rules = (root / "src/syntax/queries" / f"{name}.scm").read_text(encoding="utf-8")
         print(f"static const char {name}_rules[] =", *(f"    {json.dumps(line)}" for line in rules.splitlines(True)), sep="\n")

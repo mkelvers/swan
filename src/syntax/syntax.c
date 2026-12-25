@@ -26,6 +26,7 @@
 enum { BLOCK_LIMIT = 64, CONSTANT_IF_UPPERCASE = KIND_COUNT, TYPE_IF_CAPITALIZED };
 
 static const char *const kind_names[] = {
+    [KIND_TEXT] = "text",
     [KIND_KEYWORD] = "keyword",
     [KIND_STRING] = "string",
     [KIND_COMMENT] = "comment",
@@ -325,7 +326,7 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
 }
 
 static int kind_named(const char *name) {
-    for (int kind = KIND_TEXT + 1; kind <= TYPE_IF_CAPITALIZED; kind++) {
+    for (int kind = KIND_TEXT; kind <= TYPE_IF_CAPITALIZED; kind++) {
         if (strcmp(name, kind_names[kind]) == 0) {
             return kind;
         }
@@ -487,11 +488,15 @@ static bool in_string_or_comment(Syntax *syntax, size_t offset) {
     }
 
     size_t count = find_matches(syntax, offset - 1, offset);
+    bool inside = false;
 
+    // The innermost one comes last and decides, because a string can have code in it, and code strings.
     for (size_t i = 0; i < count; i++) {
         Match match = syntax->matches[i];
 
-        if (match.start >= offset || (match.kind != KIND_STRING && match.kind != KIND_COMMENT)) {
+        bool decides = match.kind == KIND_STRING || match.kind == KIND_COMMENT || match.kind == KIND_TEXT;
+
+        if (match.start >= offset || !decides) {
             continue;
         }
 
@@ -501,13 +506,21 @@ static bool in_string_or_comment(Syntax *syntax, size_t offset) {
                            buffer_read(syntax->text, match.start, 2, opening) == 2 && memcmp(opening, "//", 2) == 0;
 
         if (offset < match.end || (offset == match.end && to_line_end)) {
-            return true;
+            inside = match.kind != KIND_TEXT;
         }
     }
 
-    return false;
+    return inside;
 }
 
 bool syntax_may_pair(Syntax *syntax, size_t offset, char open) {
-    return !syntax || (!strchr(syntax->language->unpaired, open) && !in_string_or_comment(syntax, offset));
+    if (!syntax) {
+        return true;
+    }
+
+    char before;
+    bool opens_code = syntax->language->template_strings && open == '{' && offset > 0 &&
+                      buffer_read(syntax->text, offset - 1, 1, &before) == 1 && before == '$';
+
+    return !strchr(syntax->language->unpaired, open) && (opens_code || !in_string_or_comment(syntax, offset));
 }
