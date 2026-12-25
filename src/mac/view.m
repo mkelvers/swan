@@ -37,6 +37,7 @@ static size_t bytes_in(const char *text, size_t length, NSUInteger units) {
     Renderer *_renderer;
     CAMetalLayer *_metalLayer;
     BOOL _connected; // AppKit reports sizes while the window is still being made.
+    BOOL _reported;  // The input system left the current key to the editor.
 }
 
 - (instancetype)initWithRenderer:(Renderer *)renderer {
@@ -175,6 +176,12 @@ static size_t bytes_in(const char *text, size_t length, NSUInteger units) {
 
 // Keyboard
 
+static uint32_t character_of(NSEvent *event, NSEventModifierFlags flags) {
+    NSString *typed = [event charactersByApplyingModifiers:flags].lowercaseString;
+
+    return typed.length ? [typed characterAtIndex:0] : 0;
+}
+
 static uint32_t key_of(NSEvent *event) {
     switch (event.keyCode) {
     case 123:
@@ -205,11 +212,23 @@ static uint32_t key_of(NSEvent *event) {
     case 53:
         return KEY_ESCAPE;
     default: {
-        NSString *plain = [event charactersByApplyingModifiers:0].lowercaseString;
+        // Some layouts have other letters while Command is held, so that shortcuts
+        // work with a Russian or Greek keyboard. Control needs those letters too.
+        uint32_t key = character_of(event, event.modifierFlags & NSEventModifierFlagCommand);
+        bool foreign = key > 0x7F && event.modifierFlags & NSEventModifierFlagControl;
 
-        return plain.length ? [plain characterAtIndex:0] : 0;
+        return foreign ? character_of(event, NSEventModifierFlagCommand) : key;
     }
     }
+}
+
+// The sign a key types with the modifiers being held. Nordic keyboards need Option
+// for [ and ], so there the modifiers belong to the sign and not to the shortcut.
+static uint32_t sign_of(NSEvent *event) {
+    NSEventModifierFlags typing = NSEventModifierFlagShift | NSEventModifierFlagOption;
+    uint32_t sign = character_of(event, event.modifierFlags & typing);
+
+    return [NSCharacterSet.letterCharacterSet longCharacterIsMember:sign] ? 0 : sign;
 }
 
 static unsigned modifiers_of(NSEvent *event) {
@@ -223,28 +242,46 @@ static unsigned modifiers_of(NSEvent *event) {
     return modifiers;
 }
 
+// Runs the shortcut for a key and says whether there was one.
+static bool run_shortcut(NSEvent *event) {
+    unsigned modifiers = modifiers_of(event);
+
+    return app_key(key_of(event), modifiers) ||
+           (modifiers & MODIFIER_COMMAND && app_key(sign_of(event), MODIFIER_COMMAND));
+}
+
 - (void)keyDown:(NSEvent *)event {
     [NSCursor setHiddenUntilMouseMoves:YES];
+    bool command = event.modifierFlags & NSEventModifierFlagCommand;
 
-    // While text is being composed, every key belongs to the input method.
-    if (![self hasMarkedText]) {
-        unsigned modifiers = modifiers_of(event);
+    // While text is being composed, every key goes to the input method first. After a
+    // dead key it may accept the accent and leave the key itself to the editor.
+    if ([self hasMarkedText]) {
+        _reported = NO;
+        [self interpretKeyEvents:@[ event ]];
 
-        if (app_key(key_of(event), modifiers)) {
-            return;
+        if (![self hasMarkedText] && (_reported || command)) {
+            run_shortcut(event);
         }
 
-        if (modifiers & MODIFIER_COMMAND) {
-            [super keyDown:event];
-            return;
-        }
+        return;
+    }
+
+    if (run_shortcut(event)) {
+        return;
+    }
+
+    if (command) {
+        [super keyDown:event];
+        return;
     }
 
     [self interpretKeyEvents:@[ event ]];
 }
 
-// The input system also reports keys as commands. keyDown has handled those.
+// The input system also reports keys as commands. keyDown handles those.
 - (void)doCommandBySelector:(SEL)selector {
+    _reported = YES;
 }
 
 // Input methods
