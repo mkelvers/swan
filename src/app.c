@@ -12,6 +12,7 @@
 #include "text/walk.h"
 #include "view/draw.h"
 #include "view/popup.h"
+#include "view/preview.h"
 #include "view/scroll.h"
 #include "view/suggestion_list.h"
 
@@ -50,6 +51,7 @@ typedef struct {
 static struct {
     Side left;
     Side right; // Only to read. It has a path while it is open.
+    Side preview; // Over the others. It has a path while it is open.
     Side *side; // The one that the keyboard goes to.
     float width;
     float height;
@@ -95,6 +97,8 @@ static struct {
     float rows_scrolled;
     bool describing;
     Match described_word;
+    Side *define_side;
+    size_t define_offset;
     Visit visits[VISIT_LIMIT];
     size_t visit_count;
     float mouse_x;
@@ -251,7 +255,35 @@ static bool character_at(const Side *side, float x, float y, size_t *offset) {
     return y >= side->y && view_character_at(&side->view, &side->editor, x - side->x, y - side->y, offset);
 }
 
+static void unload(Side *side) {
+    syntax_close(side->syntax);
+    side->syntax = NULL;
+    free(side->path);
+    side->path = NULL;
+    editor_close(&side->editor);
+    editor_open(&side->editor, NULL, 0);
+}
+
+static void close_preview(void) {
+    if (app.preview.path) {
+        unload(&app.preview);
+        platform_redraw();
+    }
+}
+
+static Box preview_place(void) {
+    const Side *preview = &app.preview;
+    float header = source_header_height(&preview->view);
+
+    return (Box){preview->x, preview->y - header, preview->view.width, preview->view.height + header};
+}
+
+static bool over_preview(float x, float y) {
+    return app.preview.path && inside(preview_place(), x, y);
+}
+
 static void close_popup(void) {
+    close_preview();
     app.describing = false;
     app.popup_leaving = false;
 
@@ -649,8 +681,8 @@ static void hover_tick(void *unused) {
     size_t offset;
     Side *side = side_at(app.mouse_x);
 
-    if (app.active && !app.popup && !app.describing && !suggestions_visible() && app.drag == DRAG_NONE &&
-        !over_find_bar(app.mouse_x, app.mouse_y) && character_at(side, app.mouse_x, app.mouse_y, &offset)) {
+    if (app.active && !app.popup && !app.preview.path && !app.describing && !suggestions_visible() &&
+        app.drag == DRAG_NONE && !over_find_bar(app.mouse_x, app.mouse_y) && character_at(side, app.mouse_x, app.mouse_y, &offset)) {
         describe(side, offset, true);
     }
 }
@@ -761,26 +793,34 @@ static bool is_on_left(const char *path) {
     return strcmp(app.left.path, path) == 0 || (exists(left) && same_stamp(left, platform_stamp(path)));
 }
 
-static bool load_right(const char *path, char error[ERROR_LIMIT]) {
+static bool load(Side *side, const char *path, char error[ERROR_LIMIT]) {
     LoadedFile file;
 
     if (!document_load(path, &file, error)) {
         return false;
     }
 
-    Editor *editor = &app.right.editor;
-    editor_close(editor);
-    editor_open(editor, file.bytes, file.length);
     char *own = duplicate(path);
-    free(app.right.path);
-    app.right.path = own;
-    app.right.stamp = file.stamp;
-    app.right.view.scroll_x = 0;
-    app.right.view.scroll_y = 0;
-    app.right.view.widest = 0;
-    syntax_close(app.right.syntax);
-    app.right.syntax = syntax_open(own, editor->buffer);
-    server_show(app.server, own, editor->buffer);
+    unload(side);
+    editor_close(&side->editor);
+    editor_open(&side->editor, file.bytes, file.length);
+    side->path = own;
+    side->stamp = file.stamp;
+    side->view.scroll_x = 0;
+    side->view.scroll_y = 0;
+    side->view.widest = 0;
+    side->syntax = syntax_open(own, side->editor.buffer);
+    platform_redraw();
+
+    return true;
+}
+
+static bool load_right(const char *path, char error[ERROR_LIMIT]) {
+    if (!load(&app.right, path, error)) {
+        return false;
+    }
+
+    server_show(app.server, app.right.path, app.right.editor.buffer);
     place_sides();
     platform_redraw();
 
@@ -805,16 +845,18 @@ static void forget_visits(bool of_left) {
 static void close_right(void) {
     focus(&app.left);
     server_show(app.server, NULL, NULL);
-    syntax_close(app.right.syntax);
-    app.right.syntax = NULL;
-    free(app.right.path);
-    app.right.path = NULL;
+    unload(&app.right);
     forget_visits(false);
     place_sides();
     platform_redraw();
 }
 
-bool app_close_right(void) {
+bool app_close_source(void) {
+    if (app.preview.path) {
+        close_preview();
+        return true;
+    }
+
     if (!app.right.path || app.side != &app.right) {
         return false;
     }
@@ -1032,18 +1074,25 @@ void app_open(const char *path) {
     set_document(file.bytes, file.length, duplicate(path), file.stamp, file.byte_order_mark);
 }
 
+static bool on_screen(const char *path) {
+    return is_on_left(path) || (app.right.path && strcmp(app.right.path, path) == 0);
+}
+
+static void tell_unreadable(const char *path, const char *error) {
+    size_t size = strlen(path) + strlen(error) + sizeof "Couldn’t open “”.\n\n";
+    char *note = allocate(size);
+    snprintf(note, size, "Couldn’t open “%s”.\n\n%s", path, error);
+    open_note(note);
+    free(note);
+}
+
 // Another file opens on the right, so that nothing is ever shown twice.
 static bool go_to(const char *path, Position position) {
     Side *side = is_on_left(path) ? &app.left : &app.right;
-    bool open = side == &app.left || (app.right.path && strcmp(app.right.path, path) == 0);
     char error[ERROR_LIMIT];
 
-    if (!open && !load_right(path, error)) {
-        size_t size = strlen(path) + strlen(error) + sizeof "Couldn’t open “”.\n\n";
-        char *note = allocate(size);
-        snprintf(note, size, "Couldn’t open “%s”.\n\n%s", path, error);
-        open_note(note);
-        free(note);
+    if (!on_screen(path) && !load_right(path, error)) {
+        tell_unreadable(path, error);
         return false;
     }
 
@@ -1059,12 +1108,7 @@ static bool go_to(const char *path, Position position) {
     return true;
 }
 
-static void defined(const char *path, Position position) {
-    if (!path) {
-        open_note("No definition found.");
-        return;
-    }
-
+static void go_to_new(const char *path, Position position) {
     Visit here = {duplicate(app.side->path),
                   position_at(app.side->editor.buffer, app.side->editor.selections[0].head)};
 
@@ -1081,7 +1125,94 @@ static void defined(const char *path, Position position) {
     app.visits[app.visit_count++] = here;
 }
 
+static void open_preview(const char *path, Position position) {
+    Side *preview = &app.preview;
+    char error[ERROR_LIMIT];
+    close_popup();
+
+    if (!load(preview, path, error)) {
+        tell_unreadable(path, error);
+        return;
+    }
+
+    const Side *side = app.define_side;
+    Box anchor = view_character(&side->view, &side->editor, app.define_offset);
+    anchor.x += side->x;
+    anchor.y += side->y;
+    size_t offset = position_offset(preview->editor.buffer, position);
+    size_t line = buffer_line_at(preview->editor.buffer, offset);
+    editor_select(&preview->editor, offset, offset);
+
+    View *view = &preview->view;
+    *view = (View){.width = app.width, .height = app.height, .scale = side->view.scale, .font = side->view.font};
+    Box box = preview_box(view, anchor, &preview->editor, line);
+    float header = source_header_height(view);
+    preview->x = box.x;
+    preview->y = box.y + header;
+    view->width = box.width;
+    view->height = box.height - header;
+    size_t first = preview_first_line(view, preview->editor.buffer, line);
+    view->scroll_y = (double)first * (double)view->font.line_height;
+    app.rows_scrolled = 0;
+}
+
+static void open_previewed(void) {
+    char *path = duplicate(app.preview.path);
+    const Editor *editor = &app.preview.editor;
+    Position position = position_at(editor->buffer, editor->selections[0].head);
+    close_preview();
+    go_to_new(path, position);
+    free(path);
+}
+
+static void scroll_preview(float x, long rows) {
+    View *view = &app.preview.view;
+    scroll_by(view, &app.preview.editor, (double)x, (double)rows * (double)view->font.line_height);
+    platform_redraw();
+}
+
+// Returns false if the command isn't for the preview.
+static bool run_in_preview(Command command) {
+    long page = (long)view_page(&app.preview.view);
+
+    switch (command) {
+    case COMMAND_NEWLINE:
+        open_previewed();
+        return true;
+    case COMMAND_CANCEL:
+        close_preview();
+        return true;
+    case COMMAND_UP:
+        scroll_preview(0, -1);
+        return true;
+    case COMMAND_DOWN:
+        scroll_preview(0, 1);
+        return true;
+    case COMMAND_PAGE_UP:
+        scroll_preview(0, -page);
+        return true;
+    case COMMAND_PAGE_DOWN:
+        scroll_preview(0, page);
+        return true;
+    default:
+        return false;
+    }
+}
+
+static void defined(const char *path, Position position) {
+    if (!path) {
+        open_note("No definition found.");
+    } else if (on_screen(path)) {
+        go_to_new(path, position);
+    } else {
+        open_preview(path, position);
+    }
+}
+
 static void define(size_t offset) {
+    app.define_side = app.side;
+    app.define_offset = offset;
+
     if (!server_define(app.server, app.side->path, offset, defined)) {
         open_note("No definition found.");
     }
@@ -1327,6 +1458,11 @@ static bool only_reads(Command command) {
 
 static void run(Command command, bool extend) {
     uint64_t before = app.left.editor.revision;
+
+    if (app.preview.path && !extend && run_in_preview(command)) {
+        return;
+    }
+
     bool popup = app.popup;
     close_popup();
 
@@ -1507,7 +1643,7 @@ static size_t field_offset(float x) {
 }
 
 bool app_over_text(float x, float y) {
-    if (over_popup(x, y) || over_suggestions(x, y)) {
+    if (over_preview(x, y) || over_popup(x, y) || over_suggestions(x, y)) {
         return false;
     }
 
@@ -1562,6 +1698,14 @@ static void drag_tick(void *unused) {
 
 void app_mouse_down(float x, float y, int clicks, bool extend) {
     if (over_popup(x, y)) {
+        return;
+    }
+
+    if (over_preview(x, y)) {
+        if (y < app.preview.y) {
+            open_previewed();
+        }
+
         return;
     }
 
@@ -1629,7 +1773,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 void app_follow(float x, float y) {
     size_t offset;
 
-    if (over_popup(x, y) || over_find_bar(x, y) || over_suggestions(x, y) ||
+    if (over_preview(x, y) || over_popup(x, y) || over_find_bar(x, y) || over_suggestions(x, y) ||
         !character_at(side_at(x), x, y, &offset)) {
         app_mouse_down(x, y, 1, false);
         return;
@@ -1703,6 +1847,11 @@ void app_mouse_move(float x, float y) {
 }
 
 void app_scroll(float x, float y) {
+    if (over_preview(app.mouse_x, app.mouse_y)) {
+        scroll_preview(x, scrolled_rows(y));
+        return;
+    }
+
     if (over_popup(app.mouse_x, app.mouse_y)) {
         scroll_popup(y);
         return;
@@ -1728,6 +1877,7 @@ void app_resize(float width, float height, float scale) {
 
     if (scale_changed || width != app.width || height != app.height) {
         close_suggestions();
+        close_preview();
     }
 
     app.width = width;
@@ -1779,7 +1929,8 @@ static void draw_right(const Theme *theme, const char *query, size_t length) {
     draw_side(&app.right, theme, query, length);
     frame_move(&app.frame, first, app.right.x, app.right.y);
     first = app.frame.count;
-    draw_source_header(&app.frame, &app.right.view, theme, app.right.path, app.side == &app.right);
+    draw_source_header(&app.frame, &app.right.view, theme, app.right.path, "read only",
+                       app.side == &app.right);
     frame_move(&app.frame, first, app.right.x, 0);
     frame_rectangle(&app.frame, app.right.x - 1, 0, 1, app.height, theme->border);
 }
@@ -1808,6 +1959,11 @@ const Frame *app_draw(void) {
         draw_find_bar(&app.frame, &app.side->view, &app.field, theme,
                       (FindBarState){in_field, cursor_visible(), app.find_missing});
         frame_move(&app.frame, first, app.side->x, app.side->y);
+    }
+
+    if (app.preview.path) {
+        draw_preview(&app.frame, preview_place(), &app.preview.view, &app.preview.editor, app.preview.syntax, theme,
+                     app.preview.path);
     }
 
     if (suggestions_visible()) {
@@ -1867,9 +2023,11 @@ void app_start(const char *path) {
     app.height = 600;
     app.left.view = (View){.scale = 2, .font = platform_font(DEFAULT_FONT_SIZE, 2)};
     app.right.view = app.left.view;
+    app.preview.view = app.left.view;
     app.side = &app.left;
     editor_open(&app.left.editor, NULL, 0);
     editor_open(&app.right.editor, NULL, 0);
+    editor_open(&app.preview.editor, NULL, 0);
     editor_open(&app.field, NULL, 0);
     app.field.single_line = true;
     place_sides();
@@ -1886,17 +2044,19 @@ void app_stop(void) {
     close_suggestions();
     syntax_close(app.left.syntax);
     syntax_close(app.right.syntax);
+    syntax_close(app.preview.syntax);
     server_close(app.server);
     editor_close(&app.left.editor);
     editor_close(&app.right.editor);
+    editor_close(&app.preview.editor);
     editor_close(&app.field);
     frame_free(&app.frame);
     free(app.left.path);
     free(app.right.path);
+    free(app.preview.path);
     free(app.orphan);
     free(app.input_text);
     free(app.popup);
-
     forget_visits(true);
 
     unsigned generation = app.blink_generation + 1;

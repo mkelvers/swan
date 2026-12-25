@@ -2,6 +2,8 @@
 
 #include "text/allocate.h"
 
+#include <math.h>
+#include <stdbool.h>
 #include <string.h>
 
 void frame_begin(Frame *frame, uint32_t background) {
@@ -46,4 +48,30 @@ void frame_move(Frame *frame, size_t first, float x, float y) {
         frame->items[i].x += x;
         frame->items[i].y += y;
     }
+}
+
+void frame_clip(Frame *frame, size_t first, float width, float height) {
+    size_t kept = first;
+
+    for (size_t i = first; i < frame->count; i++) {
+        DrawItem item = frame->items[i];
+        float left = fmaxf(item.x, 0);
+        float top = fmaxf(item.y, 0);
+        float right = fminf(item.x + item.width, width);
+        float bottom = fminf(item.y + item.height, height);
+        bool whole = item.x >= 0 && item.y >= 0 && item.x + item.width <= width && item.y + item.height <= height;
+
+        if (item.text_length == 0) {
+            item.x = left;
+            item.y = top;
+            item.width = right - left;
+            item.height = bottom - top;
+        }
+
+        if (item.text_length > 0 ? whole : right > left && bottom > top) {
+            frame->items[kept++] = item;
+        }
+    }
+
+    frame->count = kept;
 }

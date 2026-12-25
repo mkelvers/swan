@@ -706,6 +706,12 @@ static void answer_definition(const char *path, int line, int character) {
     CHECK(say_result("textDocument/definition", answer));
 }
 
+// Another file shows in a preview first.
+static void open_definition(const char *path, int line, int character) {
+    answer_definition(path, line, character);
+    CHECK(shows("Enter opens it") && app_key(KEY_ENTER, 0) && !shows("Enter opens it"));
+}
+
 static bool on_right(void) {
     return app_cursor_box().x > 400;
 }
@@ -718,13 +724,13 @@ static void test_definition(void) {
     app_resize(800, 600, 2);
     CHECK(app_key(KEY_F12, 0) && shows("No definition found."));
     begin_server(extras);
-    CHECK(!app_close_right() && app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right());
+    CHECK(!app_close_source() && app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right());
     float x;
     float y;
     point_at(5, 0, &x, &y);
     type("//");
     app_follow(x, y);
-    answer_definition("/b.h", 2, 4);
+    open_definition("/b.h", 2, 4);
     // The file on the left stays as it is, without a question.
     CHECK(strcmp(fake.title, "/a.c") == 0 && fake.modified && fake.programs_started == 1);
     CHECK(on_right() && cursor_offset() == 6 && shows("int two") && shows("//int one") && shows("read only"));
@@ -749,7 +755,7 @@ static void test_definition(void) {
 
     // Another definition opens in the same place, and the way back ends on the left.
     CHECK(app_key(KEY_F12, 0));
-    answer_definition("/c.h", 0, 4);
+    open_definition("/c.h", 0, 4);
     CHECK(shows("int three") && !shows("int two") && cursor_offset() == 4);
     CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && cursor_offset() == 6 && on_right());
     CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !on_right() && cursor_offset() == 5);
@@ -757,9 +763,9 @@ static void test_definition(void) {
     CHECK(shows("//inty one"));
 
     CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && on_right());
-    CHECK(app_key(KEY_LEFT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right() && !app_close_right());
-    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_close_right() && !on_right());
-    CHECK(!shows("int two") && !app_close_right() && fake.programs_stopped == 0);
+    CHECK(app_key(KEY_LEFT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right() && !app_close_source());
+    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_close_source() && !on_right());
+    CHECK(!shows("int two") && !app_close_source() && fake.programs_stopped == 0);
 
     // What can't be opened says why.
     app_command(COMMAND_DEFINE);
@@ -794,7 +800,7 @@ static void test_same_file(void) {
 
     // The same goes for the file on the right, and from there back to the one on the left.
     app_command(COMMAND_DEFINE);
-    answer_definition("/b.h", 0, 4);
+    open_definition("/b.h", 0, 4);
     app_command(COMMAND_DEFINE);
     answer_definition("/b.h", 1, 4);
     CHECK(on_right() && cursor_offset() == 13);
@@ -804,11 +810,11 @@ static void test_same_file(void) {
     CHECK(app_key('-', MODIFIER_CONTROL) && on_right() && cursor_offset() == 13);
 
     // Closing the right side forgets only the places there.
-    CHECK(app_close_right() && app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1 && !shows("int two"));
+    CHECK(app_close_source() && app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1 && !shows("int two"));
 
     // Opening the same file on the left closes the right side.
     app_command(COMMAND_DEFINE);
-    answer_definition("/b.h", 0, 4);
+    open_definition("/b.h", 0, 4);
     CHECK(shows("read only"));
     app_open("/b.h");
     CHECK(!on_right() && !shows("read only") && shows("int two"));
@@ -816,10 +822,86 @@ static void test_same_file(void) {
 
     // A file on the right that changes on the disk is read again.
     app_command(COMMAND_DEFINE);
-    answer_definition("/a.c", 150, 4);
+    open_definition("/a.c", 150, 4);
     fake_file("/a.c", "int changed;\n");
     app_set_active(true);
     CHECK(shows("int changed") && shows("read only"));
+    stop();
+}
+
+static void test_preview(void) {
+    char text[4000] = "typedef struct {\n    int width;\n} Size;\n\n";
+
+    for (int i = 0; i < 100; i++) {
+        snprintf(text + strlen(text), sizeof text - strlen(text), "int n%d;\n", i);
+    }
+
+    fake_file("/a.c", "\n\n\nSize one;\nint two;\n");
+    fake_file("/size.h", text);
+    start("/a.c");
+    app_resize(800, 600, 2);
+    begin_server(extras);
+    float x;
+    float y;
+    point_at(1, 3, &x, &y);
+    app_follow(x, y);
+    answer_definition("/size.h", 2, 2);
+
+    // What comes before the name is part of it, and nothing on the left moves.
+    CHECK(shows("typedef struct") && shows("int width") && shows("size.h") && !shows("read only"));
+    CHECK(!on_right() && cursor_offset() == 4 && shows("Size one") && !shows("n40;"));
+
+    // It scrolls by whole lines and stays inside its box.
+    float height = app_cursor_box().height;
+    app_mouse_move(x, y + 5 * height);
+    CHECK(!app_over_text(x, y + 5 * height));
+    app_scroll(0, 38 * height);
+    CHECK(shows("n40;") && !shows("typedef struct"));
+    CHECK(app_key(KEY_UP, 0) && app_key(KEY_PAGE_DOWN, 0) && !shows("n34;") && app_key(KEY_PAGE_UP, 0) && shows("n34;"));
+    CHECK(cursor_offset() == 4);
+    app_mouse_down(x, y + 5 * height, 1, false);
+    app_mouse_up();
+    CHECK(shows("Enter opens it") && cursor_offset() == 4);
+
+    // Escape, Close, typing and a click elsewhere close it.
+    CHECK(app_key(KEY_ESCAPE, 0) && !shows("size.h") && !app_close_source());
+    app_command(COMMAND_DEFINE);
+    answer_definition("/size.h", 2, 2);
+    CHECK(app_close_source() && !shows("size.h"));
+    app_command(COMMAND_DEFINE);
+    answer_definition("/size.h", 2, 2);
+    type("x");
+    CHECK(!shows("size.h") && fake.modified && shows("Sxize one"));
+    app_command(COMMAND_DEFINE);
+    answer_definition("/size.h", 2, 2);
+    app_mouse_down(x, y, 1, false);
+    app_mouse_up();
+    CHECK(!shows("size.h"));
+
+    // Its file name opens it at the definition, also after scrolling.
+    app_follow(x, y);
+    answer_definition("/size.h", 2, 2);
+    CHECK(app_key(KEY_PAGE_DOWN, 0));
+    app_mouse_down(x, y + 1.3f * height, 1, false);
+    app_mouse_up();
+    CHECK(on_right() && shows("read only") && shows("typedef struct") && !shows("Enter opens it"));
+    CHECK(cursor_offset() == 34 && app_key('-', MODIFIER_CONTROL) && !on_right());
+
+    // There it needs no preview.
+    app_command(COMMAND_DEFINE);
+    answer_definition("/size.h", 1, 8);
+    CHECK(on_right() && !shows("Enter opens it"));
+    CHECK(app_close_source() && !on_right());
+
+    // Every size of the window leaves it inside.
+    for (int size = 60; size <= 600; size += 20) {
+        app_resize((float)size * 1.5f, (float)size, 2);
+        app_command(COMMAND_DEFINE);
+        answer_definition("/size.h", 2, 2);
+        size_t open = app_draw()->count;
+        CHECK(app_key(KEY_ESCAPE, 0) && app_draw()->count != open);
+    }
+
     stop();
 }
 
@@ -830,7 +912,7 @@ static void test_right_side(void) {
     app_resize(800, 600, 2);
     begin_server(extras);
     app_command(COMMAND_DEFINE);
-    answer_definition("/b.h", 1, 4);
+    open_definition("/b.h", 1, 4);
 
     // The mouse, information, problems and Find work there too.
     float x;
@@ -865,11 +947,11 @@ static void test_right_side(void) {
     app_resize(360, 200, 2);
     CHECK(shows("b.h"));
     app_command(COMMAND_ZOOM_IN);
-    CHECK(app_close_right());
+    CHECK(app_close_source());
 
     // The server hears about both files again after a crash.
     app_command(COMMAND_DEFINE);
-    answer_definition("/b.h", 0, 4);
+    open_definition("/b.h", 0, 4);
     CHECK(fake_program_end());
     begin_server(extras);
     CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", "{\"contents\":\"back\"}") && shows("back"));
@@ -957,7 +1039,7 @@ static void fuzz_server(uint64_t seed) {
                 app_command(COMMAND_FOCUS_RIGHT);
                 break;
             case 2:
-                app_close_right();
+                app_close_source();
                 break;
             case 3:
                 fake_answer(DONT_SAVE);
@@ -1030,6 +1112,7 @@ int main(int count, char **arguments) {
     test_definition();
     test_same_file();
     test_right_side();
+    test_preview();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

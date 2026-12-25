@@ -412,13 +412,14 @@ float source_header_height(const View *view) {
     return ceilf(view->font.line_height) + 11;
 }
 
-void draw_source_header(Frame *frame, const View *view, const Theme *theme, const char *path, bool focused) {
-    static const char label[] = "read only";
+void draw_source_header(Frame *frame, const View *view, const Theme *theme, const char *path,
+                        const char *label, bool focused) {
+    size_t label_length = strlen(label);
     const float across = 12;
     const float y = 5;
     float cell = view->font.cell_width;
     float height = source_header_height(view);
-    float label_left = view->width - across - (float)(sizeof label - 1) * cell;
+    float label_left = view->width - across - (float)label_length * cell;
     float columns = (label_left - across) / cell - 2;
     size_t room = columns > 0 ? (size_t)columns : 0;
     const char *slash = strrchr(path, '/');
@@ -426,7 +427,7 @@ void draw_source_header(Frame *frame, const View *view, const Theme *theme, cons
     frame_rectangle(frame, 0, 0, view->width, height, theme->raised);
     frame_rectangle(frame, 0, height - 1, view->width, 1, theme->border);
     size_t used = draw_words(frame, view, across, y, name, room, focused ? theme->text : theme->muted) + 2;
-    draw_words(frame, view, label_left, y, label, sizeof label, theme->muted);
+    draw_words(frame, view, label_left, y, label, label_length, theme->muted);
 
     if (slash > path && used < room) {
         size_t length = (size_t)(slash - path);

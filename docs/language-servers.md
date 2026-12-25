@@ -38,10 +38,12 @@ C comes first, with [clangd](https://clangd.llvm.org), and works. The other lang
 ## Information and definitions
 
 - Rest the mouse on a word, or press Command I, to see what it is. Mistakes come first. The mouse can move onto the popup, and scroll it if it is long.
-- F12 or a Command click goes to the definition of a name. In the file that you are in, only the cursor moves. Another file opens on the right side, and yours stays on the left. If only a declaration is known, as with `printf`, it goes there.
+- F12 or a Command click goes to the definition of a name. In the file that you are in, only the cursor moves. Another file shows in a preview under the name. If only a declaration is known, as with `printf`, it goes there.
+- The preview scrolls, with the mouse or with Up, Down and the page keys. Enter or a click on its file name opens the whole file on the right side, and yours stays on the left. Escape or a click elsewhere closes it.
+- A file that is already on the right side needs no preview, so there the cursor just moves.
 - The right side is only for reading. You can move, select, copy, search and see information there, and follow the next name, which opens in the same place.
 - Control minus goes back, on both sides.
-- Command Option Left and Right switch between the sides, and so does a click. Command W closes the right side while you are in it, and the window otherwise.
+- Command Option Left and Right switch between the sides, and so does a click. Command W closes the preview, then the right side while you are in it, and the window otherwise.
 - What is built into a language, such as `sizeof` in C, has no source to show.
 
 ## Structure
