@@ -54,7 +54,7 @@ static void move(Editor *editor, Command command, bool extend, size_t page) {
         *selection = (Selection){extend ? selection->anchor : head, head, goal};
     }
 
-    editor->last_edit = EDIT_NONE;
+    editor_moved(editor);
 }
 
 // Backspace inside indentation made of spaces removes one whole level.
@@ -116,8 +116,12 @@ static void delete(Editor *editor, Command command) {
         Selection *selection = &editor->selections[i];
         size_t target = selection->anchor;
         bool had_selection = target != selection->head;
+        bool backspace = command == COMMAND_DELETE_LEFT || command == COMMAND_DELETE_WORD_LEFT;
+        bool whole_pair = backspace && editor_in_empty_pair(editor);
 
-        if (!had_selection) {
+        if (whole_pair) {
+            target = selection->head - 1;
+        } else if (!had_selection) {
             target = delete_target(editor, selection->head, command);
         }
 
@@ -128,7 +132,7 @@ static void delete(Editor *editor, Command command) {
         bool repeats = !had_selection && (command == COMMAND_DELETE_LEFT || command == COMMAND_DELETE_RIGHT);
         editor_checkpoint(editor, repeats ? EDIT_DELETE : EDIT_OTHER, selection->head);
         selection->anchor = target;
-        editor_change(editor, selection_start(selection), selection_end(selection), "", 0);
+        editor_change(editor, selection_start(selection), selection_end(selection) + whole_pair, "", 0);
     }
 }
 

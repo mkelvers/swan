@@ -63,6 +63,7 @@ void editor_close(Editor *editor) {
     history_clear(&editor->history);
     buffer_free(editor->buffer);
     free(editor->composition.text);
+    free(editor->pairs);
     *editor = (Editor){0};
 }
 
@@ -74,10 +75,32 @@ size_t selection_end(const Selection *selection) {
     return selection->anchor > selection->head ? selection->anchor : selection->head;
 }
 
+// Forgets the pairs that don't have all of [start, end) inside.
+static void leave_pairs(Editor *editor, size_t start, size_t end) {
+    size_t length = buffer_length(editor->buffer);
+
+    while (editor->pair_count > 0) {
+        Pair pair = editor->pairs[editor->pair_count - 1];
+
+        // The other pairs are all around this one.
+        if (start > pair.open && end + pair.close <= length) {
+            return;
+        }
+
+        editor->pair_count--;
+    }
+}
+
+void editor_moved(Editor *editor) {
+    const Selection *selection = &editor->selections[0];
+    leave_pairs(editor, selection_start(selection), selection_end(selection));
+    editor->last_edit = EDIT_NONE;
+}
+
 void editor_select(Editor *editor, size_t anchor, size_t head) {
     editor->selections[0] = (Selection){anchor, head, NO_GOAL};
     editor->selection_count = 1;
-    editor->last_edit = EDIT_NONE;
+    editor_moved(editor);
 }
 
 static Moment current_moment(const Editor *editor) {
@@ -105,6 +128,13 @@ static size_t shifted(size_t offset, size_t start, size_t end, size_t length) {
 }
 
 void editor_change(Editor *editor, size_t start, size_t end, const char *text, size_t length) {
+    leave_pairs(editor, start, end);
+
+    // Pairs are only followed within a line.
+    if (length > 0 && memchr(text, '\n', length)) {
+        editor->pair_count = 0;
+    }
+
     buffer_replace(editor->buffer, start, end, text, length);
     editor->revision = next_revision();
     editor->last_edit_end = start + length;
@@ -153,6 +183,28 @@ void editor_insert(Editor *editor, const char *text, size_t length, EditKind kin
     }
 
     free(line);
+}
+
+void editor_add_pair(Editor *editor) {
+    if (editor->pair_count == editor->pair_capacity) {
+        editor->pair_capacity = editor->pair_capacity ? editor->pair_capacity * 2 : 8;
+        editor->pairs = reallocate(editor->pairs, editor->pair_capacity * sizeof *editor->pairs);
+    }
+
+    size_t head = editor->selections[0].head;
+    editor->pairs[editor->pair_count++] = (Pair){head - 1, buffer_length(editor->buffer) - head};
+}
+
+bool editor_at_pair_end(const Editor *editor) {
+    const Selection *selection = &editor->selections[0];
+
+    return editor->pair_count > 0 && selection->anchor == selection->head &&
+           selection->head + editor->pairs[editor->pair_count - 1].close == buffer_length(editor->buffer);
+}
+
+bool editor_in_empty_pair(const Editor *editor) {
+    return editor_at_pair_end(editor) &&
+           editor->selections[0].head == editor->pairs[editor->pair_count - 1].open + 1;
 }
 
 static void go_to(Editor *editor, Moment moment) {

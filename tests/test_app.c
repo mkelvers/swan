@@ -256,6 +256,27 @@ static void test_input_methods(void) {
     stop();
 }
 
+static void test_pairs(void) {
+    start(NULL);
+    type("(");
+    CHECK(app_input_context().length == 2);
+    type("a");
+    type(")");
+    app_key(KEY_ENTER, 0);
+
+    // What an input method produces is left as it is.
+    app_compose("(", 1, 1);
+    type("(");
+    app_text("[", 1, 4, 5);
+    app_command(COMMAND_SELECT_ALL);
+    app_command(COMMAND_COPY);
+    CHECK(strcmp(fake.clipboard, "(a)\n[") == 0);
+    app_command(COMMAND_FIND);
+    type("(");
+    CHECK(app_input_context().length == 1);
+    stop();
+}
+
 static void test_mouse(void) {
     fake_file("/a.txt", "one two\nthree\n");
     start("/a.txt");
@@ -289,13 +310,13 @@ static void test_idle(void) {
 
 // Random input of every kind must never crash or draw nonsense.
 static void fuzz(uint64_t seed) {
-    static const char *const typed[] = {"a", "é", "\t", "漢字", "👩‍👩‍👧", "x\ny", " ", "\xFF", "\x01"};
+    static const char *const typed[] = {"a", "é", "\t", "漢字", "👩‍👩‍👧", "x\ny", " ", "\xFF", "\x01", "(", "\""};
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 9;
     fake_file("/a.txt", "int main(void) {\n\treturn 0;\n}\n\n漢字 👍🏽 a\r\n");
     start("/a.txt");
 
     for (int step = 0; step < 400; step++) {
-        const char *text = typed[random_number(&random) % 9];
+        const char *text = typed[random_number(&random) % 11];
         float x = (float)(random_number(&random) % 900) - 50;
         float y = (float)(random_number(&random) % 700) - 50;
         Command command = (Command)(1 + random_number(&random) % COMMAND_ZOOM_RESET);
@@ -361,6 +382,7 @@ int main(int count, char **arguments) {
     test_encodings();
     test_find();
     test_input_methods();
+    test_pairs();
     test_mouse();
     test_idle();
 
