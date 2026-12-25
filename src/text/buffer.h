@@ -6,11 +6,17 @@
 #include <stddef.h>
 
 typedef struct Buffer Buffer;
+typedef struct {
+    size_t start;
+    size_t old_end;
+    size_t new_end;
+} Change;
 Buffer *buffer_new(char *bytes, size_t length);
 Buffer *buffer_copy(const Buffer *buffer);
 void buffer_free(Buffer *buffer);
 void buffer_restore(Buffer *buffer, const Buffer *source);
 void buffer_replace(Buffer *buffer, size_t start, size_t end, const char *text, size_t length);
+bool buffer_difference(const Buffer *before, const Buffer *after, Change *change);
 size_t buffer_length(const Buffer *buffer);
 size_t buffer_read(const Buffer *buffer, size_t offset, size_t length, char *out);
 const char *buffer_chunk(const Buffer *buffer, size_t offset, size_t *length);

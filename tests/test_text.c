@@ -71,6 +71,38 @@ static void check_same(const Buffer *buffer, const Model *model, Thoroughness th
     CHECK(buffer_line_count(buffer) == line + 1);
 }
 
+static bool inside_character(const Model *model, size_t offset) {
+    return offset < model->length && ((unsigned char)model->bytes[offset] & 0xC0) == 0x80;
+}
+
+static void check_difference(const Buffer *before, const Model *old, const Buffer *after, const Model *new) {
+    size_t shorter = old->length < new->length ? old->length : new->length;
+    size_t start = 0;
+    size_t tail = 0;
+
+    while (start < shorter && old->bytes[start] == new->bytes[start]) {
+        start++;
+    }
+
+    while (tail < shorter - start && old->bytes[old->length - 1 - tail] == new->bytes[new->length - 1 - tail]) {
+        tail++;
+    }
+
+    bool same = start == old->length && start == new->length;
+
+    for (int i = 0; i < 3 && start > 0 && (inside_character(old, start) || inside_character(new, start)); i++) {
+        start--;
+    }
+
+    for (int i = 0; i < 3 && tail > 0 && inside_character(old, old->length - tail); i++) {
+        tail--;
+    }
+
+    Change change;
+    CHECK(buffer_difference(before, after, &change) == !same);
+    CHECK(same || (change.start == start && change.old_end == old->length - tail && change.new_end == new->length - tail));
+}
+
 static void fuzz_buffer(uint64_t seed) {
     static const char alphabet[] = "ab \n\n\r\t\xC3\xA9\xF0\x9F\x98\x80";
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 1;
@@ -127,6 +159,11 @@ static void fuzz_buffer(uint64_t seed) {
 
         if (step % 40 == 0 || model.length < 2000) {
             check_same(buffer, &model, CHECK_SAMPLED);
+
+            if (copies[slot]) {
+                check_difference(copies[slot], &copied[slot], buffer, &model);
+                check_difference(buffer, &model, copies[slot], &copied[slot]);
+            }
         }
     }
 
