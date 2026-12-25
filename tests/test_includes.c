@@ -10,17 +10,17 @@ typedef struct {
 } Rule;
 
 static const Rule folders[] = {
-    {"text", {"text/"}},
-    {"editor", {"text/", "editor/", "platform.h"}},
-    {"view", {"text/", "editor/", "syntax/", "server/server.h", "server/suggestions.h", "view/", "platform.h"}},
-    {"files", {"text/", "files/", "platform.h"}},
-    {"syntax", {"text/", "syntax/", "platform.h"}},
-    {"server", {"text/", "server/", "syntax/", "platform.h"}},
+    {"src/text/", {"text/"}},
+    {"src/editor/", {"text/", "editor/", "platform.h"}},
+    {"src/view/", {"text/", "editor/", "syntax/", "server/server.h", "server/suggestions.h", "view/", "platform.h"}},
+    {"src/files/", {"text/", "files/", "platform.h"}},
+    {"src/syntax/", {"text/", "syntax/", "platform.h"}},
+    {"src/server/", {"text/", "server/", "syntax/", "platform.h"}},
 };
 static const Rule libraries[] = {
     {"src/syntax/syntax.c", {"tree_sitter/api.h"}},
     {"src/syntax/languages.c", {"tomlc17.h"}},
-    {"src/server/server.c", {"yyjson.h"}},
+    {"src/server/", {"yyjson.h"}},
 };
 static const Rule standard = {
     NULL,
@@ -40,7 +40,7 @@ static bool allows(const Rule *rule, const char *name) {
 
 static const Rule *find_rule(const Rule *rules, size_t count, const char *place) {
     for (size_t i = 0; i < count; i++) {
-        if (strcmp(rules[i].place, place) == 0) {
+        if (strncmp(place, rules[i].place, strlen(rules[i].place)) == 0) {
             return &rules[i];
         }
     }
@@ -62,9 +62,8 @@ static bool is_beside(const char *path, const char *name) {
 }
 
 static bool may_include(const char *path, const char *line) {
-    char folder[NAME_LIMIT];
     char name[NAME_LIMIT];
-    bool in_folder = sscanf(path, "src/%127[^/]/", folder) == 1 && strchr(path + strlen("src/"), '/');
+    bool in_folder = strchr(path + strlen("src/"), '/');
 
     if (sscanf(line, "#include <%127[^>]", name) == 1) {
         return allows(&standard, name) || allows(find_rule(libraries, 3, path), name);
@@ -74,7 +73,7 @@ static bool may_include(const char *path, const char *line) {
         return true;
     }
 
-    return is_beside(path, name) || allows(find_rule(folders, sizeof folders / sizeof *folders, folder), name);
+    return is_beside(path, name) || allows(find_rule(folders, sizeof folders / sizeof *folders, path), name);
 }
 
 static int count_wrong(const char *path) {

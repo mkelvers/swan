@@ -1,0 +1,237 @@
+#include "connection.h"
+
+#include "completion.h"
+#include "paths.h"
+#include "problems.h"
+#include "protocol.h"
+#include "questions.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { ARGUMENT_LIMIT = 32, START_LIMIT = 3 };
+
+static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
+    yyjson_mut_val *abilities = yyjson_mut_obj_add_obj(message, parameters, "capabilities");
+    yyjson_mut_val *document = yyjson_mut_obj_add_obj(message, abilities, "textDocument");
+    yyjson_mut_val *synchronization = yyjson_mut_obj_add_obj(message, document, "synchronization");
+    yyjson_mut_obj_add_bool(message, synchronization, "didSave", true);
+    yyjson_mut_val *problems = yyjson_mut_obj_add_obj(message, document, "publishDiagnostics");
+    yyjson_mut_obj_add_bool(message, problems, "versionSupport", true);
+    yyjson_mut_val *suggestions = yyjson_mut_obj_add_obj(message, document, "completion");
+    yyjson_mut_obj_add_bool(message, suggestions, "contextSupport", true);
+    yyjson_mut_val *item = yyjson_mut_obj_add_obj(message, suggestions, "completionItem");
+    yyjson_mut_obj_add_bool(message, item, "snippetSupport", false);
+    yyjson_mut_val *description = yyjson_mut_obj_add_obj(message, document, "hover");
+    yyjson_mut_val *formats = yyjson_mut_obj_add_arr(message, description, "contentFormat");
+    yyjson_mut_arr_add_str(message, formats, "plaintext");
+    yyjson_mut_val *definition = yyjson_mut_obj_add_obj(message, document, "definition");
+    yyjson_mut_obj_add_bool(message, definition, "linkSupport", false);
+}
+
+static void send_initialize(Server *server) {
+    yyjson_mut_val *parameters;
+    yyjson_mut_doc *message = new_call("initialize", &parameters);
+    char *root = uri_for(server->root);
+    const char *name = strrchr(server->root, '/') + 1;
+    yyjson_mut_obj_add_null(message, parameters, "processId");
+    yyjson_mut_obj_add_str(message, yyjson_mut_obj_add_obj(message, parameters, "clientInfo"), "name", "Swan");
+    yyjson_mut_obj_add_strcpy(message, parameters, "rootUri", root);
+    yyjson_mut_val *folders = yyjson_mut_obj_add_arr(message, parameters, "workspaceFolders");
+    yyjson_mut_val *folder = yyjson_mut_arr_add_obj(message, folders);
+    yyjson_mut_obj_add_strcpy(message, folder, "uri", root);
+    yyjson_mut_obj_add_str(message, folder, "name", *name ? name : server->root);
+    add_abilities(message, parameters);
+    server->initialize_request = send_request(server, message);
+    free(root);
+}
+
+static void receive(void *context, const char *bytes, size_t length);
+static void ended(void *context);
+
+void start_program(Server *server) {
+    const char *arguments[ARGUMENT_LIMIT + 1] = {0};
+
+    for (int i = 0; i < ARGUMENT_LIMIT && (arguments[i] = language_server(server->language, i)); i++) {
+    }
+
+    server->starts++;
+    server->process = platform_start(arguments, server->root, receive, ended, server);
+
+    if (server->process) {
+        send_initialize(server);
+    } else {
+        char problem[ERROR_LIMIT];
+        snprintf(problem, sizeof problem, "Couldn't start its language server, %s.", arguments[0]);
+        language_report(server->language, problem);
+    }
+}
+
+static void forget_program(Server *server) {
+    forget_question(server);
+    clear_suggestions(server);
+    clear_problems(&server->edited);
+    clear_problems(&server->shown);
+    platform_redraw();
+
+    if (server->suggested) {
+        server->suggested();
+    }
+
+    server->process = NULL;
+    server->ready = false;
+    server->describe_request = 0;
+    server->define_request = 0;
+    inbox_clear(&server->inbox);
+}
+
+static void ended(void *context) {
+    Server *server = context;
+    forget_program(server);
+    bool again = server->starts < START_LIMIT;
+    language_report(server->language, again ? "Its language server stopped. Starting it again."
+                                            : "Its language server keeps stopping, so it stays off.");
+
+    if (again) {
+        start_program(server);
+    }
+}
+
+// Some say true, and some describe what they can do.
+static bool is_offered(yyjson_val *abilities, const char *name) {
+    yyjson_val *ability = yyjson_obj_get(abilities, name);
+
+    return yyjson_get_bool(ability) || yyjson_is_obj(ability);
+}
+
+static void initialized(Server *server, yyjson_val *result) {
+    yyjson_val *abilities = yyjson_obj_get(result, "capabilities");
+
+    if (!abilities) {
+        language_report(server->language, "Its language server refused to start.");
+        platform_stop(server->process);
+        forget_program(server);
+        return;
+    }
+
+    yyjson_val *sync = yyjson_obj_get(abilities, "textDocumentSync");
+    yyjson_val *change = yyjson_is_obj(sync) ? yyjson_obj_get(sync, "change") : sync;
+    yyjson_val *save = yyjson_obj_get(sync, "save");
+    int kind = yyjson_get_int(change);
+    server->sync = kind == SYNC_FULL || kind == SYNC_CHANGES ? (Sync)kind : SYNC_NONE;
+    server->wants_saves = yyjson_get_bool(save) || yyjson_is_obj(save);
+    yyjson_val *suggestions = yyjson_obj_get(abilities, "completionProvider");
+    yyjson_arr_iter triggers = yyjson_arr_iter_with(yyjson_obj_get(suggestions, "triggerCharacters"));
+    server->suggests = yyjson_is_obj(suggestions);
+    size_t length = 0;
+
+    for (yyjson_val *trigger; (trigger = yyjson_arr_iter_next(&triggers)) && length + 1 < sizeof server->triggers;) {
+        if (yyjson_get_len(trigger) == 1) {
+            server->triggers[length++] = *yyjson_get_str(trigger);
+        }
+    }
+
+    server->triggers[length] = 0;
+    server->describes = is_offered(abilities, "hoverProvider");
+    server->defines = is_offered(abilities, "definitionProvider");
+    yyjson_mut_val *parameters;
+    send_message(server, new_call("initialized", &parameters));
+    server->ready = true;
+    send_opened(server, &server->edited);
+
+    if (server->shown.path) {
+        send_opened(server, &server->shown);
+    }
+}
+
+// A server may wait for its answer, so every question gets one.
+static void answer(Server *server, const char *method, yyjson_val *id, yyjson_val *parameters) {
+    yyjson_mut_doc *message = new_message();
+    yyjson_mut_val *root = yyjson_mut_doc_get_root(message);
+    yyjson_mut_obj_add_val(message, root, "id", yyjson_val_mut_copy(message, id));
+
+    if (strcmp(method, "workspace/configuration") == 0) {
+        yyjson_mut_val *settings = yyjson_mut_obj_add_arr(message, root, "result");
+        size_t count = yyjson_arr_size(yyjson_obj_get(parameters, "items"));
+
+        for (size_t i = 0; i < count; i++) {
+            yyjson_mut_arr_add_null(message, settings);
+        }
+    } else if (strcmp(method, "client/registerCapability") == 0 ||
+               strcmp(method, "client/unregisterCapability") == 0 ||
+               strcmp(method, "window/workDoneProgress/create") == 0) {
+        yyjson_mut_obj_add_null(message, root, "result");
+    } else {
+        yyjson_mut_val *error = yyjson_mut_obj_add_obj(message, root, "error");
+        yyjson_mut_obj_add_int(message, error, "code", -32601);
+        yyjson_mut_obj_add_str(message, error, "message", "Swan doesn't support this.");
+    }
+
+    send_message(server, message);
+}
+
+// Returns true if it keeps the message.
+static bool handle(Server *server, yyjson_doc *document) {
+    yyjson_val *message = yyjson_doc_get_root(document);
+    const char *method = yyjson_get_str(yyjson_obj_get(message, "method"));
+    yyjson_val *id = yyjson_obj_get(message, "id");
+    yyjson_val *parameters = yyjson_obj_get(message, "params");
+    yyjson_val *result = yyjson_obj_get(message, "result");
+
+    if (method && id) {
+        answer(server, method, id, parameters);
+        return false;
+    }
+
+    if (method) {
+        if (strcmp(method, "textDocument/publishDiagnostics") == 0) {
+            read_problems(server, parameters);
+        }
+
+        return false;
+    }
+
+    // 0 stands for no question.
+    int request = yyjson_is_int(id) ? yyjson_get_int(id) : 0;
+
+    if (request == 0) {
+        return false;
+    }
+
+    if (request == server->initialize_request) {
+        server->initialize_request = 0;
+        initialized(server, result);
+    } else if (request == server->suggest_request) {
+        read_suggestions(server, document);
+        return true;
+    } else if (request == server->describe_request) {
+        read_description(server, result);
+    } else if (request == server->define_request) {
+        read_definition(server, result);
+    }
+
+    return false;
+}
+
+static void receive(void *context, const char *bytes, size_t length) {
+    Server *server = context;
+    const char *body;
+    size_t size;
+    InboxState state = INBOX_WAITING;
+    inbox_add(&server->inbox, bytes, length);
+
+    while (server->process && (state = inbox_next(&server->inbox, &body, &size)) == INBOX_MESSAGE) {
+        yyjson_doc *message = yyjson_read(body, size, 0);
+
+        if (!handle(server, message)) {
+            yyjson_doc_free(message);
+        }
+    }
+
+    if (server->process && state == INBOX_BROKEN) {
+        language_report(server->language, "Its language server wrote something that isn't a message.");
+        platform_stop(server->process);
+        forget_program(server);
+    }
+}

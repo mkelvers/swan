@@ -1,0 +1,116 @@
+#include "protocol.h"
+
+#include "text/allocate.h"
+
+yyjson_mut_doc *new_message(void) {
+    yyjson_mut_doc *message = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(message);
+    yyjson_mut_doc_set_root(message, root);
+    yyjson_mut_obj_add_str(message, root, "jsonrpc", "2.0");
+
+    return message;
+}
+
+yyjson_mut_doc *new_call(const char *method, yyjson_mut_val **parameters) {
+    yyjson_mut_doc *message = new_message();
+    yyjson_mut_val *root = yyjson_mut_doc_get_root(message);
+    yyjson_mut_obj_add_str(message, root, "method", method);
+    *parameters = yyjson_mut_obj_add_obj(message, root, "params");
+
+    return message;
+}
+
+yyjson_mut_doc *new_document_call(const Document *about, const char *method, yyjson_mut_val **parameters,
+                                  yyjson_mut_val **document) {
+    yyjson_mut_doc *message = new_call(method, parameters);
+    *document = yyjson_mut_obj_add_obj(message, *parameters, "textDocument");
+    yyjson_mut_obj_add_str(message, *document, "uri", about->uri);
+
+    return message;
+}
+
+static void add_text(yyjson_mut_doc *message, yyjson_mut_val *object, const Buffer *text, size_t start, size_t end) {
+    size_t length;
+    char *bytes = position_text(text, start, end, &length);
+    yyjson_mut_obj_add_strncpy(message, object, "text", bytes, length);
+    free(bytes);
+}
+
+void add_position(yyjson_mut_doc *message, yyjson_mut_val *object, const char *name, const Buffer *text,
+                  size_t offset) {
+    Position position = position_at(text, offset);
+    yyjson_mut_val *value = yyjson_mut_obj_add_obj(message, object, name);
+    yyjson_mut_obj_add_uint(message, value, "line", position.line);
+    yyjson_mut_obj_add_uint(message, value, "character", position.unit);
+}
+
+void send_message(Server *server, yyjson_mut_doc *message) {
+    size_t length;
+    char *body = yyjson_mut_write(message, 0, &length);
+    yyjson_mut_doc_free(message);
+
+    if (!body) {
+        language_report(server->language, "Couldn't write a message for its language server.");
+        return;
+    }
+
+    char header[64];
+    size_t size = (size_t)snprintf(header, sizeof header, "Content-Length: %zu\r\n\r\n", length);
+    char *bytes = allocate(size + length);
+    memcpy(bytes, header, size);
+    memcpy(bytes + size, body, length);
+    free(body);
+    platform_send(server->process, bytes, size + length);
+}
+
+int send_request(Server *server, yyjson_mut_doc *message) {
+    yyjson_mut_obj_add_int(message, yyjson_mut_doc_get_root(message), "id", ++server->last_request);
+    send_message(server, message);
+
+    return server->last_request;
+}
+
+void send_opened(Server *server, const Document *opened) {
+    yyjson_mut_val *parameters;
+    yyjson_mut_val *document;
+    yyjson_mut_doc *message = new_document_call(opened, "textDocument/didOpen", &parameters, &document);
+    yyjson_mut_obj_add_str(message, document, "languageId", opened->language->name);
+    yyjson_mut_obj_add_int(message, document, "version", opened->version);
+    add_text(message, document, opened->text, 0, buffer_length(opened->text));
+    send_message(server, message);
+}
+
+void send_changed(Server *server, const Buffer *text, Change change) {
+    yyjson_mut_val *parameters;
+    yyjson_mut_val *document;
+    yyjson_mut_doc *message = new_document_call(&server->edited, "textDocument/didChange", &parameters, &document);
+    yyjson_mut_obj_add_int(message, document, "version", server->edited.version);
+    yyjson_mut_val *changes = yyjson_mut_obj_add_arr(message, parameters, "contentChanges");
+    yyjson_mut_val *edit = yyjson_mut_arr_add_obj(message, changes);
+
+    if (server->sync == SYNC_CHANGES) {
+        yyjson_mut_val *range = yyjson_mut_obj_add_obj(message, edit, "range");
+        add_position(message, range, "start", server->edited.text, change.start);
+        add_position(message, range, "end", server->edited.text, change.old_end);
+        add_text(message, edit, text, change.start, change.new_end);
+    } else {
+        add_text(message, edit, text, 0, buffer_length(text));
+    }
+
+    send_message(server, message);
+}
+
+void send_about_document(Server *server, const Document *about, const char *method) {
+    yyjson_mut_val *parameters;
+    yyjson_mut_val *document;
+    send_message(server, new_document_call(about, method, &parameters, &document));
+}
+
+Position position_in(yyjson_val *position) {
+    return (Position){yyjson_get_uint(yyjson_obj_get(position, "line")),
+                      yyjson_get_uint(yyjson_obj_get(position, "character"))};
+}
+
+size_t read_position(const Buffer *text, yyjson_val *position) {
+    return position_offset(text, position_in(position));
+}
