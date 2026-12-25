@@ -51,14 +51,20 @@ C comes first, with [clangd](https://clangd.llvm.org), and works. It is the only
 
 ```text
 src/server/
-  server.h, server.c        starts the server, and speaks the protocol
-  messages.h, messages.c    finds the messages in what the server writes
+  server.h, server.c        what the rest of Swan uses, and which files are open
+  connection.h, connection.c  starts the program, and handles its messages
+  messages.h, messages.c    finds the messages in what the program writes
+  protocol.h, protocol.c    writes messages
+  problems.h, problems.c    errors and warnings
+  completion.h, completion.c  asks for suggestions, and reads them
   suggestions.h, suggestions.c  finds and sorts the suggestions that match
+  questions.h, questions.c  information and definitions
+  paths.h, paths.c          the folder of the project, and paths as the protocol writes them
   positions.h, positions.c  turns places in the text into the protocol's, and back
 src/mac/process.c           runs the program
 ```
 
-`server.c` is the only file that uses [yyjson](https://github.com/ibireme/yyjson), a small library that reads and writes JSON. It is pinned in the `justfile`.
+`src/server/` is the only folder that uses [yyjson](https://github.com/ibireme/yyjson), a small library that reads and writes JSON. It is pinned in the `justfile`.
 
 ## Cost in a year
 
