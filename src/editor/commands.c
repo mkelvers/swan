@@ -1,6 +1,7 @@
 #include "commands.h"
 
 #include "cursor.h"
+#include "pairs.h"
 #include "platform.h"
 #include "text/allocate.h"
 #include "text/walk.h"
@@ -145,7 +146,7 @@ static void newline(Editor *editor) {
     size_t width = (size_t)editor->tab_width;
     size_t newline_length = strlen(editor->newline);
 
-    char *inserted = allocate(newline_length + indent + width);
+    char *inserted = allocate((newline_length + indent) * 2 + width);
     memcpy(inserted, editor->newline, newline_length);
     size_t length = newline_length + buffer_read(editor->buffer, line_start, indent, inserted + newline_length);
     char before;
@@ -159,7 +160,18 @@ static void newline(Editor *editor) {
         length += width;
     }
 
-    editor_insert(editor, inserted, length, EDIT_OTHER);
+    // The closing bracket goes on a line of its own, below the cursor.
+    char after;
+    size_t below = 0;
+
+    if (opens && buffer_read(editor->buffer, selection_end(selection), 1, &after) && after == pairs_closing(before)) {
+        below = newline_length + indent;
+        memcpy(inserted + length, inserted, below);
+    }
+
+    editor_insert(editor, inserted, length + below, EDIT_OTHER);
+    size_t head = editor->selections[0].head - below;
+    editor_select(editor, head, head);
     free(inserted);
 }
 
