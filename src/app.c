@@ -884,7 +884,7 @@ static bool restore_orphan(void) {
     const char *name = slash ? slash + 1 : "Untitled";
     char title[ERROR_LIMIT];
     snprintf(title, sizeof title, "Restore unsaved changes to “%.150s”?", name);
-    int answer = platform_ask(title, "Zen closed before they were saved.", buttons, 3);
+    int answer = platform_ask(title, "Swan closed before they were saved.", buttons, 3);
 
     if (answer != 0) {
         if (answer == 2) {
