@@ -97,6 +97,11 @@ void fake_file(const char *path, const char *text) {
     fake_file_bytes(path, text, strlen(text));
 }
 
+void fake_link(const char *path, const char *target) {
+    fake_file(path, file_at(target)->bytes);
+    file_at(path)->stamp = file_at(target)->stamp;
+}
+
 const char *fake_contents(const char *path) {
     FakeFile *file = file_at(path);
 

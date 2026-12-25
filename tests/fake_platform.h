@@ -4,6 +4,8 @@
 
 void fake_reset(void);
 void fake_file(const char *path, const char *text);
+// Another path to the same file.
+void fake_link(const char *path, const char *target);
 void fake_file_bytes(const char *path, const char *bytes, size_t length);
 const char *fake_contents(const char *path);
 void fake_finish_work(void);

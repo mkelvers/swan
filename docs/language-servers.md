@@ -9,7 +9,7 @@ C comes first, with [clangd](https://clangd.llvm.org), and works. The other lang
 1. **Connection.** Built. Swan starts the server and keeps it up to date.
 2. **Errors.** Built. Mistakes are underlined, with a message.
 3. **Suggestions.** Built. A list while you type.
-4. **Extras.** Built. Information about the code under the mouse, and going to a definition.
+4. **Extras.** Built. Information about the code under the mouse, and showing its source on the right.
 
 ## Decided
 
@@ -38,8 +38,10 @@ C comes first, with [clangd](https://clangd.llvm.org), and works. The other lang
 ## Information and definitions
 
 - Rest the mouse on a word, or press Command I, to see what it is. Mistakes come first. The mouse can move onto the popup, and scroll it if it is long.
-- F12 or a Command click goes to the definition, also in another file. Control minus goes back.
-- Going to another file asks about unsaved changes first, because Swan has one file open at a time.
+- F12 or a Command click opens the source of a name on the right side, at its definition. Your file stays on the left. If only a declaration is known, as with `printf`, it opens the header.
+- The right side is only for reading. You can move, select, copy, search and see information there, and follow the next name, which opens in the same place. Control minus goes back.
+- Command Option Left and Right switch between the sides, and so does a click. Command W closes the right side while you are in it, and the window otherwise.
+- What is built into a language, such as `sizeof` in C, has no source to show.
 
 ## Structure
 
