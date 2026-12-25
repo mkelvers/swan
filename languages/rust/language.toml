@@ -1,4 +1,6 @@
 files = ["*.rs"]
+line_comments = ["//"]
+empty_strings = ["''"] # An error until a character is typed in it.
 unpaired = ["'"] # Lifetimes such as &'a have only one.
 roots = ["Cargo.toml"]
 server = "rust-analyzer"

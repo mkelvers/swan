@@ -16,7 +16,7 @@ import tempfile
 import tomllib
 
 # The settings that Swan reads. The others are for the build, or for language servers later.
-SETTINGS = ("files", "unpaired", "code_in_strings")
+SETTINGS = ("files", "line_comments", "unpaired", "empty_strings", "code_in_strings")
 OTHERS = ("grammar", "roots", "server", "servers")
 
 

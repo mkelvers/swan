@@ -475,15 +475,32 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
     return (Kind)syntax->blocks[index].kinds[offset - syntax->blocks[index].start];
 }
 
+static bool begins_line_comment(const Syntax *syntax, size_t offset) {
+    const char *opening = NULL;
+
+    while ((opening = language_setting(syntax->language, "line_comments", opening))) {
+        char text[16];
+        size_t length = strlen(opening);
+
+        if (length <= sizeof text && buffer_read(syntax->text, offset, length, text) == length &&
+            memcmp(text, opening, length) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static bool in_string_or_comment(Syntax *syntax, size_t offset) {
     if (!syntax->tree || offset == 0 || offset > buffer_length(syntax->text)) {
         return false;
     }
 
-    // An empty '' is an error in C, so no rule matches it while its character is still to be typed.
-    char around[2] = {0};
+    char around[3] = {0};
+    buffer_read(syntax->text, offset - 1, 2, around);
 
-    if (buffer_read(syntax->text, offset - 1, 2, around) == 2 && memcmp(around, "''", 2) == 0) {
+    // An empty '' is an error in C, so no rule matches it while its character is still to be typed.
+    if (language_has(syntax->language, "empty_strings", around)) {
         return true;
     }
 
@@ -501,9 +518,8 @@ static bool in_string_or_comment(Syntax *syntax, size_t offset) {
         }
 
         // Text typed right after a line comment still belongs to it, unless the comment includes the line break.
-        char opening[2];
-        bool to_line_end = match.kind == KIND_COMMENT && around[0] != '\n' &&
-                           buffer_read(syntax->text, match.start, 2, opening) == 2 && memcmp(opening, "//", 2) == 0;
+        bool to_line_end =
+            match.kind == KIND_COMMENT && around[0] != '\n' && begins_line_comment(syntax, match.start);
 
         if (offset < match.end || (offset == match.end && to_line_end)) {
             inside = match.kind != KIND_TEXT;

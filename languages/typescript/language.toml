@@ -1,4 +1,5 @@
 files = ["*.ts", "*.mts", "*.cts"]
+line_comments = ["//"]
 code_in_strings = ["${"] # `a ${b}`
 roots = ["tsconfig.json", "package.json"]
 server = "typescript"

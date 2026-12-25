@@ -1,4 +1,6 @@
 files = ["*.c", "*.h"]
+line_comments = ["//"]
+empty_strings = ["''"] # An error until a character is typed in it.
 roots = ["compile_commands.json", ".clangd"]
 server = "clangd"
 

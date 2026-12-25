@@ -1,4 +1,6 @@
 files = ["*.go"]
+line_comments = ["//"]
+empty_strings = ["''"] # An error until a character is typed in it.
 roots = ["go.work", "go.mod"]
 server = "gopls"
 
