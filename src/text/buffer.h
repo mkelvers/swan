@@ -41,3 +41,17 @@ size_t buffer_line_start(const Buffer *buffer, size_t line);
 
 // The end of the line's text, before its "\n" or "\r\n".
 size_t buffer_line_end(const Buffer *buffer, size_t line);
+
+// The start of a character and the column it is shown at.
+typedef struct {
+    size_t offset;
+    size_t column;
+} Place;
+
+// Remembers places along one long line, so that finding a column needn't begin at
+// its start. Edits forget the places they could change, and copies keep their own.
+// These two are the exception to reading from any thread: main thread only.
+void buffer_remember(const Buffer *buffer, size_t line_start, int tab_width, Place place);
+
+// The furthest remembered place within both limits, or the start of the line.
+Place buffer_recall(const Buffer *buffer, size_t line_start, int tab_width, size_t offset_limit, size_t column_limit);

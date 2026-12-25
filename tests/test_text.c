@@ -292,6 +292,128 @@ static void fuzz_walk(uint64_t seed) {
     buffer_free(buffer);
 }
 
+// Takes one character at a time from the start of the line, remembering nothing.
+static Place plain_walk(const Buffer *buffer, size_t line, size_t offset, size_t column, int tab_width) {
+    Place place = {buffer_line_start(buffer, line), 0};
+    size_t end = buffer_line_end(buffer, line);
+    end = offset < end ? offset : end;
+
+    while (place.offset < end) {
+        char cluster[CLUSTER_LIMIT];
+        size_t size = walk_cluster(buffer, place.offset, cluster);
+        size_t columns = walk_columns(cluster, size, place.column, tab_width);
+
+        if (place.offset + size > end || place.column + columns > column) {
+            break;
+        }
+
+        place.offset += size;
+        place.column += columns;
+    }
+
+    return place;
+}
+
+static void check_places(const Buffer *buffer, size_t offset, size_t extra_columns, int tab_width) {
+    size_t line = buffer_line_at(buffer, offset);
+    Place expected = plain_walk(buffer, line, offset, SIZE_MAX, tab_width);
+    Place place = walk_to_offset(buffer, line, offset, tab_width);
+    CHECK(place.offset == expected.offset && place.column == expected.column);
+
+    size_t column = place.column + extra_columns;
+    expected = plain_walk(buffer, line, SIZE_MAX, column, tab_width);
+    place = walk_to_column(buffer, line, column, tab_width);
+    CHECK(place.offset == expected.offset && place.column == expected.column);
+}
+
+// An accent that arrives one byte at a time joins the character before it only once
+// complete, by an edit that begins after the place where they meet.
+static void test_place_before_split_accent(void) {
+    enum { LENGTH = 16 * 1024 };
+    char *bytes = malloc(LENGTH + 1);
+    memset(bytes, 'x', LENGTH);
+    bytes[LENGTH] = '\xCC';
+    Buffer *buffer = buffer_new(bytes, LENGTH + 1);
+    CHECK(walk_to_offset(buffer, 0, LENGTH + 1, 4).column == LENGTH + 1);
+    buffer_replace(buffer, LENGTH + 1, LENGTH + 1, "\x81", 1);
+    CHECK(walk_to_offset(buffer, 0, LENGTH + 2, 4).column == LENGTH);
+    CHECK(walk_to_offset(buffer, 0, LENGTH, 4).offset == LENGTH - 1);
+    buffer_free(buffer);
+}
+
+static size_t random_text(uint64_t *random, size_t pieces, char *out) {
+    // Wide characters, tabs, and parts that join with whatever is next to them:
+    // accents, flags, families, Hangul, Devanagari, a prepended mark, damaged bytes.
+    static const char *const parts[] = {
+        "a", "plain text ", "\t", "漢", "😀", "\xCC\x81", "🇩", "🇰", "👩", "\xE2\x80\x8D", "\xEF\xB8\x8F",
+        "ᄀ", "ᅡ", "ᆨ", "क", "\xE0\xA5\x8D", "\xD8\x80", "\r", "\xF0\x9F", "\x80", "\xFF",
+    };
+    size_t length = 0;
+
+    for (size_t i = 0; i < pieces; i++) {
+        const char *part = parts[random_number(random) % (sizeof parts / sizeof *parts)];
+        memcpy(out + length, part, strlen(part));
+        length += strlen(part);
+    }
+
+    return length;
+}
+
+// Remembered places must never show, whatever happens to the text around them.
+static void fuzz_places(uint64_t seed) {
+    enum { LONGEST_PART = 16, COPIES = 4 };
+    uint64_t random = seed * 0x9E3779B97F4A7C15u + 5;
+    // Only the large size spans several pieces in the build with full-size ones.
+    size_t initial = seed % 5 == 0 ? 12000 : 1500;
+    char *bytes = malloc(initial * LONGEST_PART);
+    Buffer *buffer = buffer_new(bytes, random_text(&random, initial, bytes));
+    Buffer *copies[COPIES] = {0};
+    size_t typing = buffer_length(buffer);
+
+    for (int step = 0; step < 150; step++) {
+        uint32_t action = random_number(&random) % 16;
+        size_t slot = random_number(&random) % COPIES;
+        size_t length = buffer_length(buffer);
+        typing = typing < length ? typing : length;
+
+        if (action == 0) {
+            buffer_free(copies[slot]);
+            copies[slot] = buffer_copy(buffer);
+        } else if (action == 1 && copies[slot]) {
+            buffer_restore(buffer, copies[slot]);
+        } else {
+            // Mostly typing and deleting in one spot, sometimes just after a walk
+            // has ended there, and sometimes somewhere new.
+            char text[8 * LONGEST_PART];
+            size_t start = action < 5 ? random_number(&random) % (length + 1) : typing;
+            size_t removed = action % 3 == 0 ? random_number(&random) % 9 : 0;
+            removed = removed < length - start ? removed : length - start;
+            size_t added = random_text(&random, random_number(&random) % 8, text);
+
+            if (random_number(&random) % 40 == 0) {
+                text[0] = '\n';
+                added = added ? added : 1;
+            }
+
+            buffer_replace(buffer, start, start + removed, text, added);
+            typing = start + added;
+        }
+
+        length = buffer_length(buffer);
+        const Buffer *checked = action == 2 && copies[slot] ? copies[slot] : buffer;
+        size_t near = typing + random_number(&random) % 24;
+        size_t limit = buffer_length(checked);
+        check_places(checked, near < limit ? near : limit, 0, 4);
+        check_places(checked, random_number(&random) % (limit + 1), 1, action == 3 ? 8 : 4);
+    }
+
+    for (size_t i = 0; i < COPIES; i++) {
+        buffer_free(copies[i]);
+    }
+
+    buffer_free(buffer);
+}
+
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 40;
@@ -299,10 +421,12 @@ int main(int count, char **arguments) {
     test_decode();
     test_width_and_case();
     test_walk();
+    test_place_before_split_accent();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz_buffer(seed);
         fuzz_walk(seed);
+        fuzz_places(seed);
     }
 
     printf("text: passed, seeds %llu to %llu\n", (unsigned long long)first, (unsigned long long)(first + rounds - 1));

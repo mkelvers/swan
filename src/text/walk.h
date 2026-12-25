@@ -26,10 +26,7 @@ bool walk_is_word(const Buffer *buffer, size_t offset);
 size_t walk_word_left(const Buffer *buffer, size_t offset);
 size_t walk_word_right(const Buffer *buffer, size_t offset);
 
-typedef struct {
-    size_t offset;
-    size_t column;
-} Place;
+// These two remember where they have been, so call them on the main thread only.
 
 // The place in `line` at or before `offset`.
 Place walk_to_offset(const Buffer *buffer, size_t line, size_t offset, int tab_width);
