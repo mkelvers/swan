@@ -1,11 +1,11 @@
-# Zen
+# Swan
 
-Zen is a small, fast, personal code editor written in C. It runs on macOS first, with Windows planned.
+Swan is a small, fast, personal code editor written in C. It runs on macOS first, with Windows planned.
 
 This is an early version: one window, one file, plain text. Syntax highlighting and language servers come next, and `languages.toml` already lists what they will use.
 
 ```sh
-make        # build build/Zen.app
+make        # build build/Swan.app
 make run    # build and open it
 make test   # run every test
 make bench  # measure speed and memory
