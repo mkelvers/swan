@@ -3,7 +3,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// Colours are 0xRRGGBBAA.
 typedef struct {
     uint32_t background;
     uint32_t raised;
@@ -17,5 +16,4 @@ typedef struct {
     uint32_t match;
     uint32_t scrollbar;
 } Theme;
-
 const Theme *theme_for(bool dark);
