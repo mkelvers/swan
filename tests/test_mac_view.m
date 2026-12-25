@@ -197,6 +197,23 @@ static void test_signs_on_layouts(EditorView *view) {
     CHECK(app_input_context().selection_start == app_input_context().selection_end);
 }
 
+// Russian and Greek switch to Latin letters while Command is held, and one Dvorak
+// layout switches to QWERTY.
+static void test_letters_on_layouts(EditorView *view) {
+    for (NSString *name in @[ @"Russian", @"Greek", @"DVORAK-QWERTYCMD" ]) {
+        use_layout(name);
+        app_command(COMMAND_LINE_END);
+        NSString *line = line_before_cursor();
+        press(view, kVK_ANSI_A, NSEventModifierFlagControl);
+        CHECK(line_before_cursor().length == 0);
+        press(view, kVK_ANSI_RightBracket, NSEventModifierFlagCommand);
+        app_command(COMMAND_LINE_END);
+        CHECK(line_before_cursor().length > line.length);
+        press(view, kVK_ANSI_LeftBracket, NSEventModifierFlagCommand);
+        CHECK([line_before_cursor() isEqualToString:line]);
+    }
+}
+
 static void test_layouts(EditorView *view) {
     Method characters = class_getInstanceMethod(NSEvent.class, @selector(charactersByApplyingModifiers:));
     Method interpret = class_getInstanceMethod(EditorView.class, @selector(interpretKeyEvents:));
@@ -210,6 +227,7 @@ static void test_layouts(EditorView *view) {
                                  }));
     test_typing_on_layouts(view);
     test_signs_on_layouts(view);
+    test_letters_on_layouts(view);
     method_setImplementation(characters, characters_before);
     method_setImplementation(interpret, interpret_before);
 }

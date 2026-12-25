@@ -175,6 +175,12 @@ static size_t bytes_in(const char *text, size_t length, NSUInteger units) {
 
 // Keyboard
 
+static uint32_t character_of(NSEvent *event, NSEventModifierFlags flags) {
+    NSString *typed = [event charactersByApplyingModifiers:flags].lowercaseString;
+
+    return typed.length ? [typed characterAtIndex:0] : 0;
+}
+
 static uint32_t key_of(NSEvent *event) {
     switch (event.keyCode) {
     case 123:
@@ -205,9 +211,12 @@ static uint32_t key_of(NSEvent *event) {
     case 53:
         return KEY_ESCAPE;
     default: {
-        NSString *plain = [event charactersByApplyingModifiers:0].lowercaseString;
+        // Some layouts have other letters while Command is held, so that shortcuts
+        // work with a Russian or Greek keyboard. Control needs those letters too.
+        uint32_t key = character_of(event, event.modifierFlags & NSEventModifierFlagCommand);
+        bool foreign = key > 0x7F && event.modifierFlags & NSEventModifierFlagControl;
 
-        return plain.length ? [plain characterAtIndex:0] : 0;
+        return foreign ? character_of(event, NSEventModifierFlagCommand) : key;
     }
     }
 }
@@ -216,10 +225,9 @@ static uint32_t key_of(NSEvent *event) {
 // for [ and ], so there the modifiers belong to the sign and not to the shortcut.
 static uint32_t sign_of(NSEvent *event) {
     NSEventModifierFlags typing = NSEventModifierFlagShift | NSEventModifierFlagOption;
-    NSString *typed = [event charactersByApplyingModifiers:event.modifierFlags & typing];
-    unichar sign = typed.length ? [typed characterAtIndex:0] : 0;
+    uint32_t sign = character_of(event, event.modifierFlags & typing);
 
-    return [NSCharacterSet.letterCharacterSet characterIsMember:sign] ? 0 : sign;
+    return [NSCharacterSet.letterCharacterSet longCharacterIsMember:sign] ? 0 : sign;
 }
 
 static unsigned modifiers_of(NSEvent *event) {
