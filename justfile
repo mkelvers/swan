@@ -29,8 +29,8 @@ mac_files := "src/mac/*.c"
 mac_view := mac_files + " src/mac/menus.m src/mac/window/*.m"
 # The tests with a platform of their own load real languages too.
 fake_platform := "src/mac/system.c tests/fake_platform.c"
-# The test includes syntax.c, to look at the trees that it keeps to itself.
-syntax_test := text + " src/syntax/languages.c src/mac/system.c tests/test_syntax.c"
+# The test includes syntax.c, to look at what it keeps to itself.
+syntax_test := text + " src/syntax/languages.c src/syntax/parsing.c src/syntax/rules.c src/syntax/coloring.c src/mac/system.c tests/test_syntax.c"
 
 app := "build/Swan.app"
 

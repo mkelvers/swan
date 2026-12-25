@@ -18,8 +18,8 @@ static const Rule folders[] = {
     {"src/server/", {"text/", "server/", "syntax/", "platform.h"}},
 };
 static const Rule libraries[] = {
-    {"src/syntax/syntax.c", {"tree_sitter/api.h"}},
     {"src/syntax/languages.c", {"tomlc17.h"}},
+    {"src/syntax/", {"tree_sitter/api.h"}},
     {"src/server/", {"yyjson.h"}},
 };
 static const Rule standard = {
