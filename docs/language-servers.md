@@ -4,7 +4,7 @@ A language server is a separate program that understands one language. Swan tell
 
 ## Plan
 
-C comes first, with [clangd](https://clangd.llvm.org), and works. The other languages still have to be tested.
+C comes first, with [clangd](https://clangd.llvm.org), and works. It is the only language that Swan has for now.
 
 1. **Connection.** Built. Swan starts the server and keeps it up to date.
 2. **Errors.** Built. Mistakes are underlined, with a message.

@@ -119,6 +119,26 @@ static void test_works(void) {
     CHECK(first_kind("/b/a.test") == KIND_KEYWORD && dlopen(parser, RTLD_NOLOAD));
 }
 
+static bool may_pair(const char *code, char open) {
+    size_t length = strlen(code);
+    Buffer *text = buffer_new(memcpy(malloc(length), code, length), length);
+    Syntax *syntax = syntax_open("a.test", text);
+    bool may = syntax_may_pair(syntax, length, open);
+    syntax_close(syntax);
+    buffer_free(text);
+
+    return may;
+}
+
+// C needs neither setting, but other languages do.
+static void test_pair_settings(void) {
+    add("c");
+    configure("[language.c]\nfiles = [\"*.test\"]\nunpaired = [\"'\"]\ncode_in_strings = [\"${\"]\n"
+              "line_comments = [\"//\"]\ngrammar = { git = \"nowhere\", rev = \"1\" }\n");
+    CHECK(may_pair("int a = ", '(') && !may_pair("int a = ", '\''));
+    CHECK(may_pair("// $", '{') && !may_pair("// $", '(') && !may_pair("// a", '{'));
+}
+
 static void test_file_names(void) {
     add("c");
     configure("[language.c]\nfiles = [\"Makefile\", \"*.one\", \"*.two\"]\n"
@@ -221,7 +241,6 @@ static void test_rules_of_grammars(void) {
             kinds[syntax_kind_at(syntax, j)]++;
         }
 
-        // Some have little more, such as TypeScript's, which build on those of JavaScript.
         CHECK(kinds[KIND_KEYWORD] > 0 && kinds[KIND_TYPE] + kinds[KIND_FUNCTION] > 0);
         syntax_close(syntax);
         buffer_free(buffer);
@@ -373,6 +392,7 @@ int main(int count, char **arguments) {
         {test_wrong_values, NULL},
         {test_works, NULL},
         {test_file_names, NULL},
+        {test_pair_settings, NULL},
         {test_damaged_parser, "dlopen"},
         {test_no_function, "tree_sitter_other"},
         {test_no_rules, "no highlights.scm"},

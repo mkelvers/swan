@@ -23,7 +23,7 @@ The languages stay in `~/Library/Application Support/Swan/Languages`, so later s
 
 ## Ready to copy
 
-[`languages/`](../languages) has C, Go, JavaScript, Rust, TSX and TypeScript, with colour rules of our own. To use all of them, from this repository:
+[`languages/`](../languages) has C, with colour rules of our own. To use it, from this repository:
 
 ```sh
 mkdir -p ~/.swan

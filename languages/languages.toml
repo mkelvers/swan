@@ -1,5 +1,5 @@
-# Copy this file and the queries folder to ~/.swan, and remove the languages you don't want.
-# Swan installs the rest the next time it starts. See docs/languages.md.
+# Copy this file and the queries folder to ~/.swan. Swan installs the language the next time it starts.
+# See docs/languages.md.
 
 [language.c]
 files = ["*.c", "*.h"]
@@ -9,48 +9,7 @@ roots = ["compile_commands.json", ".clangd"]
 server = "clangd"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-c", rev = "b780e47fc780ddc8da13afa35a3f4ed5c157823d" }
 
-[language.go]
-files = ["*.go"]
-line_comments = ["//"]
-empty_strings = ["''"]
-roots = ["go.work", "go.mod"]
-server = "gopls"
-grammar = { git = "https://github.com/tree-sitter/tree-sitter-go", rev = "2346a3ab1bb3857b48b29d779a1ef9799a248cd7" }
-
-[language.javascript]
-files = ["*.js", "*.mjs", "*.cjs", "*.jsx"]
-line_comments = ["//"]
-code_in_strings = ["${"] # `a ${b}`
-roots = ["jsconfig.json", "package.json"]
-server = "typescript"
-grammar = { git = "https://github.com/tree-sitter/tree-sitter-javascript", rev = "44c892e0be055ac465d5eeddae6d3e194424e7de" } # v0.25.0
-
-[language.rust]
-files = ["*.rs"]
-line_comments = ["//"]
-empty_strings = ["''"]
-unpaired = ["'"] # Lifetimes such as &'a have only one.
-roots = ["Cargo.toml"]
-server = "rust-analyzer"
-grammar = { git = "https://github.com/tree-sitter/tree-sitter-rust", rev = "77a3747266f4d621d0757825e6b11edcbf991ca5" }
-
-[language.tsx]
-files = ["*.tsx"]
-line_comments = ["//"]
-code_in_strings = ["${"]
-roots = ["tsconfig.json", "package.json"]
-server = "typescript"
-grammar = { git = "https://github.com/tree-sitter/tree-sitter-typescript", rev = "75b3874edb2dc714fb1fd77a32013d0f8699989f", path = "tsx" }
-
-[language.typescript]
-files = ["*.ts", "*.mts", "*.cts"]
-line_comments = ["//"]
-code_in_strings = ["${"] # `a ${b}`
-roots = ["tsconfig.json", "package.json"]
-server = "typescript"
-grammar = { git = "https://github.com/tree-sitter/tree-sitter-typescript", rev = "75b3874edb2dc714fb1fd77a32013d0f8699989f", path = "typescript" }
-
-# Swan runs these from your PATH. It only uses `run`, and doesn't install servers yet.
+# Swan runs it from your PATH. It only uses `run`, and doesn't install servers.
 
 [server.clangd]
 version = "23.1.0"
@@ -59,26 +18,3 @@ run = ["clangd"]
 [server.clangd.download.mac-arm64]
 url = "https://github.com/clangd/clangd/releases/download/23.1.0/clangd-mac-23.1.0.zip"
 sha256 = "1082e6638223b785ca2daf0939f13afcd0bb95c84ee9a4bbaff4745365159253"
-
-[server.gopls]
-needs = ["go"]
-go = "golang.org/x/tools/gopls@v0.25.0"
-run = ["gopls"]
-
-[server.rust-analyzer]
-needs = ["cargo", "rustc"]
-version = "2026-12-21"
-run = ["rust-analyzer"]
-
-[server.rust-analyzer.download.mac-arm64]
-url = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-21/rust-analyzer-aarch64-apple-darwin.gz"
-sha256 = "eb71f5344cb3ab3c91ebd392390388d829c82fe2629a421871cc7247534aad7d"
-
-[server.rust-analyzer.download.windows-x64]
-url = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-21/rust-analyzer-x86_64-pc-windows-msvc.zip"
-sha256 = "7017954a289487bf62a7d72a95f122ad70278a24bbbb8914b30492bb73ab7138"
-
-[server.typescript]
-needs = ["node >= 22.22.2", "npm"]
-npm = ["typescript-language-server@6.1.0", "typescript@6.0.3"]
-run = ["typescript-language-server", "--stdio"]
