@@ -1,6 +1,6 @@
 # Syntax colours with Tree-sitter
 
-Status: steps 1 and 2 are built.
+Status: steps 1 to 3 are built.
 
 ## Goal
 
@@ -22,7 +22,7 @@ This follows Zed's approach:
 2. **Swan tries for 1 ms.** Tree-sitter reuses its last result and only re-reads what changed. In files of ordinary size that is usually enough, so the new colours appear with the letter you typed.
 3. **If that isn't enough, it carries on in the background.** You keep typing, and the colours catch up when it finishes. If the text changed in the meantime, it goes again.
 4. **Only the part near the screen is coloured.** The whole file is parsed, but Swan looks up colours in blocks of 50 lines and remembers them.
-5. **Very long lines are handled separately.** If a block of 50 lines holds more than 64 KB, Swan looks up only the part on screen instead of the whole block.
+5. **Very long lines are handled separately.** If a block of 50 lines holds more than 8 KB, Swan looks up 4 KB at a time instead of the whole block. Zed does this from 64 KB, but in Swan that made typing in a 30 KB line about 4 ms slower.
 
 Where this is in Zed: [the 1 ms try and the background parse](https://github.com/zed-industries/zed/blob/51241d4560e98778bbf56a645655652b45993e96/crates/language/src/buffer.rs#L1868), [the 50-line blocks and 64 KB cap](https://github.com/zed-industries/zed/blob/51241d4560e98778bbf56a645655652b45993e96/crates/language/src/buffer.rs#L159-L160).
 
@@ -77,11 +77,11 @@ Each step is one pull request that leaves Swan working.
 4. **Smarter quotes.** Stop adding a closing quote or bracket inside strings and comments.
 5. **More languages.** Rust, Go, TypeScript, TSX and JavaScript, one pull request each. JavaScript needs a new entry in `languages.toml`.
 
-## Still to choose
+## Colours
 
-**The colours, before step 3.** Swan uses a warm beige and brown palette today, and you disliked those colours in the first logo. I'll show a few themes on real code, in light and dark, and you pick.
+The theme is called Vivid: black or white backgrounds with strong colours, and no beige or brown. It replaced the old palette everywhere, including the cursor, selection and search matches. Code has a contrast of at least 4.5:1 on the normal background and 3:1 on selections and matches.
 
-I'd start with eight colours: keyword, string, comment, number, function, type, constant and punctuation. Variables keep the normal text colour.
+There are eight colours: keyword, string, comment, number, function, type, constant and punctuation. Variables keep the normal text colour. Tree-sitter reads what follows a `#define` as plain text, so it stays uncoloured.
 
 ## Cost in a year
 
