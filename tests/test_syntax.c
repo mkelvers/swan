@@ -17,6 +17,7 @@ static Work *finished;
 static int running;
 static int background_count;
 static int valid_count;
+static int redraws;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 static pthread_t main_thread;
@@ -29,6 +30,10 @@ double platform_time(void) {
     }
 
     return now += seconds_per_look;
+}
+
+void platform_redraw(void) {
+    redraws++;
 }
 
 static void *run_work(void *context) {
@@ -129,11 +134,29 @@ static char *flatten(const Buffer *text) {
     return bytes;
 }
 
-static void check_tree(const Syntax *syntax, const Buffer *text) {
+static void check_kinds(Syntax *syntax, const Buffer *text) {
+    size_t length = buffer_length(text);
+    unsigned char *expected = calloc(length + 1, 1);
+    size_t count = length > 0 ? find_matches(syntax, 0, length) : 0;
+
+    for (size_t i = 0; i < count; i++) {
+        Match match = syntax->matches[i];
+        memset(expected + match.start, match.kind, match.end - match.start);
+    }
+
+    for (size_t i = 0; i < length; i++) {
+        CHECK(syntax_kind_at(syntax, i) == expected[i]);
+    }
+
+    CHECK(syntax_kind_at(syntax, length) == KIND_TEXT);
+    free(expected);
+}
+
+static void check_tree(Syntax *syntax, const Buffer *text) {
     CHECK(!syntax->job && syntax->tree);
     char *bytes = flatten(text);
     TSParser *parser = ts_parser_new();
-    CHECK(ts_parser_set_language(parser, language_for("a.c")));
+    CHECK(ts_parser_set_language(parser, language_for("a.c")->grammar()));
     TSTree *fresh = ts_parser_parse_string(parser, NULL, bytes, (uint32_t)buffer_length(text));
     TSNode root = ts_tree_root_node(syntax->tree);
     TSNode expected = ts_tree_root_node(fresh);
@@ -145,6 +168,8 @@ static void check_tree(const Syntax *syntax, const Buffer *text) {
         CHECK(same_nodes(root, expected));
         valid_count++;
     }
+
+    check_kinds(syntax, text);
 
     ts_tree_delete(fresh);
     ts_parser_delete(parser);
@@ -175,6 +200,106 @@ static void test_languages(void) {
     syntax_update(NULL, text);
     syntax_close(NULL);
     buffer_free(text);
+}
+
+static void test_kinds(void) {
+    static const char *const lines[][2] = {
+        {"#include <a.h>", "kkkkkkkk sssss"},
+        {"#define LIMIT 20", "kkkkkkk ccccc ............."},
+        {"#define ADD(a) a", "kkkkkkk fffp.p ............."},
+        {"typedef enum { RED, green } Color;", "kkkkkkk kkkk p cccp ..... p tttttp"},
+        {"static const char *names[] = {\"é\", 'x'};", "kkkkkk kkkkk tttt ......pp . pssssp ssspp"},
+        {"unsigned int run(Color a) {", "tttttttt ttt fffpttttt .p p"},
+        {"    // run() twice", "    ////////////////"},
+        {"    a.b->go(MAX_2, NULL, 0x1F);", "    .p.ppffpcccccp ccccp nnnnpp"},
+        {"    return go(1.5f) == true;", "    kkkkkk ffpnnnnp .. ccccp"},
+        {"}", "p"},
+    };
+    static const char letters[KIND_COUNT + 1] = ".ks/nftcp";
+    char code[1000] = "";
+
+    for (size_t i = 0; i < sizeof lines / sizeof *lines; i++) {
+        strcat(strcat(code, lines[i][0]), "\n");
+    }
+
+    char *bytes = malloc(strlen(code));
+    memcpy(bytes, code, strlen(code));
+    Buffer *text = buffer_new(bytes, strlen(code));
+    Syntax *syntax = syntax_open("a.c", text);
+    check_tree(syntax, text);
+    size_t offset = 0;
+
+    for (size_t i = 0; i < sizeof lines / sizeof *lines; i++, offset++) {
+        for (size_t j = 0; j < strlen(lines[i][0]); j++, offset++) {
+            char actual = letters[syntax_kind_at(syntax, offset)];
+
+            if (lines[i][0][j] != ' ' && actual != lines[i][1][j]) {
+                fprintf(stderr, "%s\n%*s is '%c', not '%c'\n", lines[i][0], (int)j + 1, "^", actual, lines[i][1][j]);
+                CHECK(!"wrong kind");
+            }
+        }
+    }
+
+    syntax_close(syntax);
+    buffer_free(text);
+    CHECK(syntax_kind_at(NULL, 0) == KIND_TEXT);
+}
+
+static void test_long_lines(void) {
+    static const char part[] = "int a = f(\"b\", 1); /* c */ ";
+    size_t size = sizeof part - 1;
+    size_t count = (SYNTAX_LIMIT - 1) / size;
+    Buffer *text = buffer_new(NULL, 0);
+
+    for (size_t i = 0; i < count; i++) {
+        buffer_replace(text, 0, 0, part, size);
+    }
+
+    Syntax *syntax = syntax_open("a.c", text);
+    finish_work();
+    check_tree(syntax, text);
+    CHECK(syntax->block_count == BLOCK_LIMIT);
+    syntax_close(syntax);
+    buffer_free(text);
+}
+
+static void test_huge_comment(void) {
+    static char comment[SYNTAX_LIMIT - 10];
+    memset(comment, 'x', sizeof comment);
+    memcpy(comment, "int a; //", 9);
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, comment, sizeof comment);
+    seconds_per_look = 0.0004;
+    Syntax *syntax = syntax_open("a.c", text);
+    CHECK(syntax->job);
+    finish_work();
+    check_tree(syntax, text);
+    buffer_replace(text, buffer_length(text), buffer_length(text), "y", 1);
+    syntax_update(syntax, text);
+    CHECK(syntax->job);
+    syntax_close(syntax);
+    buffer_free(text);
+    finish_work();
+    seconds_per_look = 0;
+}
+
+static void test_redraws_when_ready(void) {
+    seconds_per_look = 1;
+    Buffer *text = load("src/app.c");
+    Syntax *syntax = syntax_open("a.c", text);
+    CHECK(syntax->job && syntax_kind_at(syntax, 0) == KIND_TEXT);
+    redraws = 0;
+    finish_work();
+    CHECK(redraws > 0 && syntax_kind_at(syntax, 0) == KIND_KEYWORD);
+
+    // Until the new parse is ready, the old colours move along with the text.
+    buffer_replace(text, 0, 0, "\n\n", 2);
+    syntax_update(syntax, text);
+    CHECK(syntax->job && syntax_kind_at(syntax, 1) == KIND_TEXT && syntax_kind_at(syntax, 2) == KIND_KEYWORD);
+    syntax_close(syntax);
+    buffer_free(text);
+    finish_work();
+    seconds_per_look = 0;
 }
 
 static void test_split_characters(void) {
@@ -317,12 +442,16 @@ int main(int count, char **arguments) {
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
     main_thread = pthread_self();
     test_languages();
+    test_kinds();
     test_split_characters();
+    test_long_lines();
 
     for (int i = 0; i < 2; i++) {
         threaded = i;
         test_too_big();
         test_close_while_parsing();
+        test_redraws_when_ready();
+        test_huge_comment();
     }
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {

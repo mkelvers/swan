@@ -5,6 +5,7 @@
 #include "theme.h"
 
 typedef struct {
+    Syntax *syntax;
     const char *query;
     size_t query_length;
     bool cursor_visible;

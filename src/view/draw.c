@@ -13,6 +13,7 @@ typedef struct {
     const View *view;
     const Theme *theme;
     const Editor *editor;
+    Syntax *syntax;
     float left;
     float start;
     float end;
@@ -22,7 +23,8 @@ static float column_x(const Row *row, size_t column) {
     return view_snap(row->view, (double)row->left + (double)column * (double)row->view->font.cell_width);
 }
 
-static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size) {
+static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
+                         Kind kind) {
     unsigned char byte = (unsigned char)cluster[0];
     char picture[3] = {'\xE2', '\x90', (char)(0x80 + byte)};
     size_t decoded;
@@ -43,7 +45,7 @@ static void draw_cluster(const Row *row, float y, size_t column, size_t columns,
     float width = (float)columns * font->cell_width;
     bool replaced = cluster == picture || (size == 3 && memcmp(cluster, "\xEF\xBF\xBD", 3) == 0);
     frame_character(row->frame, column_x(row, column), y, width, font->line_height,
-                    replaced ? row->theme->muted : row->theme->text, cluster, size);
+                    replaced ? row->theme->muted : row->theme->kinds[kind], cluster, size);
 }
 
 static size_t draw_composition(const Row *row, float y, size_t column) {
@@ -53,7 +55,7 @@ static size_t draw_composition(const Row *row, float y, size_t column) {
     for (size_t i = 0; i < composition->length;) {
         size_t size = unicode_cluster(composition->text + i, composition->length - i);
         size_t columns = walk_columns(composition->text + i, size, column, row->editor->tab_width);
-        draw_cluster(row, y, column, columns, composition->text + i, size);
+        draw_cluster(row, y, column, columns, composition->text + i, size, KIND_TEXT);
         column += columns;
         i += size;
     }
@@ -86,7 +88,7 @@ static size_t draw_text(const Row *row, size_t line, float y) {
         char cluster[CLUSTER_LIMIT];
         size_t size = walk_cluster(buffer, place.offset, cluster);
         size_t columns = walk_columns(cluster, size, place.column, row->editor->tab_width);
-        draw_cluster(row, y, place.column, columns, cluster, size);
+        draw_cluster(row, y, place.column, columns, cluster, size, syntax_kind_at(row->syntax, place.offset));
         place.offset += size;
         place.column += columns;
     }
@@ -149,7 +151,7 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
     const Selection *selection = &editor->selections[0];
     float text_left = view_text_left(view, editor);
     float line_height = view->font.line_height;
-    Row row = {frame, view, theme, editor, text_left - (float)view->scroll_x, text_left, view->width};
+    Row row = {frame, view, theme, editor, options.syntax, text_left - (float)view->scroll_x, text_left, view->width};
 
     double top = fmax(0, view->scroll_y - (double)VIEW_TOP);
     size_t last_line = buffer_line_count(buffer) - 1;
@@ -240,7 +242,7 @@ void draw_find_bar(Frame *frame, const View *view, const Editor *field, const Th
     frame_rectangle(frame, box.x - 1, box.y - 1, box.width + 2, box.height + 2, edge);
     frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->raised);
 
-    Row row = {frame, &inner, theme, field, left - (float)inner.scroll_x, left, label_left - cell};
+    Row row = {frame, &inner, theme, field, NULL, left - (float)inner.scroll_x, left, label_left - cell};
 
     if (selection->anchor != selection->head) {
         draw_range(&row, 0, y, selection_start(selection), selection_end(selection), theme->selection);

@@ -15,7 +15,7 @@ check() {
 
 check text 'text/'
 check editor 'text/|editor/|platform\.h'
-check view 'text/|editor/|view/|platform\.h'
+check view 'text/|editor/|syntax/|view/|platform\.h'
 check files 'text/|files/|platform\.h'
 check syntax 'text/|syntax/|platform\.h'
 

@@ -6,6 +6,7 @@ Usage: python3 grammars.py fetch <folder for sources> <"tree-sitter" or a langua
 "fetch" prints the folder with the source, and only downloads it if it isn't there yet.
 """
 
+import json
 import os
 import pathlib
 import re
@@ -14,7 +15,8 @@ import sys
 import tempfile
 import tomllib
 
-pins = tomllib.loads(pathlib.Path(__file__).parent.with_name("languages.toml").read_text(encoding="utf-8"))
+root = pathlib.Path(__file__).resolve().parent.parent
+pins = tomllib.loads((root / "languages.toml").read_text(encoding="utf-8"))
 
 
 def git(folder, *arguments):
@@ -68,10 +70,13 @@ def list_languages(names):
             sys.exit(f"languages.toml: {name} may only have files like *.c, not {patterns}")
 
         endings = ", ".join(f'"{pattern[1:]}"' for pattern in patterns)
-        rows.append(f"    {{(const char *const[]){{{endings}, NULL}}, tree_sitter_{name}}},")
+        rows.append(f"    {{(const char *const[]){{{endings}, NULL}}, tree_sitter_{name}, {name}_rules, NULL}},")
         print(f"const struct TSLanguage *tree_sitter_{name}(void);")
+        rules = (root / "src/syntax/queries" / f"{name}.scm").read_text(encoding="utf-8")
+        print(f"static const char {name}_rules[] =", *(f"    {json.dumps(line)}" for line in rules.splitlines(True)), sep="\n")
+        print("    ;")
 
-    print("static const Language languages[] = {", *rows, "};", sep="\n")
+    print("static Language languages[] = {", *rows, "};", sep="\n")
 
 
 match sys.argv[1:]:

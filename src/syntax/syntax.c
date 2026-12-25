@@ -7,6 +7,7 @@
 #include <assert.h>
 #include <math.h>
 #include <stdatomic.h>
+#include <string.h>
 #include <tree_sitter/api.h>
 
 #ifndef SYNTAX_LIMIT
@@ -15,6 +16,26 @@
 
 #define TRY_SECONDS 0.001
 #define LARGE_TREE 10000
+#ifndef BLOCK_BYTES
+#define BLOCK_BYTES ((size_t)8 * 1024)
+#endif
+
+#define BLOCK_LINES 50
+#define LONG_LINE_BYTES (BLOCK_BYTES / 2)
+
+enum { BLOCK_LIMIT = 64, CONSTANT_IF_UPPERCASE = KIND_COUNT };
+
+static const char *const kind_names[] = {
+    [KIND_KEYWORD] = "keyword",
+    [KIND_STRING] = "string",
+    [KIND_COMMENT] = "comment",
+    [KIND_NUMBER] = "number",
+    [KIND_FUNCTION] = "function",
+    [KIND_TYPE] = "type",
+    [KIND_CONSTANT] = "constant",
+    [KIND_PUNCTUATION] = "punctuation",
+    [CONSTANT_IF_UPPERCASE] = "constant_if_uppercase",
+};
 
 typedef struct {
     Syntax *syntax; // NULL once the file is closed.
@@ -24,19 +45,54 @@ typedef struct {
     Buffer *text;
     double deadline;
     atomic_bool cancelled;
+    bool cut_short;
+    size_t read_start;
+    size_t read_end;
     char joined[4];
 } Job;
+
+typedef struct {
+    size_t start;
+    size_t end;
+    unsigned char *kinds;
+} Block;
+
+typedef struct {
+    size_t start;
+    size_t end;
+    uint32_t rule;
+    int kind;
+} Match;
 
 struct Syntax {
     TSParser *parser;
     TSTree *tree;
     Buffer *text;
     Job *job;
+    const TSQuery *rules;
+    TSQueryCursor *cursor;
+    Block blocks[BLOCK_LIMIT];
+    size_t block_count;
+    size_t latest_block;
+    Match *matches;
+    size_t match_capacity;
 };
 
 static const char *read_text(void *context, uint32_t offset, TSPoint position, uint32_t *length) {
     (void)position;
     Job *job = context;
+
+    // Tree-sitter calls should_stop only between tokens, and one comment can fill the whole file.
+    // Ending the text here is the only way out of it, and makes the result worthless. It must not
+    // end when Tree-sitter goes back for a character that the last piece had only a part of.
+    bool goes_back = offset >= job->read_start && offset < job->read_end;
+
+    if (!goes_back && (atomic_load(&job->cancelled) || platform_time() >= job->deadline + TRY_SECONDS)) {
+        job->cut_short = true;
+        *length = 0;
+        return "";
+    }
+
     size_t available;
     const char *chunk = buffer_chunk(job->text, offset, &available);
 
@@ -46,6 +102,8 @@ static const char *read_text(void *context, uint32_t offset, TSPoint position, u
         chunk = job->joined;
     }
 
+    job->read_start = offset;
+    job->read_end = offset + available;
     *length = (uint32_t)available;
 
     return chunk;
@@ -59,12 +117,18 @@ static bool should_stop(TSParseState *state) {
 
 static void run_job(void *context) {
     Job *job = context;
+    job->cut_short = false;
     job->result = ts_parser_parse_with_options(job->parser, job->previous,
                                                (TSInput){job, read_text, TSInputEncodingUTF8, NULL},
                                                (TSParseOptions){job, should_stop});
 
+    if (job->cut_short) {
+        ts_tree_delete(job->result);
+        job->result = NULL;
+    }
+
     // Unfinished work can be as large as a tree, so it is freed here and not on the main thread.
-    if (!job->result && atomic_load(&job->cancelled)) {
+    if (job->cut_short || (!job->result && atomic_load(&job->cancelled))) {
         ts_parser_reset(job->parser);
     }
 }
@@ -119,6 +183,14 @@ static bool move_tree(TSTree *tree, const Buffer *before, const Buffer *after) {
     return true;
 }
 
+static void forget_blocks(Syntax *syntax) {
+    for (size_t i = 0; i < syntax->block_count; i++) {
+        free(syntax->blocks[i].kinds);
+    }
+
+    syntax->block_count = 0;
+}
+
 static void parse(Syntax *syntax);
 
 static void job_done(void *context) {
@@ -139,6 +211,8 @@ static void job_done(void *context) {
         syntax->tree = job->result;
         job->result = NULL;
         finished = !move_tree(syntax->tree, job->text, syntax->text);
+        forget_blocks(syntax);
+        platform_redraw();
     }
 
     free_job(job);
@@ -152,6 +226,7 @@ static void parse(Syntax *syntax) {
     if (buffer_length(syntax->text) > SYNTAX_LIMIT) {
         delete_tree(syntax->tree);
         syntax->tree = NULL;
+        forget_blocks(syntax);
         return;
     }
 
@@ -175,8 +250,21 @@ static void parse(Syntax *syntax) {
     platform_background(run_job, job_done, job);
 }
 
+// Compiling the rules takes a few milliseconds, so each language does it once and keeps them.
+static const TSQuery *compiled_rules(Language *language) {
+    if (!language->compiled_rules) {
+        uint32_t mistake;
+        TSQueryError error;
+        language->compiled_rules = ts_query_new(language->grammar(), language->rules,
+                                                (uint32_t)strlen(language->rules), &mistake, &error);
+        assert(language->compiled_rules);
+    }
+
+    return language->compiled_rules;
+}
+
 Syntax *syntax_open(const char *path, const Buffer *text) {
-    const TSLanguage *language = path ? language_for(path) : NULL;
+    Language *language = path ? language_for(path) : NULL;
 
     if (!language) {
         return NULL;
@@ -184,9 +272,11 @@ Syntax *syntax_open(const char *path, const Buffer *text) {
 
     Syntax *syntax = allocate(sizeof *syntax);
     *syntax = (Syntax){.parser = ts_parser_new(), .text = buffer_copy(text)};
-    bool supported = ts_parser_set_language(syntax->parser, language);
+    bool supported = ts_parser_set_language(syntax->parser, language->grammar());
     assert(supported);
     (void)supported;
+    syntax->rules = compiled_rules(language);
+    syntax->cursor = ts_query_cursor_new();
     parse(syntax);
 
     return syntax;
@@ -206,6 +296,9 @@ void syntax_close(Syntax *syntax) {
 
     delete_tree(syntax->tree);
     buffer_free(syntax->text);
+    ts_query_cursor_delete(syntax->cursor);
+    forget_blocks(syntax);
+    free(syntax->matches);
     free(syntax);
 }
 
@@ -220,10 +313,149 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
 
     buffer_free(syntax->text);
     syntax->text = buffer_copy(text);
+    forget_blocks(syntax);
 
     if (!syntax->job) {
         parse(syntax);
     } else if (buffer_length(text) > SYNTAX_LIMIT) {
         atomic_store(&syntax->job->cancelled, true);
     }
+}
+
+static int kind_named(const char *name) {
+    for (int kind = KIND_TEXT + 1; kind <= CONSTANT_IF_UPPERCASE; kind++) {
+        if (strcmp(name, kind_names[kind]) == 0) {
+            return kind;
+        }
+    }
+
+    assert(!"a rule uses an unknown kind");
+
+    return KIND_TEXT;
+}
+
+static bool is_uppercase(const Buffer *text, size_t start, size_t end) {
+    char name[64];
+    size_t length = buffer_read(text, start, end - start < sizeof name ? end - start : sizeof name, name);
+    bool upper = length > 0 && name[0] >= 'A' && name[0] <= 'Z';
+
+    for (size_t i = 1; upper && i < length; i++) {
+        upper = (name[i] >= 'A' && name[i] <= 'Z') || (name[i] >= '0' && name[i] <= '9') || name[i] == '_';
+    }
+
+    return upper;
+}
+
+static int by_place(const void *a, const void *b) {
+    const Match *x = a;
+    const Match *y = b;
+
+    if (x->start != y->start) {
+        return x->start < y->start ? -1 : 1;
+    }
+
+    // The one inside comes last, so that it is painted over the one around it.
+    if (x->end != y->end) {
+        return x->end > y->end ? -1 : 1;
+    }
+
+    return (x->rule > y->rule) - (x->rule < y->rule);
+}
+
+static size_t find_matches(Syntax *syntax, size_t start, size_t end) {
+    size_t count = 0;
+    TSQueryMatch match;
+    ts_query_cursor_set_byte_range(syntax->cursor, (uint32_t)start, (uint32_t)end);
+    ts_query_cursor_exec(syntax->cursor, syntax->rules, ts_tree_root_node(syntax->tree));
+
+    while (ts_query_cursor_next_match(syntax->cursor, &match)) {
+        for (uint16_t i = 0; i < match.capture_count; i++) {
+            TSQueryCapture capture = match.captures[i];
+            uint32_t length;
+            Match found = {
+                .start = ts_node_start_byte(capture.node),
+                .end = ts_node_end_byte(capture.node),
+                .rule = match.pattern_index,
+                .kind = kind_named(ts_query_capture_name_for_id(syntax->rules, capture.index, &length)),
+            };
+
+            if (found.kind == CONSTANT_IF_UPPERCASE) {
+                if (!is_uppercase(syntax->text, found.start, found.end)) {
+                    continue;
+                }
+
+                found.kind = KIND_CONSTANT;
+            }
+
+            if (count == syntax->match_capacity) {
+                syntax->match_capacity = count ? count * 2 : 256;
+                syntax->matches = reallocate(syntax->matches, syntax->match_capacity * sizeof *syntax->matches);
+            }
+
+            syntax->matches[count++] = found;
+        }
+    }
+
+    qsort(syntax->matches, count, sizeof *syntax->matches, by_place);
+
+    return count;
+}
+
+static Block new_block(Syntax *syntax, size_t offset) {
+    const Buffer *text = syntax->text;
+    size_t line = buffer_line_at(text, offset) / BLOCK_LINES * BLOCK_LINES;
+    size_t next = line + BLOCK_LINES;
+    size_t start = buffer_line_start(text, line);
+    size_t end = next < buffer_line_count(text) ? buffer_line_start(text, next) : buffer_length(text);
+
+    if (end - start > BLOCK_BYTES) {
+        start += (offset - start) / LONG_LINE_BYTES * LONG_LINE_BYTES;
+        end = end - start < LONG_LINE_BYTES ? end : start + LONG_LINE_BYTES;
+    }
+
+    Block block = {start, end, allocate(end - start)};
+    memset(block.kinds, KIND_TEXT, end - start);
+    size_t count = find_matches(syntax, start, end);
+
+    for (size_t i = 0; i < count; i++) {
+        Match match = syntax->matches[i];
+        size_t from = match.start > start ? match.start : start;
+        size_t to = match.end < end ? match.end : end;
+
+        if (from < to) {
+            memset(block.kinds + from - start, match.kind, to - from);
+        }
+    }
+
+    return block;
+}
+
+Kind syntax_kind_at(Syntax *syntax, size_t offset) {
+    if (!syntax || !syntax->tree || offset >= buffer_length(syntax->text)) {
+        return KIND_TEXT;
+    }
+
+    size_t index;
+
+    for (size_t i = 0; i < syntax->block_count; i++) {
+        index = (syntax->latest_block + i) % syntax->block_count;
+        const Block *block = &syntax->blocks[index];
+
+        if (offset >= block->start && offset < block->end) {
+            syntax->latest_block = index;
+            return (Kind)block->kinds[offset - block->start];
+        }
+    }
+
+    if (syntax->block_count < BLOCK_LIMIT) {
+        index = syntax->block_count++;
+    } else {
+        index = (syntax->latest_block + 1) % BLOCK_LIMIT;
+        free(syntax->blocks[index].kinds);
+    }
+
+    syntax->blocks[index] = new_block(syntax, offset);
+    syntax->latest_block = index;
+
+    return (Kind)syntax->blocks[index].kinds[offset - syntax->blocks[index].start];
 }

@@ -45,7 +45,7 @@ $(BUILD)/include/tree_sitter/api.h: languages.toml tools/grammars.py
 	@mkdir -p $(dir $@)
 	source=$(call fetch,tree-sitter) && cp $$source/lib/include/tree_sitter/api.h $@
 
-$(BUILD)/include/language_list.h: languages.toml tools/grammars.py Makefile
+$(BUILD)/include/language_list.h: languages.toml tools/grammars.py Makefile $(LANGUAGES:%=src/syntax/queries/%.scm)
 	@mkdir -p $(dir $@)
 	python3 tools/grammars.py list $(LANGUAGES) > $@
 
@@ -106,10 +106,10 @@ $(BUILD)/grammars: tests/test_grammars.c $(HEADERS) $(PARSERS) $(GENERATED)
 	clang $(CFLAGS) $(SANITIZE) tests/test_grammars.c $(PARSERS) -o $@
 
 $(BUILD)/syntax: $(SYNTAX) tests/test_syntax.c $(HEADERS) $(PARSERS) $(GENERATED)
-	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=60000 $(SYNTAX_TEST) $(PARSERS) -o $@
+	clang $(CFLAGS) $(SANITIZE) -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=60000 -DBLOCK_BYTES=500 $(SYNTAX_TEST) $(PARSERS) -o $@
 
 $(BUILD)/syntax_threads: $(SYNTAX) tests/test_syntax.c $(HEADERS) $(PARSERS) $(GENERATED)
-	clang $(CFLAGS) -g -O1 -fsanitize=thread -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=60000 $(SYNTAX_TEST) \
+	clang $(CFLAGS) -g -O1 -fsanitize=thread -DPIECE_LIMIT=64 -DSYNTAX_LIMIT=60000 -DBLOCK_BYTES=500 $(SYNTAX_TEST) \
 		$(PARSERS) -o $@
 
 $(BUILD)/mac_files: $(TEXT) src/mac/files.c tests/test_mac_files.c $(HEADERS)
