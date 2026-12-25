@@ -63,6 +63,16 @@ void platform_delete_folder(const char *path);
 bool platform_move(const char *from, const char *to);
 // Waits until the program is done, so call it in the background.
 bool platform_run(const char *const *arguments);
+typedef struct PlatformProcess PlatformProcess;
+// Returns NULL if the program can't start. Calls back on the main thread, and never after platform_stop.
+// Once it has called ended, the process is gone.
+PlatformProcess *platform_start(const char *const *arguments, const char *folder,
+                                void (*output)(void *context, const char *bytes, size_t length),
+                                void (*ended)(void *context), void *context);
+// Takes the bytes, and doesn't wait for the program to read them.
+void platform_send(PlatformProcess *process, char *bytes, size_t length);
+// The program can still read what was sent. If it doesn't stop by itself soon after, it is made to.
+void platform_stop(PlatformProcess *process);
 typedef void (*PlatformFunction)(void);
 // A library stays loaded until Swan quits.
 PlatformFunction platform_load(const char *path, const char *function, char error[ERROR_LIMIT]);
