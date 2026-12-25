@@ -68,6 +68,8 @@ static void build_menus(void) {
     add_command(edit, @"Paste", COMMAND_PASTE, @selector(paste:));
     add_command(edit, @"Select All", COMMAND_SELECT_ALL, @selector(selectAll:));
     [edit addItem:NSMenuItem.separatorItem];
+    add_command(edit, @"Show Suggestions", COMMAND_SUGGEST, run);
+    [edit addItem:NSMenuItem.separatorItem];
     add_command(edit, @"Find", COMMAND_FIND, run);
     add_command(edit, @"Find Next", COMMAND_FIND_NEXT, run);
     add_command(edit, @"Find Previous", COMMAND_FIND_PREVIOUS, run);

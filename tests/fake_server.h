@@ -5,7 +5,7 @@
 #include <yyjson.h>
 
 typedef struct {
-    yyjson_doc *messages[64];
+    yyjson_doc *messages[1024];
     size_t count;
 } Sent;
 
@@ -100,4 +100,26 @@ static inline void say_problems(const char *uri, int version, const SaidProblem 
 
     snprintf(message + length, sizeof message - (size_t)length, "]}}");
     say(message);
+}
+
+// Answers the last question about suggestions. Returns false if there was none.
+static inline bool say_suggestions(const char *items) {
+    Sent sent = take_sent();
+    int id = 0;
+
+    for (size_t i = 0; i < sent.count; i++) {
+        id = is_call(sent_at(&sent, i), "textDocument/completion") ? request_id(sent_at(&sent, i)) : id;
+    }
+
+    free_sent(&sent);
+
+    if (id) {
+        size_t size = strlen(items) + 100;
+        char *answer = malloc(size);
+        snprintf(answer, size, "{\"id\":%d,\"result\":%s}", id, items);
+        say(answer);
+        free(answer);
+    }
+
+    return id;
 }

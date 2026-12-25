@@ -199,6 +199,110 @@ static void test_problems(void) {
     fake_reset();
 }
 
+static int answers;
+
+static void answered(void) {
+    answers++;
+}
+
+static void test_suggestions(void) {
+    Buffer *text = text_of("a = pr;\n");
+    Server *server = server_open(NULL, "/a.c", text);
+    CHECK(!server_suggest(server, 6, 0, answered));
+    begin_server("{\"textDocumentSync\":2,\"completionProvider\":{\"triggerCharacters\":[\".\",\">\"]}}");
+    CHECK(server_triggers(server, '.') && !server_triggers(server, 'a') && !server_triggers(server, 0));
+    size_t count;
+    bool incomplete;
+    CHECK(server_suggest(server, 6, 0, answered));
+    CHECK(server_suggest(server, 6, '.', answered));
+    Sent sent = take_sent();
+    yyjson_val *last = sent_at(&sent, sent.count - 1);
+    CHECK(is_call(sent_at(&sent, sent.count - 2), "$/cancelRequest"));
+    CHECK(yyjson_get_int(at(last, "params.position.character")) == 6);
+    CHECK(yyjson_equals_str(at(last, "params.context.triggerCharacter"), "."));
+    int id = request_id(last);
+    free_sent(&sent);
+
+    // More was typed before the answer came.
+    change(server, text, 6, 6, "in");
+    char answer[2048];
+    static const char items[] =
+        "{\"isIncomplete\":true,\"items\":[{\"label\":\" print\",\"kind\":3,\"detail\":\"int\",\"textEdit\":{\"newText\":"
+        "\"print\",\"range\":{\"start\":{\"line\":0,\"character\":4},\"end\":{\"line\":0,\"character\":6}}},"
+        "\"additionalTextEdits\":[{\"newText\":\"x\",\"range\":{\"start\":{\"line\":0,\"character\":7},"
+        "\"end\":{\"line\":0,\"character\":7}}}]},{\"label\":\"probe\",\"insertText\":\"probe()\"},{\"kind\":1},"
+        "{\"label\":\"far\",\"textEdit\":{\"newText\":\"\",\"range\":{\"start\":{\"line\":1,\"character\":0},"
+        "\"end\":{\"line\":1,\"character\":0}}}}]}";
+    snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":[]}", id - 1);
+    say(answer);
+    CHECK(answers == 0);
+    snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":%s}", id, items);
+    say(answer);
+    const Suggestion *found = server_suggestions(server, &count, &incomplete);
+    CHECK(answers == 1 && count == 2 && incomplete);
+    CHECK(strcmp(found[0].label, "print") == 0 && strcmp(found[0].detail, "int") == 0 && found[0].kind == KIND_FUNCTION);
+    TextEdit edit = server_edit_now(server, found[0].edits[0]);
+    CHECK(edit.start == 4 && edit.end == 8);
+    CHECK(found[0].edit_count == 2 && server_edit_now(server, found[0].edits[1]).start == 9);
+    edit = server_edit_now(server, found[1].edits[0]);
+    CHECK(edit.start == 4 && edit.end == 8 && strcmp(edit.text, "probe()") == 0);
+
+    // The old ones stay until new ones come, but not when the server is gone.
+    CHECK(server_suggest(server, 8, 0, answered));
+    server_suggestions(server, &count, &incomplete);
+    CHECK(count == 2 && fake_program_end() && answers == 2);
+    server_suggestions(server, &count, &incomplete);
+    CHECK(count == 0);
+    server_close(server);
+    buffer_free(text);
+    fake_reset();
+}
+
+static void check_order(const char *typed, const char *wanted) {
+    static const char *const names[] = {"print", "sprint", "PRINT_ALL", "makePrint", "to_print", "pint", "zero"};
+    Suggestion suggestions[7];
+    SuggestionList list = {0};
+    char order[256] = "";
+
+    for (size_t i = 0; i < 7; i++) {
+        suggestions[i] = (Suggestion){.filter = names[i], .order = "same"};
+    }
+
+    suggestions_filter(&list, suggestions, 7, typed, strlen(typed), 10);
+
+    for (size_t i = 0; i < list.count; i++) {
+        snprintf(order + strlen(order), sizeof order - strlen(order), "%s ", names[list.shown[i]]);
+    }
+
+    suggestions_clear(&list);
+
+    if (strcmp(order, wanted) != 0) {
+        fprintf(stderr, "\"%s\" gives %s\n", typed, order);
+        abort();
+    }
+}
+
+static void test_filter(void) {
+    check_order("pri", "print PRINT_ALL makePrint to_print ");
+    check_order("PRI", "PRINT_ALL print makePrint to_print ");
+    check_order("pnt", "print PRINT_ALL makePrint to_print pint ");
+    check_order("q", "");
+    check_order("", "print sprint PRINT_ALL makePrint to_print pint zero ");
+
+    SuggestionList list = {.count = 25, .rows = 10};
+    suggestions_move(&list, -1);
+    CHECK(list.selected == 24 && list.top == 15);
+    suggestions_move(&list, 1);
+    CHECK(list.selected == 0 && list.top == 0);
+    suggestions_move(&list, 10);
+    CHECK(list.selected == 10 && list.top == 1);
+    suggestions_move(&list, 100);
+    suggestions_scroll(&list, -3);
+    CHECK(list.selected == 24 && list.top == 12);
+    suggestions_scroll(&list, 100);
+    CHECK(list.top == 15);
+}
+
 static void test_trouble(void) {
     Buffer *text = text_of("x");
     fake.programs_missing = true;
@@ -305,6 +409,8 @@ int main(int count, char **arguments) {
         test_positions();
         test_conversation();
         test_problems();
+        test_suggestions();
+        test_filter();
         test_trouble();
     }
 

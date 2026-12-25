@@ -8,7 +8,7 @@ C comes first, with [clangd](https://clangd.llvm.org). When everything works the
 
 1. **Connection.** Built. Swan starts the server and keeps it up to date.
 2. **Errors.** Built. Mistakes are underlined, with a message.
-3. **Suggestions.** A list while you type.
+3. **Suggestions.** Built. A list while you type.
 4. **Extras.** Information about the code under the mouse, and going to a definition.
 
 ## Decided
@@ -27,12 +27,21 @@ C comes first, with [clangd](https://clangd.llvm.org). When everything works the
 - Rest the mouse on an underlined part, or press F8 and Shift F8 to go through all of them, to read the whole message.
 - After an edit, the lines under the code move along with it until the server has looked again.
 
+## Suggestions
+
+- The list opens while you type a word, or after a character that the server asks for, such as `.` in C. Control Space or Option Escape opens it anywhere.
+- Up and Down choose, Enter, Tab or a click takes one, and Escape closes the list. If the word is already complete, Enter starts a new line.
+- Those that begin with what you typed come first, and then the order is the server's.
+- A dot in front of a clangd suggestion means that it also adds the `#include` it needs. One undo takes back both.
+- Swan doesn't ask in comments and strings, or in numbers.
+
 ## Structure
 
 ```text
 src/server/
   server.h, server.c        starts the server, and speaks the protocol
   messages.h, messages.c    finds the messages in what the server writes
+  suggestions.h, suggestions.c  finds and sorts the suggestions that match
   positions.h, positions.c  turns places in the text into the protocol's, and back
 src/mac/process.c           runs the program
 ```

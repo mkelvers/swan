@@ -111,6 +111,16 @@ static bool has_none(void) {
     return count == 0;
 }
 
+static bool answered;
+
+static void suggested(void) {
+    answered = true;
+}
+
+static bool has_suggestions(void) {
+    return answered;
+}
+
 // Uses the real server that comes with the developer tools.
 static void test_clangd(void) {
     static const char code[] = "#include <studio.h>\n\nint main(void)\n{\n    printf(\"Hello\\n\");\n    return 0;\n}\n";
@@ -122,6 +132,15 @@ static void test_clangd(void) {
     buffer_replace(text, 12, 13, "", 0);
     server_update(server, text);
     CHECK(wait_for(has_none, 30));
+
+    static const char more[] = "typedef struct { int width; int height; } Size;\nint f(Size size) {\n    return size.\n}\n";
+    buffer_replace(text, 0, buffer_length(text), more, sizeof more - 1);
+    server_update(server, text);
+    CHECK(server_suggest(server, sizeof more - 4, '.', suggested) && wait_for(has_suggestions, 10));
+    size_t count;
+    bool incomplete;
+    const Suggestion *suggestions = server_suggestions(server, &count, &incomplete);
+    CHECK(count == 2 && strcmp(suggestions[0].label, "height") == 0 && strcmp(suggestions[0].detail, "int") == 0);
     server_close(server);
     buffer_free(text);
 }
