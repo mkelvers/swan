@@ -13,6 +13,7 @@ import sys
 import tempfile
 import tomllib
 
+
 def git(folder, *arguments):
     # Inside a git hook, GIT_DIR and friends would point these commands at Swan.
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}

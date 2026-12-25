@@ -293,9 +293,15 @@ static const struct {
     const char *name;
     Kind kind;
 } other_names[] = {
-    {"variable", KIND_TEXT},   {"property", KIND_TEXT},       {"embedded", KIND_TEXT},
-    {"escape", KIND_STRING},   {"character", KIND_STRING},    {"float", KIND_NUMBER},
-    {"boolean", KIND_CONSTANT}, {"constructor", KIND_TYPE},   {"tag", KIND_TYPE},
+    {"variable", KIND_TEXT},
+    {"property", KIND_TEXT},
+    {"embedded", KIND_TEXT},
+    {"escape", KIND_STRING},
+    {"character", KIND_STRING},
+    {"float", KIND_NUMBER},
+    {"boolean", KIND_CONSTANT},
+    {"constructor", KIND_TYPE},
+    {"tag", KIND_TYPE},
     {"delimiter", KIND_PUNCTUATION},
 };
 
