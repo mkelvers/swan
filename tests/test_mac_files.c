@@ -2,6 +2,7 @@
 
 #include "platform.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -59,6 +60,22 @@ static bool holds(const char *path, char byte, size_t length) {
     free(bytes);
 
     return same;
+}
+
+// A run that was killed can leave the name this one is about to use.
+static void test_leftover_name(void) {
+    char name[64];
+    snprintf(name, sizeof name, ".zen-save-%d-0", getpid());
+    const char *leftover = in_folder(name);
+    int file = open(leftover, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    CHECK(file >= 0 && close(file) == 0);
+
+    char error[ERROR_LIMIT];
+    Buffer *text = filled('a', 100);
+    const char *path = in_folder("after-leftover");
+    CHECK(save(path, text, error) && holds(path, 'a', 100));
+    CHECK(holds(leftover, 0, 0));
+    buffer_free(text);
 }
 
 static void test_keeps_attributes(void) {
@@ -157,7 +174,6 @@ static void test_killed_while_saving(uint64_t seed) {
 }
 
 static void test_recovery(void) {
-    CHECK(setenv("HOME", folder, 1) == 0);
     int ready[2];
     CHECK(pipe(ready) == 0);
     pid_t child = fork();
@@ -182,15 +198,80 @@ static void test_recovery(void) {
     CHECK(orphan && holds(orphan, 'r', 10));
     struct stat status;
     CHECK(stat(orphan, &status) == 0 && (status.st_mode & 0777) == 0600);
+    platform_delete(orphan);
     free(orphan);
+}
+
+// A run that dies halfway through writing must not leave unsaved work behind in a
+// file that nothing ever looks at again.
+static void test_killed_while_recovering(void) {
+    pid_t child = fork();
+    CHECK(child >= 0);
+
+    if (child == 0) {
+        Buffer *old = filled('o', 1000);
+        Buffer *text = filled('n', 50000);
+        FileStamp stamp;
+        char error[ERROR_LIMIT];
+        const char *path = platform_recovery_path();
+        CHECK(platform_write(path, WRITE_RECOVERY, "", 0, old, &stamp, error));
+
+        // Going over the size limit ends the process in the middle of the write.
+        signal(SIGXFSZ, SIG_DFL);
+        CHECK(setrlimit(RLIMIT_FSIZE, &(struct rlimit){20000, 20000}) == 0);
+        platform_write(path, WRITE_RECOVERY, "", 0, text, &stamp, error);
+        _exit(0);
+    }
+
+    int result;
+    CHECK(waitpid(child, &result, 0) == child && WIFSIGNALED(result) && WTERMSIG(result) == SIGXFSZ);
+
+    const char *recovery = in_folder("Library/Application Support/Zen/Recovery");
+    const char *unrelated = in_folder("Library/Application Support/Zen/Recovery/notes.txt.tmp");
+    int file = open(unrelated, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    CHECK(file >= 0 && close(file) == 0);
+
+    char *orphan = platform_recovery_orphan();
+    CHECK(orphan && holds(orphan, 'o', 1000));
+    free(orphan);
+
+    DIR *entries = opendir(recovery);
+    CHECK(entries);
+    int others = 0;
+
+    for (struct dirent *entry; (entry = readdir(entries));) {
+        const char *extension = strrchr(entry->d_name, '.');
+        bool expected = entry->d_type == DT_DIR || strcmp(extension, ".txt") == 0 || strcmp(extension, ".lock") == 0;
+        others += !expected;
+    }
+
+    closedir(entries);
+    CHECK(others == 1 && access(unrelated, F_OK) == 0);
+}
+
+// A process has one recovery file for life, so each of these tests needs its own.
+static void in_own_process(void (*test)(void)) {
+    pid_t child = fork();
+    CHECK(child >= 0);
+
+    if (child == 0) {
+        test();
+        _exit(0);
+    }
+
+    int result;
+    CHECK(waitpid(child, &result, 0) == child && WIFEXITED(result) && WEXITSTATUS(result) == 0);
 }
 
 int main(int count, char **arguments) {
     CHECK(count > 1);
     snprintf(folder, sizeof folder, "%s", arguments[1]);
+    test_leftover_name(); // First, while the names still start from zero.
     test_keeps_attributes();
     test_refuses();
     test_killed_while_saving((uint64_t)getpid());
-    test_recovery();
+    CHECK(setenv("HOME", folder, 1) == 0);
+    in_own_process(test_recovery);
+    in_own_process(test_killed_while_recovering);
     printf("mac files: passed\n");
 }

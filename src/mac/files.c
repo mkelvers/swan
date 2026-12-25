@@ -172,6 +172,10 @@ static void sync_folder(const char *path) {
     }
 }
 
+// Added to the name of a recovery file that is still being written. The name says
+// which run it belongs to, so it can be removed once that run is gone.
+#define UNFINISHED ".tmp"
+
 bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length, const Buffer *text,
                     FileStamp *stamp, char error[ERROR_LIMIT]) {
     // Follow links, so that saving changes the file and not the link to it.
@@ -195,15 +199,24 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
     char temporary[PATH_MAX];
     const char *slash = strrchr(target, '/');
     int folder_length = slash ? (int)(slash - target) + 1 : 0;
-    int written = snprintf(temporary, sizeof temporary, "%.*s.zen-save-%d-%u", folder_length, target, getpid(),
-                           atomic_fetch_add(&counter, 1));
+    int file;
 
-    if (written >= (int)sizeof temporary) {
-        snprintf(error, ERROR_LIMIT, "The path is too long.");
-        return false;
-    }
+    // An earlier run with the same process number may have been killed and left a
+    // file with this name. It can't be known to be ours, so take the next name.
+    do {
+        unsigned number = atomic_fetch_add(&counter, 1);
+        int written = kind == WRITE_RECOVERY
+                          ? snprintf(temporary, sizeof temporary, "%s" UNFINISHED, target)
+                          : snprintf(temporary, sizeof temporary, "%.*s.zen-save-%d-%u", folder_length, target,
+                                     getpid(), number);
 
-    int file = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, kind == WRITE_RECOVERY ? 0600 : 0666);
+        if (written >= (int)sizeof temporary) {
+            snprintf(error, ERROR_LIMIT, "The path is too long.");
+            return false;
+        }
+
+        file = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, kind == WRITE_RECOVERY ? 0600 : 0666);
+    } while (file < 0 && errno == EEXIST && kind == WRITE_DOCUMENT);
 
     if (file < 0) {
         describe(error, errno);
@@ -361,6 +374,10 @@ char *platform_recovery_orphan(void) {
         if ((own && strcmp(path, own) == 0) || !take_lock(lock)) {
             continue;
         }
+
+        char unfinished[PATH_MAX];
+        snprintf(unfinished, sizeof unfinished, "%s" UNFINISHED, path);
+        unlink(unfinished);
 
         if (access(path, F_OK) == 0) {
             orphan = strdup(path);
