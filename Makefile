@@ -2,14 +2,28 @@ BUILD := build
 JOBS := 8
 CFLAGS := -std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Isrc -mmacosx-version-min=14.0
 SANITIZE := -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all
+FRAMEWORKS := -framework AppKit -framework Metal -framework QuartzCore -framework CoreText
 
 TEXT := $(wildcard src/text/*.c)
 EDITOR := $(TEXT) $(wildcard src/editor/*.c)
 CORE := $(EDITOR) $(wildcard src/*.c src/view/*.c src/files/*.c)
+MAC := $(filter-out src/mac/main.m,$(wildcard src/mac/*.c src/mac/*.m))
 HEADERS := $(wildcard src/*.h src/*/*.h tests/*.h)
+APP := $(BUILD)/Zen.app
 TESTS := $(addprefix $(BUILD)/,text_small text editor app)
 
-.PHONY: test check check-windows
+.PHONY: app run test check check-windows
+
+app: $(APP)/Contents/MacOS/Zen
+
+run: app
+	open $(APP)
+
+$(APP)/Contents/MacOS/Zen: $(CORE) $(MAC) src/mac/main.m src/mac/Info.plist $(HEADERS)
+	@mkdir -p $(dir $@)
+	cp src/mac/Info.plist $(APP)/Contents/Info.plist
+	clang $(CFLAGS) -O2 -fobjc-arc $(CORE) $(MAC) src/mac/main.m $(FRAMEWORKS) -o $@
+	codesign --force --sign - $(APP)
 
 # Every line of the list is one process. They don't depend on each other, so they
 # all share the same pool.
