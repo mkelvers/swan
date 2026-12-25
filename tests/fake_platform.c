@@ -1,0 +1,282 @@
+#include "fake_platform.h"
+
+#include "test.h"
+
+FakeState fake;
+
+typedef struct {
+    char path[256];
+    char *bytes;
+    size_t length;
+    FileStamp stamp;
+} FakeFile;
+
+typedef struct {
+    void (*work)(void *);
+    void (*done)(void *);
+    void *context;
+} Job;
+
+typedef struct {
+    double due;
+    void (*callback)(void *);
+    void *context;
+} Timer;
+
+enum { FILE_LIMIT = 16, JOB_LIMIT = 16, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
+
+static FakeFile files[FILE_LIMIT];
+static Job jobs[JOB_LIMIT];
+static size_t job_count;
+static Timer timers[TIMER_LIMIT];
+static size_t timer_count;
+static int answers[ANSWER_LIMIT];
+static size_t answer_count;
+static const char *chosen_path;
+static double now;
+static int64_t next_stamp = 1;
+
+void fake_reset(void) {
+    for (size_t i = 0; i < FILE_LIMIT; i++) {
+        free(files[i].bytes);
+    }
+
+    memset(files, 0, sizeof files);
+    CHECK(job_count == 0);
+    timer_count = 0;
+    answer_count = 0;
+    chosen_path = NULL;
+    fake = (FakeState){0};
+}
+
+static FakeFile *file_at(const char *path) {
+    for (size_t i = 0; i < FILE_LIMIT; i++) {
+        if (files[i].bytes && strcmp(files[i].path, path) == 0) {
+            return &files[i];
+        }
+    }
+
+    return NULL;
+}
+
+static void store(const char *path, char *bytes, size_t length) {
+    FakeFile *file = file_at(path);
+
+    for (size_t i = 0; !file && i < FILE_LIMIT; i++) {
+        file = files[i].bytes ? NULL : &files[i];
+    }
+
+    CHECK(file);
+    free(file->bytes);
+    snprintf(file->path, sizeof file->path, "%s", path);
+    file->bytes = bytes;
+    file->length = length;
+    file->stamp = (FileStamp){next_stamp, (int64_t)length, next_stamp};
+    next_stamp++;
+}
+
+void fake_file_bytes(const char *path, const char *bytes, size_t length) {
+    char *copy = calloc(length + 1, 1);
+    memcpy(copy, bytes, length);
+    store(path, copy, length);
+}
+
+void fake_file(const char *path, const char *text) {
+    fake_file_bytes(path, text, strlen(text));
+}
+
+const char *fake_contents(const char *path) {
+    FakeFile *file = file_at(path);
+
+    return file ? file->bytes : NULL;
+}
+
+void fake_finish_work(void) {
+    while (job_count > 0) {
+        Job job = jobs[0];
+        job_count--;
+        memmove(jobs, jobs + 1, job_count * sizeof *jobs);
+        job.work(job.context);
+        job.done(job.context);
+    }
+}
+
+void fake_wait(double seconds) {
+    double end = now + seconds;
+
+    for (;;) {
+        fake_finish_work();
+        size_t next = timer_count;
+
+        for (size_t i = 0; i < timer_count; i++) {
+            bool sooner = next == timer_count || timers[i].due < timers[next].due;
+            next = timers[i].due <= end && sooner ? i : next;
+        }
+
+        if (next == timer_count) {
+            break;
+        }
+
+        Timer timer = timers[next];
+        timers[next] = timers[--timer_count];
+        now = timer.due;
+        timer.callback(timer.context);
+    }
+
+    now = end;
+}
+
+void fake_answer(int button) {
+    CHECK(answer_count < ANSWER_LIMIT);
+    answers[answer_count++] = button;
+}
+
+void fake_choose(const char *path) {
+    chosen_path = path;
+}
+
+FontSize platform_font(float points, float scale) {
+    CHECK(scale > 0);
+
+    return (FontSize){points * 0.6f, points * 1.5f};
+}
+
+void platform_redraw(void) {
+}
+
+void platform_title(const char *path, bool modified) {
+    snprintf(fake.title, sizeof fake.title, "%s", path ? path : "");
+    fake.modified = modified;
+}
+
+char *platform_paste(size_t *length) {
+    if (fake.clipboard_length == 0) {
+        return NULL;
+    }
+
+    *length = fake.clipboard_length;
+    char *text = malloc(*length);
+    memcpy(text, fake.clipboard, *length);
+
+    return text;
+}
+
+void platform_copy(const char *text, size_t length) {
+    fake.clipboard_length = length < sizeof fake.clipboard - 1 ? length : sizeof fake.clipboard - 1;
+    memcpy(fake.clipboard, text, fake.clipboard_length);
+    fake.clipboard[fake.clipboard_length] = 0;
+}
+
+static char *take_choice(void) {
+    char *path = chosen_path ? strdup(chosen_path) : NULL;
+    chosen_path = NULL;
+
+    return path;
+}
+
+char *platform_choose_open(void) {
+    return take_choice();
+}
+
+char *platform_choose_save(const char *suggested) {
+    CHECK(suggested);
+
+    return take_choice();
+}
+
+int platform_ask(const char *title, const char *detail, const char *const *buttons, int count) {
+    CHECK(detail && buttons);
+    fake.questions++;
+    snprintf(fake.last_question, sizeof fake.last_question, "%s", title);
+
+    if (count == 1) {
+        return 0;
+    }
+
+    if (answer_count == 0) {
+        fprintf(stderr, "unexpected question: %s\n", title);
+        abort();
+    }
+
+    int answer = answers[0];
+    answer_count--;
+    memmove(answers, answers + 1, answer_count * sizeof *answers);
+
+    return answer;
+}
+
+FileStamp platform_stamp(const char *path) {
+    FakeFile *file = file_at(path);
+
+    return file ? file->stamp : (FileStamp){0};
+}
+
+bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {
+    FakeFile *file = file_at(path);
+
+    if (!file) {
+        snprintf(error, ERROR_LIMIT, "No such file.");
+        return false;
+    }
+
+    *bytes = malloc(file->length + 1);
+    memcpy(*bytes, file->bytes, file->length);
+    *length = file->length;
+    *stamp = file->stamp;
+
+    return true;
+}
+
+bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length, const Buffer *text,
+                    FileStamp *stamp, char error[ERROR_LIMIT]) {
+    if (fake.writes_fail && kind == WRITE_DOCUMENT) {
+        snprintf(error, ERROR_LIMIT, "The disk is full.");
+        return false;
+    }
+
+    size_t length = prefix_length + buffer_length(text);
+    char *bytes = calloc(length + 1, 1);
+    memcpy(bytes, prefix, prefix_length);
+    buffer_read(text, 0, buffer_length(text), bytes + prefix_length);
+    store(path, bytes, length);
+    *stamp = platform_stamp(path);
+
+    return true;
+}
+
+void platform_delete(const char *path) {
+    FakeFile *file = file_at(path);
+
+    if (file) {
+        free(file->bytes);
+        *file = (FakeFile){0};
+    }
+}
+
+const char *platform_recovery_path(void) {
+    return "/recovery/this-run";
+}
+
+char *platform_recovery_orphan(void) {
+    return fake.orphan ? strdup(fake.orphan) : NULL;
+}
+
+void platform_background(void (*work)(void *), void (*done)(void *), void *context) {
+    CHECK(job_count < JOB_LIMIT);
+    jobs[job_count++] = (Job){work, done, context};
+}
+
+void platform_after(double seconds, void (*callback)(void *), void *context) {
+    // Every keystroke restarts the cursor's blinking, so drop the oldest timers a
+    // fast test leaves behind rather than run out of room.
+    CHECK(timer_count < TIMER_LIMIT);
+    timers[timer_count++] = (Timer){now + seconds, callback, context};
+}
+
+double platform_time(void) {
+    return now;
+}
+
+void platform_quit(void) {
+    fake.quit = true;
+}
