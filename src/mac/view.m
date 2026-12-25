@@ -208,6 +208,8 @@ static uint32_t key_of(NSEvent *event) {
         return KEY_ESCAPE;
     case 100:
         return KEY_F8;
+    case 111:
+        return KEY_F12;
     default: {
         // Some layouts have other letters while Command is held, so that shortcuts
         // work with a Russian or Greek keyboard. Control needs those letters too.
@@ -405,6 +407,12 @@ static bool document_range(NSRange range, size_t *start, size_t *end) {
     [self unmarkText];
     [self.inputContext discardMarkedText];
     NSPoint point = [self pointOf:event];
+
+    if (event.modifierFlags & NSEventModifierFlagCommand) {
+        app_follow((float)point.x, (float)point.y);
+        return;
+    }
+
     app_mouse_down((float)point.x, (float)point.y, (int)event.clickCount,
                    event.modifierFlags & NSEventModifierFlagShift);
 }

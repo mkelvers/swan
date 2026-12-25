@@ -121,6 +121,23 @@ static bool has_suggestions(void) {
     return answered;
 }
 
+static char reply[4096];
+static bool replied;
+
+static void described(const char *description) {
+    replied = true;
+    snprintf(reply, sizeof reply, "%s", description ? description : "");
+}
+
+static void defined(const char *path, Position position) {
+    replied = true;
+    snprintf(reply, sizeof reply, "%s:%zu:%zu", path ? path : "", position.line, position.unit);
+}
+
+static bool has_reply(void) {
+    return replied;
+}
+
 // Uses the real server that comes with the developer tools.
 static void test_clangd(void) {
     static const char code[] = "#include <studio.h>\n\nint main(void)\n{\n    printf(\"Hello\\n\");\n    return 0;\n}\n";
@@ -141,6 +158,19 @@ static void test_clangd(void) {
     bool incomplete;
     const Suggestion *suggestions = server_suggestions(server, &count, &incomplete);
     CHECK(count == 2 && strcmp(suggestions[0].label, "height") == 0 && strcmp(suggestions[0].detail, "int") == 0);
+
+    static const char last[] = "#include <stdio.h>\nint one;\nint f(void) { return one + puts(\"\"); }\n";
+    buffer_replace(text, 0, buffer_length(text), last, sizeof last - 1);
+    server_update(server, text);
+    size_t one = (size_t)(strstr(last, "one +") - last);
+    CHECK(server_describe(server, one, described) && wait_for(has_reply, 10));
+    CHECK(strstr(reply, "variable one") && strstr(reply, "int one"));
+    replied = false;
+    CHECK(server_define(server, one, defined) && wait_for(has_reply, 10));
+    CHECK(strstr(reply, "/swan.c:1:4"));
+    replied = false;
+    CHECK(server_define(server, one + 6, defined) && wait_for(has_reply, 10));
+    CHECK(strstr(reply, "stdio.h:"));
     server_close(server);
     buffer_free(text);
 }

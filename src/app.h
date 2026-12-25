@@ -28,6 +28,8 @@ typedef struct {
 InputContext app_input_context(void);
 Box app_cursor_box(void);
 void app_mouse_down(float x, float y, int clicks, bool extend);
+// Goes to the definition of what is there.
+void app_follow(float x, float y);
 void app_mouse_drag(float x, float y);
 void app_mouse_up(void);
 void app_mouse_move(float x, float y);

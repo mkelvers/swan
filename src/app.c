@@ -21,6 +21,7 @@
 #define BLINK_SECONDS 0.53
 #define BLINK_LIMIT 20
 #define HOVER_SECONDS 0.4
+#define VISIT_LIMIT 100
 
 typedef enum {
     DRAG_NONE,
@@ -28,6 +29,11 @@ typedef enum {
     DRAG_FIELD,
     DRAG_SCROLLBAR,
 } Drag;
+
+typedef struct {
+    char *path;
+    Position position;
+} Visit;
 
 static struct {
     Editor editor;
@@ -70,6 +76,11 @@ static struct {
     char *popup;
     Match popup_place;
     bool popup_of_mouse;
+    bool describing;
+    Match described_word;
+    Visit destination;
+    Visit visits[VISIT_LIMIT];
+    size_t visit_count;
     float mouse_x;
     float mouse_y;
     double mouse_moved;
@@ -217,6 +228,8 @@ static bool over_find_bar(float x, float y) {
 }
 
 static void close_popup(void) {
+    app.describing = false;
+
     if (app.popup) {
         free(app.popup);
         app.popup = NULL;
@@ -486,6 +499,68 @@ static char *problems_at(size_t offset, Match *place) {
     return text;
 }
 
+static void open_note(const char *note) {
+    size_t head = app.editor.selections[0].head;
+    open_popup(duplicate(note), (Match){head, head}, false);
+}
+
+static void described(const char *description) {
+    if (!app.describing) {
+        return;
+    }
+
+    bool of_mouse = app.popup_of_mouse;
+    Match place;
+    char *text = problems_at(app.described_word.start, &place);
+
+    if (description && text) {
+        size_t length = strlen(text);
+        size_t size = strlen(description) + sizeof "\n\n";
+        text = reallocate(text, length + size);
+        snprintf(text + length, size, "\n\n%s", description);
+    } else if (description) {
+        text = duplicate(description);
+    }
+
+    if (text) {
+        open_popup(text, app.described_word, of_mouse);
+    } else if (!of_mouse) {
+        open_note("No information found.");
+    }
+
+    app.describing = false;
+}
+
+// Problems are known already. The rest comes when the server answers.
+static void describe(size_t offset, bool of_mouse) {
+    Match place;
+    char *text = problems_at(offset, &place);
+    bool word = walk_is_word(app.editor.buffer, offset);
+    close_popup();
+
+    if (text) {
+        open_popup(text, place, of_mouse);
+    }
+
+    if (word) {
+        walk_word(app.editor.buffer, offset, &app.described_word.start, &app.described_word.end);
+        app.popup_of_mouse = of_mouse;
+        app.describing = server_describe(app.server, offset, described);
+    }
+
+    if (!text && !app.describing && !of_mouse) {
+        open_note("No information found.");
+    }
+}
+
+static size_t word_near_cursor(void) {
+    const Buffer *buffer = app.editor.buffer;
+    size_t head = app.editor.selections[0].head;
+    size_t before = head > 0 ? walk_previous(buffer, head) : 0;
+
+    return !walk_is_word(buffer, head) && walk_is_word(buffer, before) ? before : head;
+}
+
 static void hover_tick(void *unused) {
     (void)unused;
     double left = app.mouse_moved + HOVER_SECONDS - platform_time();
@@ -498,14 +573,9 @@ static void hover_tick(void *unused) {
 
     size_t offset;
 
-    if (app.active && !app.popup && !suggestions_visible() && app.drag == DRAG_NONE && !over_find_bar(app.mouse_x, app.mouse_y) &&
+    if (app.active && !app.popup && !app.describing && !suggestions_visible() && app.drag == DRAG_NONE && !over_find_bar(app.mouse_x, app.mouse_y) &&
         view_character_at(&app.view, &app.editor, app.mouse_x, app.mouse_y, &offset)) {
-        Match place;
-        char *text = problems_at(offset, &place);
-
-        if (text) {
-            open_popup(text, place, true);
-        }
+        describe(offset, true);
     }
 }
 
@@ -738,6 +808,74 @@ void app_open(const char *path) {
     set_document(file.bytes, file.length, duplicate(path), file.stamp, file.byte_order_mark);
 }
 
+static bool go_to_visit(Visit visit) {
+    if (!app.path || strcmp(app.path, visit.path) != 0) {
+        app_open(visit.path);
+    }
+
+    if (!app.path || strcmp(app.path, visit.path) != 0) {
+        return false;
+    }
+
+    size_t offset = position_offset(app.editor.buffer, visit.position);
+    app.find_focused = false;
+    editor_select(&app.editor, offset, offset);
+    scroll_to_cursor(&app.view, &app.editor, REVEAL_CENTER);
+    refresh(app.editor.revision);
+
+    return true;
+}
+
+static void go_to_definition(void *unused) {
+    (void)unused;
+    Visit destination = app.destination;
+    app.destination = (Visit){0};
+
+    if (!destination.path || !app.path) {
+        free(destination.path);
+        return;
+    }
+
+    Visit here = {duplicate(app.path), position_at(app.editor.buffer, app.editor.selections[0].head)};
+
+    if (go_to_visit(destination)) {
+        if (app.visit_count == VISIT_LIMIT) {
+            free(app.visits[0].path);
+            memmove(app.visits, app.visits + 1, --app.visit_count * sizeof *app.visits);
+        }
+
+        app.visits[app.visit_count++] = here;
+    } else {
+        free(here.path);
+    }
+
+    free(destination.path);
+}
+
+static void defined(const char *path, Position position) {
+    if (!path) {
+        open_note("No definition found.");
+        return;
+    }
+
+    // Opening another file may close the server, which is still busy with this answer.
+    free(app.destination.path);
+    app.destination = (Visit){duplicate(path), position};
+    platform_after(0, go_to_definition, NULL);
+}
+
+static void define(size_t offset) {
+    if (!server_define(app.server, offset, defined)) {
+        open_note("No definition found.");
+    }
+}
+
+static void go_back(void) {
+    if (app.visit_count > 0 && go_to_visit(app.visits[app.visit_count - 1])) {
+        free(app.visits[--app.visit_count].path);
+    }
+}
+
 static void new_document(void) {
     if (may_discard(false)) {
         set_document(NULL, 0, NULL, (FileStamp){0}, false);
@@ -872,6 +1010,17 @@ static bool run_app_command(Command command) {
     case COMMAND_SUGGEST:
         app.find_focused = false;
         ask_for_suggestions(0);
+        return true;
+    case COMMAND_DESCRIBE:
+        app.find_focused = false;
+        describe(word_near_cursor(), false);
+        return true;
+    case COMMAND_DEFINE:
+        app.find_focused = false;
+        define(word_near_cursor());
+        return true;
+    case COMMAND_GO_BACK:
+        go_back();
         return true;
     case COMMAND_NEXT_PROBLEM:
         go_to_problem(true);
@@ -1194,6 +1343,23 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
     refresh(app.editor.revision);
 }
 
+void app_follow(float x, float y) {
+    size_t offset;
+
+    if (over_find_bar(x, y) || over_suggestions(x, y) ||
+        !view_character_at(&app.view, &app.editor, x, y, &offset)) {
+        app_mouse_down(x, y, 1, false);
+        return;
+    }
+
+    close_popup();
+    close_suggestions();
+    app.find_focused = false;
+    editor_select(&app.editor, offset, offset);
+    refresh(app.editor.revision);
+    define(offset);
+}
+
 void app_mouse_drag(float x, float y) {
     app.drag_x = x;
     app.drag_y = y;
@@ -1229,10 +1395,11 @@ void app_mouse_move(float x, float y) {
     app.mouse_y = y;
     app.mouse_moved = platform_time();
 
-    if (app.popup && app.popup_of_mouse) {
+    if ((app.popup || app.describing) && app.popup_of_mouse) {
         size_t offset;
-        bool over = view_character_at(&app.view, &app.editor, x, y, &offset) && offset >= app.popup_place.start &&
-                    offset < app.popup_place.end;
+        Match place = app.popup ? app.popup_place : app.described_word;
+        bool over = view_character_at(&app.view, &app.editor, x, y, &offset) && offset >= place.start &&
+                    offset < place.end;
 
         if (!over) {
             close_popup();
@@ -1398,6 +1565,12 @@ void app_stop(void) {
     free(app.orphan);
     free(app.input_text);
     free(app.popup);
+    free(app.destination.path);
+
+    while (app.visit_count > 0) {
+        free(app.visits[--app.visit_count].path);
+    }
+
     unsigned generation = app.blink_generation + 1;
     memset(&app, 0, sizeof app);
     app.blink_generation = generation;

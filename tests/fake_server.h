@@ -102,24 +102,28 @@ static inline void say_problems(const char *uri, int version, const SaidProblem 
     say(message);
 }
 
-// Answers the last question about suggestions. Returns false if there was none.
-static inline bool say_suggestions(const char *items) {
+// Answers the last question of a kind. Returns false if there was none.
+static inline bool say_result(const char *method, const char *result) {
     Sent sent = take_sent();
     int id = 0;
 
     for (size_t i = 0; i < sent.count; i++) {
-        id = is_call(sent_at(&sent, i), "textDocument/completion") ? request_id(sent_at(&sent, i)) : id;
+        id = is_call(sent_at(&sent, i), method) ? request_id(sent_at(&sent, i)) : id;
     }
 
     free_sent(&sent);
 
     if (id) {
-        size_t size = strlen(items) + 100;
+        size_t size = strlen(result) + 100;
         char *answer = malloc(size);
-        snprintf(answer, size, "{\"id\":%d,\"result\":%s}", id, items);
+        snprintf(answer, size, "{\"id\":%d,\"result\":%s}", id, result);
         say(answer);
         free(answer);
     }
 
     return id;
+}
+
+static inline bool say_suggestions(const char *items) {
+    return say_result("textDocument/completion", items);
 }

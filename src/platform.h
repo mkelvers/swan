@@ -25,6 +25,7 @@ typedef enum {
     KEY_TAB,
     KEY_ESCAPE,
     KEY_F8,
+    KEY_F12,
 } Key;
 typedef struct {
     float cell_width;

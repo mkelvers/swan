@@ -9,6 +9,7 @@ const char *fake_contents(const char *path);
 void fake_finish_work(void);
 void fake_wait(double seconds);
 void fake_answer(int button);
+void fake_forget_answers(void);
 void fake_choose(const char *path);
 // Swan's side of a conversation with a program. Each returns NULL or false if there is no program.
 char *fake_program_read(size_t *length);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "positions.h"
 #include "suggestions.h"
 #include "text/buffer.h"
 
@@ -16,7 +17,8 @@ typedef struct {
     Severity severity;
     char *message;
 } Problem;
-// Takes the server of the previous file, and keeps its program running if this file needs the same one.
+// Takes the server of the previous file, and keeps its program running if this file needs the same one. A file that is
+// in no project, such as a header of the system, joins the project that is open.
 // Returns NULL if the file's language has none.
 Server *server_open(Server *previous, const char *path, const Buffer *text);
 void server_update(Server *server, const Buffer *text);
@@ -31,5 +33,9 @@ const Suggestion *server_suggestions(const Server *server, size_t *count, bool *
 // Where an edit of a suggestion goes now, after more was typed at the cursor.
 TextEdit server_edit_now(const Server *server, TextEdit edit);
 void server_forget_suggestions(Server *server);
+// Both return false if the server can't help. An edit makes them forget the question, and the answer never comes.
+// The text is NULL if there is nothing to say, and so is the path if there is no definition.
+bool server_describe(Server *server, size_t offset, void (*answered)(const char *text));
+bool server_define(Server *server, size_t offset, void (*answered)(const char *path, Position position));
 void server_saved(Server *server);
 void server_close(Server *server);

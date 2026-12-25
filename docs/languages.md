@@ -49,7 +49,7 @@ The name, `python` above, has to be the grammar's own: the one in `tree_sitter_p
 
 ## Language servers
 
-A language server finds mistakes and suggests what to type. Name one for the language, and say how to run it:
+A language server finds mistakes, suggests what to type, and knows where things are defined. Name one for the language, and say how to run it:
 
 ```toml
 [language.c]
