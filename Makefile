@@ -1,5 +1,5 @@
 BUILD := build
-JOBS := 8
+JOBS := 10
 CFLAGS := -std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Isrc -mmacosx-version-min=14.0
 SANITIZE := -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all
 FRAMEWORKS := -framework AppKit -framework Metal -framework QuartzCore -framework CoreText
@@ -30,9 +30,9 @@ $(APP)/Contents/MacOS/Zen: $(CORE) $(MAC) src/mac/main.m src/mac/Info.plist $(HE
 test: check $(TESTS)
 	@mkdir -p $(BUILD)/scratch
 	@{ \
+		for seed in $$(seq 0 5 195); do echo "$(BUILD)/text $$seed 5"; done; \
 		for seed in 0 25 50 75 100 125 150 175; do \
 			echo "$(BUILD)/text_small $$seed 25"; \
-			echo "$(BUILD)/text $$seed 25"; \
 			echo "$(BUILD)/editor $$((seed * 8)) 200"; \
 			echo "$(BUILD)/app $$((seed * 8)) 200"; \
 		done; \
