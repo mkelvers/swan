@@ -90,4 +90,4 @@ Add the entry to `languages/languages.toml` and the rules to `languages/queries/
 - `sample.<ending>` is code that uses many parts of the language. It has to parse without mistakes.
 - `examples.txt` has pairs of lines under three headings. Under `colours`, the second line has a letter for each character: `k`eyword, `s`tring, `/` comment, `n`umber, `f`unction, `t`ype, `c`onstant, `p`unctuation or `.` for text. Under `inside a string or comment`, it has a `^` for each such place. Under `pairs`, it is what typing the first line gives.
 
-`make test` finds them by itself. Nothing else changes.
+`just test` finds them by itself. Nothing else changes.

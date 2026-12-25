@@ -1,0 +1,163 @@
+tree_sitter_rev := "a1e07467b9bcfffe154936c496450ef0f7c0e80a" # v0.27.3
+tomlc17_rev := "bfc5b9cd953daa07d095dc7e893954b2115ee8e0" # R261116
+yyjson_rev := "6447536015f3d600f3d65323b10976103b337ca7" # 0.13.0
+
+tree_sitter := "build/sources/tree-sitter-" + tree_sitter_rev
+tomlc17 := "build/sources/tomlc17-" + tomlc17_rev
+yyjson := "build/sources/yyjson-" + yyjson_rev
+libraries := tree_sitter + ".o " + tomlc17 + ".o " + yyjson + ".o"
+library_headers := "-isystem " + tree_sitter + "/lib/include -isystem " + tomlc17 + "/src -isystem " + yyjson + "/src"
+tree_sitter_flags := "-I" + tree_sitter + "/lib/include -I" + tree_sitter + "/lib/src"
+# Swan needs only standard JSON from memory.
+yyjson_flags := "-DYYJSON_DISABLE_UTILS=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_INCR_READER=1 -DYYJSON_DISABLE_FILE=1"
+
+mac := "-mmacosx-version-min=14.0"
+frameworks := "-framework AppKit -framework Metal -framework QuartzCore -framework CoreText"
+cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Isrc " + mac + " " + library_headers
+memory_checks := "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
+thread_checks := "-g -O1 -fsanitize=thread"
+# Tiny pieces put a boundary almost everywhere.
+small := "-DPIECE_LIMIT=64"
+small_syntax := small + " -DSYNTAX_LIMIT=120000 -DBLOCK_BYTES=500"
+
+text := "src/text/*.c"
+syntax := text + " src/syntax/*.c"
+server := syntax + " src/server/*.c"
+editor := text + " src/editor/*.c"
+core := "src/*.c src/view/*.c src/files/*.c src/editor/*.c " + server
+mac_files := "src/mac/*.c"
+mac_view := mac_files + " src/mac/renderer.m src/mac/view.m src/mac/window.m"
+# The tests with a platform of their own load real languages too.
+fake_platform := "src/mac/system.c tests/fake_platform.c"
+# The test includes syntax.c, to look at the trees that it keeps to itself.
+syntax_test := text + " src/syntax/languages.c src/mac/system.c tests/test_syntax.c"
+
+app := "build/Swan.app"
+
+# Build Swan.app
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/mac/main.m" libraries frameworks) icon
+    mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
+    cp src/mac/Info.plist {{app}}/Contents/Info.plist
+    cp build/swan {{app}}/Contents/MacOS/Swan
+    cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
+    codesign --force --sign - {{app}}
+
+# Build Swan and open it
+run: app
+    open {{app}}
+
+# Run every test
+test: compile-libraries compile-tests install-languages
+    #!/bin/sh
+    # Every line of the list is one process. They don't depend on each other, so they all share the same pool.
+    {
+        for seed in $(seq 0 5 195); do echo "build/text $seed 5"; done
+        for seed in 0 25 50 75 100 125 150 175; do
+            echo "build/text_small $seed 25"
+            echo "build/editor $((seed * 8)) 200"
+            echo "build/app $((seed * 8)) 200"
+            echo "build/syntax $seed 25"
+            echo "build/syntax_threads $seed 25"
+            echo "build/server $seed 25"
+        done
+        echo build/includes $(find src -name '*.[ch]' -not -path 'src/mac/*')
+        echo build/grammars $(find src -name '*.[ch]' -not -path 'src/mac/*.h') tests/*.[ch] tests/languages/*/sample.*
+        echo "build/languages_test $(mktemp -d -t swan-languages)"
+        echo "build/programs $(mktemp -d -t swan-programs)"
+        echo "build/mac_files $(mktemp -d -t swan-files)"
+        echo "build/mac_view tests/data/sample.c $(mktemp -d -t swan-view)"
+    } | xargs -P {{num_cpus()}} -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
+
+# Measure speed and memory, which opens real windows for a moment
+bench: app install-languages (compile "bench" "-O2 -fobjc-arc" core mac_view "tests/bench_mac.m" libraries frameworks)
+    build/bench {{app}}/Contents/MacOS/Swan $(mktemp -d -t swan-bench)
+
+# Check that the shared code still compiles for Windows, which needs zig
+check-windows: compile-libraries
+    #!/bin/sh
+    set -eu
+    mkdir -p build/windows
+    zig="zig cc -target x86_64-windows-gnu -std=c17"
+    printf '%s\n' {{core}} | xargs -P {{num_cpus()}} -I{} sh -c \
+        "$zig -Wall -Wextra -Isrc {{library_headers}} -c \$1 -o build/windows/\$(basename \$1).o" _ {}
+    $zig -w {{tree_sitter_flags}} -c {{tree_sitter}}/lib/src/lib.c -o build/windows/tree-sitter.o
+    $zig -w -c {{tomlc17}}/src/tomlc17.c -o build/windows/tomlc17.o
+    $zig -w {{yyjson_flags}} -c {{yyjson}}/src/yyjson.c -o build/windows/yyjson.o
+    echo "windows: the core and its libraries compile"
+
+# Write src/text/unicode_tables.h again, from https://www.unicode.org/Public/17.0.0/ucd/
+unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables.c")
+    #!/bin/sh
+    set -eu
+    mkdir -p build/unicode
+    cd build/unicode
+    curl -fsS --remote-name-all https://www.unicode.org/Public/17.0.0/ucd/{auxiliary/GraphemeBreakProperty,emoji/emoji-data,DerivedCoreProperties,EastAsianWidth,CaseFolding}.txt
+    ../make_unicode_tables . > unicode_tables.h
+    mv unicode_tables.h ../../src/text/
+
+[private]
+compile name flags +files:
+    @mkdir -p build
+    clang {{cflags}} {{flags}} {{files}} -o build/{{name}}
+
+[private, parallel]
+compile-tests: \
+    (compile "text" "-O2" text "tests/test_text.c") \
+    (compile "text_small" memory_checks small text "tests/test_text.c") \
+    (compile "editor" memory_checks small editor fake_platform "tests/test_editor.c") \
+    (compile "app" memory_checks small core fake_platform "tests/test_app.c" libraries) \
+    (compile "includes" memory_checks "tests/test_includes.c") \
+    (compile "grammars" memory_checks text mac_files "src/syntax/languages.c tests/test_grammars.c" libraries) \
+    (compile "syntax" memory_checks small_syntax syntax_test libraries) \
+    (compile "syntax_threads" thread_checks small_syntax syntax_test libraries) \
+    (compile "languages_test" memory_checks syntax mac_files "tests/test_languages.c" libraries) \
+    (compile "server" memory_checks small server fake_platform "tests/test_server.c" libraries) \
+    (compile "programs" memory_checks server mac_files "tests/test_programs.c" libraries "-framework CoreFoundation") \
+    (compile "mac_files" memory_checks text mac_files "tests/test_mac_files.c") \
+    (compile "mac_view" memory_checks "-fobjc-arc" core mac_view "tests/test_mac_view.m" libraries frameworks "-framework Carbon")
+
+# The tests use the languages that Swan itself installs from languages/languages.toml.
+[private]
+install-languages: compile-libraries (compile "install_languages" memory_checks syntax mac_files "tests/install_languages.c" libraries)
+    build/install_languages build/home
+
+[private, parallel]
+compile-libraries: \
+    (library "https://github.com/tree-sitter/tree-sitter" tree_sitter_rev "lib/src/lib.c" tree_sitter_flags) \
+    (library "https://github.com/cktan/tomlc17" tomlc17_rev "src/tomlc17.c") \
+    (library "https://github.com/ibireme/yyjson" yyjson_rev "src/yyjson.c" yyjson_flags)
+
+[private]
+library url rev file flags="":
+    #!/bin/sh
+    set -eu
+    source=build/sources/{{file_name(url)}}-{{rev}}
+    if [ ! -d $source ]; then
+        # Inside a git hook, GIT_DIR and friends would point these commands at Swan.
+        unset $(git rev-parse --local-env-vars)
+        mkdir -p build/sources
+        fetched=$(mktemp -d build/sources/fetching-XXXXXX)
+        trap 'rm -rf "$fetched"' EXIT
+        git -C "$fetched" init --quiet
+        git -C "$fetched" fetch --quiet --depth=1 {{url}} {{rev}}
+        git -C "$fetched" checkout --quiet --detach FETCH_HEAD
+        # A branch or tag could move, so only a full hash will do.
+        [ "$(git -C "$fetched" rev-parse HEAD)" = {{rev}} ]
+        mv "$fetched" $source
+    fi
+    if [ ! -f $source.o ]; then
+        clang -std=gnu17 -O2 -w {{mac}} {{flags}} -c $source/{{file}} -o $source.o
+    fi
+
+# macOS scales these down itself. Given its own small sizes, it frames them in grey.
+[private]
+icon:
+    #!/bin/sh
+    set -eu
+    [ build/Swan.icns -nt src/mac/icon.svg ] && exit
+    mkdir -p build/swan.iconset
+    for size in 128 256 512; do
+        sips -s format png -z $size $size src/mac/icon.svg --out build/swan.iconset/icon_${size}x$size.png
+        sips -s format png -z $((size * 2)) $((size * 2)) src/mac/icon.svg --out build/swan.iconset/icon_${size}x$size@2x.png
+    done > /dev/null
+    iconutil --convert icns build/swan.iconset --output build/Swan.icns

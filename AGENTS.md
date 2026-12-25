@@ -4,4 +4,4 @@ Keep code comments rare. Add one only for a non-obvious constraint, surprising b
 
 ## Folders
 
-One folder under `src/` for each subsystem, with its files directly inside it. A new feature goes in the subsystem it belongs to. If it belongs to none, it gets a new folder under `src/`, which also needs adding to the `Makefile` and `tests/check_includes.sh`. Add a subfolder only for a subsystem's platform-specific code, or for a part large enough to be a subsystem of its own.
+One folder under `src/` for each subsystem, with its files directly inside it. A new feature goes in the subsystem it belongs to. If it belongs to none, it gets a new folder under `src/`, which also needs adding to the `justfile` and `tests/test_includes.c`. Add a subfolder only for a subsystem's platform-specific code, or for a part large enough to be a subsystem of its own.

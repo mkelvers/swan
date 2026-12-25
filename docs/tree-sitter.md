@@ -56,11 +56,10 @@ languages/
   languages.toml            languages that are ready to copy
   queries/<language>/       which parts of a language get which colour
 tests/languages/<language>/ code and expected colours for the tests
-tools/
-  libraries.toml, fetch.py  the pinned libraries that Swan is built with
+justfile                    builds Swan, and pins the libraries that it is built with
 ```
 
-- `src/syntax/` may use `src/text/` and `platform.h`, and nothing else. `tests/check_includes.sh` enforces that.
+- `src/syntax/` may use `src/text/` and `platform.h`, and nothing else. `tests/test_includes.c` enforces that.
 - Only `syntax.c` knows about Tree-sitter, and only `languages.c` about [tomlc17](https://github.com/cktan/tomlc17), which reads TOML. The build fetches both into `build/`, so the first one needs the internet and later ones don't.
 - The tests let Swan install every language in `languages/languages.toml`, so they check that too.
 
@@ -96,7 +95,7 @@ There are eight colours: keyword, string, comment, number, function, type, const
 
 ## Windows
 
-The shared code compiles for Windows, which is all that `make check-windows` shows. The Windows part of `platform.h` isn't written yet, and has to decide which C compiler to use, as Windows has none of its own.
+The shared code compiles for Windows, which is all that `just check-windows` shows. The Windows part of `platform.h` isn't written yet, and has to decide which C compiler to use, as Windows has none of its own.
 
 ## Cost in a year
 
