@@ -12,7 +12,7 @@ HEADERS := $(wildcard src/*.h src/*/*.h tests/*.h)
 APP := $(BUILD)/Zen.app
 TESTS := $(addprefix $(BUILD)/,text_small text editor app mac_files mac_view)
 
-.PHONY: app run test check check-windows
+.PHONY: app run test check check-windows bench
 
 app: $(APP)/Contents/MacOS/Zen
 
@@ -76,3 +76,12 @@ check-windows:
 	@printf '%s\n' $(CORE) | xargs -P $(JOBS) -I{} sh -c \
 		'zig cc -target x86_64-windows-gnu -std=c17 -Wall -Wextra -Isrc -c "$$1" -o "$(BUILD)/windows/$$(basename "$$1").o"' _ {}
 	@echo "windows: the core compiles"
+
+# Measures speed and memory. It opens real windows for a moment.
+bench: app $(BUILD)/bench
+	@mkdir -p $(BUILD)/scratch
+	$(BUILD)/bench $(APP)/Contents/MacOS/Zen $$(mktemp -d $(CURDIR)/$(BUILD)/scratch/bench.XXXXXX)
+
+$(BUILD)/bench: $(CORE) $(MAC) tests/bench_mac.m $(HEADERS)
+	@mkdir -p $(BUILD)
+	clang $(CFLAGS) -O2 -fobjc-arc $(CORE) $(MAC) tests/bench_mac.m $(FRAMEWORKS) -o $@
