@@ -34,6 +34,14 @@ roots = ["Cargo.toml"]
 server = "rust-analyzer"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-rust", rev = "77a3747266f4d621d0757825e6b11edcbf991ca5" }
 
+[language.tsx]
+files = ["*.tsx"]
+line_comments = ["//"]
+code_in_strings = ["${"]
+roots = ["tsconfig.json", "package.json"]
+server = "typescript"
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-typescript", rev = "75b3874edb2dc714fb1fd77a32013d0f8699989f", path = "tsx" }
+
 [language.typescript]
 files = ["*.ts", "*.mts", "*.cts"]
 line_comments = ["//"]
