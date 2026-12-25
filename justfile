@@ -26,7 +26,7 @@ server := syntax + " src/server/*.c"
 editor := text + " src/editor/*.c"
 core := "src/*.c src/view/*.c src/files/*.c src/editor/*.c " + server
 mac_files := "src/mac/*.c"
-mac_view := mac_files + " src/mac/renderer.m src/mac/view.m src/mac/window.m"
+mac_view := mac_files + " src/mac/menus.m src/mac/window/*.m"
 # The tests with a platform of their own load real languages too.
 fake_platform := "src/mac/system.c tests/fake_platform.c"
 # The test includes syntax.c, to look at the trees that it keeps to itself.
