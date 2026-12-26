@@ -18,6 +18,7 @@
 #include "language/syntax/install.h"
 #include "language/uses.h"
 #include "mouse.h"
+#include "notice.h"
 #include "searching.h"
 #include "sidebar/sidebar.h"
 #include "typing.h"
@@ -107,6 +108,7 @@ void app_stop(void) {
     stop_defining();
     stop_project();
     stop_installing();
+    stop_notice();
     stop_linking();
     stop_uses();
     stop_informing();

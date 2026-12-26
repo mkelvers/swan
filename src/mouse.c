@@ -11,6 +11,7 @@
 #include "language/linking.h"
 #include "language/references.h"
 #include "language/suggesting.h"
+#include "notice.h"
 #include "searching.h"
 #include "sidebar/sidebar.h"
 #include "typing.h"
@@ -73,7 +74,7 @@ static void hover_tick(void *unused) {
     size_t offset;
 
     if (is_active() && !has_panel() && !current_references() && !mouse.clicked && !popup_blocks(mouse.x, mouse.y) && !is_asking() && !suggestions_visible() &&
-        mouse.drag == DRAG_NONE && !over_find_bar(mouse.x, mouse.y) &&
+        mouse.drag == DRAG_NONE && !over_notice(mouse.x, mouse.y) && !over_find_bar(mouse.x, mouse.y) &&
         character_at(mouse.x, mouse.y, &offset)) {
         describe_at(offset, true);
     }
@@ -86,6 +87,10 @@ bool app_over_text(float x, float y) {
 
     if (over_popup(x, y)) {
         return true;
+    }
+
+    if (over_notice(x, y)) {
+        return false;
     }
 
     if (!current_tab() || over_suggestions(x, y) || over_sidebar(x, y) || over_sidebar_edge(x, y)) {
@@ -186,6 +191,12 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
             close_panel();
         }
 
+        return;
+    }
+
+    if (over_notice(x, y)) {
+        keep_quiet(x, y);
+        click_notice();
         return;
     }
 
@@ -380,6 +391,7 @@ void app_mouse_move(float x, float y) {
     mouse.clicked &= fabsf(x - mouse.clicked_x) < far && fabsf(y - mouse.clicked_y) < far;
     move_over_tabs(x, y);
     move_over_sidebar(x, y);
+    move_over_notice(x, y);
     move_near_popup(x, y);
     update_link();
     point_in_references();
@@ -397,6 +409,7 @@ void app_mouse_leave(void) {
     leave_link();
     leave_tabs();
     leave_sidebar();
+    leave_notice();
 }
 
 static long scrolled_rows(float y) {
