@@ -2,6 +2,10 @@
 
 #include "blinking.h"
 #include "commanding.h"
+#include "documents/opening.h"
+#include "documents/recovering.h"
+#include "documents/saving.h"
+#include "documents/starting.h"
 #include "drawing.h"
 #include "language/definitions.h"
 #include "language/information.h"
@@ -9,11 +13,7 @@
 #include "language/suggesting.h"
 #include "language/syntax/install.h"
 #include "mouse.h"
-#include "opening.h"
-#include "recovering.h"
-#include "saving.h"
 #include "searching.h"
-#include "starting.h"
 #include "typing.h"
 
 #include <stdlib.h>

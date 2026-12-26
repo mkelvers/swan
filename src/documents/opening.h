@@ -1,6 +1,6 @@
 #pragma once
 
-#include "files/document.h"
+#include "document.h"
 #include "platform.h"
 
 void tell(const char *title, const char *detail);

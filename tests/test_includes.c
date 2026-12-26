@@ -19,7 +19,9 @@ static const Rule folders[] = {
     {"src/actions/", {""}},
     {"src/editor/", {"editor/", "platform.h"}},
     {"src/view/", {"editor/", "language/syntax/", "language/server/server.h", "language/server/suggestions.h", "view/", "platform.h"}},
-    {"src/files/", {"editor/text/", "files/", "platform.h"}},
+    {"src/documents/document.", {"editor/text/", "documents/document.", "platform.h"}},
+    {"src/documents/recovery.", {"editor/text/", "documents/recovery.", "platform.h"}},
+    {"src/documents/", {""}},
 };
 static const Rule libraries[] = {
     {"src/language/syntax/languages.c", {"tomlc17.h"}},
@@ -109,8 +111,8 @@ int main(int count, char **paths) {
     CHECK(may_include("src/editor/text/a.c", "#include \"walk.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"sides.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"app.h\""));
-    CHECK(!may_include("src/actions/action.c", "#include \"opening.h\""));
-    CHECK(may_include("src/actions/workspace/a.c", "#include \"opening.h\""));
+    CHECK(!may_include("src/actions/action.c", "#include \"documents/opening.h\""));
+    CHECK(may_include("src/actions/workspace/a.c", "#include \"documents/opening.h\""));
     CHECK(!may_include("src/unknown/a.c", "#include \"editor/text/buffer.h\""));
     CHECK(!may_include("src/app.c", "#include <unistd.h>"));
     CHECK(!may_include("src/app.c", "#include <yyjson.h>"));

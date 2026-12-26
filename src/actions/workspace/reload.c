@@ -1,7 +1,7 @@
 #include "actions/action.h"
-#include "files/document.h"
-#include "opening.h"
-#include "saving.h"
+#include "documents/document.h"
+#include "documents/opening.h"
+#include "documents/saving.h"
 #include "sides.h"
 
 #include <stdio.h>

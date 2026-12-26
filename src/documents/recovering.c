@@ -1,7 +1,7 @@
 #include "recovering.h"
 
-#include "files/recovery.h"
 #include "opening.h"
+#include "recovery.h"
 #include "saving.h"
 #include "sides.h"
 
