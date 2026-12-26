@@ -11,7 +11,7 @@ Swan is an editor, and languages are added on top. It shows syntax colours for t
 
 ## Choices
 
-- Swan has no languages of its own, and its code doesn't name any. You list yours in `~/.swan/languages.toml`, and Swan installs what is missing when it starts.
+- Swan's code doesn't name any language. `languages/languages.toml` describes those that it knows. You list yours in `~/.swan/languages.toml`, and Swan installs what is missing when it starts.
 - Helix works in much the same way. It comes with a long list of languages, though, and installs new ones with a command.
 - Swan doesn't check the list. With a wrong or broken language, the file opens as plain text.
 - Grammars are native code, so a bad one can crash Swan or do anything that Swan can. WebAssembly would prevent that, but needs a much larger library than all of Swan.
@@ -57,7 +57,7 @@ src/language/syntax/
   languages.h, languages.c  reads languages.toml, and loads what is installed
   install.h, install.c      downloads and compiles what isn't
 languages/
-  languages.toml            languages that are ready to copy
+  languages.toml            the languages that Swan knows
   queries/<language>/       which parts of a language get which colour
 tests/languages/<language>/ code and expected colours for the tests
 justfile                    builds Swan, and pins the libraries that it is built with
@@ -83,7 +83,7 @@ I measured this against the version with four languages built in:
 | Opening the first C, Go, Rust or TypeScript file, up to 130 KB | 3 to 18 ms | 0 to 0.9 ms more |
 | Typing a letter in it, at the median | up to 1.3 ms | up to 1.3 ms |
 
-The six languages of that time took 5 MB, and installing them took about 10 seconds. Now there is only C.
+The six languages of that time took 5 MB, and installing them took about 10 seconds.
 
 ### Knowing what changed
 

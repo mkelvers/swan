@@ -1,5 +1,6 @@
 #pragma once
 
+#include "download.h"
 #include "language/syntax/languages.h"
 #include "messages.h"
 #include "platform/platform.h"
@@ -112,3 +113,7 @@ struct Server {
 };
 
 void start_program(Server *server);
+void send_initialize(Server *server);
+PlatformProcess *start_command(const Language *language, const ServerCommand *command, const char *folder,
+                               void (*output)(void *context, const char *bytes, size_t length),
+                               void (*stopped)(void *context), void *context);

@@ -2,6 +2,7 @@
 
 #include "test.h"
 
+#include <time.h>
 #include <unistd.h>
 
 FakeState fake;
@@ -259,8 +260,19 @@ static bool in_home(const char *path) {
     return strncmp(path, home, strlen(home)) == 0;
 }
 
+// The servers that Swan has downloaded, which all have version 1. Everything of them is there.
+static const char *server_file(const char *path) {
+    bool there = !fake.programs_missing && in_home(path) && strstr(path, "/Swan/Servers/");
+
+    return !there ? NULL : strstr(path, ".versions") ? "1\n\n" : "";
+}
+
 FileStamp platform_stamp(const char *path) {
     FakeFile *file = file_at(path);
+
+    if (!file && server_file(path)) {
+        return (FileStamp){.file = 1};
+    }
 
     if (!file && in_home(path)) {
         return (FileStamp){.file = access(path, F_OK) == 0};
@@ -333,9 +345,24 @@ bool platform_list(const char *path, FolderEntry **entries, size_t *count, char 
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {
     FakeFile *file = file_at(path);
 
+    if (!file && server_file(path)) {
+        char now_text[32];
+        snprintf(now_text, sizeof now_text, "%lld", (long long)time(NULL));
+        *bytes = strdup(strstr(path, "/checked") ? now_text : server_file(path));
+        *length = strlen(*bytes);
+        return true;
+    }
+
     if (!file && in_home(path)) {
         *bytes = read_file(path, length);
         return true;
+    }
+
+    if (!file && strncmp(path, "/swan/recipes/", 14) == 0) {
+        char real[256];
+        snprintf(real, sizeof real, "build/%s", path + strlen("/swan/"));
+        *bytes = access(real, F_OK) == 0 ? read_file(real, length) : NULL;
+        return *bytes;
     }
 
     // Most tests do without the icons, which take long to read.

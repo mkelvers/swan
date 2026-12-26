@@ -2,43 +2,83 @@
 
 #include "documents/opening.h"
 #include "editor/text/allocate.h"
+#include "notice.h"
 #include "server/download.h"
+#include "server/trial.h"
 #include "sides.h"
+#include "syntax/install.h"
 
 #include <string.h>
 
-// The names of the servers that are being downloaded.
+typedef struct {
+    ServerSource source;
+    const Language *language; // The first one that needs it.
+    bool missing;
+} Step;
+
 static struct {
-    const char **names;
+    Step *steps;
     size_t count;
+    size_t current;
+    char *version; // The one that is being tried.
+    bool asked;
+    bool failed;
+    float before; // The part of the progress that the grammars had.
 } installing;
 
-static size_t place_of(const char *name) {
-    size_t place = 0;
-
-    while (place < installing.count && strcmp(installing.names[place], name) != 0) {
-        place++;
-    }
-
-    return place;
+static bool is_node(const Step *step) {
+    return step->source.kind == DOWNLOAD_NODE;
 }
 
-static bool is_missing(const Language *language) {
-    if (!language_server(language, 0)) {
-        return false;
+static void add_step(ServerSource source, const Language *language, bool check) {
+    bool missing = !is_downloaded(&source);
+
+    for (size_t i = 0; i < installing.count; i++) {
+        if (strcmp(installing.steps[i].source.name, source.name) == 0) {
+            return;
+        }
     }
 
-    char *program = server_program(language);
-    free(program);
+    if (missing || check) {
+        installing.steps = reallocate(installing.steps, (installing.count + 1) * sizeof *installing.steps);
+        installing.steps[installing.count++] = (Step){source, language, missing};
+    }
+}
 
-    return !program;
+static void add_steps(bool check) {
+    size_t count;
+    const Language *languages = languages_all(&count);
+
+    for (size_t i = 0; i < count; i++) {
+        const Language *language = &languages[i];
+        ServerSource source;
+
+        if (!language_server(language) || server_is_own(language)) {
+            continue;
+        }
+
+        if (!language_server_source(language, &source)) {
+            if (installing.asked) {
+                language_report(language, "Its server is missing, and languages.toml has no complete download.");
+            }
+
+            continue;
+        }
+
+        // Its servers can only be tried once it is there.
+        if (source.needs_node) {
+            add_step(node_source(), language, check);
+        }
+
+        add_step(source, language, check);
+    }
 }
 
 static void start_server(const char *name) {
     const Language *language = app.left.path ? language_for(app.left.path) : NULL;
-    ServerSource source;
+    const char *server = language ? language_server(language) : NULL;
 
-    if (language && language_server_source(language, &source) && strcmp(source.name, name) == 0) {
+    if (server && strcmp(server, name) == 0) {
         server_close(app.server);
         app.server = NULL;
         show_language();
@@ -46,49 +86,153 @@ static void start_server(const char *name) {
     }
 }
 
-static void downloaded(const ServerSource *source, const char *error) {
-    installing.names[place_of(source->name)] = installing.names[installing.count - 1];
-    installing.count--;
+static void fail(const Step *step, const char *error) {
+    char problem[ERROR_LIMIT];
+    snprintf(problem, sizeof problem, "Couldn’t %s %s. %s", step->missing ? "install" : "update",
+             is_node(step) ? "Node" : "its language server", error);
+    installing.failed = true;
 
-    if (error) {
-        fprintf(stderr, "swan: %s: Couldn't install it. %s\n", source->name, error);
+    // With an older version there is nothing that anybody has to know.
+    if (step->missing || installing.asked) {
+        language_report(step->language, problem);
     } else {
-        start_server(source->name);
+        fprintf(stderr, "swan: %s: %s\n", step->language->name, problem);
     }
 }
 
-static void install(const ServerSource *source) {
-    // Several languages can have the same server, and the command can be used again before it is there.
-    if (place_of(source->name) < installing.count) {
+static void show_step(const Step *step) {
+    if (step->missing || installing.asked) {
+        float part = (float)(installing.current + 1) / (float)(installing.count + 1);
+        show_progress(installing.before + (1 - installing.before) * part);
+    }
+}
+
+static void end_steps(void) {
+    if (!installing.failed) {
+        servers_checked();
+    }
+
+    show_progress(0);
+    stop_installing();
+}
+
+static void downloaded(const ServerSource *source, const char *version, const char *error);
+
+static void next_step(void) {
+    ServerSource node = node_source();
+
+    // Without Node, which has failed already, none of them can work.
+    while (installing.current < installing.count && installing.steps[installing.current].source.needs_node &&
+           !is_downloaded(&node)) {
+        installing.current++;
+    }
+
+    if (installing.current == installing.count) {
+        end_steps();
         return;
     }
 
-    installing.names = reallocate(installing.names, (installing.count + 1) * sizeof *installing.names);
-    installing.names[installing.count++] = source->name;
-    download_server(source, downloaded);
+    const Step *step = &installing.steps[installing.current];
+    show_step(step);
+    download_server(&step->source, downloaded);
 }
 
-void install_servers(void) {
-    size_t count;
-    const Language *languages = languages_all(&count);
+static void use_version(void) {
+    const Step *step = &installing.steps[installing.current];
+    accept_version(&step->source, installing.version);
 
-    for (size_t i = 0; i < count; i++) {
-        ServerSource source;
-
-        if (!is_missing(&languages[i])) {
-            continue;
-        }
-
-        if (language_server_source(&languages[i], &source)) {
-            install(&source);
-        } else {
-            language_report(&languages[i], "Its server is missing, and languages.toml has no complete download.");
-        }
+    if (step->missing) {
+        start_server(step->source.name);
     }
 }
 
+static void tried(bool works) {
+    const Step *step = &installing.steps[installing.current];
+
+    if (works) {
+        use_version();
+    } else {
+        reject_version(&step->source, installing.version);
+        fail(step, "The newest version doesn’t start.");
+    }
+
+    free(installing.version);
+    installing.version = NULL;
+    installing.current++;
+    next_step();
+}
+
+static void downloaded(const ServerSource *source, const char *version, const char *error) {
+    (void)source;
+
+    // Swan may be quitting.
+    if (installing.current >= installing.count) {
+        return;
+    }
+
+    const Step *step = &installing.steps[installing.current];
+
+    if (version) {
+        installing.version = duplicate(version);
+
+        if (is_node(step)) {
+            tried(true);
+        } else {
+            try_server(step->language, version, tried);
+        }
+
+        return;
+    }
+
+    if (error) {
+        fail(step, error);
+    }
+
+    installing.current++;
+    next_step();
+}
+
+static void begin(bool asked) {
+    // Using the command again meanwhile changes nothing.
+    if (installing.count > 0) {
+        installing.asked |= asked;
+        return;
+    }
+
+    installing.asked = asked;
+    add_steps(asked || servers_need_check());
+
+    if (installing.count > 0) {
+        next_step();
+    } else {
+        show_progress(0);
+        stop_installing();
+    }
+}
+
+static void language_progress(size_t current, size_t count) {
+    const float share = 0.5f;
+
+    if (current < count) {
+        installing.before = share;
+        show_progress(share * (float)(current + 1) / (float)(count + 1));
+    } else {
+        begin(false);
+    }
+}
+
+void install_servers(void) {
+    begin(true);
+}
+
+void start_installing(void) {
+    languages_report_to(show_failure);
+    install_languages(language_installed, language_progress);
+}
+
 void stop_installing(void) {
-    free(installing.names);
-    installing.names = NULL;
-    installing.count = 0;
+    stop_trial();
+    free(installing.steps);
+    free(installing.version);
+    memset(&installing, 0, sizeof installing);
 }

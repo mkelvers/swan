@@ -2,52 +2,42 @@
 
 #include "editor/text/allocate.h"
 #include "platform/platform.h"
+#include "releases.h"
 
 #include <string.h>
+#include <time.h>
+
+enum { CHECK_SECONDS = 24 * 60 * 60 };
 
 typedef struct {
     ServerSource source;
     const char *error;
+    char *version; // NULL if there is no new one.
     DownloadAnswer done;
 } Job;
+typedef struct {
+    char *current;
+    char *previous;
+} Versions;
 
-static char *path_for(const ServerSource *source, const char *version) {
+// Returns NULL if there is no place for it.
+static char *in_servers(const char *name, const char *between, const char *end) {
     char *data = platform_data_folder();
 
     if (!data) {
         return NULL;
     }
 
-    size_t size = strlen(data) + strlen(source->name) + strlen(version) + sizeof "/Servers/-";
+    size_t size = strlen(data) + strlen(name) + strlen(between) + strlen(end) + sizeof "/Servers/";
     char *path = allocate(size);
-    snprintf(path, size, "%s/Servers/%s-%s", data, source->name, version);
+    snprintf(path, size, "%s/Servers/%s%s%s", data, name, between, end);
     free(data);
 
     return path;
 }
 
-static char *folder_for(const ServerSource *source) {
-    return path_for(source, source->version);
-}
-
-char *server_program(const Language *language) {
-    const char *own = language_server(language, 0);
-
-    if (!own || platform_has_program(own)) {
-        return own ? duplicate(own) : NULL;
-    }
-
-    ServerSource source;
-    char *folder = language_server_source(language, &source) ? folder_for(&source) : NULL;
-    char *program = folder ? path_join(folder, source.program) : NULL;
-    free(folder);
-
-    if (program && !platform_has_program(program)) {
-        free(program);
-        return NULL;
-    }
-
-    return program;
+static char *folder_for(const ServerSource *source, const char *version) {
+    return in_servers(source->name, "-", version);
 }
 
 static bool write_text(const char *path, const char *text) {
@@ -61,13 +51,198 @@ static bool write_text(const char *path, const char *text) {
     return succeeded;
 }
 
-static bool fetch(const char *url, const char *file) {
-    // A server that stops sending would otherwise keep the download open for ever.
-    const char *const arguments[] = {"curl",          "--fail",        "--silent", "--location",   "--globoff",
-                                     "--connect-timeout", "30",        "--speed-time", "60",       "--speed-limit",
-                                     "1000",          "--output",      file,       "--url",        url, NULL};
+static char *read_text(const char *path) {
+    char *bytes;
+    size_t length;
+    FileStamp stamp;
+    char error[ERROR_LIMIT];
 
-    return platform_run(arguments);
+    if (!path || platform_stamp(path).file == 0 || !platform_read(path, &bytes, &length, &stamp, error)) {
+        return NULL;
+    }
+
+    char *text = memcpy(allocate(length + 1), bytes, length);
+    text[length] = 0;
+    free(bytes);
+
+    return text;
+}
+
+// The first line of its file is the version in use, and the second is the one before.
+static Versions read_versions(const ServerSource *source) {
+    char *path = in_servers(source->name, ".", "versions");
+    char *text = read_text(path);
+    Versions versions = {0};
+
+    if (text) {
+        char *second = strchr(text, '\n');
+
+        if (second) {
+            *second++ = 0;
+            second[strcspn(second, "\n")] = 0;
+        }
+
+        versions.current = *text ? duplicate(text) : NULL;
+        versions.previous = second && *second ? duplicate(second) : NULL;
+    }
+
+    free(path);
+    free(text);
+
+    return versions;
+}
+
+static void free_versions(Versions *versions) {
+    free(versions->current);
+    free(versions->previous);
+}
+
+// Returns NULL if it isn't there.
+static char *program_of(const ServerSource *source, const char *version) {
+    char *folder = version ? folder_for(source, version) : NULL;
+    char *name = with_version(source->program, version);
+    char *program = folder ? path_join(folder, name) : NULL;
+    // What Node runs is no program by itself.
+    bool found = program && (source->needs_node ? platform_stamp(program).file != 0 : platform_has_program(program));
+    free(folder);
+    free(name);
+
+    if (!found) {
+        free(program);
+        return NULL;
+    }
+
+    return program;
+}
+
+static char *current_program(const ServerSource *source) {
+    Versions versions = read_versions(source);
+    char *program = program_of(source, versions.current);
+    free_versions(&versions);
+
+    return program;
+}
+
+bool is_downloaded(const ServerSource *source) {
+    char *program = current_program(source);
+    free(program);
+
+    return program;
+}
+
+ServerSource node_source(void) {
+    return (ServerSource){.name = "node",
+                          .kind = DOWNLOAD_NODE,
+                          .place = "nodejs.org",
+                          .program = strcmp(platform_name(), "mac-arm64") == 0
+                                         ? "node-v{version}-darwin-arm64/bin/node"
+                                         : "node-v{version}-darwin-x64/bin/node"};
+}
+
+void free_command(ServerCommand *command) {
+    free(command->program);
+    free(command->script);
+    *command = (ServerCommand){0};
+}
+
+static bool complete_command(const ServerSource *source, char *program, ServerCommand *command) {
+    if (!source->needs_node) {
+        *command = (ServerCommand){.program = program};
+        return program;
+    }
+
+    ServerSource node = node_source();
+    *command = (ServerCommand){.program = current_program(&node), .script = program};
+
+    if (!command->program || !command->script) {
+        free_command(command);
+        return false;
+    }
+
+    return true;
+}
+
+bool server_is_own(const Language *language) {
+    const char *own = language_server_program(language);
+
+    return own && platform_has_program(own);
+}
+
+bool server_command(const Language *language, ServerCommand *command) {
+    ServerSource source;
+    *command = (ServerCommand){0};
+
+    if (server_is_own(language)) {
+        command->program = duplicate(language_server_program(language));
+        return true;
+    }
+
+    return language_server_source(language, &source) &&
+           complete_command(&source, current_program(&source), command);
+}
+
+bool server_command_of(const Language *language, const char *version, ServerCommand *command) {
+    ServerSource source;
+    *command = (ServerCommand){0};
+
+    return language_server_source(language, &source) &&
+           complete_command(&source, program_of(&source, version), command);
+}
+
+void accept_version(const ServerSource *source, const char *version) {
+    Versions versions = read_versions(source);
+    bool same = versions.current && strcmp(versions.current, version) == 0;
+    char *path = in_servers(source->name, ".", "versions");
+
+    if (!same && path) {
+        const char *before = versions.current ? versions.current : "";
+        size_t size = strlen(version) + strlen(before) + sizeof "\n\n";
+        char *text = allocate(size);
+        snprintf(text, size, "%s\n%s\n", version, before);
+
+        if (write_text(path, text) && versions.previous && strcmp(versions.previous, version) != 0) {
+            char *folder = folder_for(source, versions.previous);
+            platform_delete_folder(folder);
+            free(folder);
+        }
+
+        free(text);
+    }
+
+    free(path);
+    free_versions(&versions);
+}
+
+void reject_version(const ServerSource *source, const char *version) {
+    char *folder = folder_for(source, version);
+
+    if (folder) {
+        platform_delete_folder(folder);
+        free(folder);
+    }
+}
+
+bool servers_need_check(void) {
+    char *path = in_servers("", "", "checked");
+    char *text = read_text(path);
+    long long last = text ? strtoll(text, NULL, 10) : 0;
+    long long now = (long long)time(NULL);
+    free(path);
+    free(text);
+
+    // A clock that was wrong must not end the updates.
+    return last > now || now - last >= CHECK_SECONDS;
+}
+
+void servers_checked(void) {
+    char *path = in_servers("", "", "checked");
+    char text[32];
+    snprintf(text, sizeof text, "%lld\n", (long long)time(NULL));
+
+    if (path) {
+        write_text(path, text);
+        free(path);
+    }
 }
 
 static bool has_checksum(const char *file, const char *checksum, const char *temporary) {
@@ -75,7 +250,7 @@ static bool has_checksum(const char *file, const char *checksum, const char *tem
     size_t size = strlen(checksum) + strlen(file) + sizeof "  \n";
     char *line = allocate(size);
     snprintf(line, size, "%s  %s\n", checksum, file);
-    const char *const arguments[] = {"shasum", "-a", "256", "--status", "--check", list, NULL};
+    const char *const arguments[] = {"shasum", "-a", strlen(checksum) == 128 ? "512" : "256", "--status", "--check", list, NULL};
     bool matches = write_text(list, line) && platform_run(arguments);
     free(list);
     free(line);
@@ -90,79 +265,81 @@ static bool ends_with(const char *text, const char *end) {
     return length >= size && strcmp(text + length - size, end) == 0;
 }
 
-static bool unpack(const ServerSource *source, const char *file, const char *folder) {
-    static const char *const archives[] = {".zip", ".tar.gz", ".tgz", ".tar.xz"};
+static bool unpack(const char *url, const char *program, const char *file, const char *folder) {
+    static const char *const archives[] = {".zip", ".vsix", ".tar.gz", ".tgz", ".tar.xz"};
 
     for (size_t i = 0; i < sizeof archives / sizeof *archives; i++) {
-        if (ends_with(source->url, archives[i])) {
+        if (ends_with(url, archives[i])) {
             const char *const arguments[] = {"tar", "-xf", file, "-C", folder, NULL};
             return platform_run(arguments);
         }
     }
 
     // Anything else is the program itself.
-    char *program = path_join(folder, source->program);
+    char *path = path_join(folder, program);
     const char *const expand[] = {"gunzip", file, NULL};
     char *expanded = duplicate(file);
-    bool compressed = ends_with(source->url, ".gz");
+    bool compressed = ends_with(url, ".gz");
     *strrchr(expanded, '.') = 0;
-    const char *const install[] = {"install", "-m", "755", compressed ? expanded : file, program, NULL};
+    const char *const install[] = {"install", "-m", "755", compressed ? expanded : file, path, NULL};
     bool succeeded = (!compressed || platform_run(expand)) && platform_run(install);
-    free(program);
+    free(path);
     free(expanded);
 
     return succeeded;
 }
 
-static const char *put_in_place(const ServerSource *source, const char *file, const char *unfinished,
-                                const char *folder) {
+static bool runs(const char *node) {
+    return platform_run((const char *const[]){node, "--eval", "", NULL});
+}
+
+static const char *put_in_place(const ServerSource *source, const Release *release, const char *file,
+                                const char *unfinished) {
     if (!platform_make_folder(unfinished)) {
         return "Swan couldn’t make a folder for it.";
     }
 
-    if (!unpack(source, file, unfinished)) {
+    if (!unpack(release->url, source->program, file, unfinished)) {
         return "It couldn’t be unpacked.";
     }
 
-    char *program = path_join(unfinished, source->program);
-    bool complete = platform_has_program(program);
+    char *folder = folder_for(source, release->version);
+    platform_delete_folder(folder);
+    const char *error = platform_move(unfinished, folder) ? NULL : "It couldn’t be moved into place.";
+    free(folder);
+    char *program = error ? NULL : program_of(source, release->version);
+
+    if (!error && !program) {
+        error = "The download doesn’t have the program where Swan expects it.";
+    } else if (!error && source->kind == DOWNLOAD_NODE && !runs(program)) {
+        error = "It doesn’t run on this computer.";
+    }
+
+    if (error) {
+        reject_version(source, release->version);
+    }
+
     free(program);
 
-    if (!complete) {
-        return "The program isn’t where languages.toml says it is in the download.";
-    }
-
-    char *existing = path_join(folder, source->program);
-    bool installed = platform_has_program(existing);
-    free(existing);
-
-    // Another Swan may have been faster, and may be running it already.
-    if (installed) {
-        return NULL;
-    }
-
-    platform_delete_folder(folder);
-
-    return platform_move(unfinished, folder) ? NULL : "It couldn’t be moved into place.";
+    return error;
 }
 
-static const char *download(const ServerSource *source, const char *temporary) {
+static const char *get(const ServerSource *source, const Release *release, const char *temporary) {
     char *file = path_join(temporary, "download.gz");
-    char *folder = folder_for(source);
     // It is beside the final folder, as nothing can move all at once to another disk.
-    char *unfinished = path_for(source, strrchr(temporary, '/') + 1);
-    const char *error = "Swan has no folder for it.";
+    char *unfinished = folder_for(source, strrchr(temporary, '/') + 1);
+    const char *error = !unfinished ? "Swan has no folder for it."
+                        : !fetch(release->url, file)
+                            ? "The download failed."
+                        : !has_checksum(file, release->checksum, temporary)
+                            ? "Its checksum is wrong, so Swan didn’t use it."
+                            : put_in_place(source, release, file, unfinished);
 
-    if (folder && unfinished) {
-        error = !fetch(source->url, file) ? "The download failed. Check your internet connection and the link."
-                : !has_checksum(file, source->checksum, temporary)
-                    ? "Its checksum isn’t the one in languages.toml, so Swan didn’t use it."
-                    : put_in_place(source, file, unfinished, folder);
+    if (unfinished) {
         platform_delete_folder(unfinished);
     }
 
     free(file);
-    free(folder);
     free(unfinished);
 
     return error;
@@ -171,22 +348,40 @@ static const char *download(const ServerSource *source, const char *temporary) {
 static void run(void *context) {
     Job *job = context;
     char *temporary = platform_temporary_folder();
+    Release release;
 
-    if (temporary) {
-        job->error = download(&job->source, temporary);
-        platform_delete_folder(temporary);
-        free(temporary);
+    if (!temporary) {
+        job->error = "Swan couldn’t make a temporary folder.";
+        return;
     }
+
+    if (find_release(&job->source, temporary, &release)) {
+        Versions versions = read_versions(&job->source);
+        char *program = program_of(&job->source, release.version);
+        bool used = program && versions.current && strcmp(versions.current, release.version) == 0;
+        // An earlier Swan may have been stopped before it could try this one.
+        job->error = program ? NULL : get(&job->source, &release, temporary);
+        job->version = used || job->error ? NULL : duplicate(release.version);
+        free(program);
+        free_versions(&versions);
+        free_release(&release);
+    } else {
+        job->error = "Its website didn’t answer.";
+    }
+
+    platform_delete_folder(temporary);
+    free(temporary);
 }
 
 static void finished(void *context) {
     Job *job = context;
-    job->done(&job->source, job->error);
+    job->done(&job->source, job->version, job->error);
+    free(job->version);
     free(job);
 }
 
 void download_server(const ServerSource *source, DownloadAnswer done) {
     Job *job = allocate(sizeof *job);
-    *job = (Job){*source, "Swan couldn’t make a temporary folder.", done};
+    *job = (Job){.source = *source, .done = done};
     platform_background(run, finished, job);
 }

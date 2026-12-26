@@ -12,6 +12,7 @@ typedef struct {
     GrammarSource source;
     bool succeeded;
     void (*installed)(void);
+    void (*progress)(size_t current, size_t count);
 } Job;
 
 static bool fetch(const GrammarSource *source, const char *folder) {
@@ -120,7 +121,7 @@ static void done(void *context) {
         job->language->installed = true;
         job->installed();
     } else {
-        language_report(job->language, "Couldn't install it. Swan tries again the next time it starts.");
+        language_report(job->language, "Couldn't install its grammar.");
     }
 
     job->index++;
@@ -136,18 +137,21 @@ static void install_next(Job *job) {
     }
 
     if (job->index == count) {
+        void (*progress)(size_t current, size_t count) = job->progress;
         free(job);
+        progress(count, count);
         return;
     }
 
     job->language = &languages[job->index];
     job->succeeded = false;
+    job->progress(job->index, count);
     language_source(job->language, &job->source);
     platform_background(run, done, job);
 }
 
-void install_languages(void (*installed)(void)) {
+void install_languages(void (*installed)(void), void (*progress)(size_t current, size_t count)) {
     Job *job = allocate(sizeof *job);
-    *job = (Job){.installed = installed};
+    *job = (Job){.installed = installed, .progress = progress};
     install_next(job);
 }

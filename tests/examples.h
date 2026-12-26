@@ -33,6 +33,19 @@ static inline void use_languages(const char *home) {
     CHECK(setenv("HOME", home, 1) == 0);
 }
 
+// Moves to another home folder, with only the language whose server comes with the developer tools.
+static inline void use_c(const char *home) {
+    char path[PATH_MAX];
+    mkdir("build/languages", 0700);
+    link_folder("build/languages", home, "Library/Application Support/Swan/Languages");
+    snprintf(path, sizeof path, "%s/.swan", home);
+    CHECK(platform_make_folder(path));
+    snprintf(path, sizeof path, "%s/.swan/languages.toml", home);
+    FILE *file = fopen(path, "w");
+    CHECK(file && fputs("languages = [\"c\"]\n", file) >= 0 && fclose(file) == 0);
+    CHECK(setenv("HOME", home, 1) == 0);
+}
+
 static inline glob_t find_samples(void) {
     glob_t queries;
     glob_t samples;

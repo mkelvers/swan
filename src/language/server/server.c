@@ -60,7 +60,7 @@ void server_rest(Server *server) {
 static const Language *served_language(const char *path, const Buffer *text) {
     const Language *language = path && *path == '/' ? language_for(path) : NULL;
 
-    return language && language_server(language, 0) && buffer_length(text) <= TEXT_LIMIT ? language : NULL;
+    return language && language_server(language) && buffer_length(text) <= TEXT_LIMIT ? language : NULL;
 }
 
 bool server_has_project(const Server *server) {
@@ -111,9 +111,8 @@ bool server_exists(const char *path, const Buffer *text) {
     return served_language(path, text);
 }
 
-// Languages with the same server share its settings, and so the text itself.
 static bool fits(const Server *server, const Language *language, const char *root, bool in_project) {
-    return language_server(server->language, 0) == language_server(language, 0) &&
+    return strcmp(language_server(server->language), language_server(language)) == 0 &&
            (!in_project || strcmp(server->root, root) == 0);
 }
 

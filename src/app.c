@@ -15,7 +15,6 @@
 #include "language/linking.h"
 #include "language/project.h"
 #include "language/suggesting.h"
-#include "language/syntax/install.h"
 #include "language/uses.h"
 #include "mouse.h"
 #include "notice.h"
@@ -93,7 +92,7 @@ void app_start(const char *path) {
         app_open(path);
     }
 
-    install_languages(language_installed);
+    start_installing();
 }
 
 void app_stop(void) {

@@ -37,7 +37,7 @@ static const Rule libraries[] = {
 static const Rule standard = {
     NULL,
     {"assert.h", "inttypes.h", "math.h", "stdbool.h", "stddef.h", "stdatomic.h", "stdint.h", "stdio.h", "stdlib.h",
-     "string.h"},
+     "string.h", "time.h"},
 };
 
 static bool allows(const Rule *rule, const char *name) {

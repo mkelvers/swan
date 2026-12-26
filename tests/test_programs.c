@@ -1,7 +1,9 @@
 #include "examples.h"
 
 #include "language/server/download.h"
+#include "language/server/releases.h"
 #include "language/server/server.h"
+#include "language/server/trial.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <signal.h>
@@ -9,6 +11,17 @@
 #include <sys/stat.h>
 
 void platform_redraw(void) {
+}
+
+// The tests have limits of their own.
+void platform_after(double seconds, void (*callback)(void *), void *context) {
+}
+
+char *platform_resource(const char *name) {
+    char path[64];
+    snprintf(path, sizeof path, "build/%s", name);
+
+    return strdup(path);
 }
 
 void platform_background(void (*work)(void *), void (*done)(void *), void *context) {
@@ -322,10 +335,12 @@ static void test_clangd_alone(void) {
 }
 
 static const char *download_error;
+static char new_version[64];
 
-static void downloaded(const ServerSource *source, const char *error) {
-    CHECK(strcmp(source->version, "1") == 0);
+static void downloaded(const ServerSource *source, const char *version, const char *error) {
+    CHECK(!version || !error);
     download_error = error;
+    snprintf(new_version, sizeof new_version, "%s", version ? version : "");
 }
 
 static void shell(const char *command) {
@@ -360,34 +375,169 @@ static void check_downloads(void) {
         {"a.plain", NULL},
         {"a.changed", "checksum"},
         {"a.broken", "unpacked"},
-        {"a.moved", "isn’t where"},
+        {"a.moved", "doesn’t have the program"},
         {"a.gone", "download failed"},
     };
 
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         const Language *language = language_for(cases[i].file);
         ServerSource source;
-        CHECK(language && language_server_source(language, &source) && !server_program(language));
+        ServerCommand command;
+        CHECK(language && language_server_source(language, &source) && !server_command(language, &command));
         download_error = "no answer";
         download_server(&source, downloaded);
-        char *program = server_program(language);
 
         if (cases[i].error) {
-            CHECK(download_error && strstr(download_error, cases[i].error) && !program);
+            CHECK(download_error && strstr(download_error, cases[i].error) && !*new_version);
+            CHECK(!server_command(language, &command));
             continue;
         }
 
-        CHECK(!download_error && program);
+        // It is only used once somebody has seen that it works.
+        CHECK(!download_error && strcmp(new_version, "1") == 0 && !server_command(language, &command));
+        accept_version(&source, new_version);
+        CHECK(server_command(language, &command) && !command.script);
         heard = (Heard){0};
-        CHECK(platform_start((const char *const[]){program, NULL}, "/", hear, hear_end, &heard));
+        CHECK(platform_start((const char *const[]){command.program, NULL}, "/", hear, hear_end, &heard));
         CHECK(wait_for(heard_end, 20) && strncmp(heard.text, "works\n", heard.length) == 0 && heard.length == 6);
-        free(program);
+        free_command(&command);
+
+        // There is nothing newer.
+        download_server(&source, downloaded);
+        CHECK(!download_error && !*new_version);
     }
 
     ServerSource source;
     CHECK(!language_server_source(language_for("a.unchecked"), &source));
     // Nothing is left of those that failed.
-    shell("cd \"$HOME/Library/Application Support/Swan/Servers\"; [ \"$(echo *)\" = 'gz-1 plain-1 tar-1 zip-1' ]");
+    shell("cd \"$HOME/Library/Application Support/Swan/Servers\";"
+          "[ \"$(echo *)\" = 'gz-1 gz.versions plain-1 plain.versions tar-1 tar.versions zip-1 zip.versions' ]");
+
+    // The one before stays, as another Swan may be running it. Older ones go.
+    CHECK(language_server_source(language_for("a.zip"), &source));
+
+    for (const char *version = "2"; *version; version = *version == '2' ? "3" : "") {
+        source.version = version;
+        download_server(&source, downloaded);
+        CHECK(!download_error && strcmp(new_version, version) == 0);
+        accept_version(&source, new_version);
+    }
+
+    shell("cd \"$HOME/Library/Application Support/Swan/Servers\"; [ \"$(echo zip-*)\" = 'zip-2 zip-3' ]");
+    source.version = "4";
+    download_server(&source, downloaded);
+    CHECK(strcmp(new_version, "4") == 0);
+    reject_version(&source, new_version);
+    ServerCommand command;
+    CHECK(server_command(language_for("a.zip"), &command) && strstr(command.program, "/zip-3/bin/tool"));
+    free_command(&command);
+    shell("cd \"$HOME/Library/Application Support/Swan/Servers\"; [ \"$(echo zip-*)\" = 'zip-2 zip-3' ]");
+
+    CHECK(servers_need_check());
+    servers_checked();
+    CHECK(!servers_need_check());
+    shell("echo 1000 > \"$HOME/Library/Application Support/Swan/Servers/checked\"");
+    CHECK(servers_need_check());
+    shell("echo 99999999999 > \"$HOME/Library/Application Support/Swan/Servers/checked\"");
+    CHECK(servers_need_check());
+}
+
+static bool trial_answered;
+static bool trial_worked;
+
+static void tried(bool works) {
+    trial_answered = true;
+    trial_worked = works;
+}
+
+static bool was_tried(void) {
+    return trial_answered;
+}
+
+static bool works_as_server(const char *script) {
+    const Language *language = language_for("a.plain");
+    ServerSource source;
+    CHECK(language_server_source(language, &source));
+    char command[1000];
+    snprintf(command, sizeof command,
+             "cd \"$HOME/Library/Application Support/Swan/Servers/plain-1\"; printf '%%s\\n' '#!/bin/sh' '%s' > plain", script);
+    shell(command);
+    trial_answered = false;
+    try_server(language, "1", tried);
+    CHECK(wait_for(was_tried, 20));
+
+    return trial_worked;
+}
+
+#define SAY(length, text) "printf \"Content-Length: " length "\\r\\n\\r\\n%s\" \"" text "\"; sleep 5"
+
+static void check_trials(void) {
+    CHECK(works_as_server(SAY("37", "{\\\"id\\\":1,\\\"result\\\":{\\\"capabilities\\\":{}}}")));
+    CHECK(!works_as_server(SAY("35", "{\\\"id\\\":1,\\\"error\\\":{\\\"code\\\":-32600}}")));
+    CHECK(!works_as_server("exit 1"));
+    CHECK(!works_as_server("printf \"nonsense\\r\\n\\r\\n\"; sleep 5"));
+}
+
+static Release release_in(DownloadKind kind, const char *file, const char *text) {
+    ServerSource source = {.name = "a", .kind = kind, .place = "b", .file = file, .program = "c"};
+
+    return read_release(&source, text, strlen(text));
+}
+
+#define SUM "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// What each site answers, cut down to what matters.
+static void test_releases(void) {
+    static const char github[] =
+        "{\"tag_name\":\"v2.0\",\"assets\":[{\"name\":\"other.zip\",\"browser_download_url\":\"https://x/other.zip\"},"
+        "{\"name\":\"a-2.0.zip\",\"browser_download_url\":\"https://x/a-2.0.zip\",\"digest\":\"sha256:" SUM "\"}]}";
+    Release release = release_in(DOWNLOAD_GITHUB, "a-{version}.zip", github);
+    CHECK(strcmp(release.version, "2.0") == 0 && strcmp(release.url, "https://x/a-2.0.zip") == 0);
+    CHECK(strcmp(release.checksum, SUM) == 0);
+    free_release(&release);
+    release = release_in(DOWNLOAD_GITHUB, "b.zip", github);
+    CHECK(release.version && !release.url && !release.checksum);
+    free_release(&release);
+
+    // 64 bytes: a zero, and then all bits set.
+    release = release_in(DOWNLOAD_NPM, NULL,
+                         "{\"version\":\"7.1.2\",\"dist\":{\"tarball\":\"https://x/a.tgz\",\"integrity\":\"sha512-AP//////////////"
+                         "//////////////////////////////////////////////////////////////////////w==\"}}");
+    CHECK(strcmp(release.version, "7.1.2") == 0 && strcmp(release.url, "https://x/a.tgz") == 0);
+    CHECK(strlen(release.checksum) == 128 && strncmp(release.checksum, "00ff", 4) == 0);
+    CHECK(strspn(release.checksum + 2, "f") == 126);
+    free_release(&release);
+
+    release = release_in(DOWNLOAD_EXTENSION, NULL,
+                         "{\"version\":\"1.2\",\"files\":{\"download\":\"https://x/a.vsix\",\"sha256\":\"https://x/a.sha256\"}}");
+    CHECK(strcmp(release.url, "https://x/a.vsix") == 0 && strcmp(release.checksum, "https://x/a.sha256") == 0);
+    free_release(&release);
+
+    release = release_in(DOWNLOAD_NODE, NULL,
+                         "[{\"version\":\"v27.1.0\",\"lts\":false},{\"version\":\"v26.2.0\",\"lts\":\"Name\"},"
+                         "{\"version\":\"v24.0.0\",\"lts\":\"Old\"}]");
+    CHECK(strcmp(release.version, "26.2.0") == 0 && strstr(release.url, "/v26.2.0/node-v26.2.0-darwin-"));
+    free_release(&release);
+
+    // A version becomes part of a path, and a link has to be a safe one.
+    release = release_in(DOWNLOAD_NPM, NULL,
+                         "{\"version\":\"../../x\",\"dist\":{\"tarball\":\"http://x/a.tgz\",\"integrity\":\"sha512-AAAA\"}}");
+    CHECK(!release.version && !release.url && !release.checksum);
+    static const char *const nonsense[] = {"", "[]", "null", "{", "{\"version\":7,\"dist\":[],\"files\":1,\"assets\":{}}"};
+
+    for (size_t i = 0; i < sizeof nonsense / sizeof *nonsense; i++) {
+        for (int kind = DOWNLOAD_FIXED; kind <= DOWNLOAD_NODE; kind++) {
+            release = release_in((DownloadKind)kind, "a", nonsense[i]);
+            CHECK(!release.version && !release.url && !release.checksum);
+        }
+    }
+
+    char *checksum = checksum_in("123  a\n" SUM "  b\n", "b");
+    CHECK(checksum && strcmp(checksum, SUM) == 0);
+    free(checksum);
+    CHECK((checksum = checksum_in(SUM, "a")));
+    free(checksum);
+    CHECK(!checksum_in(SUM "  b\n", "a") && !checksum_in("", "a"));
 }
 
 // Swan reads languages.toml once, so this needs a Swan of its own.
@@ -401,6 +551,7 @@ static void test_downloads(const char *folder) {
     if (child == 0) {
         CHECK(setenv("HOME", home, 1) == 0);
         check_downloads();
+        check_trials();
         _exit(0);
     }
 
@@ -410,6 +561,7 @@ static void test_downloads(const char *folder) {
 
 int main(int count, char **arguments) {
     CHECK(count > 1);
+    test_releases();
     test_downloads(arguments[1]);
     use_languages(arguments[1]);
     test_programs();

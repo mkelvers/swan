@@ -1,3 +1,6 @@
+# The languages that Swan knows. Yours are the ones that ~/.swan/languages.toml lists.
+# See docs/internals/languages.md.
+
 [language.c]
 files = ["*.c", "*.h"]
 line_comments = ["//"]
@@ -8,6 +11,8 @@ grammar = { git = "https://github.com/tree-sitter/tree-sitter-c", rev = "b780e47
 
 [language.json]
 files = ["*.json"]
+roots = ["package.json"]
+server = "json"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-json", rev = "254c42a6476413b776221e03982ac8ae159eeb72" }
 
 [language.just]
@@ -17,23 +22,64 @@ grammar = { git = "https://github.com/casey/tree-sitter-just", rev = "5685543a6e
 
 [language.svelte]
 files = ["*.svelte"]
+roots = ["svelte.config.js", "package.json"]
+server = "svelte"
 grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-svelte", rev = "ae5199db47757f785e43a14b332118a5474de1a2" }
 
 [language.svg]
 files = ["*.svg"]
+server = "svg"
 grammar = { git = "https://github.com/kjanat/svg", rev = "36d50f594e212092c5e01349c50747180466fd45", path = "grammars/tree-sitter-svg" }
 
 [language.typescript]
 files = ["*.ts", "*.mts", "*.cts"]
 line_comments = ["//"]
 code_in_strings = ["${"]
+roots = ["tsconfig.json", "package.json"]
+server = "typescript"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-typescript", rev = "75b3874edb2dc714fb1fd77a32013d0f8699989f", path = "typescript" }
 
 [server.clangd]
-version = "23.1.0"
 run = ["clangd"]
 
-[server.clangd.download.mac-arm64]
-url = "https://github.com/clangd/clangd/releases/download/23.1.0/clangd-mac-23.1.0.zip"
-program = "clangd_23.1.0/bin/clangd"
-sha256 = "1082e6638223b785ca2daf0939f13afcd0bb95c84ee9a4bbaff4745365159253"
+[server.clangd.download]
+github = "clangd/clangd"
+file = "clangd-mac-{version}.zip"
+program = "clangd_{version}/bin/clangd"
+
+[server.json]
+arguments = ["--stdio"]
+
+[server.json.download]
+extension = "vscode/json-language-features"
+program = "extension/server/dist/node/jsonServerMain.js"
+node = true
+
+[server.svelte]
+arguments = ["--stdio"]
+
+[server.svelte.download]
+extension = "svelte/svelte-vscode"
+program = "extension/node_modules/svelte-language-server/bin/server.js"
+node = true
+
+[server.svg.download.mac-arm64]
+github = "kjanat/svg"
+file = "svg-v{version}-aarch64-apple-darwin.tar.gz"
+program = "svg-language-server"
+
+[server.svg.download.mac-x64]
+github = "kjanat/svg"
+file = "svg-v{version}-x86_64-apple-darwin.tar.gz"
+program = "svg-language-server"
+
+[server.typescript]
+arguments = ["--lsp", "--stdio"]
+
+[server.typescript.download.mac-arm64]
+npm = "@typescript/typescript-darwin-arm64"
+program = "package/lib/tsc"
+
+[server.typescript.download.mac-x64]
+npm = "@typescript/typescript-darwin-x64"
+program = "package/lib/tsc"

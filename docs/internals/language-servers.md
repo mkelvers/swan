@@ -7,13 +7,12 @@ description: How Swan runs a language server and uses its answers.
 
 A language server is a separate program that understands one language. Swan tells it what is in the open file, and it answers with mistakes, suggestions and definitions. All of them speak the [Language Server Protocol](https://microsoft.github.io/language-server-protocol/), so Swan needs no code for a single language.
 
-C is the only language that Swan has for now, with [clangd](https://clangd.llvm.org).
-
 ## How it behaves
 
 - You choose the server in `~/.swan/languages.toml`, as with the languages themselves. See [languages.md](languages.md#language-servers).
-- Swan runs the server that is on your computer. On a Mac, clangd comes with Apple's developer tools, which Swan needs anyway.
-- If there is none, “language: install servers” in the command panel downloads it from where `languages.toml` says. Swan never downloads a server by itself, and shows nothing about it. The server starts once it is there, and a failure is only written to the terminal.
+- Swan downloads the servers of your languages by itself, and looks for newer ones once a day when it starts. Only for C does it use the one on your computer, because clangd comes with Apple's developer tools, which Swan needs anyway.
+- A line under the title bar fills up while something is installed. The server starts once it is there. A failure is a red dot in the corner, which has the message when the mouse is on it and goes away with a click. One to update a server that you have only goes to the terminal, unless you asked for the update.
+- A new version is started and has to answer before Swan uses it, so one that is broken changes nothing. A server that is running stays as it is until the next start.
 - A download is checked against its checksum before it is unpacked, and moves into place last. One that was interrupted starts over.
 - One server runs at a time. The next file keeps it if it is of the same project, or of none, such as a header of the system. Otherwise it stops, and the right one starts.
 - A file without a server, such as a text file, keeps the server running for as long as another tab needs it.
@@ -59,7 +58,9 @@ src/language/server/
   server.h, server.c        what the rest of Swan uses, and which files are open
   connection.h, connection.c  starts the program, and handles its messages
   messages.h, messages.c    finds the messages in what the program writes
-  download.h, download.c    finds the program, or downloads it
+  releases.h, releases.c    finds the newest version of a server, and its checksum
+  download.h, download.c    downloads it, and knows which version is used
+  trial.h, trial.c          sees whether a new version works
   protocol.h, protocol.c    writes messages
   problems.h, problems.c    errors and warnings
   completion.h, completion.c  asks for suggestions, and reads them
@@ -100,6 +101,8 @@ Those files can only be understood with their headers. `project.c` finds the fol
 It reads up to 20,000 files, skips those over 4 MB and what begins with a dot, and shows the server no more than 300 with the name. With a `compile_commands.json`, clangd reads the project itself, and right after the first start some uses can be missing.
 
 ## Cost in a year
+
+The sites that servers come from can change how they answer, or a server can move its program. Then Swan says so and keeps the version it has, and `src/language/server/releases.c` or `languages/languages.toml` needs a fix. `just check-servers` shows whether all of them still install.
 
 The Markdown reader is our own, so an answer that looks wrong is ours to fix. Asking for `plaintext` in `connection.c` goes back to plain answers.
 

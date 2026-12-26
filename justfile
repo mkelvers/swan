@@ -37,13 +37,13 @@ syntax_test := text + " src/language/syntax/languages.c src/language/syntax/pars
 app := "build/Swan.app"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
-    rm -rf {{app}}/Contents/Resources/icons
-    cp -R build/icons {{app}}/Contents/Resources/
+    rm -rf {{app}}/Contents/Resources/icons {{app}}/Contents/Resources/recipes
+    cp -R build/icons build/recipes {{app}}/Contents/Resources/
     codesign --force --sign - {{app}}
 
 # Build Swan and open it
@@ -51,7 +51,7 @@ run: app
     open {{app}}
 
 # Run every test
-test: compile-libraries compile-tests install-languages file-icons
+test: compile-libraries compile-tests install-languages file-icons recipes
     #!/bin/sh
     # Every line of the list is one process. They don't depend on each other, so they all share the same pool.
     {
@@ -71,6 +71,11 @@ test: compile-libraries compile-tests install-languages file-icons
         echo "build/mac_files $(mktemp -d -t swan-files)"
         echo "build/mac_view tests/data/sample.c $(mktemp -d -t swan-view)"
     } | xargs -P {{num_cpus()}} -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
+
+# Install every server like Swan does, and check that it finds a mistake, which needs the internet
+check-servers: install-languages (compile "check_servers" memory_checks server mac_files "tests/check_servers.c" libraries "-framework CoreFoundation")
+    printf '%s\n' a.c a.json a.svelte a.svg a.ts | xargs -P 5 -I{} sh -c \
+        'build/check_servers $(mktemp -d -t swan-servers) {} || { echo "FAILED: {}"; exit 255; }'
 
 # Measure speed and memory, which opens real windows for a moment
 bench: app install-languages (compile "bench" "-O2 -fobjc-arc" core mac_view "tests/bench_mac.m" libraries frameworks)
@@ -122,7 +127,7 @@ compile-tests: \
 
 # The tests use the languages that Swan itself installs from languages/languages.toml.
 [private]
-install-languages: compile-libraries (compile "install_languages" memory_checks syntax mac_files "tests/install_languages.c" libraries)
+install-languages: recipes compile-libraries (compile "install_languages" memory_checks syntax mac_files "tests/install_languages.c" libraries)
     build/install_languages build/home
 
 [private, parallel]
@@ -152,6 +157,13 @@ library url rev file flags="":
     if [ ! -f $source.o ]; then
         clang -std=gnu17 -O2 -w {{mac}} {{flags}} -c $source/{{file}} -o $source.o
     fi
+
+# Puts the languages that Swan knows where the app and the tests find them.
+[private]
+recipes:
+    rm -rf build/recipes
+    mkdir -p build/recipes
+    cp -R languages/ build/recipes/
 
 # Puts the icons for files where the app and the tests find them.
 [private]
