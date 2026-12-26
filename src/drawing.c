@@ -3,7 +3,7 @@
 #include "actions/commanding.h"
 #include "app.h"
 #include "blinking.h"
-#include "documents/starting.h"
+#include "documents/tabs.h"
 #include "language/definitions.h"
 #include "language/information.h"
 #include "language/previewing.h"
@@ -68,7 +68,7 @@ const Frame *app_draw(void) {
     const Theme *theme = theme_for(drawing.dark);
     frame_begin(&drawing.frame, theme->background);
 
-    if (!is_starting()) {
+    if (current_tab()) {
         draw_document(theme);
     }
 

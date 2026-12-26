@@ -1,6 +1,7 @@
 #include "examples.h"
 
 #include "app.h"
+#include "documents/tabs.h"
 #include "fake_server.h"
 #include "sides.h"
 #include "view/theme.h"
@@ -79,13 +80,17 @@ static void test_start_view(void) {
 static void test_workspace(void) {
     fake.folder = "/project";
     start(NULL);
-    CHECK(!workspace_folder() && !workspace_name());
+    CHECK(!workspace_folder());
 
-    // The start view opens it, and then chooses the files in it.
+    // Opening it opens no file, and only the empty editor is left.
     fake_choose("/project");
     CHECK(app_key(KEY_ENTER, 0));
-    CHECK(strcmp(workspace_folder(), "/project") == 0 && strcmp(workspace_name(), "project") == 0);
-    CHECK(fake.start_shown && strcmp(fake.title, "project") == 0);
+    CHECK(strcmp(workspace_folder(), "/project") == 0);
+    CHECK(!fake.start_shown && strcmp(fake.title, "/project") == 0 && app_draw()->count == 0);
+    type("lost");
+    app_mouse_down(100, 5, 1, false);
+    app_mouse_up();
+    CHECK(app_input_context().length == 0 && !fake.modified && !app_allows(COMMAND_SAVE) && !app_close_tab());
     fake_file("/project/a.txt", "hello");
     fake_choose("/project/a.txt");
     app_command(COMMAND_OPEN);
@@ -107,30 +112,212 @@ static void test_workspace(void) {
     app_command(COMMAND_SAVE_AS);
     CHECK(strcmp(fake.chosen_in, "") == 0);
 
+    // Closing the last file doesn't close it.
+    CHECK(app_close_tab() && app_close_tab() && app_close_tab() && !app_close_tab());
+    CHECK(!fake.start_shown && strcmp(fake.title, "/project") == 0 && strcmp(workspace_folder(), "/project") == 0);
+
     // Another folder takes its place, but unsaved work comes first.
+    app_open("/downloads/c.txt");
     type("my ");
     app_command(COMMAND_FIND);
     fake.folder = "/second/";
     fake_answer(CANCEL);
     app_open("/second/");
-    CHECK(!fake.start_shown && fake.modified && strcmp(workspace_folder(), "/project") == 0);
+    CHECK(fake.modified && strcmp(workspace_folder(), "/project") == 0);
     fake_answer(DONT_SAVE);
     app_open("/second/");
-    CHECK(fake.start_shown && !fake.modified && app_draw()->count == 0);
-    CHECK(strcmp(workspace_folder(), "/second") == 0 && strcmp(fake.title, "second") == 0);
+    CHECK(!fake.start_shown && !fake.modified && app_draw()->count == 0);
+    CHECK(strcmp(workspace_folder(), "/second") == 0 && strcmp(fake.title, "/second") == 0);
     CHECK(strcmp(fake_contents("/downloads/c.txt"), "other") == 0);
     stop();
     CHECK(!workspace_folder());
 
     fake.folder = "/";
     start("/");
-    CHECK(fake.start_shown && strcmp(workspace_folder(), "/") == 0 && strcmp(workspace_name(), "/") == 0);
+    CHECK(!fake.start_shown && strcmp(workspace_folder(), "/") == 0);
     stop();
 
     // Without one, dialogs begin where the system likes.
     start("/a.txt");
     app_command(COMMAND_OPEN);
     CHECK(!workspace_folder() && strcmp(fake.chosen_in, "") == 0);
+
+    // The start view comes back once nothing is open.
+    CHECK(!fake.start_shown && app_close_tab() && fake.start_shown && !app_close_tab());
+    stop();
+}
+
+static void run_action(const char *name) {
+    app_command(COMMAND_PANEL);
+    type(name);
+    app_key(KEY_ENTER, 0);
+}
+
+static void test_closing_workspace(void) {
+    fake.folder = "/project";
+    fake_file("/project/a.txt", "a");
+    start("/project");
+    app_open("/project/a.txt");
+    type("my ");
+    fake_answer(CANCEL);
+    run_action("workspace: close");
+    CHECK(strcmp(workspace_folder(), "/project") == 0 && fake.modified);
+    fake_answer(DONT_SAVE);
+    run_action("workspace: close");
+    CHECK(!workspace_folder() && fake.start_shown && !app_close_tab() && app_draw()->count == 0);
+
+    // Without a workspace there is nothing to close, not even the files.
+    app_open("/project/a.txt");
+    run_action("workspace: close");
+    CHECK(!fake.start_shown && strcmp(fake.title, "/project/a.txt") == 0);
+
+    // The same workspace again closes the files too.
+    app_open("/project");
+    app_open("/project/a.txt");
+    app_open("/project");
+    CHECK(!app_close_tab() && strcmp(workspace_folder(), "/project") == 0);
+    stop();
+}
+
+static size_t cursor_offset(void);
+
+static bool holds(const char *text) {
+    app_command(COMMAND_SELECT_ALL);
+    app_command(COMMAND_COPY);
+
+    return strcmp(fake.clipboard, text) == 0;
+}
+
+static void test_tabs(void) {
+    char many[4000] = {0};
+
+    for (int i = 0; i < 1000; i++) {
+        memcpy(many + strlen(many), "a\n", 2);
+    }
+
+    fake_file("/a.txt", many);
+    fake_file("/b.txt", "bee");
+    fake_file("/c.txt", "sea");
+    start("/a.txt");
+    app_command(COMMAND_DOCUMENT_END);
+    type("end");
+    size_t cursor = cursor_offset();
+    double scrolled = app.left.view.scroll_y;
+    CHECK(scrolled > 0);
+
+    // Opening another file keeps the first one as it was, without a question.
+    app_open("/b.txt");
+    CHECK(strcmp(fake.title, "/b.txt") == 0 && !fake.modified && fake.questions == 0 && app.left.view.scroll_y == 0);
+    type("my ");
+    app_open("/a.txt");
+    CHECK(strcmp(fake.title, "/a.txt") == 0 && fake.modified && cursor_offset() == cursor);
+    CHECK(app.left.view.scroll_y == scrolled && tab_count() == 2);
+    app_command(COMMAND_UNDO);
+    CHECK(!fake.modified);
+    app_command(COMMAND_REDO);
+    CHECK(fake.modified);
+
+    // A new tab comes after the current one, and the keys go around.
+    app_open("/c.txt");
+    CHECK(app_key(KEY_TAB, MODIFIER_CONTROL) && strcmp(fake.title, "/b.txt") == 0 && holds("my bee"));
+    CHECK(app_key(KEY_TAB, MODIFIER_CONTROL) && strcmp(fake.title, "/a.txt") == 0);
+    CHECK(app_key(KEY_TAB, MODIFIER_CONTROL | MODIFIER_SHIFT) && strcmp(fake.title, "/b.txt") == 0);
+
+    // It works from the field to find something too.
+    app_command(COMMAND_FIND);
+    CHECK(app_key(KEY_TAB, MODIFIER_CONTROL | MODIFIER_SHIFT) && strcmp(fake.title, "/c.txt") == 0);
+    app_command(COMMAND_CANCEL);
+
+    // Text that is still being composed doesn't come along.
+    app_compose("x", 1, 1);
+    app_command(COMMAND_NEXT_TAB);
+    CHECK(app_input_context().composition->length == 0);
+    app_command(COMMAND_PREVIOUS_TAB);
+    CHECK(app_input_context().composition->length == 0 && holds("sea"));
+
+    // The window and its text may change in the meantime.
+    app_resize(500, 400, 2);
+    app_command(COMMAND_ZOOM_IN);
+    app_open("/a.txt");
+    CHECK(app.left.view.width == 500 && app.left.view.scroll_y > scrolled && app_draw()->count > 0);
+
+    // So may a file.
+    fake_file("/c.txt", "ocean");
+    app_open("/c.txt");
+    CHECK(holds("ocean"));
+
+    // Only the current one closes, and the next one takes its place.
+    CHECK(app_close_tab() && strcmp(fake.title, "/b.txt") == 0 && tab_count() == 2);
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 2);
+    fake_answer(SAVE);
+    CHECK(app_close_tab() && tab_count() == 2);
+    fake_finish_work();
+    CHECK(tab_count() == 1 && strcmp(fake.title, "/a.txt") == 0 && strcmp(fake_contents("/b.txt"), "my bee") == 0);
+    fake_answer(DONT_SAVE);
+    CHECK(app_close_tab() && fake.start_shown && tab_count() == 0);
+    stop();
+}
+
+static void test_saving_all(void) {
+    fake.folder = "/project";
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    start("/a.txt");
+    type("my ");
+    app_open("/b.txt");
+    type("my ");
+    app_command(COMMAND_NEW);
+    type("scrap");
+    app_open("/c.txt");
+
+    // One question names all of them, and cancelling keeps them.
+    fake_answer(CANCEL);
+    app_open("/project");
+    CHECK(fake.questions == 1 && tab_count() == 4 && !workspace_folder());
+    CHECK(strcmp(fake.last_question, "Save changes to 3 files?") == 0);
+    CHECK(strstr(fake.last_detail, "a.txt\nb.txt\nUntitled\n"));
+
+    // So does not choosing where to save the new one. It is on screen by then.
+    fake_answer(SAVE);
+    app_open("/project");
+    CHECK(strcmp(fake.title, "") == 0);
+    fake_finish_work();
+    CHECK(tab_count() == 4 && fake.modified && !workspace_folder());
+    CHECK(strcmp(fake_contents("/a.txt"), "my a") == 0 && strcmp(fake_contents("/b.txt"), "my b") == 0);
+
+    // A file that is open in another tab can't be written over.
+    int questions = fake.questions;
+    fake_choose("/a.txt");
+    app_command(COMMAND_SAVE);
+    CHECK(fake.questions == questions + 1 && strstr(fake.last_question, "is open in another tab") && fake.modified);
+    fake_choose("/d.txt");
+    fake_answer(SAVE);
+    app_open("/project");
+    CHECK(tab_count() == 4);
+    fake_finish_work();
+    CHECK(tab_count() == 0 && strcmp(workspace_folder(), "/project") == 0);
+    CHECK(strcmp(fake_contents("/d.txt"), "scrap") == 0);
+
+    // One that can't be saved keeps everything open.
+    app_open("/a.txt");
+    type("x");
+    app_open("/b.txt");
+    type("x");
+    fake.writes_fail = true;
+    fake_answer(SAVE);
+    CHECK(!app_may_close());
+    fake_finish_work();
+    CHECK(!fake.quit && tab_count() == 2 && fake.modified);
+    fake.writes_fail = false;
+
+    // Text that was typed while it was being saved is asked about again.
+    fake_answer(SAVE);
+    CHECK(!app_may_close());
+    type("y");
+    fake_answer(DONT_SAVE);
+    fake_finish_work();
+    CHECK(fake.quit && strcmp(fake_contents("/b.txt"), "xmy b") == 0);
     stop();
 }
 
@@ -299,9 +486,9 @@ static void test_reload(void) {
     // A window with room for one option shows the selected one.
     app_resize(400, 120, 2);
     app_command(COMMAND_PANEL);
-    CHECK(shows("settings: open") && !shows("workspace: reload"));
+    CHECK(shows("settings: open") && !shows("workspace: close"));
     app_key(KEY_DOWN, 0);
-    CHECK(!shows("settings: open") && shows("workspace: reload"));
+    CHECK(!shows("settings: open") && shows("workspace: close"));
     app_resize(400, 600, 2);
     CHECK(shows("settings: open") && shows("workspace: reload"));
     stop();
@@ -335,7 +522,7 @@ static void test_failed_save_keeps_work(void) {
     CHECK(strcmp(fake_contents("/a.txt"), "old") == 0);
     CHECK(strstr(fake.last_question, "Couldn’t save"));
     fake_wait(5);
-    CHECK(strstr(fake_contents("/recovery/this-run"), "new old"));
+    CHECK(strstr(fake_contents("/recovery/1"), "new old"));
     stop();
 }
 
@@ -411,37 +598,75 @@ static void test_recovery(void) {
     start("/a.txt");
     type("unsaved ");
     fake_wait(1.1);
-    const char *recovery = fake_contents("/recovery/this-run");
+    const char *recovery = fake_contents("/recovery/1");
     CHECK(recovery && strstr(recovery, "/a.txt") && strstr(recovery, "unsaved saved"));
     fake_file("/recovery/crashed", recovery);
 
     // Saving makes the recovery file pointless, so it goes away.
     app_command(COMMAND_SAVE);
     fake_finish_work();
-    CHECK(!fake_contents("/recovery/this-run"));
+    CHECK(!fake_contents("/recovery/1"));
     app_stop();
 
-    fake.orphan = "/recovery/crashed";
+    fake.orphans[0] = "/recovery/crashed";
     fake_answer(0);
     fake.folder = "/project";
     start("/project");
     CHECK(strcmp(workspace_folder(), "/project") == 0);
     CHECK(fake.modified && strcmp(fake.title, "/a.txt") == 0);
     CHECK(fake_contents("/recovery/crashed"));
+    type("more ");
     fake_wait(1.1);
-    CHECK(!fake_contents("/recovery/crashed") && strstr(fake_contents("/recovery/this-run"), "unsaved saved"));
+    CHECK(strstr(fake_contents("/recovery/crashed"), "more unsaved saved") && !fake_contents("/recovery/1"));
 
     // The file moved on after the crash, so saving over it needs a decision.
     fake_answer(0);
     app_command(COMMAND_SAVE);
     fake_finish_work();
-    CHECK(strcmp(fake_contents("/a.txt"), "unsaved saved") == 0);
+    CHECK(strcmp(fake_contents("/a.txt"), "more unsaved saved") == 0 && !fake_contents("/recovery/crashed"));
     app_stop();
 
     fake_file("/recovery/broken", "swan-recovery 1 0 0 0 0 999999\nshort");
-    fake.orphan = "/recovery/broken";
+    fake.orphans[0] = "/recovery/broken";
     start(NULL);
     CHECK(!fake.modified && fake_contents("/recovery/broken"));
+    stop();
+}
+
+static void test_recovering_tabs(void) {
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    fake_file("/c.txt", "c");
+    start("/a.txt");
+    type("my ");
+    app_open("/b.txt");
+    type("my ");
+    fake_wait(1.1);
+    CHECK(strstr(fake_contents("/recovery/1"), "my a") && strstr(fake_contents("/recovery/2"), "my b"));
+
+    // A tab that closes takes its recovery file along, and the next one uses the place again.
+    fake_answer(DONT_SAVE);
+    app_close_tab();
+    CHECK(!fake_contents("/recovery/2") && fake_contents("/recovery/1"));
+    app_command(COMMAND_NEW);
+    type("scrap");
+    fake_wait(1.1);
+    CHECK(strstr(fake_contents("/recovery/2"), "scrap") && fake.recoveries == 2);
+
+    app_stop();
+
+    // One question brings all of them back, next to the file that Swan was started with.
+    int questions = fake.questions;
+    fake.orphans[0] = "/recovery/1";
+    fake.orphans[1] = "/recovery/2";
+    fake_answer(0);
+    start("/c.txt");
+    CHECK(fake.questions == questions + 1 && strcmp(fake.last_question, "Restore unsaved changes to 2 files?") == 0);
+    CHECK(strstr(fake.last_detail, "a.txt\nUntitled\n") && tab_count() == 3 && strcmp(fake.title, "/c.txt") == 0);
+    app_open("/a.txt");
+    CHECK(tab_count() == 3 && fake.modified && holds("my a"));
+    fake_answer(DONT_SAVE);
+    CHECK(app_may_close() && !fake_contents("/recovery/1") && !fake_contents("/recovery/2"));
     stop();
 }
 
@@ -1622,7 +1847,16 @@ static void fuzz_server(uint64_t seed) {
             random_place(&random, place, sizeof place);
             snprintf(message, sizeof message, "{\"uri\":\"file:///%s\",\"contents\":\"word\\n\\nword\",%s}",
                      random_number(&random) % 2 ? "a.c" : "b.c", place);
-            switch (random_number(&random) % 5) {
+            switch (random_number(&random) % 7) {
+            case 4:
+                app_command(COMMAND_NEXT_TAB);
+                break;
+            case 5:
+                fake_answer(DONT_SAVE);
+                app_close_tab();
+                fake_forget_answers();
+                app_open("/a.c");
+                break;
             case 0:
                 app_command(COMMAND_FOCUS_LEFT);
                 break;
@@ -1685,6 +1919,9 @@ int main(int count, char **arguments) {
     test_open_edit_save();
     test_start_view();
     test_workspace();
+    test_closing_workspace();
+    test_tabs();
+    test_saving_all();
     test_panel();
     test_reload();
     test_typing_during_save();
@@ -1693,6 +1930,7 @@ int main(int count, char **arguments) {
     test_changed_on_disk();
     test_new_document();
     test_recovery();
+    test_recovering_tabs();
     test_encodings();
     test_find();
     test_input_methods();

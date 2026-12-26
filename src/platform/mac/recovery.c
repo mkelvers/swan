@@ -43,12 +43,12 @@ static bool take_lock(const char *lock_path) {
     return true;
 }
 
-const char *platform_recovery_path(void) {
-    static char path[PATH_MAX];
+char *platform_recovery_new(void) {
+    char path[PATH_MAX];
     const char *folder = recovery_folder();
 
-    if (path[0] || !folder) {
-        return path[0] ? path : NULL;
+    if (!folder) {
+        return NULL;
     }
 
     uuid_t id;
@@ -64,11 +64,10 @@ const char *platform_recovery_path(void) {
 
     snprintf(path, sizeof path, "%s/%s.txt", folder, name);
 
-    return path;
+    return strdup(path);
 }
 
 char *platform_recovery_orphan(void) {
-    const char *own = platform_recovery_path();
     const char *folder = recovery_folder();
     DIR *entries = folder ? opendir(folder) : NULL;
     char *orphan = NULL;
@@ -90,7 +89,8 @@ char *platform_recovery_orphan(void) {
         snprintf(lock, sizeof lock, "%s/%s", folder, entry->d_name);
         snprintf(path, sizeof path, "%s/%.*s.txt", folder, stem, entry->d_name);
 
-        if ((own && strcmp(path, own) == 0) || !take_lock(lock)) {
+        // This run holds the locks of its own.
+        if (!take_lock(lock)) {
             continue;
         }
 

@@ -68,9 +68,9 @@ void platform_title(const char *path, bool modified) {
     window.documentEdited = modified;
 }
 
-void platform_show_start(const char *workspace) {
-    window.title = workspace ? @(workspace) : @"Swan";
-    window.titleVisibility = workspace ? NSWindowTitleVisible : NSWindowTitleHidden;
+void platform_show_start(void) {
+    window.title = @"Swan";
+    window.titleVisibility = NSWindowTitleHidden;
     window.documentEdited = NO;
 
     start_view = start_view ?: [[StartView alloc] initWithFrame:NSZeroRect];

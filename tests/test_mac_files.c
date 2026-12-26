@@ -178,7 +178,7 @@ static void test_recovery(void) {
         Buffer *text = filled('r', 10);
         FileStamp stamp;
         char error[ERROR_LIMIT];
-        CHECK(platform_write(platform_recovery_path(), WRITE_RECOVERY, "", 0, text, &stamp, error));
+        CHECK(platform_write(platform_recovery_new(), WRITE_RECOVERY, "", 0, text, &stamp, error));
         CHECK(write(ready[1], "!", 1) == 1);
         pause();
     }
@@ -207,7 +207,7 @@ static void test_killed_while_recovering(void) {
         Buffer *text = filled('n', 50000);
         FileStamp stamp;
         char error[ERROR_LIMIT];
-        const char *path = platform_recovery_path();
+        const char *path = platform_recovery_new();
         CHECK(platform_write(path, WRITE_RECOVERY, "", 0, old, &stamp, error));
 
         // Going over the size limit ends the process in the middle of the write.

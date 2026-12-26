@@ -1,55 +1,82 @@
 #include "recovering.h"
 
+#include "editor/text/allocate.h"
 #include "opening.h"
-#include "recovery.h"
-#include "saving.h"
-#include "sides.h"
+#include "starting.h"
 
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
+
+typedef struct {
+    char *path;
+    Recovered work;
+} Orphan;
 
 static struct {
     bool scheduled;
-    bool running;
-    bool on_disk;
-    uint64_t revision;
     double seconds;
-    char *orphan;
+    // Places of tabs that are gone. Each stays locked until Swan quits, so the next tabs use them again.
+    char **spare;
+    size_t spare_count;
 } recovery;
 
-void drop_recovery(void) {
-    const char *path = platform_recovery_path();
+static void keep_spare(char *path) {
+    recovery.spare = reallocate(recovery.spare, (recovery.spare_count + 1) * sizeof(char *));
+    recovery.spare[recovery.spare_count++] = path;
+}
 
-    if (path && recovery.on_disk && !recovery.running) {
-        platform_delete(path);
-        recovery.on_disk = false;
-        recovery.revision = 0;
+void drop_recovery(Tab *tab) {
+    if (tab->recovery_on_disk && !tab->recovery) {
+        platform_delete(tab->recovery_path);
+        tab->recovery_on_disk = false;
+        tab->recovery_revision = 0;
     }
+}
+
+void forget_recovery(Tab *tab) {
+    drop_recovery(tab);
+
+    // While it is being written, recovery_done does this.
+    if (tab->recovery_path && !tab->recovery) {
+        keep_spare(tab->recovery_path);
+    } else {
+        free(tab->recovery_path);
+    }
+
+    tab->recovery_path = NULL;
+}
+
+static bool needs_recovery(Tab *tab) {
+    return is_modified(tab) && tab->recovery_revision != side_of(tab)->editor.revision;
 }
 
 static void recovery_done(void *context) {
     RecoveryJob *job = context;
-    recovery.running = false;
+    Tab *tab = NULL;
     recovery.seconds = job->seconds;
 
-    if (job->succeeded) {
-        recovery.on_disk = true;
-        recovery.revision = job->revision;
+    for (size_t i = 0; i < tab_count(); i++) {
+        tab = tab_at(i)->recovery == job ? tab_at(i) : tab;
     }
 
-    // The work recovered from an earlier crash is now safe in this run's file.
-    if (job->succeeded && recovery.orphan) {
-        platform_delete(recovery.orphan);
-        free(recovery.orphan);
-        recovery.orphan = NULL;
+    if (!tab) {
+        platform_delete(job->recovery_path);
+        keep_spare(duplicate(job->recovery_path));
+        recovery_job_free(job);
+        return;
+    }
+
+    tab->recovery = NULL;
+
+    if (job->succeeded) {
+        tab->recovery_on_disk = true;
+        tab->recovery_revision = job->revision;
     }
 
     recovery_job_free(job);
 
-    if (!is_modified()) {
-        drop_recovery();
-    } else if (recovery.revision != app.left.editor.revision) {
+    if (!is_modified(tab)) {
+        drop_recovery(tab);
+    } else if (needs_recovery(tab)) {
         schedule_recovery();
     }
 }
@@ -57,21 +84,30 @@ static void recovery_done(void *context) {
 static void write_recovery(void *unused) {
     (void)unused;
     recovery.scheduled = false;
-    const char *path = platform_recovery_path();
-    bool needed = is_modified() && recovery.revision != app.left.editor.revision;
 
-    if (!path || !needed || recovery.running) {
-        return;
+    for (size_t i = 0; i < tab_count(); i++) {
+        Tab *tab = tab_at(i);
+
+        if (!needs_recovery(tab) || tab->recovery) {
+            continue;
+        }
+
+        if (!tab->recovery_path) {
+            tab->recovery_path =
+                recovery.spare_count > 0 ? recovery.spare[--recovery.spare_count] : platform_recovery_new();
+        }
+
+        if (tab->recovery_path) {
+            const Side *side = side_of(tab);
+            tab->recovery = recovery_job_new(tab->recovery_path, side->path, side->stamp, tab->byte_order_mark,
+                                             side->editor.buffer, side->editor.revision);
+            platform_background(recovery_job_run, recovery_done, tab->recovery);
+        }
     }
-
-    recovery.running = true;
-    RecoveryJob *job = recovery_job_new(path, app.left.path, app.left.stamp, has_byte_order_mark(),
-                                        app.left.editor.buffer, app.left.editor.revision);
-    platform_background(recovery_job_run, recovery_done, job);
 }
 
 void schedule_recovery(void) {
-    if (recovery.scheduled || recovery.running) {
+    if (recovery.scheduled) {
         return;
     }
 
@@ -81,46 +117,87 @@ void schedule_recovery(void) {
     platform_after(delay > 1 ? delay : 1, write_recovery, NULL);
 }
 
-bool restore_orphan(void) {
-    char *orphan = platform_recovery_orphan();
-    Recovered recovered;
+static Orphan *find_orphans(size_t *count) {
+    Orphan *orphans = NULL;
+    *count = 0;
 
-    if (!orphan) {
-        return false;
+    for (char *path; (path = platform_recovery_orphan());) {
+        Orphan orphan = {.path = path};
+
+        if (recovery_load(path, &orphan.work)) {
+            orphans = reallocate(orphans, (*count + 1) * sizeof *orphans);
+            orphans[(*count)++] = orphan;
+        } else {
+            free(path);
+        }
     }
 
-    if (!recovery_load(orphan, &recovered)) {
-        free(orphan);
-        return false;
-    }
+    return orphans;
+}
 
-    static const char *const buttons[] = {"Restore", "Not Now", "Delete"};
-    const char *name = recovered.path ? name_of(recovered.path) : "Untitled";
+static int ask(const Orphan *orphans, size_t count) {
+    static const char *const buttons[3] = {"Restore", "Not Now", "Delete"};
+    const char **names = allocate(count * sizeof *names);
     char title[ERROR_LIMIT];
-    snprintf(title, sizeof title, "Restore unsaved changes to “%.150s”?", name);
-    int answer = platform_ask(title, "Swan closed before they were saved.", buttons, 3);
 
-    if (answer != 0) {
-        if (answer == 2) {
-            platform_delete(orphan);
+    for (size_t i = 0; i < count; i++) {
+        names[i] = orphans[i].work.path ? name_of(orphans[i].work.path) : "Untitled";
+    }
+
+    if (count == 1) {
+        snprintf(title, sizeof title, "Restore unsaved changes to “%.150s”?", names[0]);
+    } else {
+        snprintf(title, sizeof title, "Restore unsaved changes to %zu files?", count);
+    }
+
+    int answer = ask_about(title, names, count, "Swan closed before they were saved.", buttons);
+    free(names);
+
+    return answer;
+}
+
+static void restore(Orphan *orphan) {
+    Recovered *work = &orphan->work;
+    add_tab();
+    set_document(work->bytes, work->length, work->path, work->stamp, work->byte_order_mark);
+
+    // Its file goes on as the recovery file of the tab.
+    Tab *tab = current_tab();
+    tab->saved = 0;
+    tab->recovery_path = orphan->path;
+    tab->recovery_on_disk = true;
+    tab->recovery_revision = app.left.editor.revision;
+    update_title();
+}
+
+void restore_orphans(void) {
+    size_t count;
+    Orphan *orphans = find_orphans(&count);
+    int answer = count > 0 ? ask(orphans, count) : 1;
+
+    for (size_t i = 0; i < count; i++) {
+        if (answer == 0) {
+            restore(&orphans[i]);
+            continue;
         }
 
-        free(recovered.path);
-        free(recovered.bytes);
-        free(orphan);
-        return false;
+        if (answer == 2) {
+            platform_delete(orphans[i].path);
+        }
+
+        free(orphans[i].path);
+        free(orphans[i].work.path);
+        free(orphans[i].work.bytes);
     }
 
-    set_document(recovered.bytes, recovered.length, recovered.path, recovered.stamp, recovered.byte_order_mark);
-    set_unsaved();
-    recovery.orphan = orphan;
-    platform_title(app.left.path, true);
-    schedule_recovery();
-
-    return true;
+    free(orphans);
 }
 
 void stop_recovering(void) {
-    free(recovery.orphan);
+    for (size_t i = 0; i < recovery.spare_count; i++) {
+        free(recovery.spare[i]);
+    }
+
+    free(recovery.spare);
     memset(&recovery, 0, sizeof recovery);
 }

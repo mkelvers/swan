@@ -18,6 +18,8 @@ static void add_command(NSMenu *menu, NSString *title, Command command, SEL acti
 
     if (keymap_shortcut(command, &key, &modifiers) && key < KEY_LEFT) {
         equivalent = [NSString stringWithFormat:@"%C", (unichar)key];
+    } else if (key == KEY_TAB) {
+        equivalent = @"\t";
     } else if (key == KEY_LEFT || key == KEY_RIGHT) {
         unichar arrow = key == KEY_LEFT ? NSLeftArrowFunctionKey : NSRightArrowFunctionKey;
         equivalent = [NSString stringWithFormat:@"%C", arrow];
@@ -95,5 +97,8 @@ void build_menus(void) {
     NSMenu *window = add_menu(@"Window");
     [window addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
     [window addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
+    [window addItem:NSMenuItem.separatorItem];
+    add_command(window, @"Next Tab", COMMAND_NEXT_TAB, run);
+    add_command(window, @"Previous Tab", COMMAND_PREVIOUS_TAB, run);
     NSApp.windowsMenu = window;
 }

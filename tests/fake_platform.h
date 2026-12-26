@@ -26,7 +26,9 @@ typedef struct {
     bool quit;
     int questions;
     char last_question[256];
-    const char *orphan;
+    char last_detail[256];
+    const char *orphans[4]; // The next ones that an earlier run left behind.
+    int recoveries;
     const char *folder;
     bool start_shown;
     char chosen_in[256];

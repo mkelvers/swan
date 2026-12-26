@@ -2,8 +2,8 @@
 
 #include <stdbool.h>
 
-// Replaces the document with the start view.
-void show_start(void);
-void leave_start(void);
+// Shows the start view if there is nothing else to show, which means no workspace and no open file. Otherwise hides it.
+void update_start(void);
 bool is_starting(void);
+void update_title(void);
 void stop_starting(void);

@@ -2,10 +2,11 @@
 
 #include "actions/commanding.h"
 #include "blinking.h"
+#include "documents/closing.h"
 #include "documents/opening.h"
 #include "documents/recovering.h"
-#include "documents/saving.h"
 #include "documents/starting.h"
+#include "documents/tabs.h"
 #include "drawing.h"
 #include "language/definitions.h"
 #include "language/information.h"
@@ -71,14 +72,16 @@ void app_start(const char *path) {
     place_sides();
     bool folder = path && platform_is_folder(path);
 
-    // It opens even if restored work takes the place of the start view.
+    // It comes before the tabs, as opening it later would close them.
     if (folder) {
         open_workspace(path);
     }
 
-    show_start();
+    update_start();
+    update_title();
+    restore_orphans();
 
-    if (!restore_orphan() && path && !folder) {
+    if (path && !folder) {
         app_open(path);
     }
 
@@ -96,7 +99,8 @@ void app_stop(void) {
     stop_defining();
     stop_informing();
     stop_recovering();
-    stop_saving();
+    stop_closing();
+    stop_tabs();
     stop_typing();
     stop_mouse();
     stop_drawing();

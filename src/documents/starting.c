@@ -1,37 +1,34 @@
 #include "starting.h"
 
-#include "language/definitions.h"
-#include "language/previewing.h"
-#include "opening.h"
-#include "searching.h"
-#include "sides.h"
+#include "tabs.h"
 #include "workspace.h"
 
 static bool shown;
 
-void show_start(void) {
-    close_preview();
-    close_find();
+void update_start(void) {
+    bool needed = !current_tab() && !workspace_folder();
 
-    if (app.right.path) {
-        close_right();
-    }
-
-    set_document(NULL, 0, NULL, (FileStamp){0}, false);
-
-    shown = true;
-    platform_show_start(workspace_name());
-}
-
-void leave_start(void) {
-    if (shown) {
-        shown = false;
+    if (needed && !shown) {
+        platform_show_start();
+    } else if (!needed && shown) {
         platform_hide_start();
     }
+
+    shown = needed;
 }
 
 bool is_starting(void) {
     return shown;
+}
+
+void update_title(void) {
+    Tab *tab = current_tab();
+
+    if (tab) {
+        platform_title(app.left.path, is_modified(tab));
+    } else if (workspace_folder()) {
+        platform_title(workspace_folder(), false);
+    }
 }
 
 void stop_starting(void) {

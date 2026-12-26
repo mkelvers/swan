@@ -350,7 +350,7 @@ static void test_start_view(NSString *folder) {
     CHECK(panel_opened && start_view());
 
     app_open(folder.fileSystemRepresentation);
-    CHECK(start_view() && window.titleVisibility == NSWindowTitleVisible);
+    CHECK(!start_view() && window.titleVisibility == NSWindowTitleVisible);
     CHECK([window.title isEqualToString:folder.lastPathComponent]);
     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"" action:@selector(runCommand:) keyEquivalent:@""];
     item.tag = COMMAND_SAVE;

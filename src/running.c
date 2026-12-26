@@ -3,6 +3,7 @@
 #include "documents/opening.h"
 #include "documents/saving.h"
 #include "documents/starting.h"
+#include "documents/tabs.h"
 #include "editor/keymap.h"
 #include "editor/text/walk.h"
 #include "language/definitions.h"
@@ -72,10 +73,16 @@ static bool run_app_command(Command command) {
         return true;
     }
     case COMMAND_SAVE:
-        save_document(false);
+        save_tab(current_tab(), false);
         return true;
     case COMMAND_SAVE_AS:
-        save_document(true);
+        save_tab(current_tab(), true);
+        return true;
+    case COMMAND_NEXT_TAB:
+        show_next_tab(true);
+        return true;
+    case COMMAND_PREVIOUS_TAB:
+        show_next_tab(false);
         return true;
     case COMMAND_FIND:
         open_find();
@@ -114,7 +121,7 @@ static bool only_reads(Command command) {
 }
 
 bool app_allows(Command command) {
-    return !is_starting() || command == COMMAND_OPEN || command == COMMAND_NEW || command == COMMAND_PANEL ||
+    return current_tab() || command == COMMAND_OPEN || command == COMMAND_NEW || command == COMMAND_PANEL ||
            (has_panel() && command_edits(command));
 }
 
@@ -217,7 +224,7 @@ bool app_key(uint32_t key, unsigned modifiers) {
         return true;
     }
 
-    if (in_field && key == KEY_TAB) {
+    if (in_field && key == KEY_TAB && !(modifiers & MODIFIER_CONTROL)) {
         leave_find_field();
         refresh(app.left.editor.revision);
         return true;

@@ -170,8 +170,8 @@ void platform_title(const char *path, bool modified) {
     fake.modified = modified;
 }
 
-void platform_show_start(const char *workspace) {
-    platform_title(workspace, false);
+void platform_show_start(void) {
+    platform_title(NULL, false);
     fake.start_shown = true;
 }
 
@@ -220,6 +220,7 @@ int platform_ask(const char *title, const char *detail, const char *const *butto
     CHECK(detail && buttons);
     fake.questions++;
     snprintf(fake.last_question, sizeof fake.last_question, "%s", title);
+    snprintf(fake.last_detail, sizeof fake.last_detail, "%s", detail);
 
     if (count == 1) {
         return 0;
@@ -305,12 +306,19 @@ void platform_delete(const char *path) {
     }
 }
 
-const char *platform_recovery_path(void) {
-    return "/recovery/this-run";
+char *platform_recovery_new(void) {
+    char path[64];
+    snprintf(path, sizeof path, "/recovery/%d", ++fake.recoveries);
+
+    return strdup(path);
 }
 
 char *platform_recovery_orphan(void) {
-    return fake.orphan ? strdup(fake.orphan) : NULL;
+    const char *orphan = fake.orphans[0];
+    memmove(fake.orphans, fake.orphans + 1, 3 * sizeof *fake.orphans);
+    fake.orphans[3] = NULL;
+
+    return orphan ? strdup(orphan) : NULL;
 }
 
 void platform_background(void (*work)(void *), void (*done)(void *), void *context) {
