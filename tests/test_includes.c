@@ -18,7 +18,9 @@ static const Rule folders[] = {
     // An action may use all of Swan.
     {"src/actions/", {""}},
     {"src/editor/", {"editor/", "platform/platform.h"}},
-    {"src/view/", {"editor/", "language/syntax/", "language/server/server.h", "language/server/suggestions.h", "view/", "platform/platform.h"}},
+    {"src/view/",
+     {"editor/", "language/syntax/", "language/server/server.h", "language/server/suggestions.h", "view/",
+      "platform/platform.h"}},
     {"src/documents/document.", {"editor/text/", "documents/document.", "platform/platform.h"}},
     {"src/documents/recovery.", {"editor/text/", "documents/recovery.", "platform/platform.h"}},
     {"src/documents/", {""}},
@@ -114,6 +116,10 @@ int main(int count, char **paths) {
     CHECK(!may_include("src/view/a.c", "#include \"app.h\""));
     CHECK(!may_include("src/actions/action.c", "#include \"documents/opening.h\""));
     CHECK(may_include("src/actions/workspace/a.c", "#include \"documents/opening.h\""));
+    CHECK(!may_include("src/documents/document.c", "#include \"opening.h\""));
+    CHECK(may_include("src/documents/opening.c", "#include \"document.h\""));
+    CHECK(!may_include("src/language/server/a.c", "#include \"language/suggesting.h\""));
+    CHECK(may_include("src/language/suggesting.c", "#include \"language/server/server.h\""));
     CHECK(!may_include("src/unknown/a.c", "#include \"editor/text/buffer.h\""));
     CHECK(!may_include("src/app.c", "#include <unistd.h>"));
     CHECK(!may_include("src/app.c", "#include <yyjson.h>"));
