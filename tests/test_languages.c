@@ -337,6 +337,22 @@ static void test_does_not_compile(void) {
     check_plain();
 }
 
+static void test_rules_not_copied(void) {
+    make_grammar(".", FUTURE);
+    char text[PATH_MAX * 2];
+    snprintf(text, sizeof text, "[language.future]\ngrammar = { git = \"%s\", rev = \"1\" }\n", in_home("source"));
+    configure(text);
+    const char *rules = in_home("Library/Application Support/Swan/Languages/future-1/highlights.scm");
+    CHECK(platform_make_folder(rules));
+    install_languages(count_installed);
+    CHECK(installed_count == 0 && !exists(in_home("Library/Application Support/Swan/Languages/future-1/parser.so")));
+
+    // Nothing is in the way the next time.
+    CHECK(rmdir(rules) == 0);
+    install_languages(count_installed);
+    CHECK(installed_count == 1 && exists(rules));
+}
+
 static void test_no_git(void) {
     configure(ENTRY("c"));
     CHECK(setenv("PATH", home, 1) == 0);
@@ -406,6 +422,7 @@ int main(int count, char **arguments) {
         {test_empty_grammar, "grammar is empty"},
         {test_not_found, "Couldn't install"},
         {test_does_not_compile, "Couldn't install"},
+        {test_rules_not_copied, "Couldn't install"},
         {test_no_git, "Couldn't install"},
     };
     CHECK(count > 1);

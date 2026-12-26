@@ -8,6 +8,7 @@
 #include "workspace.h"
 
 #include <math.h>
+#include <sys/wait.h>
 
 
 enum { SAVE = 0, DONT_SAVE = 1, CANCEL = 2 };
@@ -25,6 +26,31 @@ static void stop(void) {
 
 static void type(const char *text) {
     app_text(text, strlen(text), NO_REPLACEMENT, NO_REPLACEMENT);
+}
+
+// Files are fake here, so an install would be missing some. Later runs would take it for a complete one.
+static void test_missing_language(void) {
+    char home[] = "build/empty-home-XXXXXX";
+    CHECK(mkdtemp(home));
+    link_folder("languages", home, ".swan");
+    // Swan looks for languages once, so this needs a Swan of its own.
+    pid_t child = fork();
+    CHECK(child >= 0);
+
+    if (child == 0) {
+        CHECK(setenv("HOME", home, 1) == 0);
+        start(NULL);
+        stop();
+        _exit(0);
+    }
+
+    int result;
+    char path[PATH_MAX];
+    CHECK(waitpid(child, &result, 0) == child && result == 0);
+    snprintf(path, sizeof path, "%s/Library", home);
+    CHECK(access(path, F_OK) != 0);
+    snprintf(path, sizeof path, "%s/.swan", home);
+    CHECK(unlink(path) == 0 && rmdir(home) == 0);
 }
 
 static void test_open_edit_save(void) {
@@ -2349,6 +2375,7 @@ static void fuzz_server(uint64_t seed) {
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
+    test_missing_language();
     use_languages("build/home");
     test_open_edit_save();
     test_start_view();

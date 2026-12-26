@@ -341,6 +341,11 @@ void platform_quit(void) {
     fake.quit = true;
 }
 
+// A real program would only see the real files, and not the fake ones.
+bool platform_run(const char *const *arguments) {
+    return false;
+}
+
 PlatformProcess *platform_start(const char *const *arguments, const char *folder,
                                 void (*output)(void *context, const char *bytes, size_t length),
                                 void (*ended)(void *context), void *context) {
