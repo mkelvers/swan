@@ -38,21 +38,34 @@ static bool compile(const char *source, const char *library) {
     return succeeded;
 }
 
-static bool copy_rules(const char *source, const char *folder) {
-    char *from = path_join(source, "queries/" RULES_FILE);
-    char *to = path_join(folder, RULES_FILE);
-    char *rules;
+static bool copy(const char *from, const char *to) {
+    char *bytes;
     size_t length;
     FileStamp stamp;
     char error[ERROR_LIMIT];
-    bool succeeded = platform_read(from, &rules, &length, &stamp, error);
 
-    if (succeeded) {
-        Buffer *text = buffer_new(rules, length);
-        platform_write(to, WRITE_DOCUMENT, "", 0, text, &stamp, error);
-        buffer_free(text);
+    if (!platform_read(from, &bytes, &length, &stamp, error)) {
+        return false;
     }
 
+    Buffer *text = buffer_new(bytes, length);
+    bool succeeded = platform_write(to, WRITE_DOCUMENT, "", 0, text, &stamp, error);
+    buffer_free(text);
+
+    return succeeded;
+}
+
+// Not every grammar has rules. In a repository with several, they may be at the top.
+static bool copy_rules(const char *source, const char *top, const char *folder) {
+    char *from = path_join(source, "queries/" RULES_FILE);
+    char *to = path_join(folder, RULES_FILE);
+
+    if (platform_stamp(from).file == 0) {
+        free(from);
+        from = path_join(top, "queries/" RULES_FILE);
+    }
+
+    bool succeeded = platform_stamp(from).file == 0 || copy(from, to);
     free(from);
     free(to);
 
@@ -68,13 +81,9 @@ static bool install(const Language *language, const GrammarSource *grammar, cons
     char *unfinished = path_join(language->folder, strrchr(temporary, '/') + 1);
     char *parser = path_join(language->folder, PARSER_FILE);
 
-    // Not every grammar has rules. In a repository with several, they may be at the top.
-    if (!copy_rules(source, language->folder)) {
-        copy_rules(temporary, language->folder);
-    }
-
     // The parser arrives last and all at once, because a language that has one counts as installed.
-    bool succeeded = compile(source, unfinished) && platform_move(unfinished, parser);
+    bool succeeded = copy_rules(source, temporary, language->folder) && compile(source, unfinished) &&
+                     platform_move(unfinished, parser);
 
     if (succeeded) {
         // The system checks a new library for a tenth of a second, which opening a file shouldn't have to wait for.
