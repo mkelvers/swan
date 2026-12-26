@@ -65,11 +65,11 @@ justfile                    builds Swan, and pins the libraries that it is built
 
 - `src/language/syntax/` may use `src/editor/text/` and `platform.h`, and nothing else. `tests/test_includes.c` enforces that.
 - Only this folder knows about Tree-sitter, and only `languages.c` about [tomlc17](https://github.com/cktan/tomlc17), which reads TOML. The build fetches both into `build/`, so the first one needs the internet and later ones don't.
-- The tests let Swan install every language in `languages/languages.toml`, so they check that too.
+- The tests let Swan install every language in `languages/languages.toml`, so they check that too. With `tests/fake_platform.c` nothing can be installed, because its files are only in memory and the result would be missing some.
 
 ### Installing
 
-Swan installs one language at a time in the background. It fetches the grammar with `git` into a temporary folder, compiles it with `cc`, and moves the parser into place last. An interrupted install therefore starts over the next time, and so does one that failed. The folder has the name and the `rev` of the language, so a new `rev` is installed beside the old one, which stays until you delete it.
+Swan installs one language at a time in the background. It fetches the grammar with `git` into a temporary folder, copies its colour rules if it has any, compiles it with `cc`, and moves the parser into place last. An interrupted install therefore starts over the next time, and so does one that failed. The folder has the name and the `rev` of the language, so a new `rev` is installed beside the old one, which stays until you delete it.
 
 ### Loading
 

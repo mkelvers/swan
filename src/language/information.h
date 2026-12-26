@@ -16,6 +16,8 @@ bool has_popup(void);
 bool is_asking(void);
 bool popup_is_on(const Side *side);
 bool over_popup(float x, float y);
+// What is under the mouse has to wait. Between a word and its popup it doesn't, and takes the place of the popup.
+bool popup_blocks(float x, float y);
 // Closes one that the mouse opened, a moment after the mouse has left it.
 void move_near_popup(float x, float y);
 void scroll_popup(long rows);
