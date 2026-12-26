@@ -65,7 +65,6 @@ void platform_redraw(void) {
 void platform_title(const char *path, bool modified) {
     NSString *file = path ? [NSFileManager.defaultManager stringWithFileSystemRepresentation:path length:strlen(path)] : nil;
     window.title = file ? file.lastPathComponent : @"Untitled";
-    window.representedURL = file ? [NSURL fileURLWithPath:file] : nil;
     window.documentEdited = modified;
 }
 
