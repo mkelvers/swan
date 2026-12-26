@@ -353,52 +353,55 @@ Box find_bar_box(const View *view) {
 
 static const char missing_label[] = "No results";
 
-View find_bar_view(const View *view, const Editor *field) {
-    Box box = find_bar_box(view);
+static View field_view(const View *view, const Editor *field, Box text) {
     View inner = *view;
-    inner.scroll_x = 0;
     inner.scroll_y = 0;
     inner.widest = 0;
-    float label = (float)sizeof missing_label * view->font.cell_width;
 
-    // Keep the cursor in sight when the query is wider than the field.
+    // Keep the cursor in sight when the text is wider than the field.
     size_t column = walk_to_offset(field->buffer, 0, field->selections[0].head, field->tab_width).column;
-    float room = box.width - 24 - label - view->font.cell_width;
+    float room = text.width - view->font.cell_width;
     float cursor = (float)column * view->font.cell_width;
     inner.scroll_x = cursor > room ? (double)(cursor - room) : 0;
 
     return inner;
 }
 
-void draw_find_bar(Frame *frame, const View *view, const Editor *field, const Theme *theme, FindBarState state) {
-    Box box = find_bar_box(view);
-    View inner = find_bar_view(view, field);
+size_t field_offset(const View *view, const Editor *field, Box text, float x) {
+    View inner = field_view(view, field, text);
+
+    return view_offset_at(&inner, field, x - text.x + view_text_left(&inner, field), VIEW_TOP + 1);
+}
+
+Box field_cursor(const View *view, const Editor *field, Box text) {
+    View inner = field_view(view, field, text);
+    Box cursor = view_cursor(&inner, field);
+    cursor.x += text.x - view_text_left(&inner, field);
+    cursor.y = text.y;
+
+    return cursor;
+}
+
+static void draw_field(Frame *frame, const View *view, const Editor *field, const Theme *theme, Box text,
+                       const char *hint, bool cursor_visible) {
+    View inner = field_view(view, field, text);
     const Selection *selection = &field->selections[0];
     float cell = view->font.cell_width;
-    float left = box.x + 12;
-    float y = box.y + 8;
-    float label_left = box.x + box.width - 12 - (float)(sizeof missing_label - 1) * cell;
-    uint32_t edge = state.focused ? theme->accent : theme->border;
-    frame_rectangle(frame, box.x - 1, box.y - 1, box.width + 2, box.height + 2, edge);
-    frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->raised);
-
-    Row row = {frame, &inner, theme, field, NULL, left - (float)inner.scroll_x, left, label_left - cell};
+    Row row = {frame, &inner, theme, field, NULL, text.x - (float)inner.scroll_x, text.x, text.x + text.width};
 
     if (selection->anchor != selection->head) {
-        draw_range(&row, 0, y, selection_start(selection), selection_end(selection), theme->selection);
+        draw_range(&row, 0, text.y, selection_start(selection), selection_end(selection), theme->selection);
     }
 
     if (buffer_length(field->buffer) == 0 && field->composition.length == 0) {
-        static const char hint[] = "Find";
-
-        for (size_t i = 0; i < sizeof hint - 1; i++) {
-            frame_character(frame, column_x(&row, i), y, cell, view->font.line_height, theme->muted, hint + i, 1);
+        for (size_t i = 0; hint[i]; i++) {
+            frame_character(frame, column_x(&row, i), text.y, cell, view->font.line_height, theme->muted, hint + i, 1);
         }
     }
 
-    draw_text(&row, 0, y);
+    draw_text(&row, 0, text.y);
 
-    if (state.focused && state.cursor_visible) {
+    if (cursor_visible) {
         size_t column = walk_to_offset(field->buffer, 0, selection->head, field->tab_width).column;
         const Composition *composition = &field->composition;
 
@@ -408,8 +411,26 @@ void draw_find_bar(Frame *frame, const View *view, const Editor *field, const Th
             i += size;
         }
 
-        frame_rectangle(frame, column_x(&row, column) - 1, y, 2, view->font.line_height, theme->accent);
+        frame_rectangle(frame, column_x(&row, column) - 1, text.y, 2, view->font.line_height, theme->accent);
     }
+}
+
+Box find_text_box(const View *view) {
+    Box box = find_bar_box(view);
+    float label = (float)sizeof missing_label * view->font.cell_width;
+
+    return (Box){box.x + 12, box.y + 8, box.width - 24 - label, view->font.line_height};
+}
+
+void draw_find_bar(Frame *frame, const View *view, const Editor *field, const Theme *theme, FindBarState state) {
+    Box box = find_bar_box(view);
+    float cell = view->font.cell_width;
+    float y = box.y + 8;
+    float label_left = box.x + box.width - 12 - (float)(sizeof missing_label - 1) * cell;
+    uint32_t edge = state.focused ? theme->accent : theme->border;
+    frame_rectangle(frame, box.x - 1, box.y - 1, box.width + 2, box.height + 2, edge);
+    frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->raised);
+    draw_field(frame, view, field, theme, find_text_box(view), "Find", state.focused && state.cursor_visible);
 
     for (size_t i = 0; state.missing && i < sizeof missing_label - 1; i++) {
         frame_character(frame, view_snap(view, (double)(label_left + (float)i * cell)), y, cell,

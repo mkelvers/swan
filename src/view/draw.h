@@ -23,8 +23,11 @@ typedef struct {
     bool cursor_visible;
     bool missing;
 } FindBarState;
+// For a field with one line of text. The box is where its text goes.
+size_t field_offset(const View *view, const Editor *field, Box text, float x);
+Box field_cursor(const View *view, const Editor *field, Box text);
 Box find_bar_box(const View *view);
-View find_bar_view(const View *view, const Editor *field);
+Box find_text_box(const View *view);
 void draw_find_bar(Frame *frame, const View *view, const Editor *field, const Theme *theme, FindBarState state);
 float source_header_height(const View *view);
 // What a file that is only read shows above its text.
