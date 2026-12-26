@@ -4,6 +4,7 @@
 #include "blinking.h"
 #include "definitions.h"
 #include "information.h"
+#include "panel/panel.h"
 #include "previewing.h"
 #include "searching.h"
 #include "starting.h"
@@ -48,14 +49,7 @@ static void draw_right(const Theme *theme, const char *query, size_t length) {
     frame_rectangle(&drawing.frame, app.right.x - 1, 0, 1, app.height, theme->border);
 }
 
-const Frame *app_draw(void) {
-    const Theme *theme = theme_for(drawing.dark);
-    frame_begin(&drawing.frame, theme->background);
-
-    if (is_starting()) {
-        return &drawing.frame;
-    }
-
+static void draw_document(const Theme *theme) {
     size_t length;
     char *query = visible_query(&length);
     draw_side(&app.left, theme, query, length);
@@ -66,9 +60,20 @@ const Frame *app_draw(void) {
 
     free(query);
     draw_open_popup(&drawing.frame, theme);
-    draw_find(&drawing.frame, theme, cursor_visible());
+    draw_find(&drawing.frame, theme, cursor_visible() && !has_panel());
     draw_open_preview(&drawing.frame, theme);
     draw_visible_suggestions(&drawing.frame, theme);
+}
+
+const Frame *app_draw(void) {
+    const Theme *theme = theme_for(drawing.dark);
+    frame_begin(&drawing.frame, theme->background);
+
+    if (!is_starting()) {
+        draw_document(theme);
+    }
+
+    draw_open_panel(&drawing.frame, theme, cursor_visible());
 
     return &drawing.frame;
 }

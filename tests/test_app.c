@@ -98,6 +98,84 @@ static void test_folder(void) {
     stop();
 }
 
+static bool shows(const char *wanted) {
+    const Frame *frame = app_draw();
+    char *text = calloc(frame->text_length + 1, 1);
+    char letters[256];
+    size_t length = 0;
+    memcpy(text, frame->text, frame->text_length);
+
+    // Spaces aren't drawn.
+    for (; *wanted; wanted++) {
+        if (*wanted != ' ') {
+            letters[length++] = *wanted;
+        }
+    }
+
+    letters[length] = 0;
+    bool found = strstr(text, letters);
+    free(text);
+
+    return found;
+}
+
+static void test_panel(void) {
+    start(NULL);
+    CHECK(!app_key('p', MODIFIER_COMMAND) && app_draw()->count == 0);
+    CHECK(app_key('p', MODIFIER_COMMAND | MODIFIER_SHIFT));
+    const Frame *frame = app_draw();
+    DrawItem box = frame->items[0];
+    CHECK(shows("Execute") && shows("settings: open"));
+    CHECK(box.color == theme_for(false)->raised);
+    CHECK(box.x + box.width / 2 == 400 && box.y > 0 && box.y < 100);
+
+    // It has the keyboard, also without a document.
+    type("ab");
+    CHECK(app_input_context().length == 2 && shows("ab") && !shows("Execute"));
+    CHECK(!shows("settings"));
+    CHECK(app_key(KEY_ENTER, 0) && app_input_context().length == 2);
+    CHECK(app_cursor_box().y > box.y && app_cursor_box().y < box.y + box.height);
+    CHECK(app_allows(COMMAND_SELECT_ALL) && !app_allows(COMMAND_SAVE));
+    app_command(COMMAND_SELECT_ALL);
+    app_command(COMMAND_COPY);
+    CHECK(strcmp(fake.clipboard, "ab") == 0);
+    type("SETT");
+    CHECK(shows("settings: open"));
+
+    // Settings don't exist yet, so all that happens is that the panel closes.
+    CHECK(app_key(KEY_ENTER, 0) && app_draw()->count == 0);
+    app_command(COMMAND_PANEL);
+    CHECK(app_key(KEY_ESCAPE, 0) && app_draw()->count == 0);
+    CHECK(fake.start_shown && !fake.modified);
+    stop();
+
+    // The document stays as it is, and typing goes back to it afterwards.
+    fake_file("/a.txt", "text");
+    start("/a.txt");
+    size_t before = app_draw()->count;
+    app_command(COMMAND_PANEL);
+    type("no");
+    app_compose("x", 1, 1);
+    CHECK(!fake.modified && app_input_context().composition->length == 1);
+    app_command(COMMAND_PANEL);
+    CHECK(app_input_context().length == 4 && app_draw()->count == before);
+    app_command(COMMAND_PANEL);
+    CHECK(app_input_context().length == 0 && app_over_text(400, 40) && !app_over_text(400, 400));
+    CHECK(app_close_source() && app_input_context().length == 4 && !app_close_source());
+    app_command(COMMAND_PANEL);
+    app_mouse_down(400, 400, 1, false);
+    app_mouse_up();
+    type("my ");
+    CHECK(fake.modified && app_input_context().length == 7);
+
+    // Any other command closes it first.
+    app_command(COMMAND_PANEL);
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(!fake.modified && app_input_context().length == 7);
+    stop();
+}
+
 static void test_typing_during_save(void) {
     fake_file("/a.txt", "");
     start("/a.txt");
@@ -519,27 +597,6 @@ static void fuzz(uint64_t seed) {
     }
 
     stop();
-}
-
-static bool shows(const char *wanted) {
-    const Frame *frame = app_draw();
-    char *text = calloc(frame->text_length + 1, 1);
-    char letters[256];
-    size_t length = 0;
-    memcpy(text, frame->text, frame->text_length);
-
-    // Spaces aren't drawn.
-    for (; *wanted; wanted++) {
-        if (*wanted != ' ') {
-            letters[length++] = *wanted;
-        }
-    }
-
-    letters[length] = 0;
-    bool found = strstr(text, letters);
-    free(text);
-
-    return found;
 }
 
 static size_t cursor_offset(void) {
@@ -1279,6 +1336,7 @@ int main(int count, char **arguments) {
     test_open_edit_save();
     test_start_view();
     test_folder();
+    test_panel();
     test_typing_during_save();
     test_failed_save_keeps_work();
     test_closing();

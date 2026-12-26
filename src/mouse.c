@@ -4,6 +4,7 @@
 #include "blinking.h"
 #include "definitions.h"
 #include "information.h"
+#include "panel/panel.h"
 #include "previewing.h"
 #include "searching.h"
 #include "starting.h"
@@ -21,6 +22,7 @@ typedef enum {
     DRAG_NONE,
     DRAG_TEXT,
     DRAG_FIELD,
+    DRAG_PANEL,
     DRAG_SCROLLBAR,
 } Drag;
 
@@ -63,7 +65,7 @@ static void hover_tick(void *unused) {
     size_t offset;
     Side *side = side_at(mouse.x);
 
-    if (is_active() && !mouse.clicked && !has_popup() && !has_preview() && !is_asking() && !suggestions_visible() &&
+    if (is_active() && !has_panel() && !mouse.clicked && !has_popup() && !has_preview() && !is_asking() && !suggestions_visible() &&
         mouse.drag == DRAG_NONE && !over_find_bar(mouse.x, mouse.y) &&
         character_at(side, mouse.x, mouse.y, &offset)) {
         describe_at(side, offset, true);
@@ -71,6 +73,10 @@ static void hover_tick(void *unused) {
 }
 
 bool app_over_text(float x, float y) {
+    if (has_panel()) {
+        return over_panel_field(x, y);
+    }
+
     if (is_starting() || over_preview(x, y) || over_popup(x, y) || over_suggestions(x, y)) {
         return false;
     }
@@ -125,6 +131,24 @@ static void drag_tick(void *unused) {
 }
 
 void app_mouse_down(float x, float y, int clicks, bool extend) {
+    if (over_panel_field(x, y)) {
+        mouse.drag = DRAG_PANEL;
+        click_panel_field(x, clicks, extend);
+        return;
+    }
+
+    if (has_panel()) {
+        keep_quiet(x, y);
+
+        if (select_in_panel(x, y)) {
+            run_selected();
+        } else {
+            close_panel();
+        }
+
+        return;
+    }
+
     if (is_starting() || over_popup(x, y)) {
         return;
     }
@@ -194,7 +218,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 }
 
 void app_follow(float x, float y) {
-    if (over_find_bar(x, y) || !app_over_text(x, y)) {
+    if (has_panel() || over_find_bar(x, y) || !app_over_text(x, y)) {
         app_mouse_down(x, y, 1, false);
         return;
     }
@@ -224,6 +248,9 @@ void app_mouse_drag(float x, float y) {
     case DRAG_SCROLLBAR:
         scroll_drag(&app.side->view, &app.side->editor, y - app.side->y - mouse.drag_offset);
         break;
+    case DRAG_PANEL:
+        drag_in_panel_field(x);
+        return;
     case DRAG_FIELD:
         drag_in_find_field(x);
         break;
@@ -251,6 +278,7 @@ void app_mouse_move(float x, float y) {
     float far = app.left.view.font.line_height;
     mouse.clicked &= fabsf(x - mouse.clicked_x) < far && fabsf(y - mouse.clicked_y) < far;
     move_near_popup(x, y);
+    select_in_panel(x, y);
 
     if (!mouse.hover_ticking) {
         mouse.hover_ticking = true;
@@ -271,6 +299,10 @@ void restart_scrolling(void) {
 }
 
 void app_scroll(float x, float y) {
+    if (has_panel()) {
+        return;
+    }
+
     if (over_preview(mouse.x, mouse.y)) {
         scroll_preview(x, scrolled_rows(y));
         return;

@@ -5,6 +5,7 @@
 #include "definitions.h"
 #include "editor/pairs.h"
 #include "information.h"
+#include "panel/panel.h"
 #include "recovering.h"
 #include "saving.h"
 #include "searching.h"
@@ -36,6 +37,11 @@ void refresh(uint64_t revision_before) {
 }
 
 void app_text(const char *text, size_t length, size_t start, size_t end) {
+    if (has_panel()) {
+        type_in_panel(text, length, start, end);
+        return;
+    }
+
     if (is_starting()) {
         return;
     }
@@ -82,6 +88,11 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
 }
 
 void app_compose(const char *text, size_t length, size_t cursor) {
+    if (has_panel()) {
+        compose_in_panel(text, length, cursor);
+        return;
+    }
+
     if (is_starting()) {
         return;
     }
@@ -127,6 +138,10 @@ InputContext app_input_context(void) {
 }
 
 Box app_cursor_box(void) {
+    if (has_panel()) {
+        return panel_cursor();
+    }
+
     Box cursor = in_find_field() ? find_cursor() : view_cursor(&app.side->view, &app.side->editor);
     cursor.x += app.side->x;
     cursor.y += app.side->y;

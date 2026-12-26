@@ -5,6 +5,7 @@
 #include "definitions.h"
 #include "files/document.h"
 #include "information.h"
+#include "panel/panel.h"
 #include "previewing.h"
 #include "searching.h"
 #include "suggesting.h"
@@ -44,6 +45,10 @@ bool character_at(const Side *side, float x, float y, size_t *offset) {
 }
 
 Editor *focused(void) {
+    if (has_panel()) {
+        return panel_field();
+    }
+
     return in_find_field() ? find_field() : &app.side->editor;
 }
 
@@ -156,6 +161,11 @@ void close_right(void) {
 }
 
 bool app_close_source(void) {
+    if (has_panel()) {
+        close_panel();
+        return true;
+    }
+
     if (has_preview()) {
         close_preview();
         return true;

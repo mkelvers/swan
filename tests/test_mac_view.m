@@ -413,6 +413,10 @@ int main(int count, char **arguments) {
         write_picture([folder stringByAppendingPathComponent:@"missing.png"], 420, 260, false);
         app_command(COMMAND_CANCEL);
 
+        app_command(COMMAND_PANEL);
+        write_picture([folder stringByAppendingPathComponent:@"panel.png"], 900, 460, false);
+        app_command(COMMAND_PANEL);
+
         test_input_methods(window_view());
         test_layouts(window_view());
         test_dead_keys(window_view());

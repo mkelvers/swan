@@ -3,6 +3,7 @@
 #include "editor/keymap.h"
 #include "information.h"
 #include "opening.h"
+#include "panel/panel.h"
 #include "previewing.h"
 #include "saving.h"
 #include "searching.h"
@@ -112,10 +113,24 @@ static bool only_reads(Command command) {
 }
 
 bool app_allows(Command command) {
-    return !is_starting() || command == COMMAND_OPEN || command == COMMAND_NEW;
+    return !is_starting() || command == COMMAND_OPEN || command == COMMAND_NEW || command == COMMAND_PANEL ||
+           (has_panel() && command_edits(command));
 }
 
 static void run_command(Command command, bool extend) {
+    if (command == COMMAND_PANEL) {
+        toggle_panel();
+        return;
+    }
+
+    if (has_panel()) {
+        if (run_in_panel(command, extend)) {
+            return;
+        }
+
+        close_panel();
+    }
+
     if (!app_allows(command)) {
         return;
     }
@@ -177,6 +192,14 @@ void app_command(Command command) {
 }
 
 bool app_key(uint32_t key, unsigned modifiers) {
+    if (has_panel() && (key == KEY_ENTER || key == KEY_TAB)) {
+        if (key == KEY_ENTER) {
+            run_selected();
+        }
+
+        return true;
+    }
+
     if (is_starting() && key == KEY_ENTER && modifiers == 0) {
         run_command(COMMAND_OPEN, false);
         return true;
