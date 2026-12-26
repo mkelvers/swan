@@ -14,6 +14,7 @@ C is the only language that Swan has for now, with [clangd](https://clangd.llvm.
 - You choose the server in `~/.swan/languages.toml`, as with the languages themselves. See [languages.md](languages.md#language-servers).
 - Swan runs the server that is on your computer. It doesn't download any yet. On a Mac, clangd comes with Apple's developer tools, which Swan needs anyway.
 - One server runs at a time. The next file keeps it if it is of the same project, or of none, such as a header of the system. Otherwise it stops, and the right one starts.
+- A file without a server, such as a text file, keeps the server running for as long as another tab needs it. Until such a tab comes back, the server has no file open, and the right side gets nothing from it either.
 - Without a server, or if it crashes, Swan stays a normal editor. It starts a crashed server again twice.
 - Nothing waits for the server. Typing sends only what changed, and the answers come when they are ready.
 - Files over 16 MB get no server.

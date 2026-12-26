@@ -1668,6 +1668,216 @@ static void test_right_side(void) {
     stop();
 }
 
+static bool server_runs(void) {
+    return fake_program_write("", 0);
+}
+
+// What the server was told last about the text of a file. It has to ask for full texts.
+static void check_told(const char *uri, const char *wanted) {
+    Sent sent = take_sent();
+    const char *text = NULL;
+
+    for (size_t i = 0; i < sent.count; i++) {
+        yyjson_val *message = sent_at(&sent, i);
+        yyjson_val *parameters = yyjson_obj_get(message, "params");
+        yyjson_val *document = yyjson_obj_get(parameters, "textDocument");
+
+        if (!yyjson_equals_str(yyjson_obj_get(document, "uri"), uri)) {
+            continue;
+        }
+
+        if (is_call(message, "textDocument/didOpen")) {
+            CHECK(!text);
+            text = yyjson_get_str(yyjson_obj_get(document, "text"));
+        } else if (is_call(message, "textDocument/didChange")) {
+            text = yyjson_get_str(yyjson_obj_get(yyjson_arr_get_first(yyjson_obj_get(parameters, "contentChanges")), "text"));
+        } else if (is_call(message, "textDocument/didClose")) {
+            text = NULL;
+        }
+    }
+
+    CHECK(text && strcmp(text, wanted) == 0);
+    free_sent(&sent);
+}
+
+static void test_server_across_tabs(void) {
+    static const char abilities[] = "{\"textDocumentSync\":{\"change\":1,\"save\":true},\"hoverProvider\":true,"
+                                    "\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\"]}}";
+    const SaidProblem problems[] = {{0, 4, 7, 1, "it is wrong"}, {0}};
+    fake_file("/a.c", "int one;\n");
+    fake_file("/n.txt", "some words\n");
+    start("/a.c");
+    begin_server(abilities);
+    check_told("file:///a.c", "int one;\n");
+    say_problems("file:///a.c", 1, problems);
+    CHECK(shows("it is wrong"));
+
+    // Another tab gets nothing from the server, also not from an answer that comes late.
+    CHECK(app_key('i', MODIFIER_COMMAND));
+    app_open("/n.txt");
+    CHECK(fake.programs_started == 1 && fake.programs_stopped == 0);
+    CHECK(say_result("textDocument/hover", "{\"contents\":\"late\"}"));
+    say_problems("file:///a.c", 1, problems);
+    CHECK(!shows("it is wrong") && !shows("late"));
+    CHECK(app_key(KEY_F8, 0) && cursor_offset() == 0);
+    CHECK(app_key('i', MODIFIER_COMMAND) && shows("No information found."));
+    CHECK(app_key(KEY_F12, 0) && shows("No definition found."));
+    type("a");
+    type(".");
+    app_command(COMMAND_SUGGEST);
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    app_command(COMMAND_NEW);
+    type("a.");
+    app_command(COMMAND_UNDO);
+    CHECK(app_key('i', MODIFIER_COMMAND) && shows("No information found."));
+    Sent sent = take_sent();
+    CHECK(sent.count == 0);
+
+    // It gets the text as it is by then, whether that changed on the disk or in Swan.
+    fake_file("/a.c", "int changed;\n");
+    app_open("/a.c");
+    check_told("file:///a.c", "int changed;\n");
+    type("my ");
+    app_open("/n.txt");
+    app_open("/a.c");
+    check_told("file:///a.c", "my int changed;\n");
+    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", "{\"contents\":\"again\"}") && shows("again"));
+    CHECK(fake.programs_started == 1 && fake.programs_stopped == 0);
+
+    // It stops with the last tab that needs it, also if that isn't the current one.
+    fake_answer(SAVE);
+    CHECK(app_close_tab() && tab_count() == 3);
+    app_open("/n.txt");
+    CHECK(server_runs());
+    fake_finish_work();
+    CHECK(tab_count() == 2 && strcmp(fake.title, "/n.txt") == 0 && fake.programs_stopped == 1 && !server_runs());
+    app_open("/a.c");
+    CHECK(fake.programs_started == 2 && app_close_tab() && fake.programs_stopped == 2 && tab_count() == 2);
+    stop();
+
+    // A file that is saved as another kind doesn't need it any more.
+    fake_file("/a.c", "a");
+    fake_file("/n.txt", "n");
+    start("/n.txt");
+    app_open("/a.c");
+    fake_choose("/b.txt");
+    app_command(COMMAND_SAVE_AS);
+    fake_finish_work();
+    CHECK(fake.programs_started == 1 && fake.programs_stopped == 1);
+    stop();
+}
+
+static void test_stopping_server(void) {
+    // Closing or changing the workspace and quitting leave nothing behind while no tab shows the server's file.
+    fake.folder = "/project";
+    fake_file("/project/a.c", "a");
+    fake_file("/n.txt", "n");
+    start("/project");
+
+    for (int i = 0; i < 2; i++) {
+        app_open("/project/a.c");
+        app_open("/n.txt");
+        CHECK(fake.programs_started == i + 1 && fake.programs_stopped == i && server_runs());
+
+        if (i == 0) {
+            app_open("/project");
+        } else {
+            run_action("workspace: close");
+        }
+
+        CHECK(fake.programs_stopped == i + 1 && !server_runs());
+    }
+
+    app_open("/project/a.c");
+    app_open("/n.txt");
+    CHECK(server_runs());
+    app_stop();
+    CHECK(fake.programs_started == 3 && fake.programs_stopped == 3 && !server_runs());
+    fake_reset();
+
+    // Another project replaces it as before, and only a tab of the same project keeps it.
+    fake_file("/one/.clangd", "");
+    fake_file("/two/.clangd", "");
+    fake_file("/one/a.c", "a");
+    fake_file("/two/b.c", "b");
+    fake_file("/n.txt", "n");
+    start("/n.txt");
+    app_open("/one/a.c");
+    app_open("/n.txt");
+    app_open("/two/b.c");
+    CHECK(fake.programs_started == 2 && fake.programs_stopped == 1 && strcmp(fake.program_folder, "/two") == 0);
+    app_open("/one/a.c");
+    CHECK(fake.programs_started == 3 && fake.programs_stopped == 2 && strcmp(fake.program_folder, "/one") == 0);
+    CHECK(app_close_tab() && strcmp(fake.title, "/two/b.c") == 0 && fake.programs_started == 4);
+    app_open("/n.txt");
+    CHECK(server_runs());
+    app_open("/two/b.c");
+    CHECK(fake.programs_started == 4 && app_close_tab() && strcmp(fake.title, "/n.txt") == 0);
+    CHECK(fake.programs_stopped == 4 && !server_runs());
+    stop();
+
+    // Reloading a file without one still starts it again for the others.
+    fake_file("/a.c", "a");
+    fake_file("/n.txt", "n");
+    start("/a.c");
+    app_open("/n.txt");
+    run_action("workspace: reload");
+    CHECK(fake.programs_stopped == 1);
+    app_open("/a.c");
+    CHECK(fake.programs_started == 2 && server_runs());
+    run_action("workspace: reload");
+    CHECK(fake.programs_started == 3 && fake.programs_stopped == 2 && server_runs());
+
+    // A crash while another tab is current counts like any other.
+    app_open("/n.txt");
+    CHECK(fake_program_end() && fake.programs_started == 4);
+    begin_server("{\"textDocumentSync\":1}");
+    Sent sent = take_sent();
+    CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "initialized"));
+    free_sent(&sent);
+    app_open("/a.c");
+    check_told("file:///a.c", "a");
+    CHECK(fake_program_end() && fake.programs_started == 5);
+    CHECK(fake_program_end() && fake.programs_started == 5 && !server_runs());
+    app_open("/n.txt");
+    CHECK(!server_runs());
+    app_open("/a.c");
+    CHECK(fake.programs_started == 6 && server_runs());
+    stop();
+}
+
+static void test_right_side_across_tabs(void) {
+    fake_file("/a.c", "int one;\n");
+    fake_file("/b.h", "int two;\n");
+    fake_file("/n.txt", "words\n");
+    start("/a.c");
+    begin_server(extras);
+    app_command(COMMAND_DEFINE);
+    open_definition("/b.h", 0, 4);
+    app_open("/n.txt");
+    CHECK(right_is_open() && shows("int two") && shows("words"));
+    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && on_right());
+    CHECK(app_key('i', MODIFIER_COMMAND) && shows("No information found."));
+    fake_file("/b.h", "int more;\n");
+    app_set_active(true);
+    CHECK(shows("int more"));
+
+    // It has the server again once the left side does.
+    app_open("/a.c");
+    CHECK(fake.programs_started == 1 && right_is_open());
+    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && on_right() && app_key('i', MODIFIER_COMMAND));
+    CHECK(say_result("textDocument/hover", "{\"contents\":\"about more\"}") && shows("about more"));
+
+    // Closing it meanwhile changes nothing for the left side.
+    app_open("/n.txt");
+    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_close_source() && !right_is_open());
+    app_open("/a.c");
+    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", "{\"contents\":\"one\"}"));
+    CHECK(fake.programs_started == 1 && fake.programs_stopped == 0);
+    stop();
+}
+
 // Shows an answer under the word at 9, 0 of /a.c, whose popup begins at the given place.
 static void open_answer(const char *result, float *left, float *top) {
     float x;
@@ -1887,6 +2097,17 @@ static const char everything[] =
     "{\"textDocumentSync\":2,\"hoverProvider\":true,\"definitionProvider\":true,"
     "\"completionProvider\":{\"triggerCharacters\":[\".\"]}}";
 
+static void check_server_is_needed(void) {
+    bool needed = false;
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        const char *path = side_of(tab_at(i))->path;
+        needed |= path && strcmp(path + strlen(path) - 2, ".c") == 0;
+    }
+
+    CHECK(server_runs() == needed);
+}
+
 // A server that answers at any time, also with nonsense.
 static void fuzz_server(uint64_t seed) {
     static const char *const words[] = {"a", "ab", "b", ".", "\"", "\n", " ", "(", "\xC3\xA6", "x"};
@@ -1896,8 +2117,11 @@ static void fuzz_server(uint64_t seed) {
     fake_file("/a.c", "int abc;\n\"ab\";\nab.a\n");
     start("/a.c");
     fake_file("/b.c", "ab;\nabc");
+    fake_file("/n.txt", "ab;\nabc");
     app_resize(400, 300, 2);
     begin_server(everything);
+    int started = fake.programs_started;
+    char answer[512];
 
     for (int step = 0; step < 150; step++) {
         const char *word = words[random_number(&random) % 10];
@@ -1950,13 +2174,15 @@ static void fuzz_server(uint64_t seed) {
                      "{\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file:///a.c\","
                      "\"diagnostics\":[{%s,\"message\":\"a long message that needs more than one row of the popup\"}]}}",
                      place);
-            say(message);
+            if (server_runs()) {
+                say(message);
+            }
             break;
         case 10:
             random_place(&random, place, sizeof place);
             snprintf(message, sizeof message, "{\"uri\":\"file:///%s\",\"contents\":\"word\\n\\nword\",%s}",
                      random_number(&random) % 2 ? "a.c" : "b.c", place);
-            switch (random_number(&random) % 7) {
+            switch (random_number(&random) % 8) {
             case 4:
                 app_command(COMMAND_FIRST_TAB + random_number(&random) % 3);
                 break;
@@ -1977,11 +2203,23 @@ static void fuzz_server(uint64_t seed) {
                 break;
             case 3:
                 fake_answer(DONT_SAVE);
-                app_open(random_number(&random) % 2 ? "/a.c" : "/b.c");
+                app_open((const char *[]){"/a.c", "/b.c", "/n.txt"}[random_number(&random) % 3]);
+                fake_forget_answers();
+                break;
+            case 6:
+                app_command(COMMAND_NEW);
+                break;
+            case 7:
+                fake_answer(DONT_SAVE);
+                if (tab_count() > 1) {
+                    app_close_tab();
+                }
                 fake_forget_answers();
                 break;
             }
-            say_result(random_number(&random) % 2 ? "textDocument/hover" : "textDocument/definition", message);
+            if (server_runs()) {
+                say_result(random_number(&random) % 2 ? "textDocument/hover" : "textDocument/definition", message);
+            }
             break;
         default: {
             char other[256];
@@ -1991,22 +2229,27 @@ static void fuzz_server(uint64_t seed) {
                      "{\"isIncomplete\":%s,\"items\":[{\"label\":\"abc\"},{\"label\":\"b\",\"textEdit\":{\"newText\":\"b\\\"\","
                      "%s}},{\"label\":\"ab\",\"additionalTextEdits\":[{\"newText\":\"\\n\",%s}]},{\"label\":\"\"}]}",
                      random_number(&random) % 2 ? "true" : "false", place, other);
-            say_suggestions(message);
+            if (server_runs()) {
+                say_suggestions(message);
+            }
             break;
         }
         }
 
-        if (random_number(&random) % 60 == 0) {
+        if (random_number(&random) % 60 == 0 && server_runs()) {
             fake_program_end();
-            size_t length;
-            char *bytes = fake_program_read(&length);
-            free(bytes);
 
-            if (!bytes) {
+            if (!server_runs()) {
                 break;
             }
+        }
 
-            say("{\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":2,\"completionProvider\":{},\"hoverProvider\":true}}}");
+        check_server_is_needed();
+
+        if (fake.programs_started != started) {
+            started = fake.programs_started;
+            snprintf(answer, sizeof answer, "{\"id\":1,\"result\":{\"capabilities\":%s}}", everything);
+            say(answer);
         }
 
         // Opening another file asks about unsaved changes.
@@ -2057,6 +2300,9 @@ int main(int count, char **arguments) {
     test_definition();
     test_same_file();
     test_right_side();
+    test_server_across_tabs();
+    test_stopping_server();
+    test_right_side_across_tabs();
     test_preview();
     test_nowhere_to_go();
     test_marks();

@@ -21,6 +21,12 @@ typedef struct {
 // in no project, such as a header of the system, joins the project that is open.
 // Returns NULL if the file's language has none.
 Server *server_open(Server *previous, const char *path, const Buffer *text);
+// Closes its files and keeps the program running, for a file that has no server. Until server_open, it says nothing and
+// can't help.
+void server_rest(Server *server);
+bool server_exists(const char *path, const Buffer *text);
+// Whether server_open would keep this server for the file. False without a server.
+bool server_fits(const Server *server, const char *path, const Buffer *text);
 void server_update(Server *server, const Buffer *text);
 // Opens a second file, which is only read, in place of the last one. A NULL path closes it, and so does server_open
 // when it goes to another file.

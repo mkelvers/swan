@@ -52,12 +52,34 @@ static void open_syntax(void) {
     app.left.syntax = syntax_open(app.left.path, app.left.editor.buffer);
 }
 
+void close_unneeded_server(void) {
+    if (server_exists(app.left.path, app.left.editor.buffer)) {
+        return;
+    }
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        const Side *side = side_of(tab_at(i));
+
+        if (server_fits(app.server, side->path, side->editor.buffer)) {
+            return;
+        }
+    }
+
+    server_close(app.server);
+    app.server = NULL;
+}
+
 void show_language(void) {
     if (!app.left.syntax) {
         open_syntax();
     }
 
-    app.server = server_open(app.server, app.left.path, app.left.editor.buffer);
+    if (server_exists(app.left.path, app.left.editor.buffer)) {
+        app.server = server_open(app.server, app.left.path, app.left.editor.buffer);
+    } else {
+        server_rest(app.server);
+        close_unneeded_server();
+    }
 
     if (app.right.path && is_on_left(app.right.path)) {
         close_right();

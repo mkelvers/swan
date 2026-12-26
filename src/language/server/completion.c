@@ -166,7 +166,7 @@ static void cancel_question(Server *server) {
 }
 
 bool server_triggers(const Server *server, char typed) {
-    return server && server->ready && typed && strchr(server->triggers, typed);
+    return server && server->edited.path && server->ready && typed && strchr(server->triggers, typed);
 }
 
 TextEdit server_edit_now(const Server *server, TextEdit edit) {
@@ -187,7 +187,7 @@ void server_forget_suggestions(Server *server) {
 }
 
 bool server_suggest(Server *server, size_t offset, char trigger, void (*answered)(void)) {
-    if (!server || !server->ready || !server->suggests) {
+    if (!server || !server->edited.path || !server->ready || !server->suggests) {
         return false;
     }
 

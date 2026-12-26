@@ -44,31 +44,65 @@ static void close_document(Server *server, Document *document) {
     clear_document(document);
 }
 
-Server *server_open(Server *previous, const char *path, const Buffer *text) {
-    const Language *language = path && *path == '/' ? language_for(path) : NULL;
-    const char *program = language ? language_server(language, 0) : NULL;
+void server_rest(Server *server) {
+    if (server) {
+        server_forget_suggestions(server);
+        close_document(server, &server->shown);
+        close_document(server, &server->edited);
+    }
+}
 
-    if (!program || buffer_length(text) > TEXT_LIMIT) {
+// Returns NULL if the file gets no server.
+static const Language *served_language(const char *path, const Buffer *text) {
+    const Language *language = path && *path == '/' ? language_for(path) : NULL;
+
+    return language && language_server(language, 0) && buffer_length(text) <= TEXT_LIMIT ? language : NULL;
+}
+
+bool server_exists(const char *path, const Buffer *text) {
+    return served_language(path, text);
+}
+
+// Languages with the same server share its settings, and so the text itself.
+static bool fits(const Server *server, const Language *language, const char *root, bool in_project) {
+    return language_server(server->language, 0) == language_server(language, 0) &&
+           (!in_project || strcmp(server->root, root) == 0);
+}
+
+bool server_fits(const Server *server, const char *path, const Buffer *text) {
+    const Language *language = served_language(path, text);
+
+    if (!server || !language) {
+        return false;
+    }
+
+    bool in_project;
+    char *root = find_root(language, path, &in_project);
+    bool same = fits(server, language, root, in_project);
+    free(root);
+
+    return same;
+}
+
+Server *server_open(Server *previous, const char *path, const Buffer *text) {
+    const Language *language = served_language(path, text);
+
+    if (!language) {
         server_close(previous);
         return NULL;
     }
 
-    if (previous && strcmp(previous->edited.path, path) == 0) {
+    if (previous && previous->edited.path && strcmp(previous->edited.path, path) == 0) {
         server_update(previous, text);
         return previous;
     }
 
     bool in_project;
     char *root = find_root(language, path, &in_project);
-    // Languages with the same server share its settings, and so the text itself.
-    bool same = previous && language_server(previous->language, 0) == program &&
-                (!in_project || strcmp(previous->root, root) == 0);
 
-    if (same && previous->process) {
+    if (previous && previous->process && fits(previous, language, root, in_project)) {
         free(root);
-        server_forget_suggestions(previous);
-        close_document(previous, &previous->shown);
-        close_document(previous, &previous->edited);
+        server_rest(previous);
         previous->language = language;
         open_document(previous, &previous->edited, language, path, text);
 
@@ -85,7 +119,7 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
 }
 
 void server_show(Server *server, const char *path, const Buffer *text) {
-    if (!server) {
+    if (!server || !server->edited.path) {
         return;
     }
 
@@ -121,7 +155,7 @@ static Change around_newlines(const Buffer *before, const Buffer *after, Change 
 void server_update(Server *server, const Buffer *text) {
     Change change;
 
-    if (!server || !buffer_difference(server->edited.text, text, &change)) {
+    if (!server || !server->edited.path || !buffer_difference(server->edited.text, text, &change)) {
         return;
     }
 
@@ -139,7 +173,7 @@ void server_update(Server *server, const Buffer *text) {
 }
 
 void server_saved(Server *server) {
-    if (server && server->ready && server->wants_saves) {
+    if (server && server->edited.path && server->ready && server->wants_saves) {
         send_about_document(server, &server->edited, "textDocument/didSave");
     }
 }

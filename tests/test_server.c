@@ -369,6 +369,49 @@ static void test_second_file(void) {
     fake_reset();
 }
 
+static void test_resting(void) {
+    enum { LARGE = 16 * 1024 * 1024 + 1 };
+    char *bytes = calloc(LARGE + 1, 1);
+    Buffer *large = text_of(memset(bytes, 'a', LARGE));
+    free(bytes);
+    Buffer *text = text_of("a.");
+    fake_file("/one/.clangd", "");
+    fake_file("/two/.clangd", "");
+    Server *server = server_open(NULL, "/one/a.c", text);
+    CHECK(server_exists("/a.c", text) && !server_exists("/a.c", large));
+    CHECK(!server_exists("/notes.txt", text) && !server_exists(NULL, text));
+    CHECK(server_fits(server, "/one/b.c", text) && server_fits(server, "/system/stdio.h", text));
+    CHECK(!server_fits(server, "/two/b.c", text) && !server_fits(server, "/one/b.c", large));
+    CHECK(!server_fits(server, "/one/notes.txt", text) && !server_fits(NULL, "/one/b.c", text));
+
+    // Resting before the server is ready leaves it without a file.
+    server_rest(server);
+    server_rest(NULL);
+    begin_server("{\"textDocumentSync\":{\"change\":2,\"save\":true},\"hoverProvider\":true,"
+                 "\"completionProvider\":{\"triggerCharacters\":[\".\"]}}");
+    server_update(server, large);
+    server_saved(server);
+    server_show(server, "/one/b.c", text);
+    size_t count;
+    CHECK(!server_problems(server, "/one/a.c", &count) && count == 0 && !server_triggers(server, '.'));
+    CHECK(!server_describe(server, "/one/a.c", 0, described) && !server_describe(server, NULL, 0, described));
+    Sent sent = take_sent();
+    CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "initialized"));
+    free_sent(&sent);
+
+    server = server_open(server, "/one/a.c", text);
+    sent = take_sent();
+    CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "textDocument/didOpen") && server_triggers(server, '.'));
+    CHECK(fake.programs_started == 1);
+    free_sent(&sent);
+    server_rest(server);
+    server_close(server);
+    CHECK(fake.programs_stopped == 1);
+    buffer_free(large);
+    buffer_free(text);
+    fake_reset();
+}
+
 static void check_order(const char *typed, const char *wanted) {
     static const char *const names[] = {"print", "sprint", "PRINT_ALL", "makePrint", "to_print", "pint", "zero"};
     Suggestion suggestions[7];
@@ -525,6 +568,7 @@ int main(int count, char **arguments) {
         test_questions();
         test_second_file();
         test_trouble();
+        test_resting();
     }
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
