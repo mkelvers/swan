@@ -8,6 +8,7 @@
 #include "recovering.h"
 #include "saving.h"
 #include "searching.h"
+#include "starting.h"
 #include "suggesting.h"
 #include "text/allocate.h"
 #include "text/walk.h"
@@ -35,6 +36,10 @@ void refresh(uint64_t revision_before) {
 }
 
 void app_text(const char *text, size_t length, size_t start, size_t end) {
+    if (is_starting()) {
+        return;
+    }
+
     clear_marks();
     Editor *editor = focused();
 
@@ -77,6 +82,10 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
 }
 
 void app_compose(const char *text, size_t length, size_t cursor) {
+    if (is_starting()) {
+        return;
+    }
+
     clear_marks();
 
     if (focused() == &app.right.editor) {

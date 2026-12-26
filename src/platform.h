@@ -34,9 +34,13 @@ typedef struct {
 FontSize platform_font(float points, float scale);
 void platform_redraw(void);
 void platform_title(const char *path, bool modified);
+// The folder may be NULL. Otherwise the window has its name.
+void platform_show_start(const char *folder);
+void platform_hide_start(void);
 char *platform_paste(size_t *length);
 void platform_copy(const char *text, size_t length);
-char *platform_choose_open(void);
+// Chooses a file or a folder. It begins in the given folder, unless that is NULL.
+char *platform_choose_open(const char *folder);
 char *platform_choose_save(const char *suggested);
 int platform_ask(const char *title, const char *detail, const char *const *buttons, int count);
 typedef struct {
@@ -46,6 +50,7 @@ typedef struct {
 } FileStamp;
 #define ERROR_LIMIT 256
 FileStamp platform_stamp(const char *path);
+bool platform_is_folder(const char *path);
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]);
 typedef enum {
     WRITE_DOCUMENT,

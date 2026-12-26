@@ -6,6 +6,7 @@
 #include "information.h"
 #include "previewing.h"
 #include "searching.h"
+#include "starting.h"
 #include "suggesting.h"
 #include "view/draw.h"
 
@@ -49,9 +50,14 @@ static void draw_right(const Theme *theme, const char *query, size_t length) {
 
 const Frame *app_draw(void) {
     const Theme *theme = theme_for(drawing.dark);
+    frame_begin(&drawing.frame, theme->background);
+
+    if (is_starting()) {
+        return &drawing.frame;
+    }
+
     size_t length;
     char *query = visible_query(&length);
-    frame_begin(&drawing.frame, theme->background);
     draw_side(&app.left, theme, query, length);
 
     if (app.right.path) {

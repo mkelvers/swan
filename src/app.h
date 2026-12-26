@@ -15,6 +15,8 @@ void app_set_dark(bool dark);
 void app_set_active(bool active);
 const Frame *app_draw(void);
 void app_command(Command command);
+// Only a few commands work while there is no document.
+bool app_allows(Command command);
 bool app_key(uint32_t key, unsigned modifiers);
 #define NO_REPLACEMENT SIZE_MAX
 void app_text(const char *text, size_t length, size_t start, size_t end);

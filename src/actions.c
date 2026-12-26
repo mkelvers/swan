@@ -6,6 +6,7 @@
 #include "previewing.h"
 #include "saving.h"
 #include "searching.h"
+#include "starting.h"
 #include "suggesting.h"
 #include "text/walk.h"
 #include "typing.h"
@@ -59,7 +60,7 @@ static bool run_app_command(Command command) {
         new_document();
         return true;
     case COMMAND_OPEN: {
-        char *path = platform_choose_open();
+        char *path = platform_choose_open(open_folder());
 
         if (path) {
             app_open(path);
@@ -110,7 +111,15 @@ static bool only_reads(Command command) {
            command == COMMAND_COPY;
 }
 
+bool app_allows(Command command) {
+    return !is_starting() || command == COMMAND_OPEN || command == COMMAND_NEW;
+}
+
 static void run_command(Command command, bool extend) {
+    if (!app_allows(command)) {
+        return;
+    }
+
     uint64_t before = app.left.editor.revision;
 
     if (has_preview() && !extend && run_in_preview(command)) {
@@ -168,6 +177,11 @@ void app_command(Command command) {
 }
 
 bool app_key(uint32_t key, unsigned modifiers) {
+    if (is_starting() && key == KEY_ENTER && modifiers == 0) {
+        run_command(COMMAND_OPEN, false);
+        return true;
+    }
+
     bool in_field = in_find_field();
 
     if (in_field && key == KEY_ENTER) {

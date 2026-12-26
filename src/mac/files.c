@@ -49,6 +49,12 @@ FileStamp platform_stamp(const char *path) {
     return stat(path, &status) == 0 ? stamp_of(&status) : (FileStamp){0};
 }
 
+bool platform_is_folder(const char *path) {
+    struct stat status;
+
+    return stat(path, &status) == 0 && S_ISDIR(status.st_mode);
+}
+
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {
     // Without this flag, opening a named pipe would wait forever.
     int file = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);

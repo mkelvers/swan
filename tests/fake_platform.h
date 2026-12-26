@@ -27,6 +27,9 @@ typedef struct {
     int questions;
     char last_question[256];
     const char *orphan;
+    const char *folder;
+    bool start_shown;
+    char chosen_in[256];
     bool programs_missing;
     int programs_started;
     int programs_stopped;

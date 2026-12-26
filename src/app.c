@@ -10,6 +10,7 @@
 #include "recovering.h"
 #include "saving.h"
 #include "searching.h"
+#include "starting.h"
 #include "suggesting.h"
 #include "syntax/install.h"
 #include "typing.h"
@@ -65,7 +66,7 @@ void app_start(const char *path) {
     start_previewing();
     start_searching();
     place_sides();
-    set_document(NULL, 0, NULL, (FileStamp){0}, false);
+    show_start(NULL);
 
     if (!restore_orphan() && path) {
         app_open(path);
@@ -78,6 +79,7 @@ void app_stop(void) {
     close_suggestions();
     server_close(app.server);
     stop_previewing();
+    stop_starting();
     stop_searching();
     stop_defining();
     stop_informing();

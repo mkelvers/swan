@@ -42,6 +42,62 @@ static void test_open_edit_save(void) {
     stop();
 }
 
+static void test_start_view(void) {
+    start(NULL);
+    CHECK(fake.start_shown && app_draw()->count == 0);
+
+    // There is no document, so nothing can change or save one.
+    type("lost");
+    app_compose("x", 1, 1);
+    app_mouse_down(100, 5, 1, false);
+    app_mouse_up();
+    app_command(COMMAND_PASTE);
+    app_command(COMMAND_FIND);
+    app_command(COMMAND_SAVE);
+    CHECK(!app_over_text(100, 5) && app_draw()->count == 0);
+    CHECK(app_allows(COMMAND_OPEN) && app_allows(COMMAND_NEW) && !app_allows(COMMAND_SAVE));
+    CHECK(fake.start_shown && !fake.modified && fake.questions == 0 && app_may_close());
+
+    app_command(COMMAND_OPEN);
+    CHECK(fake.start_shown);
+
+    fake_file("/a.txt", "hello");
+    fake_choose("/a.txt");
+    CHECK(app_key(KEY_ENTER, 0));
+    CHECK(!fake.start_shown && strcmp(fake.title, "/a.txt") == 0 && app_draw()->count > 0);
+    CHECK(app_input_context().length == 5 && app_allows(COMMAND_SAVE));
+    stop();
+
+    start(NULL);
+    app_command(COMMAND_NEW);
+    CHECK(!fake.start_shown && app_input_context().length == 0);
+    stop();
+}
+
+static void test_folder(void) {
+    fake.folder = "/project";
+    start("/project");
+    CHECK(fake.start_shown && strcmp(fake.title, "/project") == 0);
+
+    fake_file("/project/a.txt", "hello");
+    fake_choose("/project/a.txt");
+    app_command(COMMAND_OPEN);
+    CHECK(strcmp(fake.chosen_in, "/project") == 0);
+    CHECK(!fake.start_shown && strcmp(fake.title, "/project/a.txt") == 0);
+
+    // A folder takes the place of a document, so unsaved work comes first.
+    type("my ");
+    app_command(COMMAND_FIND);
+    fake_answer(CANCEL);
+    app_open("/project");
+    CHECK(!fake.start_shown && fake.modified);
+    fake_answer(DONT_SAVE);
+    app_open("/project");
+    CHECK(fake.start_shown && !fake.modified && app_draw()->count == 0);
+    CHECK(strcmp(fake_contents("/project/a.txt"), "hello") == 0);
+    stop();
+}
+
 static void test_typing_during_save(void) {
     fake_file("/a.txt", "");
     start("/a.txt");
@@ -89,6 +145,7 @@ static void test_closing(void) {
     stop();
 
     start(NULL);
+    app_command(COMMAND_NEW);
     type("scrap");
     fake_answer(DONT_SAVE);
     CHECK(app_may_close());
@@ -120,6 +177,7 @@ static void test_changed_on_disk(void) {
 
 static void test_new_document(void) {
     start(NULL);
+    app_command(COMMAND_NEW);
     type("text");
     fake_choose(NULL);
     app_command(COMMAND_SAVE);
@@ -258,6 +316,7 @@ static void test_input_methods(void) {
 
 static void test_pairs(void) {
     start(NULL);
+    app_command(COMMAND_NEW);
     type("(");
     CHECK(app_input_context().length == 2);
     type("a");
@@ -395,6 +454,7 @@ static void test_colors(void) {
 
 static void test_idle(void) {
     start(NULL);
+    app_command(COMMAND_NEW);
     fake_wait(60);
     app_set_active(false);
     app_draw();
@@ -1217,6 +1277,8 @@ int main(int count, char **arguments) {
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
     use_languages("build/home");
     test_open_edit_save();
+    test_start_view();
+    test_folder();
     test_typing_during_save();
     test_failed_save_keeps_work();
     test_closing();
