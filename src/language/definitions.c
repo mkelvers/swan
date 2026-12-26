@@ -7,6 +7,7 @@
 #include "editor/text/walk.h"
 #include "information.h"
 #include "linking.h"
+#include "project.h"
 #include "references.h"
 #include "searching.h"
 #include "sides.h"
@@ -16,6 +17,7 @@
 #include <string.h>
 
 #define VISIT_LIMIT 100
+#define READING_SECONDS 10
 
 typedef struct {
     char *path; // NULL if it was a tab with references.
@@ -31,6 +33,9 @@ static struct {
     Position start;
     Position end;
     bool here;
+    uint64_t tab; // Where the project is searched from.
+    uint64_t revision;
+    uintptr_t searches;
     Visit visits[VISIT_LIMIT];
     size_t visit_count;
 } definition;
@@ -126,11 +131,15 @@ static bool declares(const Reference *place, Match name) {
     return offset >= name.start && offset < name.end && tab_of(place->path) == current_tab();
 }
 
+static char *text_of(Match name) {
+    size_t length = name.end - name.start;
+    char *text = allocate(length + 1);
+    text[buffer_read(app.left.editor.buffer, name.start, length, text)] = 0;
+
+    return text;
+}
+
 static void show_uses(Match name, const Reference *places, size_t count) {
-    enum { NOTE_LIMIT = 256 };
-    const char *missing = server_missing_project(app.server);
-    char note[NOTE_LIMIT];
-    snprintf(note, sizeof note, "There may be more in other files, as this project has no %s.", missing ? missing : "");
     size_t uses = 0;
 
     for (size_t i = 0; i < count; i++) {
@@ -139,18 +148,13 @@ static void show_uses(Match name, const Reference *places, size_t count) {
 
     if (uses == 0) {
         const Buffer *text = app.left.editor.buffer;
-        char none[NOTE_LIMIT + 32];
-        snprintf(none, sizeof none, "No uses found.%s%s", missing ? " " : "", missing ? note : "");
         arrive(position_at(text, name.start), position_at(text, name.end));
-        open_note_at(name.start, none);
         return;
     }
 
-    size_t length = name.end - name.start;
-    char *text = allocate(length + 1);
-    text[buffer_read(app.left.editor.buffer, name.start, length, text)] = 0;
+    char *text = text_of(name);
     Visit here = visit_now();
-    show_references(text, places, count, missing ? note : NULL);
+    show_references(text, places, count);
     remember(here);
     free(text);
 }
@@ -160,16 +164,59 @@ static size_t name_offset(void) {
     return definition.here ? position_offset(app.left.editor.buffer, definition.start) : definition.offset;
 }
 
-static void referenced(const Reference *places, size_t count) {
+static Match name_there(void) {
     Match name;
     walk_word(app.left.editor.buffer, name_offset(), &name.start, &name.end);
+
+    return name;
+}
+
+static void all_referenced(const Reference *places, size_t count, bool private) {
+    show_uses(name_there(), places, count);
+}
+
+static void waited(void *search) {
+    if ((uintptr_t)search == definition.searches) {
+        server_stop_reading(app.server);
+    }
+}
+
+static void searched(const ProjectFile *found, size_t count) {
+    if (!current_tab() || current_tab()->id != definition.tab || app.left.editor.revision != definition.revision) {
+        return;
+    }
+
+    ServerFile *files = allocate(count * sizeof *files);
+
+    for (size_t i = 0; i < count; i++) {
+        files[i] = (ServerFile){found[i].path, found[i].file.bytes, found[i].file.length, found[i].file.stamp};
+    }
+
+    server_search_references(app.server, app.left.path, name_offset(), files, count, all_referenced);
+    platform_after(READING_SECONDS, waited, (void *)++definition.searches);
+    free(files);
+}
+
+// The server knows only this file, so Swan looks for the name in the others.
+static void search_files(Match name) {
+    char *text = text_of(name);
+    definition.tab = current_tab()->id;
+    definition.revision = app.left.editor.revision;
+    search_project(text, searched);
+    free(text);
+}
+
+static void referenced(const Reference *places, size_t count, bool private) {
+    Match name = name_there();
     bool declared = definition.here;
 
     for (size_t i = 0; i < count && !declared; i++) {
         declared = declares(&places[i], name);
     }
 
-    if (declared) {
+    if (declared && !private && !server_has_project(app.server)) {
+        search_files(name);
+    } else if (declared) {
         show_uses(name, places, count);
     } else {
         go_to_new(definition.path, definition.start, definition.end);
@@ -201,6 +248,7 @@ static void defined(const char *path, Position start, Position end) {
 }
 
 void define_at(size_t offset, size_t from) {
+    forget_project_search();
     definition.offset = offset;
     definition.from = from;
 
@@ -210,6 +258,7 @@ void define_at(size_t offset, size_t from) {
 }
 
 void go_to_definition(size_t offset, const char *path, Position start, Position end) {
+    forget_project_search();
     definition.offset = offset;
     definition.from = offset;
     defined(path, start, end);

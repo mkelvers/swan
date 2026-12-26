@@ -103,7 +103,7 @@ They go in `~/Library/Application Support/Swan/Servers`. For a newer version, ch
 
 **Only add servers you trust.** They can do anything that you can. The checksum proves that you got the file you chose, and not that it is safe.
 
-For C, clangd needs to know how your project is compiled. Without a `compile_commands.json`, it guesses, and may report mistakes that aren't there. See [its guide](https://clangd.llvm.org/installation#project-setup).
+For C, Swan tells clangd where your headers are. If your project needs other compiler options, such as `-D`, clangd may report mistakes that aren't there without a `compile_commands.json`. See [its guide](https://clangd.llvm.org/installation#project-setup).
 
 ## Colours
 

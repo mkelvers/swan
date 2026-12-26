@@ -90,6 +90,7 @@ static void forget_program(Server *server) {
     server->process = NULL;
     server->ready = false;
     forget_answers(server);
+    forget_read(server, NULL);
     inbox_clear(&server->inbox);
 }
 

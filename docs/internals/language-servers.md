@@ -46,7 +46,7 @@ C is the only language that Swan has for now, with [clangd](https://clangd.llvm.
 - Hold Command over a name to see whether it leads somewhere. It turns blue with a line under it, and the mouse becomes a hand. The name of a file, as in an `#include`, is one link.
 - F12 or a Command click goes to the definition of a name and selects it. A definition in another file opens in a tab of its own, or goes to its tab if it is open already. If only a declaration is known, as with `printf`, it goes there.
 - The same on a name where it is declared or defined opens a tab with every place that uses it, a few lines around each. Click a line to go there, or choose with Up and Down and press Enter. The text can be searched and copied, but not changed. Declarations aren't listed, and a name without uses is only selected.
-- clangd finds uses in files that were never open only if the project has a `compile_commands.json`. It reads the whole project in the background first, so right after the first start some can be missing. Without the file, the tab says that there may be more. `just` writes the one for Swan itself.
+- This needs no `compile_commands.json`. See [Uses in all files](#uses-in-all-files).
 - While the cursor is on a name, all of its uses in the file are highlighted. They come from the server, so another variable with the same name isn’t one of them. An edit hides them until the cursor has rested for a moment.
 - Control minus goes back, also to a file that was closed since. It skips a closed tab with uses. Closing the workspace forgets the way.
 - What is built into a language, such as `sizeof` in C, has no source to show. Then the cursor stays where it is, and a note says so.
@@ -73,6 +73,7 @@ src/language/linking.c      what Command makes a link
 src/language/installing.c    installs what is missing, and starts it
 src/language/definitions.c  goes to definitions, and back
 src/language/references.c   the tab with the uses of a name in all files
+src/language/project.c      finds the files and headers of a project
 src/language/uses.c         finds the uses of the name at the cursor
 src/view/note.c             the text of a popup, and how each part of it looks
 src/view/popup.c            draws it
@@ -85,6 +86,14 @@ src/view/popup.c            draws it
 The tab is a normal text that nobody can edit: `Editor.read_only` stops every change. `references.c` puts it together from the lines of the files, and `ListedLine` in `src/view/draw.h` says which line of which file each one is. So scrolling, searching and copying work as in any file, and only the colours and line numbers come from elsewhere. It shows how the files were when it opened.
 
 A server leads from a definition to its declaration and back, so the answer to where something is defined doesn't tell whether it was asked there. Swan asks for the references twice, with and without declarations. What only the first answer has is a declaration.
+
+By itself, clangd knows only the open file, unless the project has a `compile_commands.json`. So without a project, `src/language/project.c` reads the C files of the workspace in the background, or of the repository if there is no workspace, and finds those with the name in them. The server opens these too, and knows exactly which places mean the same name. They are closed again after the answer.
+
+Reading a file is what takes time, so three things keep it rare. Names in comments and strings don't count. `textDocument/symbolInfo`, which only clangd has, tells when a name can't be used in another file, such as a local variable, and then Swan doesn't look any further. And clangd remembers what it has read after a file is closed, so a file is read again only if it has changed since.
+
+Those files can only be understood with their headers. `project.c` finds the folder that every `#include` counts from, and `send_command` tells clangd. This also helps with definitions, information and mistakes, and happens as soon as a file is open. Compiler options that change the code, such as `-D`, still need a `compile_commands.json`.
+
+It reads up to 20,000 files, skips those over 4 MB and what begins with a dot, and shows the server no more than 300 with the name. With a `compile_commands.json`, clangd reads the project itself, and right after the first start some uses can be missing.
 
 ## Cost in a year
 

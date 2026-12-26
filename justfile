@@ -37,7 +37,7 @@ syntax_test := text + " src/language/syntax/languages.c src/language/syntax/pars
 app := "build/Swan.app"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons compile-commands
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
@@ -98,22 +98,6 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
     curl -fsS --remote-name-all https://www.unicode.org/Public/17.0.0/ucd/{auxiliary/GraphemeBreakProperty,emoji/emoji-data,DerivedCoreProperties,EastAsianWidth,CaseFolding}.txt
     ../make_unicode_tables . > unicode_tables.h
     mv unicode_tables.h ../../src/editor/text/
-
-# Tells clangd how every file is compiled, so that it finds what is used in other files.
-[private]
-compile-commands:
-    #!/bin/sh
-    set -eu
-    {
-        separator="["
-        for file in {{core}} {{mac_view}} src/platform/mac/main.m tests/*.c tests/*.m; do
-            case $file in *.m) language="-fobjc-arc" ;; *) language="" ;; esac
-            printf '%s\n{"directory": "%s", "file": "%s", "command": "clang {{cflags}} %s -c %s"}' \
-                "$separator" "$PWD" "$file" "$language" "$file"
-            separator=","
-        done
-        printf '\n]\n'
-    } > compile_commands.json
 
 [private]
 compile name flags +files:

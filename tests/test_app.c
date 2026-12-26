@@ -3,6 +3,7 @@
 #include "app.h"
 #include "documents/tabs.h"
 #include "fake_server.h"
+#include "language/information.h"
 #include "sides.h"
 #include "view/file_icons.h"
 #include "view/theme.h"
@@ -2426,48 +2427,179 @@ static void test_references(void) {
 }
 
 static void test_no_references(void) {
-    static const SaidPlace said_own[] = {{"/a.c", 0, 4, 7}, {0}};
-    char uses[PLACES_LIMIT];
+    static const SaidPlace said_own[] = {{"/w/a.c", 0, 4, 7}, {0}};
+    static const SaidPlace said_use[] = {{"/w/a.c", 1, 10, 13}, {0}};
     char own[PLACES_LIMIT];
+    char use[PLACES_LIMIT];
     list_places(own, said_own);
-    fake_file("/a.c", "int one;\nint two = one;\n");
-    fake_file("/b.h", "int one;\n");
-    start("/a.c");
+    list_places(use, said_use);
+    fake_file("/w/.clangd", "");
+    fake_file("/w/a.c", "int one;\nint two = one;\n");
+    fake_file("/w/b.h", "int one;\n");
+    start("/w/a.c");
     app_resize(1000, 600, 2);
     begin_server(finds_references);
     float x;
     float y;
     point_at(5, 0, &x, &y);
 
-    // A name that isn't used is only selected.
+    // A name that isn't used is only selected, without a word.
     app_follow(x, y);
-    answer_definition("/a.c", 0, 4);
+    answer_definition("/w/a.c", 0, 4);
     CHECK(say_references(own, "[]", false) && tab_count() == 1 && selected() == 3 && cursor_offset() == 4);
-    CHECK(shows("No uses found."));
+    CHECK(!has_popup());
 
     // A use still leads to the definition.
     app_command(COMMAND_DOCUMENT_END);
     app_follow(x + 7 * 13 * 0.6f, y + app_cursor_box().height);
-    answer_definition("/b.h", 0, 4);
-    CHECK(say_references(own, list_places(uses, (SaidPlace[]){{"/a.c", 1, 10, 13}, {0}}), false) && strcmp(current_path(), "/b.h") == 0);
+    answer_definition("/w/b.h", 0, 4);
+    CHECK(say_references(own, use, false) && strcmp(current_path(), "/w/b.h") == 0);
     CHECK(selected() == 3 && tab_count() == 2 && app_key('-', MODIFIER_CONTROL));
 
-    // Without a project there can be more.
     app_command(COMMAND_DOCUMENT_START);
     app_follow(x, y);
-    answer_definition("/a.c", 0, 4);
-    CHECK(say_references(own, list_places(uses, (SaidPlace[]){{"/a.c", 1, 10, 13}, {0}}), false));
-    CHECK(shows("There may be more in other files, as this project has no compile_commands.json."));
-    CHECK(strcmp(fake.title, "one") == 0 && app_close_tab());
-    app_open("/a.c");
+    answer_definition("/w/a.c", 0, 4);
+    CHECK(say_references(own, use, false) && strcmp(fake.title, "one") == 0 && app_close_tab());
+    app_open("/w/a.c");
 
     // An answer that comes after going to another tab leads nowhere.
     app_command(COMMAND_DOCUMENT_START);
     app_follow(x, y);
-    answer_definition("/a.c", 0, 4);
-    app_open("/b.h");
+    answer_definition("/w/a.c", 0, 4);
+    app_open("/w/b.h");
     say_references(own, own, false);
-    CHECK(strcmp(current_path(), "/b.h") == 0 && !current_references());
+    CHECK(strcmp(current_path(), "/w/b.h") == 0 && !current_references());
+    stop();
+}
+
+static bool was_told(const Sent *sent, const char *method, const char *path) {
+    char uri[256];
+    snprintf(uri, sizeof uri, "file://%s", path);
+
+    for (size_t i = 0; i < sent->count; i++) {
+        yyjson_val *message = sent_at(sent, i);
+        yyjson_val *document = yyjson_obj_get(yyjson_obj_get(message, "params"), "textDocument");
+
+        if (is_call(message, method) && yyjson_equals_str(yyjson_obj_get(document, "uri"), uri)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static bool has_option(const Sent *sent, const char *path, const char *option) {
+    for (size_t i = 0; i < sent->count; i++) {
+        yyjson_val *settings = yyjson_obj_get(yyjson_obj_get(sent_at(sent, i), "params"), "settings");
+        yyjson_val *command = yyjson_obj_get(yyjson_obj_get(settings, "compilationDatabaseChanges"), path);
+        yyjson_arr_iter words = yyjson_arr_iter_with(yyjson_obj_get(command, "compilationCommand"));
+
+        for (yyjson_val *word; (word = yyjson_arr_iter_next(&words));) {
+            if (yyjson_equals_str(word, option)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+static void look_for_one(void) {
+    static const SaidPlace here[] = {{"/w/src/a.c", 1, 4, 7}, {0}};
+    char own[PLACES_LIMIT];
+    app_command(COMMAND_DOCUMENT_END);
+    app_command(COMMAND_LEFT);
+    app_command(COMMAND_LEFT);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/w/src/a.c", 1, 4);
+    CHECK(say_references(list_places(own, here), "[]", false) && !current_references());
+}
+
+// Without a project, Swan finds the files itself.
+static void test_references_without_project(void) {
+    static const SaidPlace use[] = {{"/w/b.c", 2, 0, 3}, {0}};
+    static const SaidProblem none[] = {{0}};
+    char uses[PLACES_LIMIT];
+    list_places(uses, use);
+    fake_file("/w/src/a.c", "#include \"in/a.h\"\nint one;\n");
+    fake_file("/w/src/in/a.h", "extern int one;\n");
+    fake_file("/w/lib/x/lib.h", "int lib;\n");
+    fake_file("/w/own/string.h", "int own;\n");
+    fake_file("/w/own/more.h", "int more;\n");
+    fake_file("/w/b.c", "  # include <x/lib.h>\n#include <more.h>\none;\n#include \"\n#include");
+    fake_file("/w/c.c", "one1; one_; _one; on; phone;");
+    fake_file("/w/one.txt", "one");
+    fake_file("/w/quiet.c", "// one \\\n one\n/* one\n * one **/ x = \"one \\\" one\"; y = '\\''; /**/ // one");
+    fake_file("/w/late.c", "/**/ '\"' + one");
+    fake_file("/w/.git/one.c", "one");
+    start("/w");
+    app_open("/w/src/a.c");
+    app_resize(1000, 600, 2);
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/w/src/a.c", "-iquote/w/src") && has_option(&sent, "/w/src/a.c", "-I/w/lib"));
+    CHECK(has_option(&sent, "/w/src/a.c", "-idirafter/w/own") && has_option(&sent, "/w/src/a.c", "-xc"));
+    free_sent(&sent);
+
+    // The server reads every file with the word before it is asked again, and closes them when it has answered.
+    look_for_one();
+    fake_finish_work();
+    sent = take_sent();
+    CHECK(was_told(&sent, "textDocument/didOpen", "/w/b.c") && was_told(&sent, "textDocument/didOpen", "/w/src/in/a.h"));
+    CHECK(!was_told(&sent, "textDocument/didOpen", "/w/src/a.c") && !was_told(&sent, "textDocument/didOpen", "/w/c.c"));
+    CHECK(!was_told(&sent, "textDocument/didOpen", "/w/quiet.c") && was_told(&sent, "textDocument/didOpen", "/w/late.c"));
+    CHECK(!was_told(&sent, "textDocument/didOpen", "/w/.git/one.c") && has_option(&sent, "/w/b.c", "-I/w/lib"));
+    free_sent(&sent);
+    say_problems("file:///w/b.c", 1, none);
+    say_problems("file:///w/b.c", 1, none);
+    say_problems("file:///w/late.c", 1, none);
+    CHECK(!say_references(uses, uses, false));
+    say_problems("file:///w/src/in/a.h", 1, none);
+    CHECK(say_references(uses, uses, false) && current_references() && shows("b.c") && !has_popup());
+    sent = take_sent();
+    CHECK(was_told(&sent, "textDocument/didClose", "/w/b.c") && was_told(&sent, "textDocument/didClose", "/w/src/in/a.h"));
+    free_sent(&sent);
+    CHECK(app_close_tab() && strcmp(current_path(), "/w/src/a.c") == 0);
+
+    // What it has read already isn't read again, unless it or the headers have changed, also if the name is gone from it.
+    look_for_one();
+    fake_finish_work();
+    CHECK(say_references(uses, uses, false) && current_references() && app_close_tab());
+    fake_file("/w/b.c", "two;");
+    platform_delete("/w/late.c");
+    look_for_one();
+    fake_finish_work();
+    sent = take_sent();
+    CHECK(was_told(&sent, "textDocument/didOpen", "/w/b.c") && was_told(&sent, "textDocument/didOpen", "/w/late.c"));
+    CHECK(was_told(&sent, "textDocument/didOpen", "/w/src/in/a.h") && !has_option(&sent, "/w/b.c", "-I/w/lib"));
+    free_sent(&sent);
+
+    // A server that never says that it has read a file isn't waited for forever.
+    CHECK(!say_references(uses, uses, false));
+    fake_wait(11);
+    CHECK(say_references(uses, uses, false) && current_references() && app_close_tab());
+
+    // Going to another tab or typing ends the search, before and after the files are found.
+    for (int i = 0; i < 4; i++) {
+        look_for_one();
+
+        if (i % 2) {
+            fake_finish_work();
+        }
+
+        if (i < 2) {
+            app_open("/w/b.c");
+        } else {
+            type(" ");
+        }
+
+        fake_wait(11);
+        CHECK(!say_references(uses, uses, false) && !current_references());
+        app_open("/w/src/a.c");
+        app_command(COMMAND_UNDO);
+    }
+
     stop();
 }
 
@@ -2660,6 +2792,7 @@ static void test_stopping_server(void) {
     app_open("/project/a.c");
     app_open("/n.txt");
     CHECK(server_runs());
+    fake_finish_work();
     app_stop();
     CHECK(fake.programs_started == 3 && fake.programs_stopped == 3 && !server_runs());
     fake_reset();
@@ -3159,6 +3292,7 @@ int main(int count, char **arguments) {
     test_link();
     test_references();
     test_no_references();
+    test_references_without_project();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

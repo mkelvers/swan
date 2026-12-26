@@ -379,8 +379,8 @@ static void test_uses(void) {
     fake_reset();
 }
 
-static void found_references(const Reference *places, size_t count) {
-    size_t length = (size_t)snprintf(heard, sizeof heard, "%zu:", count);
+static void found_references(const Reference *places, size_t count, bool private) {
+    size_t length = (size_t)snprintf(heard, sizeof heard, "%s%zu:", private ? "private " : "", count);
 
     for (size_t i = 0; i < count; i++) {
         length += (size_t)snprintf(heard + length, sizeof heard - length, " %s%s:%zu:%zu", places[i].path,
@@ -403,10 +403,10 @@ static void test_references(void) {
     Buffer *text = text_of("a;\n");
     fake_file("/one/.clangd", "");
     Server *server = server_open(NULL, "/one/a.c", text);
-    CHECK(!server_missing_project(server) && !server_missing_project(NULL));
+    CHECK(server_has_project(server) && !server_wants_headers(server) && !server_wants_headers(NULL));
     server_close(server);
     server = server_open(NULL, "/a.c", text);
-    CHECK(strcmp(server_missing_project(server), "compile_commands.json") == 0);
+    CHECK(!server_has_project(server) && server_wants_headers(server));
     CHECK(!server_find_references(server, "/a.c", 0, found_references));
     begin_server(offers);
 
@@ -419,6 +419,29 @@ static void test_references(void) {
 
     CHECK(server_find_references(server, "/a.c", 0, found_references) && say_references("null", "null", false));
     CHECK(strcmp(heard, "0:") == 0 && !server_find_references(server, "/b.c", 0, found_references));
+
+    // Only what clangd names after the file itself is private to it, and nothing in a header is.
+    static const char *const symbols[][2] = {{"[{\"usr\":\"c:a.c@7@F@f@x\"}]", "private 0:"},
+                                             {"[{\"usr\":\"c:@F@f\"}]", "0:"},
+                                             {"[{\"usr\":\"c:a.c@F@f\"},{\"usr\":\"c:a.cc@F@f\"}]", "0:"},
+                                             {"[{}]", "0:"},
+                                             {"null", "0:"}};
+
+    for (size_t i = 0; i < sizeof symbols / sizeof *symbols; i++) {
+        CHECK(server_find_references(server, "/a.c", 0, found_references));
+        Sent sent = take_sent();
+        CHECK(sent.count == 3 && is_call(sent_at(&sent, 0), "textDocument/symbolInfo"));
+        int id = request_id(sent_at(&sent, 0));
+        free_sent(&sent);
+        char answer[256];
+
+        for (int j = 0; j < 3; j++) {
+            snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":%s}", id + j, j == 0 ? symbols[i][0] : "[]");
+            say(answer);
+        }
+
+        CHECK(strcmp(heard, symbols[i][1]) == 0);
+    }
 
     // Half an answer is none, whether the text changes or the server closes.
     *heard = 0;

@@ -54,3 +54,4 @@ The protocol is stable, and servers announce what they can do, so new versions o
 - 2026-12-26: Definitions in another file open in a tab. The preview and the right side are gone.
 - 2026-12-26: Command shows links before a click, and the uses of the name at the cursor are highlighted.
 - 2026-12-26: Command clicking a name where it is declared or defined shows its uses in all files, in a tab that can’t be edited.
+- 2026-12-26: Uses in all files are found without a `compile_commands.json`, and nothing pops up if there are none.

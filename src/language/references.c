@@ -225,7 +225,7 @@ static void add_source(References *list, const Reference *places, size_t count) 
     }
 }
 
-static References *new_references(const char *name, const Reference *places, size_t count, const char *note) {
+static References *new_references(const char *name, const Reference *places, size_t count) {
     References *list = allocate(sizeof *list);
     Reference *used = allocate(count * sizeof *used);
     size_t used_count = 0;
@@ -239,11 +239,6 @@ static References *new_references(const char *name, const Reference *places, siz
     *list = (References){.name = duplicate(name),
                          .sources = allocate(used_count * sizeof(Source)),
                          .uses = allocate(used_count * sizeof(Use))};
-
-    if (note) {
-        add_line(list, (ListedLine){.muted = SIZE_MAX}, (Target){.source = NOWHERE});
-        add_words(list, note);
-    }
 
     for (size_t i = 0; i < used_count;) {
         size_t same = 1;
@@ -293,9 +288,9 @@ static void select_line(size_t line) {
     platform_redraw();
 }
 
-void show_references(const char *name, const Reference *places, size_t count, const char *note) {
+void show_references(const char *name, const Reference *places, size_t count) {
     // It reads the current file, so it comes before going to another tab.
-    References *list = new_references(name, places, count, note);
+    References *list = new_references(name, places, count);
     Tab *tab = tab_for(name);
 
     if (tab) {
