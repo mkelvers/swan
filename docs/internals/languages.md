@@ -83,7 +83,21 @@ sha256 = "1082e6638223b785ca2daf0939f13afcd0bb95c84ee9a4bbaff4745365159253"
 - `sha256` is what `shasum -a 256` says about the download. Without it, or without a version, Swan doesn't download anything.
 - `.zip`, `.tar.gz`, `.tgz`, `.tar.xz` and `.gz` are unpacked. Anything else counts as the program itself.
 
-Swan asks before it downloads one. After Not Now it doesn't ask about that server again, but “language: install servers” in the command panel still gets every server that is missing.
+Then start Swan again, press Command Shift P and choose “language: install servers”. It downloads every server that is missing, which can take a while for a big one, and starts the one for the open file. Swan never does this by itself. It shows nothing meanwhile; if a server doesn't start, [see what went wrong](#if-something-is-missing).
+
+Servers that need Node, such as the one for JSON, can't be downloaded this way. Install those yourself, for example with Homebrew:
+
+```sh
+brew install vscode-langservers-extracted
+```
+
+```toml
+[language.json]
+server = "json"
+
+[server.json]
+run = ["/opt/homebrew/bin/vscode-json-language-server", "--stdio"]
+```
 
 They go in `~/Library/Application Support/Swan/Servers`. For a newer version, change `version`, `url` and `sha256`. The old one stays until you delete it.
 

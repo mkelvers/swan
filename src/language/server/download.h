@@ -8,6 +8,3 @@ char *server_program(const Language *language);
 typedef void (*DownloadAnswer)(const ServerSource *source, const char *error);
 // Downloads it in the background, and never runs it.
 void download_server(const ServerSource *source, DownloadAnswer done);
-// Stays until the server is downloaded after all, also when Swan quits.
-void decline_server(const ServerSource *source);
-bool server_declined(const ServerSource *source);

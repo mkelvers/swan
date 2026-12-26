@@ -37,3 +37,8 @@ Tests cover both answers, a wrong checksum, a failed download and one that was c
 ## Cost in a year
 
 Changing links and checksums to get newer versions. Taking it out again means deleting `src/language/server/download.c`, `src/language/installing.c`, the action, and the `Servers` folder.
+
+## Changes
+
+- 2026-12-26: Swan doesn't ask, and shows nothing. “language: install servers” is the only way to download a server, and failures are written to the terminal.
+- 2026-12-26: Servers that need Node were built and taken out again. npm chooses the versions of most of their packages, so an install could break without any change here.

@@ -69,38 +69,30 @@ static void install_servers(void) {
 
 // The programs that download are missing here too, so every download fails.
 static void test_missing_server(void) {
-    enum { DOWNLOAD, NOT_NOW };
     fake.programs_missing = true;
     fake_file("/a.c", "int a;");
-    fake_file("/b.c", "int b;");
     start("/a.c");
-    // It asks once the file is open, and only once until Swan starts again.
-    CHECK(fake.questions == 0);
-    fake_answer(DOWNLOAD);
-    fake_wait(0);
-    CHECK(fake.questions == 2 && strstr(fake.last_question, "Couldn’t install “clangd”"));
-    app_open("/b.c");
+    fake_finish_work();
+    int runs = fake.runs;
     fake_wait(1);
-    CHECK(fake.questions == 2);
-    app_stop();
+    CHECK(fake.runs == runs);
 
-    start("/a.c");
-    fake_answer(NOT_NOW);
-    fake_wait(0);
-    CHECK(fake.questions == 3 && strcmp(fake.last_question, "Download clangd 23.1.0?") == 0);
-    CHECK(strstr(fake.last_detail, "from github.com."));
-    app_stop();
-
-    // It is never asked again, but the command still works.
-    start("/a.c");
-    fake_wait(1);
-    CHECK(fake.questions == 3);
+    // Nothing is downloaded until the command is used, and using it again meanwhile changes nothing.
+    install_servers();
     install_servers();
     fake_finish_work();
-    CHECK(fake.questions == 4 && strstr(fake.last_detail, "clangd 23.1.0: The download failed."));
+    CHECK(fake.runs == runs + 1 && fake.programs_started == 0);
+
+    // After a failure it can be tried again.
+    install_servers();
+    fake_finish_work();
+    CHECK(fake.runs == runs + 2);
+
+    // With the server there, nothing is left to download.
     fake.programs_missing = false;
     install_servers();
-    CHECK(fake.questions == 5 && strstr(fake.last_detail, "Every server"));
+    fake_finish_work();
+    CHECK(fake.runs == runs + 2 && fake.questions == 0);
     stop();
 }
 

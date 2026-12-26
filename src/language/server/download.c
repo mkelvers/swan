@@ -11,24 +11,23 @@ typedef struct {
     DownloadAnswer done;
 } Job;
 
-// The name of a version, or of what else is kept about a server.
-static char *path_for(const ServerSource *source, const char *between, const char *end) {
+static char *path_for(const ServerSource *source, const char *version) {
     char *data = platform_data_folder();
 
     if (!data) {
         return NULL;
     }
 
-    size_t size = strlen(data) + strlen(source->name) + strlen(between) + strlen(end) + sizeof "/Servers/";
+    size_t size = strlen(data) + strlen(source->name) + strlen(version) + sizeof "/Servers/-";
     char *path = allocate(size);
-    snprintf(path, size, "%s/Servers/%s%s%s", data, source->name, between, end);
+    snprintf(path, size, "%s/Servers/%s-%s", data, source->name, version);
     free(data);
 
     return path;
 }
 
 static char *folder_for(const ServerSource *source) {
-    return path_for(source, "-", source->version);
+    return path_for(source, source->version);
 }
 
 char *server_program(const Language *language) {
@@ -133,7 +132,15 @@ static const char *put_in_place(const ServerSource *source, const char *file, co
         return "The program isn’t where languages.toml says it is in the download.";
     }
 
-    // What is there has no program, or nobody would have asked for this.
+    char *existing = path_join(folder, source->program);
+    bool installed = platform_has_program(existing);
+    free(existing);
+
+    // Another Swan may have been faster, and may be running it already.
+    if (installed) {
+        return NULL;
+    }
+
     platform_delete_folder(folder);
 
     return platform_move(unfinished, folder) ? NULL : "It couldn’t be moved into place.";
@@ -143,7 +150,7 @@ static const char *download(const ServerSource *source, const char *temporary) {
     char *file = path_join(temporary, "download.gz");
     char *folder = folder_for(source);
     // It is beside the final folder, as nothing can move all at once to another disk.
-    char *unfinished = path_for(source, "-", strrchr(temporary, '/') + 1);
+    char *unfinished = path_for(source, strrchr(temporary, '/') + 1);
     const char *error = "Swan has no folder for it.";
 
     if (folder && unfinished) {
@@ -161,10 +168,6 @@ static const char *download(const ServerSource *source, const char *temporary) {
     return error;
 }
 
-static char *declined_file(const ServerSource *source) {
-    return path_for(source, ".", "declined");
-}
-
 static void run(void *context) {
     Job *job = context;
     char *temporary = platform_temporary_folder();
@@ -178,13 +181,6 @@ static void run(void *context) {
 
 static void finished(void *context) {
     Job *job = context;
-    char *declined = job->error ? NULL : declined_file(&job->source);
-
-    if (declined) {
-        platform_delete(declined);
-        free(declined);
-    }
-
     job->done(&job->source, job->error);
     free(job);
 }
@@ -193,28 +189,4 @@ void download_server(const ServerSource *source, DownloadAnswer done) {
     Job *job = allocate(sizeof *job);
     *job = (Job){*source, "Swan couldn’t make a temporary folder.", done};
     platform_background(run, finished, job);
-}
-
-void decline_server(const ServerSource *source) {
-    char *file = declined_file(source);
-    char *folder = file ? duplicate(file) : NULL;
-
-    if (folder) {
-        *strrchr(folder, '/') = 0;
-    }
-
-    if (!file || !platform_make_folder(folder) || !write_text(file, "")) {
-        fprintf(stderr, "swan: %s: Couldn't remember that you don't want it.\n", source->name);
-    }
-
-    free(file);
-    free(folder);
-}
-
-bool server_declined(const ServerSource *source) {
-    char *file = declined_file(source);
-    bool declined = file && platform_stamp(file).file != 0;
-    free(file);
-
-    return declined;
 }

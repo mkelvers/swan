@@ -428,6 +428,8 @@ void platform_quit(void) {
 
 // A real program would only see the real files, and not the fake ones.
 bool platform_run(const char *const *arguments) {
+    fake.runs++;
+
     return false;
 }
 

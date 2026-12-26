@@ -314,19 +314,16 @@ static void check_downloads(void) {
         const Language *language = language_for(cases[i].file);
         ServerSource source;
         CHECK(language && language_server_source(language, &source) && !server_program(language));
-        CHECK(!server_declined(&source));
-        decline_server(&source);
-        CHECK(server_declined(&source));
         download_error = "no answer";
         download_server(&source, downloaded);
         char *program = server_program(language);
 
         if (cases[i].error) {
-            CHECK(download_error && strstr(download_error, cases[i].error) && !program && server_declined(&source));
+            CHECK(download_error && strstr(download_error, cases[i].error) && !program);
             continue;
         }
 
-        CHECK(!download_error && program && !server_declined(&source));
+        CHECK(!download_error && program);
         heard = (Heard){0};
         CHECK(platform_start((const char *const[]){program, NULL}, "/", hear, hear_end, &heard));
         CHECK(wait_for(heard_end, 20) && strncmp(heard.text, "works\n", heard.length) == 0 && heard.length == 6);
@@ -336,7 +333,7 @@ static void check_downloads(void) {
     ServerSource source;
     CHECK(!language_server_source(language_for("a.unchecked"), &source));
     // Nothing is left of those that failed.
-    shell("cd \"$HOME/Library/Application Support/Swan/Servers\"; [ \"$(echo *-*)\" = 'gz-1 plain-1 tar-1 zip-1' ]");
+    shell("cd \"$HOME/Library/Application Support/Swan/Servers\"; [ \"$(echo *)\" = 'gz-1 plain-1 tar-1 zip-1' ]");
 }
 
 // Swan reads languages.toml once, so this needs a Swan of its own.
