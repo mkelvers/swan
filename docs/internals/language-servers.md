@@ -14,7 +14,8 @@ C is the only language that Swan has for now, with [clangd](https://clangd.llvm.
 - You choose the server in `~/.swan/languages.toml`, as with the languages themselves. See [languages.md](languages.md#language-servers).
 - Swan runs the server that is on your computer. On a Mac, clangd comes with Apple's developer tools, which Swan needs anyway.
 - If there is none, and `languages.toml` says where to download it, Swan asks once the file is open. It asks at most once per server until it quits, and never again after Not Now. A file in the `Servers` folder, such as `clangd.declined`, remembers that until the server is installed.
-- A download is checked against its checksum before it is unpacked, and moves into place last. One that was interrupted starts over.
+- A download is checked against its checksum before it is unpacked, and moves into place last. One that was interrupted starts over. They run one at a time.
+- A server from npm is installed with `--ignore-scripts`, so nothing in its packages runs before the server does. It runs with the Node that `node.c` pins, and never with yours.
 - One server runs at a time. The next file keeps it if it is of the same project, or of none, such as a header of the system. Otherwise it stops, and the right one starts.
 - A file without a server, such as a text file, keeps the server running for as long as another tab needs it.
 - Without a server, or if it crashes, Swan stays a normal editor. It starts a crashed server again twice.
@@ -59,6 +60,7 @@ src/language/server/
   connection.h, connection.c  starts the program, and handles its messages
   messages.h, messages.c    finds the messages in what the program writes
   download.h, download.c    finds the program, or downloads it
+  node.h, node.c            the version of Node for servers from npm
   protocol.h, protocol.c    writes messages
   problems.h, problems.c    errors and warnings
   completion.h, completion.c  asks for suggestions, and reads them
@@ -87,6 +89,8 @@ The tab is a normal text that nobody can edit: `Editor.read_only` stops every ch
 A server leads from a definition to its declaration and back, so the answer to where something is defined doesn't tell whether it was asked there. Swan asks for the references twice, with and without declarations. What only the first answer has is a declaration.
 
 ## Cost in a year
+
+Node needs a new version and checksums in `node.c` now and then. Swan then asks again about each server from npm, and downloads only the new Node.
 
 The Markdown reader is our own, so an answer that looks wrong is ours to fix. Asking for `plaintext` in `connection.c` goes back to plain answers.
 

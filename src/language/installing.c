@@ -45,14 +45,11 @@ static bool is_downloading(void) {
 }
 
 static bool is_missing(const Language *language) {
-    if (!language_server(language, 0)) {
-        return false;
-    }
+    ServerCommand command;
+    bool found = server_command(language, &command);
+    free_command(&command);
 
-    char *program = server_program(language);
-    free(program);
-
-    return !program;
+    return !found && language_server(language, 0);
 }
 
 static void add_to_report(const char *name, const char *version, const char *result) {
@@ -119,6 +116,20 @@ static bool should_ask(ServerSource *source) {
            is_missing(language) && !server_declined(source);
 }
 
+static void describe_origin(const ServerSource *source, char *text, size_t size) {
+    if (source->package) {
+        snprintf(text, size, "It is “%.200s” from npm, which also chooses the other packages that it needs.%s",
+                 source->package,
+                 server_needs_node(source) ? " Swan needs Node to run it, and downloads that from nodejs.org." : "");
+        return;
+    }
+
+    const char *after = strstr(source->url, "://");
+    const char *site = after ? after + 3 : source->url;
+    size_t length = strcspn(site, "/");
+    snprintf(text, size, "It comes from %.*s.", (int)(length < 200 ? length : 200), site);
+}
+
 static void ask(void *context) {
     (void)context;
     ServerSource source;
@@ -129,15 +140,15 @@ static void ask(void *context) {
     }
 
     static const char *const buttons[] = {"Download", "Not Now"};
-    const char *after = strstr(source.url, "://");
-    const char *site = after ? after + 3 : source.url;
+    char origin[2 * ERROR_LIMIT];
     char title[ERROR_LIMIT];
-    char detail[2 * ERROR_LIMIT];
+    char detail[4 * ERROR_LIMIT];
+    describe_origin(&source, origin, sizeof origin);
     snprintf(title, sizeof title, "Download %.100s %.50s?", source.name, source.version);
     snprintf(detail, sizeof detail,
-             "It finds mistakes and suggests what to type. It comes from %.*s.\n\nAfter Not Now, Swan won’t ask again. "
+             "It finds mistakes and suggests what to type. %s\n\nAfter Not Now, Swan won’t ask again. "
              "You can still get it with “language: install servers” in the command panel.",
-             (int)(strcspn(site, "/") < 200 ? strcspn(site, "/") : 200), site);
+             origin);
     known_server(source.name)->asked = true;
 
     if (platform_ask(title, detail, buttons, 2) == 0) {

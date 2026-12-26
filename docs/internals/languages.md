@@ -83,11 +83,21 @@ sha256 = "1082e6638223b785ca2daf0939f13afcd0bb95c84ee9a4bbaff4745365159253"
 - `sha256` is what `shasum -a 256` says about the download. Without it, or without a version, Swan doesn't download anything.
 - `.zip`, `.tar.gz`, `.tgz`, `.tar.xz` and `.gz` are unpacked. Anything else counts as the program itself.
 
+Many servers are packages on npm, and run with Node. For those, give the package and its command instead of a download:
+
+```toml
+[server.json]
+npm = "vscode-langservers-extracted@4.10.0"
+run = ["vscode-json-language-server", "--stdio"]
+```
+
+The package needs its exact version, so `4.10` or `latest` doesn't work. Swan downloads a Node of its own for the first one, and all of them share it. The version is only that of the package itself: npm chooses those of the other packages that it needs, so they can differ from one install to the next.
+
 Swan asks before it downloads one. After Not Now it doesn't ask about that server again, but “language: install servers” in the command panel still gets every server that is missing.
 
-They go in `~/Library/Application Support/Swan/Servers`. For a newer version, change `version`, `url` and `sha256`. The old one stays until you delete it.
+They go in `~/Library/Application Support/Swan/Servers`. For a newer version, change `version`, `url` and `sha256`, and `program` if the folder in the download has another name. For a package, change the version in `npm`. The old one stays until you delete it.
 
-**Only add servers you trust.** They can do anything that you can. The checksum proves that you got the file you chose, and not that it is safe.
+**Only add servers you trust.** They can do anything that you can. A checksum proves that you got the file you chose, and not that it is safe. For a package, npm checks that each part arrived as it was published.
 
 For C, clangd needs to know how your project is compiled. Without a `compile_commands.json`, it guesses, and may report mistakes that aren't there. See [its guide](https://clangd.llvm.org/installation#project-setup).
 

@@ -20,12 +20,14 @@ typedef struct {
     const char *revision;
     const char *path;
 } GrammarSource;
+// It has either a package, or a link and a checksum.
 typedef struct {
     const char *name;
     const char *version;
+    const char *package; // From npm, with its version.
     const char *url;
     const char *checksum;
-    const char *program; // Where it is inside the download.
+    const char *program; // Where it is inside the download, or the command of the package.
 } ServerSource;
 #define PARSER_FILE "parser.so"
 #define RULES_FILE "highlights.scm"

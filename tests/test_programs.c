@@ -1,6 +1,7 @@
 #include "examples.h"
 
 #include "language/server/download.h"
+#include "language/server/node.h"
 #include "language/server/server.h"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -269,9 +270,20 @@ static void test_clangd_project(void) {
 
 static const char *download_error;
 
+static void remember_error(const char *error) {
+    static char copy[ERROR_LIMIT];
+    snprintf(copy, sizeof copy, "%s", error ? error : "");
+    download_error = error ? copy : NULL;
+}
+
 static void downloaded(const ServerSource *source, const char *error) {
-    CHECK(strcmp(source->version, "1") == 0);
-    download_error = error;
+    CHECK(strcmp(source->version, "1") == 0 && !source->package);
+    remember_error(error);
+}
+
+static void package_downloaded(const ServerSource *source, const char *error) {
+    CHECK(source->package);
+    remember_error(error);
 }
 
 static void shell(const char *command) {
@@ -313,24 +325,25 @@ static void check_downloads(void) {
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         const Language *language = language_for(cases[i].file);
         ServerSource source;
-        CHECK(language && language_server_source(language, &source) && !server_program(language));
+        ServerCommand command;
+        CHECK(language && language_server_source(language, &source) && !server_command(language, &command));
         CHECK(!server_declined(&source));
         decline_server(&source);
         CHECK(server_declined(&source));
         download_error = "no answer";
         download_server(&source, downloaded);
-        char *program = server_program(language);
+        bool found = server_command(language, &command);
 
         if (cases[i].error) {
-            CHECK(download_error && strstr(download_error, cases[i].error) && !program && server_declined(&source));
+            CHECK(download_error && strstr(download_error, cases[i].error) && !found && server_declined(&source));
             continue;
         }
 
-        CHECK(!download_error && program && !server_declined(&source));
+        CHECK(!download_error && found && !command.script && !server_declined(&source));
         heard = (Heard){0};
-        CHECK(platform_start((const char *const[]){program, NULL}, "/", hear, hear_end, &heard));
+        CHECK(platform_start((const char *const[]){command.program, NULL}, "/", hear, hear_end, &heard));
         CHECK(wait_for(heard_end, 20) && strncmp(heard.text, "works\n", heard.length) == 0 && heard.length == 6);
-        free(program);
+        free_command(&command);
     }
 
     ServerSource source;
@@ -339,17 +352,88 @@ static void check_downloads(void) {
     shell("cd \"$HOME/Library/Application Support/Swan/Servers\"; [ \"$(echo *-*)\" = 'gz-1 plain-1 tar-1 zip-1' ]");
 }
 
-// Swan reads languages.toml once, so this needs a Swan of its own.
-static void test_downloads(const char *folder) {
+// A script stands in for Node. As npm, it makes the command of the package "good" and fails for "bad".
+static void check_packages(void) {
+    static const char *const wrong[] = {"good", "good@latest", "good@^1.2.3", "good@1.2", "../good@1.2.3",
+                                        "https://a.b/good@1.2.3", "some/good@1.2.3", "--good@1.2.3", "@1.2.3"};
+    char text[8192];
+    int length = 0;
+#define ADD(name, package)                                                                                             \
+    length += snprintf(text + length, sizeof text - (size_t)length,                                                    \
+                       "[language.%s]\nfiles = [\"*.%s\"]\nserver = \"%s\"\ngrammar = { git = \"nowhere\" }\n"           \
+                       "[server.%s]\nnpm = \"%s\"\nrun = [\"no-such-tool\", \"--stdio\"]\n",                             \
+                       name, name, name, name, package)
+    ADD("good", "@scope/good@1.2.3");
+    ADD("other", "other@1.2.3-beta.4");
+    ADD("bad", "bad@1.2.3");
+
+    for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
+        char name[16];
+        snprintf(name, sizeof name, "wrong%zu", i);
+        ADD(name, wrong[i]);
+    }
+
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/.swan", getenv("HOME"));
+    CHECK(platform_make_folder(path));
+    snprintf(path, sizeof path, "%s/.swan/languages.toml", getenv("HOME"));
+    FILE *file = fopen(path, "w");
+    CHECK(file && fputs(text, file) >= 0 && fclose(file) == 0);
+    ServerSource source;
+
+    for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
+        snprintf(path, sizeof path, "a.wrong%zu", i);
+        CHECK(language_for(path) && !language_server_source(language_for(path), &source));
+    }
+
+    const Language *good = language_for("a.good");
+    CHECK(language_server_source(good, &source) && strcmp(source.version, "1.2.3") == 0 && server_needs_node(&source));
+    const ServerSource *node = node_source();
+    CHECK(node);
+    snprintf(path, sizeof path, "%s/Library/Application Support/Swan/Servers/node-%s/%s", getenv("HOME"), node->version,
+             node->program);
+    CHECK(setenv("NODE", path, 1) == 0);
+    shell("mkdir -p \"$(dirname \"$NODE\")\"; cat > \"$NODE\" <<'END'\n#!/bin/sh\n"
+          "case $1 in */bin/npm) ;; *) echo \"$(basename \"$1\") $2\"; exit;; esac\n"
+          "case \" $* \" in *' install --ignore-scripts '*) ;; *) exit 1;; esac\n"
+          "while [ \"$1\" != -- ]; do [ \"$1\" = --prefix ] && folder=$2; shift; done\n"
+          "[ $2 != bad@1.2.3 ] || exit 1\nmkdir -p \"$folder/node_modules/.bin\"\n"
+          "[ $2 = other@1.2.3-beta.4 ] || { echo > \"$folder/node_modules/.bin/no-such-tool\";"
+          "chmod +x \"$folder/node_modules/.bin/no-such-tool\"; }\nEND\nchmod +x \"$NODE\"");
+    CHECK(!server_needs_node(&source));
+    download_error = "no answer";
+    download_server(&source, package_downloaded);
+    CHECK(!download_error);
+
+    // Node runs its command, with the arguments after it.
+    ServerCommand command;
+    CHECK(server_command(good, &command) && strcmp(command.program, path) == 0 && command.script);
+    heard = (Heard){0};
+    CHECK(platform_start((const char *const[]){command.program, command.script, "--stdio", NULL}, "/", hear, hear_end,
+                         &heard));
+    CHECK(wait_for(heard_end, 20) && strncmp(heard.text, "no-such-tool --stdio\n", 21) == 0);
+    free_command(&command);
+
+    CHECK(language_server_source(language_for("a.other"), &source));
+    download_server(&source, package_downloaded);
+    CHECK(download_error && strstr(download_error, "doesn’t have the command"));
+    CHECK(language_server_source(language_for("a.bad"), &source));
+    download_server(&source, package_downloaded);
+    CHECK(download_error && strstr(download_error, "npm couldn’t install it"));
+    CHECK(!server_command(language_for("a.bad"), &command) && !command.program && !command.script);
+}
+
+// Swan reads languages.toml once, so each of these needs a Swan of its own.
+static void test_downloads(const char *folder, const char *name, void (*check)(void)) {
     char home[PATH_MAX];
-    snprintf(home, sizeof home, "%s/downloads", folder);
+    snprintf(home, sizeof home, "%s/%s", folder, name);
     CHECK(mkdir(home, 0700) == 0);
     pid_t child = fork();
     CHECK(child >= 0);
 
     if (child == 0) {
         CHECK(setenv("HOME", home, 1) == 0);
-        check_downloads();
+        check();
         _exit(0);
     }
 
@@ -359,7 +443,8 @@ static void test_downloads(const char *folder) {
 
 int main(int count, char **arguments) {
     CHECK(count > 1);
-    test_downloads(arguments[1]);
+    test_downloads(arguments[1], "downloads", check_downloads);
+    test_downloads(arguments[1], "packages", check_packages);
     use_languages(arguments[1]);
     test_programs();
     test_clangd();

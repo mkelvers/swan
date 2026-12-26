@@ -37,3 +37,8 @@ Tests cover both answers, a wrong checksum, a failed download and one that was c
 ## Cost in a year
 
 Changing links and checksums to get newer versions. Taking it out again means deleting `src/language/server/download.c`, `src/language/installing.c`, the action, and the `Servers` folder.
+
+## Changes
+
+- 2026-12-26: Servers that need Node are included. `npm` in `languages.toml` names the package, Swan downloads its own Node once, and the scripts of packages never run.
+- 2026-12-26: Downloads run one at a time, as several servers may need the same Node. `src/language/server/node.c` has its version.
