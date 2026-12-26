@@ -19,16 +19,16 @@ static int compare(const char *name, size_t length, const char *known) {
     return known[length] ? -1 : 0;
 }
 
-static const char *find(const char *name, size_t length) {
+static const Icon *find(const NamedIcon *icons, size_t count, const char *name, size_t length) {
     size_t first = 0;
-    size_t last = sizeof file_icons / sizeof *file_icons;
+    size_t last = count;
 
     while (first < last) {
         size_t middle = first + (last - first) / 2;
-        int order = compare(name, length, file_icons[middle].name);
+        int order = compare(name, length, icons[middle].name);
 
         if (order == 0) {
-            return file_icons[middle].icon;
+            return &icons[middle].icon;
         }
 
         if (order < 0) {
@@ -41,19 +41,21 @@ static const char *find(const char *name, size_t length) {
     return NULL;
 }
 
-const char *file_icon(const char *name) {
+Icon file_icon(const char *name) {
     size_t length = strlen(name);
 
     while (length > 0) {
-        const char *icon = find(name, length);
+        const Icon *icon = find(icon_names, sizeof icon_names / sizeof *icon_names, name, length);
 
-        // The longest ending comes first, so that .html.erb isn't just .erb.
-        for (size_t i = 1; i < length && !icon; i++) {
-            icon = name[i] == '.' ? find(name + i, length - i) : NULL;
+        // The longest ending comes first, so that .blade.php isn't just .php.
+        for (size_t i = 0; i < length && !icon; i++) {
+            if (name[i] == '.' || name[i] == '_' || name[i] == '-') {
+                icon = find(icon_endings, sizeof icon_endings / sizeof *icon_endings, name + i, length - i);
+            }
         }
 
         if (icon) {
-            return icon;
+            return *icon;
         }
 
         // Without its last part, Dockerfile.dev is a Dockerfile and LICENSE-MIT a license.
@@ -62,5 +64,5 @@ const char *file_icon(const char *name) {
         } while (length > 0 && name[length] != '.' && name[length] != '-');
     }
 
-    return DEFAULT_ICON;
+    return default_icon;
 }

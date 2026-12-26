@@ -42,9 +42,9 @@ The sidebar shows the files of the workspace, left of the tab bar and the text. 
 
 Folders come first, then files, each by name without regard to case. Folders and files have the same color, and only the current file and the row under the mouse are brighter. A folder is read when it is opened, and closing it forgets which folders in it were open. `is_hidden` in `tree.c` has the files that never show.
 
-An arrow shows whether a folder is open. Files have an icon from [Seti](https://github.com/jesseweed/seti-ui), in the color of their name. `file_icon` in `src/view/file_icons.c` finds it by the whole name, then by the longest ending, and then again without the last part of the name. A file that it doesn't know gets lines of text.
+An arrow shows whether a folder is open. Files have an icon from [File Icons](https://github.com/file-icons/atom), in the color of their name. `file_icon` in `src/view/file_icons.c` finds it by the whole name, then by the longest ending, and then again without the last part of the name. A file that it doesn't know gets lines of text.
 
-The icons are one font, `src/view/seti.ttf`, which is part of the program. `just file-icons` writes the font and `file_icons_table.h` again. To give more files an icon, add them to `more` in `tests/make_file_icons.c` and run it.
+The icons are the five fonts in `src/view/icons`, which are part of the program. Each icon is scaled to the same box. `just file-icons` fetches the fonts and writes `file_icons_table.h` again, from the rules of File Icons. It leaves out what a rule allows in between, such as any number or word. To give more files an icon, add them to `more` in `tests/make_file_icons.c` and run it. The licenses are in `ICON-LICENSES.txt`, which is also in the app.
 
 Clicking a file opens it with `app_open`, unless it is gone or became a folder since it was listed. The row of the current file is found by its path, or else by the file itself, as a link or another way to write an accent gives the same file another path.
 

@@ -114,14 +114,13 @@ static simd_float4 premultiplied(uint32_t color) {
         }
 
         uint32_t cells = (uint32_t)MAX(1, lroundf(item->width * _scale / cell));
-        CharacterStyle style = item->icon ? STYLE_ICON : item->bold ? STYLE_BOLD : STYLE_PLAIN;
+        const char *text = frame->text + item->text;
+        size_t length = item->text_length;
         Slot slot;
+        BOOL found = item->icon ? [_characters findIcon:text length:length font:item->icon cells:cells slot:&slot]
+                                : [_characters find:text length:length cells:cells bold:item->bold slot:&slot];
 
-        if (![_characters find:frame->text + item->text
-                        length:item->text_length
-                         cells:cells
-                         style:style
-                          slot:&slot]) {
+        if (!found) {
             quad->box = simd_make_float4(0, 0, 0, 0);
             complete = NO;
             continue;

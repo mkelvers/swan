@@ -4,6 +4,20 @@
 #include <stddef.h>
 #include <stdint.h>
 
+typedef enum {
+    ICON_NONE,
+    ICON_ARROW,
+    ICON_FILE_ICONS,
+    ICON_FONT_AWESOME,
+    ICON_DEVICONS,
+    ICON_MFIZZ,
+    ICON_OCTICONS,
+    ICON_FONT_COUNT,
+} IconFont;
+typedef struct {
+    IconFont font;
+    const char *character;
+} Icon;
 typedef struct {
     float x;
     float y;
@@ -13,7 +27,7 @@ typedef struct {
     uint32_t text;
     uint32_t text_length;
     bool bold;
-    bool icon;
+    uint8_t icon; // An IconFont.
 } DrawItem;
 typedef struct {
     DrawItem *items;
@@ -35,7 +49,7 @@ void frame_move(Frame *frame, size_t first, float x, float y);
 void frame_bold(Frame *frame, size_t first);
 void frame_character(Frame *frame, float x, float y, float width, float height, uint32_t color, const char *text,
                      size_t length);
-// Draws a character of seti.ttf, or one of the arrows, in the middle of the box. These look like icons nowhere else.
-#define ICON_CLOSED "\u25B8"
-#define ICON_OPEN "\u25BE"
-void frame_icon(Frame *frame, float x, float y, float width, float height, uint32_t color, const char *icon);
+// Fills the box as far as its shape allows. An arrow is one of these characters.
+#define ARROW_CLOSED "\u25B8"
+#define ARROW_OPEN "\u25BE"
+void frame_icon(Frame *frame, float x, float y, float width, float height, uint32_t color, Icon icon);

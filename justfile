@@ -1,7 +1,10 @@
 tree_sitter_rev := "a1e07467b9bcfffe154936c496450ef0f7c0e80a" # v0.27.3
 tomlc17_rev := "bfc5b9cd953daa07d095dc7e893954b2115ee8e0" # R261116
 yyjson_rev := "6447536015f3d600f3d65323b10976103b337ca7" # 0.13.0
-seti_rev := "2d6c5e68b4ded73c92dac291845ee44e1182d511" # 2025-10-28
+file_icons_rev := "d2ead27a6e6fe5a1b65773ba090898affa40e6a0" # 2026-11-16
+# Its fonts for VS Code, which are more complete.
+file_icons_fonts_rev := "2cbaf95b609c2f08a50a32c18970c9b887086480"
+octicons_version := "4.4.0"
 
 tree_sitter := "build/sources/tree-sitter-" + tree_sitter_rev
 tomlc17 := "build/sources/tomlc17-" + tomlc17_rev
@@ -41,7 +44,7 @@ app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platf
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
-    cp SETI-LICENSE.txt {{app}}/Contents/Resources/
+    cp ICON-LICENSES.txt {{app}}/Contents/Resources/
     codesign --force --sign - {{app}}
 
 # Build Swan and open it
@@ -97,16 +100,18 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
     ../make_unicode_tables . > unicode_tables.h
     mv unicode_tables.h ../../src/editor/text/
 
-# Fetch the icons for files again, from https://github.com/jesseweed/seti-ui
+# Fetch the icons for files again, from https://github.com/file-icons/atom
 file-icons: (compile "make_file_icons" memory_checks "tests/make_file_icons.c")
     #!/bin/sh
     set -eu
-    mkdir -p build/seti
-    cd build/seti
-    curl -fsS --remote-name-all https://raw.githubusercontent.com/jesseweed/seti-ui/{{seti_rev}}/{LICENSE.md,styles/_fonts/seti.less,styles/_fonts/seti/seti.ttf,styles/components/icons/mapping.less}
-    ../make_file_icons seti.less mapping.less > file_icons_table.h
-    mv file_icons_table.h seti.ttf ../../src/view/
-    mv LICENSE.md ../../SETI-LICENSE.txt
+    mkdir -p build/file-icons src/view/icons
+    cd build/file-icons
+    curl -fsS --remote-name-all https://raw.githubusercontent.com/file-icons/atom/{{file_icons_rev}}/{styles/icons.less,lib/icons/.icondb.js}
+    curl -fsS --remote-name-all https://raw.githubusercontent.com/file-icons/vscode/{{file_icons_fonts_rev}}/icons/{file-icons,fontawesome,devopicons,mfixx,octicons}.woff2
+    curl -fsSL --remote-name https://unpkg.com/octicons@{{octicons_version}}/build/font/octicons.css
+    ../make_file_icons icons.less octicons.css .icondb.js > file_icons_table.h
+    mv file_icons_table.h ../../src/view/
+    mv *.woff2 ../../src/view/icons/
 
 [private]
 compile name flags +files:

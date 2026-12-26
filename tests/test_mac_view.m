@@ -8,7 +8,7 @@
 #include "app.h"
 #include "sides.h"
 #include "view/draw.h"
-#include "view/file_icons.h"
+#include "platform/mac/window/characters.h"
 #include "view/file_icons_table.h"
 #include "view/file_list.h"
 #include "view/theme.h"
@@ -499,38 +499,59 @@ static void test_sidebar(NSString *folder) {
     [window_view() syncWithWindow];
 }
 
-// Every icon has to be in the font, or its files would show an empty box.
-static void test_file_icons(NSString *folder) {
-    NSData *data = [NSData dataWithContentsOfFile:@"src/view/seti.ttf"];
-    CTFontDescriptorRef descriptor = CTFontManagerCreateFontDescriptorFromData((__bridge CFDataRef)data);
-    CTFontRef font = CTFontCreateWithFontDescriptor(descriptor, 18, NULL);
+static bool is_empty(Characters *characters, Icon icon) {
+    Slot slot;
+    CHECK([characters findIcon:icon.character length:strlen(icon.character) font:icon.font cells:2 slot:&slot]);
+    unsigned char pixels[128 * 64];
+    CHECK(slot.width <= 128 && characters.cellHeight <= 64);
+    [characters.masks getBytes:pixels
+                   bytesPerRow:slot.width
+                    fromRegion:MTLRegionMake2D(slot.x, slot.y, slot.width, characters.cellHeight)
+                   mipmapLevel:0];
+
+    for (size_t i = 0; i < (size_t)slot.width * characters.cellHeight; i++) {
+        if (pixels[i] > 128) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static size_t check_icons(Characters *characters, NSString *project, const NamedIcon *icons, size_t count) {
     NSMutableSet *drawn = [NSMutableSet new];
+
+    for (size_t i = 0; i < count; i++) {
+        NSString *shape = [NSString stringWithFormat:@"%d %s", icons[i].icon.font, icons[i].icon.character];
+
+        if ([drawn containsObject:shape]) {
+            continue;
+        }
+
+        [drawn addObject:shape];
+        CHECK(!is_empty(characters, icons[i].icon));
+        NSString *name = [icons == icon_endings ? @"a" : @"" stringByAppendingString:@(icons[i].name)];
+        CHECK([NSData.data writeToFile:[project stringByAppendingPathComponent:name] atomically:NO]);
+    }
+
+    return drawn.count;
+}
+
+static void test_file_icons(NSString *folder) {
     NSString *project = [folder stringByAppendingPathComponent:@"icons"];
     CHECK([NSFileManager.defaultManager createDirectoryAtPath:project
                                   withIntermediateDirectories:YES
                                                    attributes:nil
                                                         error:NULL]);
-
-    for (size_t i = 0; i < sizeof file_icons / sizeof *file_icons; i++) {
-        UniChar character = [@(file_icons[i].icon) characterAtIndex:0];
-        CGGlyph glyph;
-        CHECK(CTFontGetGlyphsForCharacters(font, &character, &glyph, 1));
-        CHECK(!CGRectIsEmpty(CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationDefault, &glyph, NULL, 1)));
-        CHECK(strcmp(file_icon(file_icons[i].name), file_icons[i].icon) == 0);
-
-        if (![drawn containsObject:@(character)]) {
-            NSString *name = [@"a" stringByAppendingString:@(file_icons[i].name)];
-            name = file_icons[i].name[0] == '.' ? name : @(file_icons[i].name);
-            [drawn addObject:@(character)];
-            CHECK([NSData.data writeToFile:[project stringByAppendingPathComponent:name] atomically:NO]);
-        }
-    }
-
-    CFRelease(font);
-    CFRelease(descriptor);
+    Characters *characters = [[Characters alloc] initWithDevice:renderer.device];
+    [characters loadFont:13 scale:2];
+    check_icons(characters, project, icon_names, sizeof icon_names / sizeof *icon_names);
+    CHECK(check_icons(characters, project, icon_endings, sizeof icon_endings / sizeof *icon_endings) > 500);
+    CHECK(!is_empty(characters, default_icon) && !is_empty(characters, (Icon){ICON_ARROW, ARROW_OPEN}));
+    CHECK(is_empty(characters, (Icon){ICON_FILE_ICONS, "\u4E00"}));
     app_open(project.fileSystemRepresentation);
     [window_view() syncWithWindow];
-    write_picture([folder stringByAppendingPathComponent:@"icons.png"], 300, 3600, true);
+    write_picture([folder stringByAppendingPathComponent:@"icons.png"], 300, 8000, true);
 }
 
 static void test_language_loads(void) {
