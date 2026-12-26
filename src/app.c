@@ -1,6 +1,7 @@
 #include "app.h"
 
 #include "blinking.h"
+#include "commanding.h"
 #include "definitions.h"
 #include "drawing.h"
 #include "information.h"
@@ -65,6 +66,7 @@ void app_start(const char *path) {
     editor_open(&app.right.editor, NULL, 0);
     start_previewing();
     start_searching();
+    start_panel();
     place_sides();
     show_start(NULL);
 
@@ -81,6 +83,7 @@ void app_stop(void) {
     stop_previewing();
     stop_starting();
     stop_searching();
+    stop_panel();
     stop_defining();
     stop_informing();
     stop_recovering();

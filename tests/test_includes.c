@@ -11,6 +11,9 @@ typedef struct {
 
 static const Rule folders[] = {
     {"src/text/", {"text/"}},
+    {"src/actions/action.", {NULL}},
+    // An action may use all of Swan.
+    {"src/actions/", {""}},
     {"src/editor/", {"text/", "editor/", "platform.h"}},
     {"src/view/", {"text/", "editor/", "syntax/", "server/server.h", "server/suggestions.h", "view/", "platform.h"}},
     {"src/files/", {"text/", "files/", "platform.h"}},
@@ -103,6 +106,8 @@ int main(int count, char **paths) {
     CHECK(may_include("src/text/a.c", "#include \"walk.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"sides.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"app.h\""));
+    CHECK(!may_include("src/actions/action.c", "#include \"opening.h\""));
+    CHECK(may_include("src/actions/workspace/a.c", "#include \"opening.h\""));
     CHECK(!may_include("src/unknown/a.c", "#include \"text/buffer.h\""));
     CHECK(!may_include("src/app.c", "#include <unistd.h>"));
     CHECK(!may_include("src/app.c", "#include <yyjson.h>"));

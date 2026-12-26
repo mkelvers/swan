@@ -24,7 +24,7 @@ text := "src/text/*.c"
 syntax := text + " src/syntax/*.c"
 server := syntax + " src/server/*.c"
 editor := text + " src/editor/*.c"
-core := "src/*.c src/view/*.c src/files/*.c src/editor/*.c " + server
+core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/files/*.c src/editor/*.c " + server
 mac_files := "src/mac/*.c"
 mac_view := mac_files + " src/mac/menus.m src/mac/window/*.m"
 # The tests with a platform of their own load real languages too.
@@ -79,7 +79,7 @@ check-windows: compile-libraries
     mkdir -p build/windows
     zig="zig cc -target x86_64-windows-gnu -std=c17"
     printf '%s\n' {{core}} | xargs -P {{num_cpus()}} -I{} sh -c \
-        "$zig -Wall -Wextra -Isrc {{library_headers}} -c \$1 -o build/windows/\$(basename \$1).o" _ {}
+        "$zig -Wall -Wextra -Isrc {{library_headers}} -c \$1 -o build/windows/\$(echo \$1 | tr / _).o" _ {}
     $zig -w {{tree_sitter_flags}} -c {{tree_sitter}}/lib/src/lib.c -o build/windows/tree-sitter.o
     $zig -w -c {{tomlc17}}/src/tomlc17.c -o build/windows/tomlc17.o
     $zig -w {{yyjson_flags}} -c {{yyjson}}/src/yyjson.c -o build/windows/yyjson.o

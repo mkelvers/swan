@@ -86,6 +86,8 @@ void build_menus(void) {
     add_command(go, @"Previous Problem", COMMAND_PREVIOUS_PROBLEM, run);
 
     NSMenu *view = add_menu(@"View");
+    add_command(view, @"Command Panel", COMMAND_PANEL, run);
+    [view addItem:NSMenuItem.separatorItem];
     add_command(view, @"Zoom In", COMMAND_ZOOM_IN, run);
     add_command(view, @"Zoom Out", COMMAND_ZOOM_OUT, run);
     add_command(view, @"Actual Size", COMMAND_ZOOM_RESET, run);

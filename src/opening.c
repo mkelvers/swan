@@ -3,7 +3,6 @@
 #include "app.h"
 #include "blinking.h"
 #include "definitions.h"
-#include "files/document.h"
 #include "information.h"
 #include "saving.h"
 #include "searching.h"
@@ -106,6 +105,16 @@ void new_document(void) {
     }
 }
 
+void show_newer(LoadedFile file) {
+    double scroll_y = app.left.view.scroll_y;
+    size_t line = buffer_line_at(app.left.editor.buffer, app.left.editor.selections[0].head);
+    set_document(file.bytes, file.length, duplicate(app.left.path), file.stamp, file.byte_order_mark);
+    size_t last = buffer_line_count(app.left.editor.buffer) - 1;
+    size_t head = buffer_line_start(app.left.editor.buffer, line < last ? line : last);
+    editor_select(&app.left.editor, head, head);
+    scroll_by(&app.left.view, &app.left.editor, 0, scroll_y);
+}
+
 void reload_if_changed(void) {
     if (!app.left.path || is_saving() || is_modified()) {
         return;
@@ -119,11 +128,5 @@ void reload_if_changed(void) {
         return;
     }
 
-    double scroll_y = app.left.view.scroll_y;
-    size_t line = buffer_line_at(app.left.editor.buffer, app.left.editor.selections[0].head);
-    set_document(file.bytes, file.length, duplicate(app.left.path), file.stamp, file.byte_order_mark);
-    size_t last = buffer_line_count(app.left.editor.buffer) - 1;
-    size_t head = buffer_line_start(app.left.editor.buffer, line < last ? line : last);
-    editor_select(&app.left.editor, head, head);
-    scroll_by(&app.left.view, &app.left.editor, 0, scroll_y);
+    show_newer(file);
 }

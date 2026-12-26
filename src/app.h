@@ -8,7 +8,7 @@ void app_start(const char *path);
 void app_stop(void);
 void app_open(const char *path);
 bool app_may_close(void);
-// Closes the preview, or the right side if the keyboard goes there. Returns false if there is nothing to close.
+// Closes the command panel, the preview, or the right side if the keyboard goes there. Returns false if there is nothing to close.
 bool app_close_source(void);
 void app_resize(float width, float height, float scale);
 void app_set_dark(bool dark);

@@ -141,16 +141,14 @@ bool over_find_bar(float x, float y) {
     return search.open && inside(find_bar_box(&app.side->view), x - app.side->x, y - app.side->y);
 }
 
-static size_t field_offset(float x) {
-    Box box = find_bar_box(&app.side->view);
-    View inner = find_bar_view(&app.side->view, &search.field);
-    float left = x - app.side->x - box.x - 12 + view_text_left(&inner, &search.field);
+static size_t offset_at(float x) {
+    const View *view = &app.side->view;
 
-    return view_offset_at(&inner, &search.field, left, VIEW_TOP + 1);
+    return field_offset(view, &search.field, find_text_box(view), x - app.side->x);
 }
 
 void click_find_field(float x, int clicks, bool extend) {
-    size_t offset = field_offset(x);
+    size_t offset = offset_at(x);
     search.focused = true;
     editor_select(&search.field, extend ? search.field.selections[0].anchor : offset, offset);
 
@@ -160,17 +158,11 @@ void click_find_field(float x, int clicks, bool extend) {
 }
 
 void drag_in_find_field(float x) {
-    editor_select(&search.field, search.field.selections[0].anchor, field_offset(x));
+    editor_select(&search.field, search.field.selections[0].anchor, offset_at(x));
 }
 
 Box find_cursor(void) {
-    Box box = find_bar_box(&app.side->view);
-    View inner = find_bar_view(&app.side->view, &search.field);
-    Box cursor = view_cursor(&inner, &search.field);
-    cursor.x += box.x + 12 - view_text_left(&inner, &search.field);
-    cursor.y = box.y + 8;
-
-    return cursor;
+    return field_cursor(&app.side->view, &search.field, find_text_box(&app.side->view));
 }
 
 void draw_find(Frame *frame, const Theme *theme, bool cursor_visible) {

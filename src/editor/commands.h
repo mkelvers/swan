@@ -48,6 +48,7 @@ typedef enum {
     COMMAND_FIND_NEXT,
     COMMAND_FIND_PREVIOUS,
     COMMAND_CANCEL,
+    COMMAND_PANEL,
     COMMAND_SUGGEST,
     COMMAND_DESCRIBE,
     COMMAND_DEFINE,
@@ -62,5 +63,9 @@ typedef enum {
 } Command;
 static inline bool command_moves(Command command) {
     return command >= COMMAND_LEFT && command <= COMMAND_DOCUMENT_END;
+}
+// Moves in a text or changes it, which any field can do.
+static inline bool command_edits(Command command) {
+    return command >= COMMAND_LEFT && command <= COMMAND_PASTE;
 }
 void editor_run(Editor *editor, Command command, bool extend, size_t page);
