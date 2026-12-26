@@ -42,9 +42,11 @@ The sidebar shows the files of the workspace, left of the tab bar and the text. 
 
 Folders come first, then files, each by name without regard to case. Folders and files have the same color, and only the current file and the row under the mouse are brighter. A folder is read when it is opened, and closing it forgets which folders in it were open. `is_hidden` in `tree.c` has the files that never show.
 
-An arrow shows whether a folder is open. Files have an icon from [Zed](https://github.com/zed-industries/zed), in the color of their name. `file_icon` in `src/view/file_icons.c` finds it by the whole name, then by the longest ending, and then again without the last part of the name. A file that it doesn't know gets lines of text.
+An arrow shows whether a folder is open. Files have an icon from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme). `file_icon` in `src/view/file_icons.c` finds it by the whole name, then by the longest ending, and then again without the last part of the name. A file that it doesn't know gets a blank page.
 
-The icons are part of the program. `just file-icons` fetches them and writes `file_icon_names.h` and `file_icon_shapes.h` again. To give more files one of the icons, add them to `more` in `tests/make_file_icons.c` and run it. Zed's icons are under the GPL, and so is Swan because of them. See `ICON-LICENSES.txt`.
+Swan draws the icons without their colors. The main shade of an icon gets the color of the file's name, and its other shades are fainter. `remove_color` in `characters.m` does that.
+
+The icons are part of the program. `just file-icons` fetches them and writes `file_icon_names.h` and `file_icon_shapes.h` again. To give more files one of the icons, add them to `more` in `tests/make_file_icons.c` and run it.
 
 Clicking a file opens it with `app_open`, unless it is gone or became a folder since it was listed. The row of the current file is found by its path, or else by the file itself, as a link or another way to write an accent gives the same file another path.
 

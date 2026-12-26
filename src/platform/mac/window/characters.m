@@ -28,6 +28,39 @@ static NSImage *load_icon(const char *name, size_t length) {
     return nil;
 }
 
+static double brightness(const unsigned char *pixel) {
+    return (0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2]) / pixel[3];
+}
+
+// Leaves one byte for each pixel: how much of the row's color it gets. That is all of it for the main shade of an
+// icon, whether dark or bright, and less for its other shades. So every icon is as strong as the names.
+static void remove_color(unsigned char *pixels, size_t count) {
+    enum { SHADES = 16 };
+    double weights[SHADES] = {0};
+    double sums[SHADES] = {0};
+    int main = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        const unsigned char *pixel = pixels + i * 4;
+
+        if (pixel[3] > 0) {
+            double shade = brightness(pixel);
+            int slot = MIN(SHADES - 1, (int)(shade * SHADES));
+            weights[slot] += pixel[3];
+            sums[slot] += shade * pixel[3];
+            main = weights[slot] > weights[main] ? slot : main;
+        }
+    }
+
+    double shade = weights[main] > 0 ? sums[main] / weights[main] : 0;
+
+    for (size_t i = 0; i < count; i++) {
+        const unsigned char *pixel = pixels + i * 4;
+        double other = pixel[3] > 0 ? fabs(brightness(pixel) - shade) : 0;
+        pixels[i] = (unsigned char)lround(pixel[3] * (1 - fmin(0.75, other * 1.5)));
+    }
+}
+
 static bool reserve(Atlas *atlas, uint32_t width, uint32_t height, Slot *slot) {
     if (atlas->x + width > atlas->size) {
         atlas->x = 0;
@@ -266,7 +299,6 @@ static bool has_color(CTLineRef line) {
                                                  (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
 
     if (image && context) {
-        // Zed draws these 16 points high beside text of about the size of Swan's.
         double size = _cellHeight * 0.8;
         NSRect box = NSMakeRect((width - size) / 2, (_cellHeight - size) / 2, size, size);
         [NSGraphicsContext saveGraphicsState];
@@ -275,12 +307,8 @@ static bool has_color(CTLineRef line) {
         [NSGraphicsContext restoreGraphicsState];
     }
 
-    // Only how much it covers counts, as the row gives it a color.
     unsigned char *bytes = pixels.mutableBytes;
-
-    for (size_t i = 0; i < count; i++) {
-        bytes[i] = bytes[i * 4 + 3];
-    }
+    remove_color(bytes, count);
 
     [_masks.texture replaceRegion:MTLRegionMake2D(slot->x, slot->y, width, _cellHeight)
                       mipmapLevel:0

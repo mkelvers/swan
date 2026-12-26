@@ -2,8 +2,9 @@
 
 #include <ctype.h>
 #include <stdbool.h>
+#include <yyjson.h>
 
-#define LIMIT 2048
+#define LIMIT 4096
 #define NAME_LIMIT 64
 
 typedef struct {
@@ -15,55 +16,43 @@ typedef struct {
     size_t count;
 } Table;
 
-// What Zed gives no icon of its own, with the one of its icons that fits best.
+// What Material Icon Theme gives no icon, with the one of its icons that fits best.
 static const struct {
     const char *icon;
     const char *names;
 } more[] = {
-    {"archive", ".7z .apk .br .bz2 .deb .dmg .ear .gz .iso .jar .lz4 .pkg .rar .rpm .tar .tgz .war .whl .xz .zip .zst"},
-    {"audio", ".aif .aiff .caf .mid .midi"},
-    {"book",
-     ".adoc .bib .epub .key .latex .numbers .org .pages .qmd .rst .tex .typ authors changelog contributing contributors "
-     "copying licence license notice readme unlicense"},
-    {"c", ".m"},
-    {"code",
-     ".ada .adb .ads .agda .ahk .apl .applescript .as .asm .au3 .awk .bf .bicep .cbl .clj .cljc .cljs .cob .comp .coq .cr "
-     ".cs .csx .cue .cypher .d .dhall .do .e .ecr .edn .el .f .f03 .f90 .f95 .factor .fnl .for .forth .frag .fth .gd "
-     ".geojson .glsl .gradle .groovy .har .hlsl .hx .idr .json5 .jsonl .jsonnet .lean .lisp .lsp .map .mat .mojo .move "
-     ".nb .ndjson .pas .pl .pm .pony .pro .prolog .proto .purs .ql .raku .re .red .rego .res .resi .s .sas .shader .sol "
-     ".st .sv .svh .thrift .vb .vert .vhd .vhdl .vim .wasm .wat .webmanifest"},
-    {"cpp", ".cu .cuh .ino .ipp .mm .tpp"},
-    {"css", ".less .styl"},
-    {"database", ".db3 .duckdb .parquet .sqlite3"},
-    {"diff", ".patch"},
-    {"eslint", ".eslintrc.cjs .eslintrc.yaml .eslintrc.yml"},
-    {"font", ".eot .otc .ttc"},
-    {"fsharp", ".fsi .fsx"},
-    {"git", ".git-blame-ignore-revs .gitconfig .gitmessage .mailmap codeowners"},
-    {"go", "go.sum"},
-    {"haskell", ".cabal .lhs"},
-    {"html",
-     ".csproj .ejs .entitlements .erb .fsproj .haml .j2 .jinja .liquid .mustache .njk .pug .slim .storyboard .twig "
-     ".vbproj .xaml .xhtml .xib .xsd .xsl .xslt"},
-    {"image", ".ai .dng .eps .exr .fig .icns .raw .sketch .tga .tif"},
-    {"info", ".err .out"},
-    {"java", ".class"},
-    {"javascript", ".es6 .jsm"},
-    {"kotlin", ".kts"},
-    {"lock", ".asc .cer .crt .gpg .p12 .pem .pfx .pub"},
+    {"console", ".bash_history .zsh_history"},
+    {"database", ".cypher .duckdb .surql"},
+    {"dll", ".dylib"},
+    {"document", ".numbers .org .pages"},
+    {"erlang", ".app.src .escript .hrl .xrl .yrl rebar.config"},
+    {"font", ".otc"},
+    {"forth", ".forth"},
+    {"image", ".j2k .jp2 .qoi"},
+    {"javascript", ".jsm"},
+    {"javascript-map", ".map"},
+    {"json", ".jsonnet"},
+    {"key", ".p12 .pfx"},
+    {"license", "notice"},
+    {"lisp", ".el .fnl"},
+    {"log", ".err .out"},
     {"lua", ".rockspec"},
-    {"package", ".a .bin .blend .dylib .exe .fbx .glb .gltf .lib .msi .o .obj .so .stl"},
-    {"php", ".phtml"},
-    {"python", ".pyi .pyw .pyx pipfile"},
-    {"r", ".rmd"},
-    {"ruby", ".gemspec .podspec .rake .ru brewfile fastfile gemfile rakefile vagrantfile"},
-    {"settings",
-     ".bazel .bzl .cfg .clang-format .clang-tidy .clangd .cmake .cnf .config .env .npmrc .nvmrc .properties .sln "
-     ".xcconfig cmakelists.txt"},
-    {"terminal", ".bat .cmd .command .csh .just .ksh .mk .ninja gnumakefile justfile makefile"},
-    {"terraform", ".tfstate .tofu"},
-    {"video", ".flv .mpeg .mpg .ogv"},
+    {"matlab", ".mat"},
+    {"nim", ".nims"},
+    {"prolog", ".prolog"},
+    {"python", ".pyx"},
+    {"r", ".rdata"},
+    {"settings", ".kdl .xcconfig"},
+    {"shader", ".metal"},
+    {"solidity", ".vy"},
+    {"xml", ".entitlements"},
+    {"zip", ".ear .pkg .war"},
 };
+// Folders have arrows, as Swan doesn't use the theme's folders.
+static const struct {
+    const char *name;
+    const char *line;
+} arrows[] = {{"arrow_down", "M3.5 6 8 10.5 12.5 6"}, {"arrow_right", "M6 3.5 10.5 8 6 12.5"}};
 
 static const char *find(const Table *table, const char *name) {
     for (size_t i = 0; i < table->count; i++) {
@@ -92,99 +81,20 @@ static bool put(Table *table, const char *name, const char *icon) {
     return true;
 }
 
-// Reads one constant of Zed, which has lines such as ("c", &["c", "h"]), and gives each name behind the first its key.
-static void read_constant(const char *source, const char *constant, Table *table) {
-    const char *at = strstr(source, constant);
-    CHECK(at);
-    at = strstr(at, "= &[");
-    CHECK(at);
-    const char *end = strstr(at, "\n];");
-    CHECK(end);
-    char key[NAME_LIMIT] = "";
+static void read_names(yyjson_val *root, const char *key, const char *before, Table *table) {
+    yyjson_val *names = yyjson_obj_get(root, key);
+    CHECK(yyjson_obj_size(names) > 1000);
+    yyjson_obj_iter each = yyjson_obj_iter_with(names);
+    yyjson_val *name;
 
-    for (; at < end; at++) {
-        if (*at == '(') {
-            key[0] = 0;
-        }
-
-        if (*at != '"') {
-            continue;
-        }
-
-        size_t length = strcspn(++at, "\"");
-        CHECK(length < NAME_LIMIT);
+    while ((name = yyjson_obj_iter_next(&each))) {
         char text[NAME_LIMIT];
-        snprintf(text, sizeof text, "%.*s", (int)length, at);
-        at += length;
+        const char *icon = yyjson_get_str(yyjson_obj_iter_get_val(name));
+        CHECK(icon && snprintf(text, sizeof text, "%s%s", before, yyjson_get_str(name)) < NAME_LIMIT);
 
-        if (key[0]) {
-            put(table, text, key);
-        } else {
-            strcpy(key, text);
-        }
-    }
-
-    CHECK(table->count > 0);
-}
-
-// Zed has the icon of each kind the other way round: ("rust", "icons/file_icons/rust.svg").
-static const char *icon_of(const Table *paths, const char *kind, char icon[NAME_LIMIT]) {
-    for (size_t i = 0; i < paths->count; i++) {
-        if (strcmp(paths->entries[i].icon, kind) == 0) {
-            CHECK(sscanf(paths->entries[i].name, "icons/file_icons/%63[^.].svg", icon) == 1);
-
-            return strcmp(icon, "file") == 0 ? NULL : icon;
-        }
-    }
-
-    return NULL;
-}
-
-static void read_paths(const char *source, Table *paths) {
-    const char *at = strstr(source, "const FILE_ICONS");
-    CHECK(at);
-    const char *end = strstr(at, "\n];");
-    CHECK(end);
-
-    while ((at = strstr(at, "(\"")) && at < end) {
-        CHECK(paths->count < LIMIT);
-        Entry *entry = &paths->entries[paths->count++];
-        CHECK(sscanf(at, "(\"%63[^\"]\", \"%63[^\"]\"", entry->icon, entry->name) == 2);
-        at++;
-    }
-
-    CHECK(paths->count > 50);
-}
-
-static void add_zed(const char *source, Table *names, Table *endings) {
-    static Table paths;
-    static Table stems;
-    static Table suffixes;
-    char icon[NAME_LIMIT];
-    read_paths(source, &paths);
-    read_constant(source, "const FILE_STEMS_BY_ICON_KEY", &stems);
-    read_constant(source, "const FILE_SUFFIXES_BY_ICON_KEY", &suffixes);
-
-    for (size_t i = 0; i < stems.count; i++) {
-        if (icon_of(&paths, stems.entries[i].icon, icon)) {
-            put(names, stems.entries[i].name, icon);
-        }
-    }
-
-    for (size_t i = 0; i < suffixes.count; i++) {
-        const char *suffix = suffixes.entries[i].name;
-        char ending[NAME_LIMIT];
-        CHECK(snprintf(ending, sizeof ending, ".%s", suffix) < NAME_LIMIT);
-
-        if (!icon_of(&paths, suffixes.entries[i].icon, icon)) {
-            continue;
-        }
-
-        put(endings, ending, icon);
-
-        // This is also how it lists whole names.
-        if (strpbrk(suffix, "._")) {
-            put(names, suffix, icon);
+        // Some also need a folder, which Swan doesn't look at.
+        if (!strchr(text, '/')) {
+            put(table, text, icon);
         }
     }
 }
@@ -197,7 +107,7 @@ static void add_more(Table *names, Table *endings) {
 
         while ((name = strsep(&rest, " "))) {
             if (!put(name[0] == '.' ? endings : names, name, more[i].icon)) {
-                fprintf(stderr, "%s: Zed has it now\n", name);
+                fprintf(stderr, "%s: Material Icon Theme has it now\n", name);
             }
         }
 
@@ -220,11 +130,22 @@ static void print_table(const char *name, Table *table) {
     printf("};\n");
 }
 
-static void print_shape(const char *folder, const char *icon) {
+static void print_shape(yyjson_val *icons, const char *folder, const char *icon) {
     char path[1024];
     size_t length;
-    CHECK(snprintf(path, sizeof path, "%s/%s.svg", folder, icon) < (int)sizeof path);
+    // The path begins at another folder, as in ./../icons/c.svg, and differs from the name for copies of an icon.
+    const char *file = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(icons, icon), "iconPath"));
+    CHECK(file && snprintf(path, sizeof path, "%s/%s", folder, strrchr(file, '/') + 1) < (int)sizeof path);
     char *svg = read_file(path, &length);
+    char *opacity = strstr(svg, " fill-opacity=");
+
+    // macOS multiplies this with the opacity of each shape inside, which makes one icon invisible.
+    if (opacity && opacity < strchr(svg, '>')) {
+        size_t extra = strcspn(opacity + 1, " >") + 1;
+        memmove(opacity, opacity + extra, length - (size_t)(opacity - svg) - extra + 1);
+        length -= extra;
+    }
+
     printf("    {\"%s\",\n     \"", icon);
 
     for (size_t i = 0; i < length; i++) {
@@ -239,10 +160,8 @@ static void print_shape(const char *folder, const char *icon) {
     free(svg);
 }
 
-static void print_shapes(const char *folder, const Table *names, const Table *endings) {
+static void print_shapes(yyjson_val *root, const char *folder, const Table *names, const Table *endings) {
     static Table icons;
-    put(&icons, "chevron_down", "");
-    put(&icons, "chevron_right", "");
     put(&icons, "file", "");
 
     for (size_t i = 0; i < names->count; i++) {
@@ -257,7 +176,13 @@ static void print_shapes(const char *folder, const Table *names, const Table *en
     printf("static const struct {\n    const char *name, *svg;\n} icon_shapes[] = {\n");
 
     for (size_t i = 0; i < icons.count; i++) {
-        print_shape(folder, icons.entries[i].name);
+        print_shape(yyjson_obj_get(root, "iconDefinitions"), folder, icons.entries[i].name);
+    }
+
+    for (size_t i = 0; i < sizeof arrows / sizeof *arrows; i++) {
+        printf("    {\"%s\",\n     \"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='%s' fill='none' "
+               "stroke='#fff' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>\"},\n",
+               arrows[i].name, arrows[i].line);
     }
 
     printf("};\n");
@@ -268,17 +193,23 @@ int main(int count, char **arguments) {
     static Table endings;
     size_t length;
     CHECK(count == 4);
-    char *source = read_file(arguments[1], &length);
-    add_zed(source, &names, &endings);
+    char *theme = read_file(arguments[1], &length);
+    yyjson_doc *json = yyjson_read(theme, length, 0);
+    CHECK(json);
+    yyjson_val *root = yyjson_doc_get_root(json);
+    read_names(root, "fileNames", "", &names);
+    read_names(root, "fileExtensions", ".", &endings);
     add_more(&names, &endings);
-    free(source);
-    printf("// Made by `just file-icons` from Zed. See ICON-LICENSES.txt.\n#pragma once\n");
+    printf("// Made by `just file-icons` from Material Icon Theme. See ICON-LICENSE.txt.\n#pragma once\n");
 
     if (strcmp(arguments[3], "names") == 0) {
         printf("typedef struct {\n    const char *name, *icon;\n} NamedIcon;\n");
         print_table("icon_names", &names);
         print_table("icon_endings", &endings);
     } else {
-        print_shapes(arguments[2], &names, &endings);
+        print_shapes(root, arguments[2], &names, &endings);
     }
+
+    yyjson_doc_free(json);
+    free(theme);
 }

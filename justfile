@@ -1,7 +1,7 @@
 tree_sitter_rev := "a1e07467b9bcfffe154936c496450ef0f7c0e80a" # v0.27.3
 tomlc17_rev := "bfc5b9cd953daa07d095dc7e893954b2115ee8e0" # R261116
 yyjson_rev := "6447536015f3d600f3d65323b10976103b337ca7" # 0.13.0
-zed_rev := "653d9b9fb1201edc55902db5996e190e260f720c" # 2026-12-25
+material_icons_version := "5.41.0"
 
 tree_sitter := "build/sources/tree-sitter-" + tree_sitter_rev
 tomlc17 := "build/sources/tomlc17-" + tomlc17_rev
@@ -41,7 +41,7 @@ app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platf
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
-    cp LICENSE ICON-LICENSES.txt {{app}}/Contents/Resources/
+    cp ICON-LICENSE.txt {{app}}/Contents/Resources/
     codesign --force --sign - {{app}}
 
 # Build Swan and open it
@@ -97,21 +97,19 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
     ../make_unicode_tables . > unicode_tables.h
     mv unicode_tables.h ../../src/editor/text/
 
-# Fetch the icons for files again, from https://github.com/zed-industries/zed
-file-icons: (compile "make_file_icons" memory_checks "tests/make_file_icons.c")
+# Fetch the icons for files again, from https://github.com/material-extensions/vscode-material-icon-theme
+file-icons: compile-libraries (compile "make_file_icons" memory_checks "tests/make_file_icons.c" yyjson + ".o")
     #!/bin/sh
     set -eu
-    zed=https://raw.githubusercontent.com/zed-industries/zed/{{zed_rev}}
     rm -rf build/file-icons
     mkdir -p build/file-icons
     cd build/file-icons
-    curl -fsS --remote-name $zed/crates/theme/src/icon_theme.rs
-    { grep -o 'file_icons/[a-z_]*\.svg' icon_theme.rs; echo file_icons/archive.svg; echo file_icons/package.svg; } | sort -u |
-        sed "s|.*|url = \"$zed/assets/icons/&\"|" | curl -fsS --parallel --remote-name-all --config -
-    ../make_file_icons icon_theme.rs . names > names.h
-    ../make_file_icons icon_theme.rs . shapes > shapes.h
+    curl -fsS https://registry.npmjs.org/material-icon-theme/-/material-icon-theme-{{material_icons_version}}.tgz | tar xz
+    ../make_file_icons package/dist/material-icons.json package/icons names > names.h
+    ../make_file_icons package/dist/material-icons.json package/icons shapes > shapes.h
     mv names.h ../../src/view/file_icon_names.h
     mv shapes.h ../../src/view/file_icon_shapes.h
+    cp package/LICENSE ../../ICON-LICENSE.txt
 
 [private]
 compile name flags +files:

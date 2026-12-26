@@ -575,27 +575,28 @@ static bool icon_is(const char *name, const char *icon) {
 static void test_file_icons(void) {
     CHECK(icon_is("", "file") && icon_is("what", "file") && icon_is("a.unheard-of", "file") && icon_is(".", "file"));
     CHECK(icon_is("...", "file") && icon_is("rs", "file") && icon_is("java.unheard-of", "file"));
-    CHECK(icon_is("main.c", "c") && icon_is("MAIN.C", "c") && icon_is("a.b.c", "c") && icon_is("main.h", "c"));
-    CHECK(icon_is("Main.hs", "haskell") && icon_is("a.erl", "erlang") && icon_is(".gitignore", "git") && icon_is("a.zip", "archive"));
+    CHECK(icon_is("main.c", "c") && icon_is("MAIN.C", "c") && icon_is("a.b.c", "c") && icon_is("main.h", "h"));
+    CHECK(icon_is("Main.hs", "haskell") && icon_is(".gitignore", "git") && icon_is("a.zip", "zip"));
+    CHECK(icon_is("a.erl", "erlang") && icon_is("a.hrl", "erlang") && icon_is("a.el", "lisp"));
 
     // The whole name counts for more than its ending, and a long ending for more than a short one.
-    CHECK(icon_is("a.txt", "book") && icon_is("CMakeLists.txt", "settings"));
-    CHECK(icon_is("a.yml", "yaml") && icon_is(".gitlab-ci.yml", "gitlab") && icon_is("compose.yml", "docker"));
+    CHECK(icon_is("a.txt", "document") && icon_is("CMakeLists.txt", "cmake"));
+    CHECK(icon_is("a.ts", "typescript") && icon_is("a.d.ts", "typescript-def") && icon_is("tsconfig.json", "tsconfig"));
 
     // What comes after a known name doesn't hide it.
-    CHECK(icon_is("Dockerfile.dev", "docker") && icon_is("LICENSE-MIT", "book") && icon_is(".env.local", "settings"));
+    CHECK(icon_is("Dockerfile.unheard-of", "docker") && icon_is("LICENSE-MIT", "license"));
     CHECK(icon_is("main.c.unheard-of", "c") && icon_is("license.c", "c"));
 
     fake_file("/project/zoo/cat.hs", "");
     fake_file("/project/odd.thing", "");
     start("/project");
-    CHECK(has_icon("zoo", "chevron_right") && has_icon("odd.thing", "file"));
+    CHECK(has_icon("zoo", "arrow_right") && has_icon("odd.thing", "file"));
     CHECK(listed("zoo").color == listed("odd.thing").color);
     float name = listed("zoo").x;
     click_name("zoo");
-    CHECK(has_icon("zoo", "chevron_down") && has_icon("cat.hs", "haskell") && listed("zoo").x == name);
+    CHECK(has_icon("zoo", "arrow_down") && has_icon("cat.hs", "haskell") && listed("zoo").x == name);
     click(name - 10, listed("zoo").y + 1);
-    CHECK(has_icon("zoo", "chevron_right") && !is_listed("cat.hs"));
+    CHECK(has_icon("zoo", "arrow_right") && !is_listed("cat.hs"));
     stop();
 }
 

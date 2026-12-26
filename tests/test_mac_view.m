@@ -542,11 +542,11 @@ static void test_file_icons(NSString *folder) {
     [characters loadFont:13 scale:2];
     check_icons(characters, project, icon_names, sizeof icon_names / sizeof *icon_names);
     check_icons(characters, project, icon_endings, sizeof icon_endings / sizeof *icon_endings);
-    CHECK(!is_empty(characters, "file") && !is_empty(characters, "chevron_down"));
-    CHECK(!is_empty(characters, "chevron_right") && is_empty(characters, "unheard-of"));
+    CHECK(!is_empty(characters, "file") && !is_empty(characters, "arrow_down"));
+    CHECK(!is_empty(characters, "arrow_right") && is_empty(characters, "unheard-of"));
     app_open(project.fileSystemRepresentation);
     [window_view() syncWithWindow];
-    write_picture([folder stringByAppendingPathComponent:@"icons.png"], 300, 2700, true);
+    write_picture([folder stringByAppendingPathComponent:@"icons.png"], 300, 7000, true);
 }
 
 static void test_language_loads(void) {

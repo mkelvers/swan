@@ -47,7 +47,7 @@ const char *file_icon(const char *name) {
     while (length > 0) {
         const char *icon = find(icon_names, sizeof icon_names / sizeof *icon_names, name, length);
 
-        // The longest ending comes first, so that .gitlab-ci.yml isn't just .yml.
+        // The longest ending comes first, so that .d.ts isn't just .ts.
         for (size_t i = 0; i < length && !icon; i++) {
             if (name[i] == '.') {
                 icon = find(icon_endings, sizeof icon_endings / sizeof *icon_endings, name + i, length - i);
