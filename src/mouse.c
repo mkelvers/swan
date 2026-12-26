@@ -9,6 +9,7 @@
 #include "language/definitions.h"
 #include "language/information.h"
 #include "language/linking.h"
+#include "language/references.h"
 #include "language/suggesting.h"
 #include "searching.h"
 #include "sidebar/sidebar.h"
@@ -71,7 +72,7 @@ static void hover_tick(void *unused) {
 
     size_t offset;
 
-    if (is_active() && !has_panel() && !mouse.clicked && !popup_blocks(mouse.x, mouse.y) && !is_asking() && !suggestions_visible() &&
+    if (is_active() && !has_panel() && !current_references() && !mouse.clicked && !popup_blocks(mouse.x, mouse.y) && !is_asking() && !suggestions_visible() &&
         mouse.drag == DRAG_NONE && !over_find_bar(mouse.x, mouse.y) &&
         character_at(mouse.x, mouse.y, &offset)) {
         describe_at(offset, true);
@@ -93,7 +94,7 @@ bool app_over_text(float x, float y) {
 
     const Side *side = &app.left;
 
-    return over_find_bar(x, y) || (y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
+    return over_find_bar(x, y) || (!current_references() && y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
 }
 
 bool app_over_edge(float x, float y) {
@@ -249,6 +250,12 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
     }
 
     leave_find_field();
+
+    if (current_references()) {
+        click_reference(x, y);
+        return;
+    }
+
     mouse.drag = DRAG_TEXT;
     mouse.clicks = clicks;
     mouse.origin = unit_at(view_offset_at(&app.left.view, &app.left.editor, left, top), clicks);
@@ -355,6 +362,15 @@ bool app_over_link(void) {
     return visible_link();
 }
 
+// While something is searched for, the match stays selected.
+static void point_in_references(void) {
+    bool may_select = mouse.inside && mouse.drag == DRAG_NONE && !has_panel() && !is_finding();
+
+    if (current_references() && may_select && !over_popup(mouse.x, mouse.y)) {
+        select_reference_at(mouse.x, mouse.y);
+    }
+}
+
 void app_mouse_move(float x, float y) {
     mouse.x = x;
     mouse.y = y;
@@ -366,6 +382,7 @@ void app_mouse_move(float x, float y) {
     move_over_sidebar(x, y);
     move_near_popup(x, y);
     update_link();
+    point_in_references();
     select_in_panel(x, y);
 
     if (!mouse.hover_ticking) {
@@ -420,6 +437,7 @@ void app_scroll(float x, float y) {
     close_suggestions();
     scroll_by(&app.left.view, &app.left.editor, (double)x, (double)y);
     update_link();
+    point_in_references();
     platform_redraw();
 }
 

@@ -11,8 +11,9 @@ float view_snap(const View *view, double value) {
 
 float view_text_left(const View *view, const Editor *editor) {
     size_t digits = 1;
+    size_t highest = view->highest_number > 0 ? view->highest_number : buffer_line_count(editor->buffer);
 
-    for (size_t lines = buffer_line_count(editor->buffer); lines >= 10; lines /= 10) {
+    for (size_t lines = highest; lines >= 10; lines /= 10) {
         digits++;
     }
 

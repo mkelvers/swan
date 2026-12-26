@@ -14,6 +14,7 @@ typedef struct {
     const Theme *theme;
     const Editor *editor;
     Syntax *syntax;
+    const ListedLine *lines;
     const Match *link;
     float left;
     float start;
@@ -67,9 +68,26 @@ static size_t draw_composition(const Row *row, float y, size_t column) {
     return column;
 }
 
+static uint32_t text_color(const Row *row, size_t line, size_t line_start, size_t offset) {
+    if (row->link && offset >= row->link->start && offset < row->link->end) {
+        return row->theme->link;
+    }
+
+    if (!row->lines) {
+        return row->theme->kinds[syntax_kind_at(row->syntax, offset)];
+    }
+
+    const ListedLine *listed = &row->lines[line];
+    size_t column = offset - line_start;
+
+    return column < listed->muted ? row->theme->muted
+                                  : row->theme->kinds[syntax_kind_at(listed->syntax, listed->start + column)];
+}
+
 static size_t draw_text(const Row *row, size_t line, float y) {
     const Buffer *buffer = row->editor->buffer;
     size_t head = row->editor->selections[0].head;
+    size_t start = buffer_line_start(buffer, line);
     size_t end = buffer_line_end(buffer, line);
     float cell = row->view->font.cell_width;
     size_t first = row->start > row->left ? (size_t)((row->start - row->left) / cell) : 0;
@@ -89,9 +107,7 @@ static size_t draw_text(const Row *row, size_t line, float y) {
         char cluster[CLUSTER_LIMIT];
         size_t size = walk_cluster(buffer, place.offset, cluster);
         size_t columns = walk_columns(cluster, size, place.column, row->editor->tab_width);
-        bool linked = row->link && place.offset >= row->link->start && place.offset < row->link->end;
-        uint32_t color = linked ? row->theme->link : row->theme->kinds[syntax_kind_at(row->syntax, place.offset)];
-        draw_cluster(row, y, place.column, columns, cluster, size, color);
+        draw_cluster(row, y, place.column, columns, cluster, size, text_color(row, line, start, place.offset));
         place.offset += size;
         place.column += columns;
     }
@@ -257,10 +273,9 @@ static void draw_message(const Row *row, float y, size_t column, const Problem *
     }
 }
 
-static void draw_line_number(const Row *row, size_t line, float y, float text_left, uint32_t color) {
+static void draw_line_number(const Row *row, size_t number, float y, float text_left, uint32_t color) {
     const FontSize *font = &row->view->font;
     float x = text_left - 2 * font->cell_width;
-    size_t number = line + 1;
 
     for (; number > 0; number /= 10) {
         char digit = (char)('0' + number % 10);
@@ -291,7 +306,8 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
     const Selection *selection = &editor->selections[0];
     float text_left = view_text_left(view, editor);
     float line_height = view->font.line_height;
-    Row row = {frame, view, theme, editor, options.syntax, options.link, text_left - (float)view->scroll_x, text_left, view->width};
+    float left = text_left - (float)view->scroll_x;
+    Row row = {frame, view, theme, editor, options.syntax, options.lines, options.link, left, text_left, view->width};
 
     double top = fmax(0, view->scroll_y - (double)VIEW_TOP);
     size_t last_line = buffer_line_count(buffer) - 1;
@@ -357,9 +373,10 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
 
     for (size_t line = first; line <= last; line++) {
         const Problem *problem = problem_on(buffer, line, options);
-        uint32_t color = line == current ? theme->text : theme->muted;
+        bool strong = options.lines ? options.lines[line].strong : line == current;
+        uint32_t color = strong ? theme->text : theme->muted;
         color = problem && problem->severity <= PROBLEM_WARNING ? severity_color(theme, problem->severity) : color;
-        draw_line_number(&row, line, view_line_top(view, line), text_left, color);
+        draw_line_number(&row, options.lines ? options.lines[line].number : line + 1, view_line_top(view, line), text_left, color);
     }
 
     Box handle = scroll_handle(view, editor);
@@ -411,7 +428,7 @@ void draw_field(Frame *frame, const View *view, const Editor *field, const Theme
     View inner = field_view(view, field, text);
     const Selection *selection = &field->selections[0];
     float cell = view->font.cell_width;
-    Row row = {frame, &inner, theme, field, NULL, NULL, text.x - (float)inner.scroll_x, text.x, text.x + text.width};
+    Row row = {frame, &inner, theme, field, NULL, NULL, NULL, text.x - (float)inner.scroll_x, text.x, text.x + text.width};
 
     if (selection->anchor != selection->head) {
         draw_range(&row, 0, text.y, selection_start(selection), selection_end(selection), theme->selection);

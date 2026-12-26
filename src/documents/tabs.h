@@ -1,12 +1,14 @@
 #pragma once
 
 #include "document.h"
+#include "language/references.h"
 #include "recovery.h"
 #include "sides.h"
 
 typedef struct {
     uint64_t id;
     Side side; // Only while another tab is current. The current one is on the left side of the window.
+    References *references; // NULL if it is a file.
     uint64_t saved; // The revision that the file has.
     bool byte_order_mark;
     SaveJob *save; // NULL unless it is being saved.
@@ -21,6 +23,8 @@ size_t tab_count(void);
 Tab *tab_at(size_t index);
 // NULL if no file is open.
 Tab *current_tab(void);
+// NULL if the current tab is a file, or if there is none.
+References *current_references(void);
 // NULL if it was closed.
 Tab *tab_with(uint64_t id);
 // The one that has the file, or NULL.

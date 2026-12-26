@@ -129,6 +129,10 @@ void editor_run(Editor *editor, Command command, bool extend, size_t page) {
         return;
     }
 
+    if (editor->read_only && command_changes(command)) {
+        return;
+    }
+
     switch (command) {
     case COMMAND_DELETE_LEFT:
     case COMMAND_DELETE_RIGHT:

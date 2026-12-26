@@ -7,6 +7,7 @@
 #include "editor/text/walk.h"
 #include "information.h"
 #include "linking.h"
+#include "references.h"
 #include "searching.h"
 #include "sides.h"
 #include "uses.h"
@@ -17,13 +18,19 @@
 #define VISIT_LIMIT 100
 
 typedef struct {
-    char *path;
+    char *path; // NULL if it was a tab with references.
+    uint64_t tab;
     Position position;
 } Visit;
 
 static struct {
     size_t offset;
     size_t from; // Where going back returns to.
+    // What the server found, until it is known where the name is used.
+    char *path;
+    Position start;
+    Position end;
+    bool here;
     Visit visits[VISIT_LIMIT];
     size_t visit_count;
 } definition;
@@ -42,14 +49,7 @@ static void tell_unreadable(const char *path, const char *error) {
     free(note);
 }
 
-static bool go_to(const char *path, Position start, Position end) {
-    char error[ERROR_LIMIT];
-
-    if (!open_file(path, error)) {
-        tell_unreadable(path, error);
-        return false;
-    }
-
+static void arrive(Position start, Position end) {
     leave_link();
     close_popup();
     leave_find_field();
@@ -62,24 +62,45 @@ static bool go_to(const char *path, Position start, Position end) {
     update_uses();
     restart_blink();
     platform_redraw();
+}
+
+static bool go_to(const char *path, Position start, Position end) {
+    char error[ERROR_LIMIT];
+
+    if (!open_file(path, error)) {
+        tell_unreadable(path, error);
+        return false;
+    }
+
+    arrive(start, end);
 
     return true;
 }
 
-static void go_to_new(const char *path, Position start, Position end) {
-    Visit here = {duplicate(app.left.path), position_at(app.left.editor.buffer, definition.from)};
+static Visit visit_now(void) {
+    bool references = current_references();
 
-    if (!go_to(path, start, end)) {
-        free(here.path);
-        return;
-    }
+    return (Visit){references ? NULL : duplicate(app.left.path), references ? current_tab()->id : 0,
+                   position_at(app.left.editor.buffer, definition.from)};
+}
 
+static void remember(Visit visit) {
     if (definition.visit_count == VISIT_LIMIT) {
         free(definition.visits[0].path);
         memmove(definition.visits, definition.visits + 1, --definition.visit_count * sizeof *definition.visits);
     }
 
-    definition.visits[definition.visit_count++] = here;
+    definition.visits[definition.visit_count++] = visit;
+}
+
+static void go_to_new(const char *path, Position start, Position end) {
+    Visit here = visit_now();
+
+    if (go_to(path, start, end)) {
+        remember(here);
+    } else {
+        free(here.path);
+    }
 }
 
 // Some servers answer a keyword, such as static in C, with the name that it belongs to.
@@ -99,10 +120,80 @@ static bool is_there_already(const char *path, Position position) {
            (keyword && buffer_line_at(text, offset) == buffer_line_at(text, definition.offset));
 }
 
+static bool declares(const Reference *place, Match name) {
+    size_t offset = place->declaration ? position_offset(app.left.editor.buffer, place->start) : SIZE_MAX;
+
+    return offset >= name.start && offset < name.end && tab_of(place->path) == current_tab();
+}
+
+static void show_uses(Match name, const Reference *places, size_t count) {
+    enum { NOTE_LIMIT = 256 };
+    const char *missing = server_missing_project(app.server);
+    char note[NOTE_LIMIT];
+    snprintf(note, sizeof note, "There may be more in other files, as this project has no %s.", missing ? missing : "");
+    size_t uses = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        uses += !places[i].declaration;
+    }
+
+    if (uses == 0) {
+        const Buffer *text = app.left.editor.buffer;
+        char none[NOTE_LIMIT + 32];
+        snprintf(none, sizeof none, "No uses found.%s%s", missing ? " " : "", missing ? note : "");
+        arrive(position_at(text, name.start), position_at(text, name.end));
+        open_note_at(name.start, none);
+        return;
+    }
+
+    size_t length = name.end - name.start;
+    char *text = allocate(length + 1);
+    text[buffer_read(app.left.editor.buffer, name.start, length, text)] = 0;
+    Visit here = visit_now();
+    show_references(text, places, count, missing ? note : NULL);
+    remember(here);
+    free(text);
+}
+
+// The name that a click on a keyword leads to can be somewhere else on the line.
+static size_t name_offset(void) {
+    return definition.here ? position_offset(app.left.editor.buffer, definition.start) : definition.offset;
+}
+
+static void referenced(const Reference *places, size_t count) {
+    Match name;
+    walk_word(app.left.editor.buffer, name_offset(), &name.start, &name.end);
+    bool declared = definition.here;
+
+    for (size_t i = 0; i < count && !declared; i++) {
+        declared = declares(&places[i], name);
+    }
+
+    if (declared) {
+        show_uses(name, places, count);
+    } else {
+        go_to_new(definition.path, definition.start, definition.end);
+    }
+}
+
 static void defined(const char *path, Position start, Position end) {
     if (!path) {
         open_note_at(definition.offset, "No definition found.");
-    } else if (is_there_already(path, start)) {
+        return;
+    }
+
+    free(definition.path);
+    definition.path = duplicate(path);
+    definition.start = start;
+    definition.end = end;
+    definition.here = is_there_already(path, start);
+
+    // Servers lead from the definition to the declaration and back, so only the references tell whether this is one.
+    if (server_find_references(app.server, app.left.path, name_offset(), referenced)) {
+        return;
+    }
+
+    if (definition.here) {
         go_to(path, start, end);
     } else {
         go_to_new(path, start, end);
@@ -124,15 +215,33 @@ void go_to_definition(size_t offset, const char *path, Position start, Position 
     defined(path, start, end);
 }
 
+void go_to_reference(const char *path, Position start, Position end) {
+    definition.from = app.left.editor.selections[0].head;
+    go_to_new(path, start, end);
+}
+
 void go_back(void) {
-    if (definition.visit_count > 0) {
+    while (definition.visit_count > 0) {
         Visit visit = definition.visits[--definition.visit_count];
-        go_to(visit.path, visit.position, visit.position);
-        free(visit.path);
+        Tab *tab = visit.path ? NULL : tab_with(visit.tab);
+
+        if (visit.path) {
+            go_to(visit.path, visit.position, visit.position);
+            free(visit.path);
+            return;
+        }
+
+        // References that were closed are gone, so the way leads on to the place before.
+        if (tab) {
+            show_tab(tab);
+            arrive(visit.position, visit.position);
+            return;
+        }
     }
 }
 
 void stop_defining(void) {
     forget_visits();
+    free(definition.path);
     memset(&definition, 0, sizeof definition);
 }

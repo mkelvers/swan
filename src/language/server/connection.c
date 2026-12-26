@@ -5,6 +5,7 @@
 #include "problems.h"
 #include "protocol.h"
 #include "questions.h"
+#include "references.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,6 +31,7 @@ static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
     yyjson_mut_val *definition = yyjson_mut_obj_add_obj(message, document, "definition");
     yyjson_mut_obj_add_bool(message, definition, "linkSupport", false);
     yyjson_mut_obj_add_obj(message, document, "documentHighlight");
+    yyjson_mut_obj_add_obj(message, document, "references");
 }
 
 static void send_initialize(Server *server) {
@@ -136,6 +138,7 @@ static void initialized(Server *server, yyjson_val *result) {
     server->describes = is_offered(abilities, "hoverProvider");
     server->defines = is_offered(abilities, "definitionProvider");
     server->finds_uses = is_offered(abilities, "documentHighlightProvider");
+    server->finds_references = is_offered(abilities, "referencesProvider");
     yyjson_mut_val *parameters;
     send_message(server, new_call("initialized", &parameters));
     server->ready = true;
@@ -214,6 +217,8 @@ static bool handle(Server *server, yyjson_doc *document) {
         read_definition(&server->link, result);
     } else if (request == server->uses_request) {
         read_uses(server, result);
+    } else {
+        read_references(server, request, result);
     }
 
     return false;

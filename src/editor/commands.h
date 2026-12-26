@@ -68,4 +68,8 @@ static inline bool command_moves(Command command) {
 static inline bool command_edits(Command command) {
     return command >= COMMAND_LEFT && command <= COMMAND_PASTE;
 }
+static inline bool command_changes(Command command) {
+    return command_edits(command) && !command_moves(command) && command != COMMAND_SELECT_ALL &&
+           command != COMMAND_SELECT_LINE && command != COMMAND_COPY;
+}
 void editor_run(Editor *editor, Command command, bool extend, size_t page);

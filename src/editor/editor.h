@@ -41,6 +41,7 @@ typedef struct {
     int tab_width;
     bool indent_with_tabs;
     bool single_line;
+    bool read_only; // For the user.
 } Editor;
 void editor_open(Editor *editor, char *bytes, size_t length);
 void editor_close(Editor *editor);

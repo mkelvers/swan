@@ -9,6 +9,7 @@
 #include "language/definitions.h"
 #include "language/information.h"
 #include "language/linking.h"
+#include "language/references.h"
 #include "language/suggesting.h"
 #include "searching.h"
 #include "typing.h"
@@ -108,7 +109,30 @@ static bool run_app_command(Command command) {
     }
 }
 
+static bool needs_file(Command command) {
+    return command == COMMAND_SAVE || command == COMMAND_SAVE_AS || command == COMMAND_SUGGEST ||
+           command == COMMAND_DESCRIBE || command == COMMAND_DEFINE || command == COMMAND_NEXT_PROBLEM ||
+           command == COMMAND_PREVIOUS_PROBLEM;
+}
+
+static bool run_in_references(Command command) {
+    if (!current_references() || in_find_field()) {
+        return false;
+    }
+
+    if (command == COMMAND_NEWLINE) {
+        open_reference(app.left.editor.selections[0].head);
+        return true;
+    }
+
+    return move_in_references(command);
+}
+
 bool app_allows(Command command) {
+    if (current_references() && needs_file(command)) {
+        return false;
+    }
+
     return current_tab() || command == COMMAND_OPEN || command == COMMAND_NEW || command == COMMAND_PANEL ||
            (has_panel() && command_edits(command));
 }
@@ -154,7 +178,7 @@ static void run_command(Command command, bool extend) {
         close_suggestions();
     }
 
-    if (run_app_command(command)) {
+    if (run_app_command(command) || (!extend && run_in_references(command))) {
         refresh(before);
         return;
     }

@@ -4,6 +4,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <signal.h>
+#include <sys/stat.h>
 
 void platform_redraw(void) {
 }
@@ -145,6 +146,17 @@ static void found_uses(const Use *uses, size_t count) {
     }
 }
 
+static void found_references(const Reference *places, size_t count) {
+    replied = count == 4;
+    *reply = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        size_t length = strlen(reply);
+        snprintf(reply + length, sizeof reply - length, "%s%s:%zu ", strrchr(places[i].path, '/') + 1,
+                 places[i].declaration ? "!" : "", places[i].start.line);
+    }
+}
+
 static bool has_reply(void) {
     return replied;
 }
@@ -212,10 +224,52 @@ static void test_clangd(void) {
     buffer_free(text);
 }
 
+static void write_text(const char *folder, const char *name, const char *text) {
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    FILE *file = fopen(path, "w");
+    CHECK(file && fputs(text, file) >= 0 && fclose(file) == 0);
+}
+
+// Finds what is used in files that were never open, once clangd has read the whole project.
+static void test_clangd_project(void) {
+    static const char code[] = "#include \"one.h\"\nint one(void) { return 1; }\n";
+    char folder[PATH_MAX];
+    // clangd follows links, such as the one that temporary folders are behind.
+    CHECK(realpath(getenv("HOME"), folder) && strlen(folder) + sizeof "/project" < sizeof folder);
+    strcat(folder, "/project");
+    CHECK(mkdir(folder, 0700) == 0);
+    write_text(folder, "one.h", "int one(void);\n");
+    write_text(folder, "one.c", code);
+    write_text(folder, "two.c", "#include \"one.h\"\n\nint two(void) { return one() + one(); }\n");
+    char commands[3 * PATH_MAX];
+    snprintf(commands, sizeof commands,
+             "[{\"directory\":\"%s\",\"file\":\"one.c\",\"command\":\"clang -c one.c\"},"
+             "{\"directory\":\"%s\",\"file\":\"two.c\",\"command\":\"clang -c two.c\"}]",
+             folder, folder);
+    write_text(folder, "compile_commands.json", commands);
+    snprintf(open_path, sizeof open_path, "%s/one.c", folder);
+    Buffer *text = buffer_new(strdup(code), sizeof code - 1);
+    server = server_open(NULL, open_path, text);
+    CHECK(!server_missing_project(server));
+    size_t one = (size_t)(strstr(code, "one(") - code);
+    replied = false;
+
+    for (int i = 0; i < 100 && !replied; i++) {
+        server_find_references(server, open_path, one, found_references);
+        wait_for(has_reply, 0.3);
+    }
+
+    CHECK(replied && strcmp(reply, "one.c!:1 one.h!:0 two.c:2 two.c:2 ") == 0);
+    server_close(server);
+    buffer_free(text);
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1);
     use_languages(arguments[1]);
     test_programs();
     test_clangd();
+    test_clangd_project();
     printf("programs: passed\n");
 }
