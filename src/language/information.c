@@ -9,6 +9,7 @@
 #include "view/popup.h"
 #include "view/scroll.h"
 
+#include <math.h>
 #include <string.h>
 
 #define LEAVE_SECONDS 0.3
@@ -27,6 +28,7 @@ static struct {
     double left;
     bool asking;
     Match word;
+    bool replacing; // The open popup is about something else, and stays if there is no answer.
 } popup;
 
 void close_popup(void) {
@@ -103,12 +105,42 @@ bool over_popup(float x, float y) {
         return false;
     }
 
-    // Reaches over the gap to the word.
     size_t limit;
     Box box = popup_box(&popup.side->view, popup_anchor(), &popup.note, &limit);
 
-    return inside((Box){box.x, box.y - 3, box.width, box.height + 6}, x - popup.side->x,
-                  y - popup.side->y);
+    return inside(box, x - popup.side->x, y - popup.side->y);
+}
+
+static bool between_word_and_popup(float x, float y) {
+    if (!has_popup() || side_at(x) != popup.side) {
+        return false;
+    }
+
+    size_t limit;
+    Box word = popup_anchor();
+    Box box = popup_box(&popup.side->view, word, &popup.note, &limit);
+    size_t last = popup.place.end > popup.place.start ? popup.place.end - 1 : popup.place.start;
+    Box end = view_character(&popup.side->view, &popup.side->editor, last);
+    float word_right = end.y == word.y ? end.x + end.width : word.x + word.width;
+    float left = fminf(word.x, box.x);
+    float right = fmaxf(word_right, box.x + box.width);
+    float top = box.y > word.y ? word.y + word.height : box.y + box.height;
+    float bottom = box.y > word.y ? box.y : word.y;
+
+    return inside((Box){left, top, right - left, bottom - top}, x - popup.side->x, y - popup.side->y);
+}
+
+static bool over_match(Match match, float x, float y) {
+    size_t offset;
+
+    return side_at(x) == popup.side && character_at(popup.side, x, y, &offset) && offset >= match.start &&
+           offset < match.end;
+}
+
+bool popup_blocks(float x, float y) {
+    bool selected = popup.select_from != popup.select_to;
+
+    return has_popup() && (!popup.of_mouse || selected || !between_word_and_popup(x, y));
 }
 
 static void leave_popup(void *unused) {
@@ -126,12 +158,13 @@ void move_near_popup(float x, float y) {
         return;
     }
 
-    size_t offset;
-    Match place = has_popup() ? popup.place : popup.word;
-    bool over = side_at(x) == popup.side && character_at(popup.side, x, y, &offset) && offset >= place.start &&
-                offset < place.end;
+    if (popup.asking && popup.replacing && !over_match(popup.word, x, y)) {
+        popup.asking = false;
+    }
 
-    if (over || over_popup(x, y)) {
+    bool over = over_match(has_popup() ? popup.place : popup.word, x, y);
+
+    if (over || over_popup(x, y) || between_word_and_popup(x, y)) {
         popup.leaving = false;
     } else if (!has_popup()) {
         close_popup();
@@ -275,7 +308,11 @@ void describe_at(Side *side, size_t offset, bool of_mouse) {
     Note note = problems_at(side, offset, &place);
     bool found = note.length > 0;
     bool word = walk_is_word(side->editor.buffer, offset);
-    close_popup();
+    bool replacing = of_mouse && has_popup() && !found;
+
+    if (!replacing) {
+        close_popup();
+    }
 
     if (found) {
         open_popup(side, note, place, of_mouse);
@@ -285,6 +322,7 @@ void describe_at(Side *side, size_t offset, bool of_mouse) {
         walk_word(side->editor.buffer, offset, &popup.word.start, &popup.word.end);
         popup.side = side;
         popup.of_mouse = of_mouse;
+        popup.replacing = replacing;
         popup.asking = server_describe(app.server, side->path, offset, described);
     }
 

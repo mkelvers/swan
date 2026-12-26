@@ -36,7 +36,7 @@ C is the only language that Swan has for now, with [clangd](https://clangd.llvm.
 
 ## Information and definitions
 
-- Rest the mouse on a word, or press Command I, to see what it is. Mistakes come first. The mouse can move onto the popup, and scroll it if it is long.
+- Rest the mouse on a word, or press Command I, to see what it is. Mistakes come first. The popup leaves a line free next to the word. The mouse can cross it to the popup, and scroll the popup if it is long. Resting on a word in that line shows that word instead, if there is anything to say about it.
 - Swan asks for Markdown. It shows headings, lists, bold text and code, and leaves what it doesn't know, such as a table or a link, as it was written. Nothing is left out.
 - Code gets the colours of the language of the file. A block that doesn't say which language it is in stays plain.
 - clangd puts the code last. Swan moves it to the top, and what it says about types and parameters to the end. Other answers keep their order.

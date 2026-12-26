@@ -68,7 +68,7 @@ static void hover_tick(void *unused) {
     size_t offset;
     Side *side = side_at(mouse.x);
 
-    if (is_active() && !has_panel() && !mouse.clicked && !has_popup() && !has_preview() && !is_asking() && !suggestions_visible() &&
+    if (is_active() && !has_panel() && !mouse.clicked && !popup_blocks(mouse.x, mouse.y) && !has_preview() && !is_asking() && !suggestions_visible() &&
         mouse.drag == DRAG_NONE && !over_find_bar(mouse.x, mouse.y) &&
         character_at(side, mouse.x, mouse.y, &offset)) {
         describe_at(side, offset, true);
