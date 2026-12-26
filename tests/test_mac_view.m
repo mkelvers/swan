@@ -321,8 +321,7 @@ static void test_start_view(NSString *folder) {
     NSWindow *window = window_view().window;
     StartView *start = start_view();
     CHECK(start && window.titleVisibility == NSWindowTitleHidden);
-    NSButton *button = start.subviews.firstObject;
-    CHECK([button.accessibilityLabel ?: button.accessibilityTitle isEqualToString:@"Open"]);
+    CHECK([start.accessibilityLabel isEqualToString:@"Open"]);
     CHECK(window.firstResponder == window_view());
 
     // It stays in the middle, and fits in the smallest window.
@@ -331,12 +330,23 @@ static void test_start_view(NSString *folder) {
     for (int i = 0; i < 3; i++) {
         [window setContentSize:sizes[i]];
         NSRect bounds = window_view().bounds;
-        CHECK(NSContainsRect(start.bounds, button.frame));
         CHECK(NSContainsRect(bounds, start.frame) && fabs(NSMidX(start.frame) - NSMidX(bounds)) <= 1);
     }
 
+    // The wings lift under the mouse, and come down again.
+    bool still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    [window orderBack:nil];
+    [start mouseEntered:[NSEvent new]];
+    CHECK(still || [[start valueForKey:@"lift"] doubleValue] < 1);
+    wait_for(1);
+    CHECK([[start valueForKey:@"lift"] doubleValue] == 1 && ![start valueForKey:@"animation"]);
+    [start mouseExited:[NSEvent new]];
+    wait_for(1);
+    CHECK([[start valueForKey:@"lift"] doubleValue] == 0 && ![start valueForKey:@"animation"]);
+    [window orderOut:nil];
+
     platform_after(0.5, close_panel, NULL);
-    [button performClick:nil];
+    [start performClick:nil];
     CHECK(panel_opened && start_view());
 
     app_open(folder.fileSystemRepresentation);
