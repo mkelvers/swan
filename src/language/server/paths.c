@@ -1,7 +1,7 @@
 #include "paths.h"
 
 #include "editor/text/allocate.h"
-#include "platform.h"
+#include "platform/platform.h"
 
 #include <string.h>
 

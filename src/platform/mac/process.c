@@ -1,5 +1,5 @@
 #include "editor/text/allocate.h"
-#include "platform.h"
+#include "platform/platform.h"
 
 #include <dispatch/dispatch.h>
 #include <errno.h>

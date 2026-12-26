@@ -1,5 +1,5 @@
 #import "menus.h"
-#import "window/window.h"
+#import "platform/mac/window/window.h"
 
 #include "app.h"
 

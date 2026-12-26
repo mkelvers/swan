@@ -1,6 +1,6 @@
 #pragma once
 
-#include "platform.h"
+#include "platform/platform.h"
 
 void fake_reset(void);
 void fake_file(const char *path, const char *text);

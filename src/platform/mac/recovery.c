@@ -1,6 +1,6 @@
 #include "files.h"
 
-#include "platform.h"
+#include "platform/platform.h"
 
 #include <dirent.h>
 #include <fcntl.h>

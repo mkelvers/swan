@@ -2,7 +2,7 @@
 
 #include "editor/text/allocate.h"
 #include "languages.h"
-#include "platform.h"
+#include "platform/platform.h"
 
 #include <string.h>
 

@@ -1,9 +1,9 @@
 
 #include "examples.h"
 
-#import "mac/window/start_view.h"
-#import "mac/window/text_input.h"
-#import "mac/window/window.h"
+#import "platform/mac/window/start_view.h"
+#import "platform/mac/window/text_input.h"
+#import "platform/mac/window/window.h"
 
 #include "app.h"
 #include "view/theme.h"

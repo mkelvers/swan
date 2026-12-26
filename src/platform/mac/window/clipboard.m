@@ -1,6 +1,6 @@
 #import <AppKit/AppKit.h>
 
-#include "platform.h"
+#include "platform/platform.h"
 
 char *platform_paste(size_t *length) {
     NSString *string = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];

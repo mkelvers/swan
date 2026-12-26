@@ -1,7 +1,7 @@
 #import "menus.h"
 
 #include "editor/keymap.h"
-#include "platform.h"
+#include "platform/platform.h"
 
 static NSMenu *add_menu(NSString *title) {
     NSMenuItem *item = [NSMenuItem new];

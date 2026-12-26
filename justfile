@@ -25,19 +25,19 @@ syntax := text + " src/language/syntax/*.c"
 server := syntax + " src/language/server/*.c"
 editor := text + " src/editor/*.c"
 core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/documents/*.c src/language/*.c src/editor/*.c " + server
-mac_files := "src/mac/*.c"
-mac_view := mac_files + " src/mac/menus.m src/mac/window/*.m"
+mac_files := "src/platform/mac/*.c"
+mac_view := mac_files + " src/platform/mac/menus.m src/platform/mac/window/*.m"
 # The tests with a platform of their own load real languages too.
-fake_platform := "src/mac/system.c tests/fake_platform.c"
+fake_platform := "src/platform/mac/system.c tests/fake_platform.c"
 # The test includes syntax.c, to look at what it keeps to itself.
-syntax_test := text + " src/language/syntax/languages.c src/language/syntax/parsing.c src/language/syntax/rules.c src/language/syntax/coloring.c src/mac/system.c tests/test_syntax.c"
+syntax_test := text + " src/language/syntax/languages.c src/language/syntax/parsing.c src/language/syntax/rules.c src/language/syntax/coloring.c src/platform/mac/system.c tests/test_syntax.c"
 
 app := "build/Swan.app"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/mac/main.m" libraries frameworks) icon
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
-    cp src/mac/Info.plist {{app}}/Contents/Info.plist
+    cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
     codesign --force --sign - {{app}}
@@ -60,8 +60,8 @@ test: compile-libraries compile-tests install-languages
             echo "build/syntax_threads $seed 25"
             echo "build/server $seed 25"
         done
-        echo build/includes $(find src -name '*.[ch]' -not -path 'src/mac/*')
-        echo build/grammars $(find src -name '*.[ch]' -not -path 'src/mac/*.h') tests/*.[ch] tests/languages/*/sample.*
+        echo build/includes $(find src -name '*.[ch]' -not -path 'src/platform/mac/*')
+        echo build/grammars $(find src -name '*.[ch]' -not -path 'src/platform/mac/*.h') tests/*.[ch] tests/languages/*/sample.*
         echo "build/languages_test $(mktemp -d -t swan-languages)"
         echo "build/programs $(mktemp -d -t swan-programs)"
         echo "build/mac_files $(mktemp -d -t swan-files)"
@@ -154,10 +154,10 @@ library url rev file flags="":
 icon:
     #!/bin/sh
     set -eu
-    [ build/Swan.icns -nt src/mac/icon.svg ] && exit
+    [ build/Swan.icns -nt src/platform/mac/icon.svg ] && exit
     mkdir -p build/swan.iconset
     for size in 128 256 512; do
-        sips -s format png -z $size $size src/mac/icon.svg --out build/swan.iconset/icon_${size}x$size.png
-        sips -s format png -z $((size * 2)) $((size * 2)) src/mac/icon.svg --out build/swan.iconset/icon_${size}x$size@2x.png
+        sips -s format png -z $size $size src/platform/mac/icon.svg --out build/swan.iconset/icon_${size}x$size.png
+        sips -s format png -z $((size * 2)) $((size * 2)) src/platform/mac/icon.svg --out build/swan.iconset/icon_${size}x$size@2x.png
     done > /dev/null
     iconutil --convert icns build/swan.iconset --output build/Swan.icns

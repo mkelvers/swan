@@ -1,6 +1,6 @@
 #import <AppKit/AppKit.h>
 
-#include "platform.h"
+#include "platform/platform.h"
 
 char *platform_choose_open(const char *folder) {
     NSOpenPanel *panel = [NSOpenPanel openPanel];

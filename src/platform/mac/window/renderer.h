@@ -1,7 +1,7 @@
 #pragma once
 
 #import <Metal/Metal.h>
-#include "platform.h"
+#include "platform/platform.h"
 #include "view/frame.h"
 @interface Renderer : NSObject
 @property(readonly) id<MTLDevice> device;

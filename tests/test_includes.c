@@ -11,17 +11,18 @@ typedef struct {
 
 static const Rule folders[] = {
     {"src/editor/text/", {"editor/text/"}},
-    {"src/language/syntax/", {"editor/text/", "language/syntax/", "platform.h"}},
-    {"src/language/server/", {"editor/text/", "language/server/", "language/syntax/", "platform.h"}},
+    {"src/language/syntax/", {"editor/text/", "language/syntax/", "platform/platform.h"}},
+    {"src/language/server/", {"editor/text/", "language/server/", "language/syntax/", "platform/platform.h"}},
     {"src/language/", {""}},
     {"src/actions/action.", {"actions/action."}},
     // An action may use all of Swan.
     {"src/actions/", {""}},
-    {"src/editor/", {"editor/", "platform.h"}},
-    {"src/view/", {"editor/", "language/syntax/", "language/server/server.h", "language/server/suggestions.h", "view/", "platform.h"}},
-    {"src/documents/document.", {"editor/text/", "documents/document.", "platform.h"}},
-    {"src/documents/recovery.", {"editor/text/", "documents/recovery.", "platform.h"}},
+    {"src/editor/", {"editor/", "platform/platform.h"}},
+    {"src/view/", {"editor/", "language/syntax/", "language/server/server.h", "language/server/suggestions.h", "view/", "platform/platform.h"}},
+    {"src/documents/document.", {"editor/text/", "documents/document.", "platform/platform.h"}},
+    {"src/documents/recovery.", {"editor/text/", "documents/recovery.", "platform/platform.h"}},
     {"src/documents/", {""}},
+    {"src/platform/", {"editor/text/"}},
 };
 static const Rule libraries[] = {
     {"src/language/syntax/languages.c", {"tomlc17.h"}},
@@ -107,7 +108,7 @@ int main(int count, char **paths) {
     CHECK(count > 1);
     CHECK(may_include("src/view/a.c", "#include \"language/server/server.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"language/server/messages.h\""));
-    CHECK(!may_include("src/editor/text/a.c", "#include \"platform.h\""));
+    CHECK(!may_include("src/editor/text/a.c", "#include \"platform/platform.h\""));
     CHECK(may_include("src/editor/text/a.c", "#include \"walk.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"sides.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"app.h\""));

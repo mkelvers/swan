@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/editor.h"
-#include "platform.h"
+#include "platform/platform.h"
 
 typedef struct {
     float width;

@@ -2,7 +2,7 @@
 
 #include "language/syntax/languages.h"
 #include "messages.h"
-#include "platform.h"
+#include "platform/platform.h"
 #include "server.h"
 
 #include <yyjson.h>

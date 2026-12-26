@@ -1,7 +1,7 @@
 #pragma once
 
 #include "document.h"
-#include "platform.h"
+#include "platform/platform.h"
 
 void tell(const char *title, const char *detail);
 // Takes the bytes and the path, and shows them on the left.

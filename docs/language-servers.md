@@ -61,11 +61,11 @@ src/language/server/
   questions.h, questions.c  information and definitions
   paths.h, paths.c          the folder of the project, and paths as the protocol writes them
   positions.h, positions.c  turns places in the text into the protocol's, and back
-src/mac/process.c           runs the program
+src/platform/mac/process.c           runs the program
 ```
 
 `src/language/server/` is the only folder that uses [yyjson](https://github.com/ibireme/yyjson), a small library that reads and writes JSON. It is pinned in the `justfile`.
 
 ## Cost in a year
 
-The protocol is stable, and servers announce what they can do, so new versions of them should keep working. Taking it out again means deleting `src/language/server`, `src/mac/process.c` and their few calls in the files directly in `src/`.
+The protocol is stable, and servers announce what they can do, so new versions of them should keep working. Taking it out again means deleting `src/language/server`, `src/platform/mac/process.c` and their few calls in the files directly in `src/`.
