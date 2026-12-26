@@ -20,24 +20,24 @@ thread_checks := "-g -O1 -fsanitize=thread"
 small := "-DPIECE_LIMIT=64"
 small_syntax := small + " -DSYNTAX_LIMIT=120000 -DBLOCK_BYTES=500"
 
-text := "src/text/*.c"
-syntax := text + " src/syntax/*.c"
-server := syntax + " src/server/*.c"
+text := "src/editor/text/*.c"
+syntax := text + " src/language/syntax/*.c"
+server := syntax + " src/language/server/*.c"
 editor := text + " src/editor/*.c"
-core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/files/*.c src/editor/*.c " + server
-mac_files := "src/mac/*.c"
-mac_view := mac_files + " src/mac/menus.m src/mac/window/*.m"
+core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/documents/*.c src/language/*.c src/editor/*.c " + server
+mac_files := "src/platform/mac/*.c"
+mac_view := mac_files + " src/platform/mac/menus.m src/platform/mac/window/*.m"
 # The tests with a platform of their own load real languages too.
-fake_platform := "src/mac/system.c tests/fake_platform.c"
+fake_platform := "src/platform/mac/system.c tests/fake_platform.c"
 # The test includes syntax.c, to look at what it keeps to itself.
-syntax_test := text + " src/syntax/languages.c src/syntax/parsing.c src/syntax/rules.c src/syntax/coloring.c src/mac/system.c tests/test_syntax.c"
+syntax_test := text + " src/language/syntax/languages.c src/language/syntax/parsing.c src/language/syntax/rules.c src/language/syntax/coloring.c src/platform/mac/system.c tests/test_syntax.c"
 
 app := "build/Swan.app"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/mac/main.m" libraries frameworks) icon
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
-    cp src/mac/Info.plist {{app}}/Contents/Info.plist
+    cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
     codesign --force --sign - {{app}}
@@ -60,8 +60,8 @@ test: compile-libraries compile-tests install-languages
             echo "build/syntax_threads $seed 25"
             echo "build/server $seed 25"
         done
-        echo build/includes $(find src -name '*.[ch]' -not -path 'src/mac/*')
-        echo build/grammars $(find src -name '*.[ch]' -not -path 'src/mac/*.h') tests/*.[ch] tests/languages/*/sample.*
+        echo build/includes $(find src -name '*.[ch]' -not -path 'src/platform/mac/*')
+        echo build/grammars $(find src -name '*.[ch]' -not -path 'src/platform/mac/*.h') tests/*.[ch] tests/languages/*/sample.*
         echo "build/languages_test $(mktemp -d -t swan-languages)"
         echo "build/programs $(mktemp -d -t swan-programs)"
         echo "build/mac_files $(mktemp -d -t swan-files)"
@@ -85,7 +85,7 @@ check-windows: compile-libraries
     $zig -w {{yyjson_flags}} -c {{yyjson}}/src/yyjson.c -o build/windows/yyjson.o
     echo "windows: the core and its libraries compile"
 
-# Write src/text/unicode_tables.h again, from https://www.unicode.org/Public/17.0.0/ucd/
+# Write src/editor/text/unicode_tables.h again, from https://www.unicode.org/Public/17.0.0/ucd/
 unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables.c")
     #!/bin/sh
     set -eu
@@ -93,7 +93,7 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
     cd build/unicode
     curl -fsS --remote-name-all https://www.unicode.org/Public/17.0.0/ucd/{auxiliary/GraphemeBreakProperty,emoji/emoji-data,DerivedCoreProperties,EastAsianWidth,CaseFolding}.txt
     ../make_unicode_tables . > unicode_tables.h
-    mv unicode_tables.h ../../src/text/
+    mv unicode_tables.h ../../src/editor/text/
 
 [private]
 compile name flags +files:
@@ -107,7 +107,7 @@ compile-tests: \
     (compile "editor" memory_checks small editor fake_platform "tests/test_editor.c") \
     (compile "app" memory_checks small core fake_platform "tests/test_app.c" libraries) \
     (compile "includes" memory_checks "tests/test_includes.c") \
-    (compile "grammars" memory_checks text mac_files "src/syntax/languages.c tests/test_grammars.c" libraries) \
+    (compile "grammars" memory_checks text mac_files "src/language/syntax/languages.c tests/test_grammars.c" libraries) \
     (compile "syntax" memory_checks small_syntax syntax_test libraries) \
     (compile "syntax_threads" thread_checks small_syntax syntax_test libraries) \
     (compile "languages_test" memory_checks syntax mac_files "tests/test_languages.c" libraries) \
@@ -154,10 +154,10 @@ library url rev file flags="":
 icon:
     #!/bin/sh
     set -eu
-    [ build/Swan.icns -nt src/mac/icon.svg ] && exit
+    [ build/Swan.icns -nt src/platform/mac/icon.svg ] && exit
     mkdir -p build/swan.iconset
     for size in 128 256 512; do
-        sips -s format png -z $size $size src/mac/icon.svg --out build/swan.iconset/icon_${size}x$size.png
-        sips -s format png -z $((size * 2)) $((size * 2)) src/mac/icon.svg --out build/swan.iconset/icon_${size}x$size@2x.png
+        sips -s format png -z $size $size src/platform/mac/icon.svg --out build/swan.iconset/icon_${size}x$size.png
+        sips -s format png -z $((size * 2)) $((size * 2)) src/platform/mac/icon.svg --out build/swan.iconset/icon_${size}x$size@2x.png
     done > /dev/null
     iconutil --convert icns build/swan.iconset --output build/Swan.icns

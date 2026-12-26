@@ -1,6 +1,6 @@
 #include "pairs.h"
 
-#include "text/walk.h"
+#include "editor/text/walk.h"
 
 #include <string.h>
 

@@ -1,9 +1,9 @@
 #include "examples.h"
 
 #include "fake_server.h"
-#include "server/messages.h"
-#include "server/positions.h"
-#include "server/server.h"
+#include "language/server/messages.h"
+#include "language/server/positions.h"
+#include "language/server/server.h"
 
 #include <unistd.h>
 

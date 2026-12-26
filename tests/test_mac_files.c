@@ -1,6 +1,6 @@
 #include "test.h"
 
-#include "platform.h"
+#include "platform/platform.h"
 
 #include <dirent.h>
 #include <errno.h>

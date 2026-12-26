@@ -1,6 +1,6 @@
 #include "blinking.h"
 
-#include "platform.h"
+#include "platform/platform.h"
 
 #include <stdint.h>
 #include <string.h>

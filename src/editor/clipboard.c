@@ -1,8 +1,8 @@
 #include "clipboard.h"
 
+#include "editor/text/allocate.h"
 #include "lines.h"
-#include "platform.h"
-#include "text/allocate.h"
+#include "platform/platform.h"
 
 #include <string.h>
 

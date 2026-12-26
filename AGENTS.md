@@ -4,8 +4,12 @@ Keep code comments rare. Add one only for a non-obvious constraint, surprising b
 
 ## Folders
 
-One folder under `src/` for each subsystem, with its files directly inside it. A new feature goes in the subsystem it belongs to. If it belongs to none, it gets a new folder under `src/`, which also needs adding to the `justfile` and `tests/test_includes.c`. Add a subfolder only for a subsystem's platform-specific code, or for a part large enough to be a subsystem of its own.
+Each folder in `src/` is one subject, such as `documents`. The files directly in it are the main part of that subject. A specific part that is useful to find by its own name gets a subfolder, such as `language/syntax`. Don't add one only to make the folders look alike.
+
+Put a new file with the subject it is about. It goes directly in `src/` only if it works across the subjects, as `typing` and `mouse` do. `searching` is there too, because `editor` has to work without the rest of Swan. The files directly in `src/` each have one job and keep their data to themselves. Only `sides.h` has data that they share.
+
+`tests/test_includes.c` says what each folder may use. A new folder has to be added there and to the `justfile`. So does a file in `documents` that has to work without the rest of Swan, as `document` and `recovery` do.
 
 Everything Swan can do on request, such as from the command panel, is in `src/actions/`. Each section is a folder and each action is a file in it. Their names are what the command panel shows.
 
-The files directly in `src/` join the subsystems into the app. Each has one job and keeps its data to itself. Only `sides.h` has data that they share.
+What Swan needs from the system is in `src/platform/platform.h`, and each system has a folder beside it.

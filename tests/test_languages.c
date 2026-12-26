@@ -1,7 +1,7 @@
 #include "examples.h"
 
-#include "syntax/install.h"
-#include "syntax/syntax.h"
+#include "language/syntax/install.h"
+#include "language/syntax/syntax.h"
 
 #include <copyfile.h>
 #include <dlfcn.h>

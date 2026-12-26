@@ -1,0 +1,89 @@
+#pragma once
+
+#include "editor/text/buffer.h"
+
+#include <stdint.h>
+
+typedef enum {
+    MODIFIER_SHIFT = 1,
+    MODIFIER_CONTROL = 2,
+    MODIFIER_OPTION = 4,
+    MODIFIER_COMMAND = 8,
+} Modifier;
+typedef enum {
+    KEY_LEFT = 0x110000,
+    KEY_RIGHT,
+    KEY_UP,
+    KEY_DOWN,
+    KEY_HOME,
+    KEY_END,
+    KEY_PAGE_UP,
+    KEY_PAGE_DOWN,
+    KEY_BACKSPACE,
+    KEY_DELETE,
+    KEY_ENTER,
+    KEY_TAB,
+    KEY_ESCAPE,
+    KEY_F8,
+    KEY_F12,
+} Key;
+typedef struct {
+    float cell_width;
+    float line_height;
+} FontSize;
+FontSize platform_font(float points, float scale);
+void platform_redraw(void);
+void platform_title(const char *path, bool modified);
+// The folder may be NULL. Otherwise the window has its name.
+void platform_show_start(const char *folder);
+void platform_hide_start(void);
+char *platform_paste(size_t *length);
+void platform_copy(const char *text, size_t length);
+// Chooses a file or a folder. It begins in the given folder, unless that is NULL.
+char *platform_choose_open(const char *folder);
+char *platform_choose_save(const char *suggested);
+int platform_ask(const char *title, const char *detail, const char *const *buttons, int count);
+typedef struct {
+    int64_t file;
+    int64_t size;
+    int64_t modified;
+} FileStamp;
+#define ERROR_LIMIT 256
+FileStamp platform_stamp(const char *path);
+bool platform_is_folder(const char *path);
+bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]);
+typedef enum {
+    WRITE_DOCUMENT,
+    WRITE_RECOVERY,
+} WriteKind;
+bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length, const Buffer *text,
+                    FileStamp *stamp, char error[ERROR_LIMIT]);
+void platform_delete(const char *path);
+const char *platform_recovery_path(void);
+char *platform_recovery_orphan(void);
+// Each returns NULL if there is no such place.
+char *platform_config_folder(void);
+char *platform_data_folder(void);
+char *platform_temporary_folder(void);
+bool platform_make_folder(const char *path);
+void platform_delete_folder(const char *path);
+bool platform_move(const char *from, const char *to);
+// Waits until the program is done, so call it in the background.
+bool platform_run(const char *const *arguments);
+typedef struct PlatformProcess PlatformProcess;
+// Returns NULL if the program can't start. Calls back on the main thread, and never after platform_stop.
+// Once it has called ended, the process is gone.
+PlatformProcess *platform_start(const char *const *arguments, const char *folder,
+                                void (*output)(void *context, const char *bytes, size_t length),
+                                void (*ended)(void *context), void *context);
+// Takes the bytes, and doesn't wait for the program to read them.
+void platform_send(PlatformProcess *process, char *bytes, size_t length);
+// The program can still read what was sent. If it doesn't stop by itself soon after, it is made to.
+void platform_stop(PlatformProcess *process);
+typedef void (*PlatformFunction)(void);
+// A library stays loaded until Swan quits.
+PlatformFunction platform_load(const char *path, const char *function, char error[ERROR_LIMIT]);
+void platform_background(void (*work)(void *), void (*done)(void *), void *context);
+void platform_after(double seconds, void (*callback)(void *), void *context);
+double platform_time(void);
+void platform_quit(void);

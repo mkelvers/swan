@@ -1,6 +1,6 @@
 #include "cursor.h"
 
-#include "text/walk.h"
+#include "editor/text/walk.h"
 
 size_t cursor_line_text(const Buffer *buffer, size_t line) {
     size_t offset = buffer_line_start(buffer, line);

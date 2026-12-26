@@ -10,20 +10,26 @@ typedef struct {
 } Rule;
 
 static const Rule folders[] = {
-    {"src/text/", {"text/"}},
-    {"src/actions/action.", {NULL}},
+    {"src/editor/text/", {"editor/text/"}},
+    {"src/language/syntax/", {"editor/text/", "language/syntax/", "platform/platform.h"}},
+    {"src/language/server/", {"editor/text/", "language/server/", "language/syntax/", "platform/platform.h"}},
+    {"src/language/", {""}},
+    {"src/actions/action.", {"actions/action."}},
     // An action may use all of Swan.
     {"src/actions/", {""}},
-    {"src/editor/", {"text/", "editor/", "platform.h"}},
-    {"src/view/", {"text/", "editor/", "syntax/", "server/server.h", "server/suggestions.h", "view/", "platform.h"}},
-    {"src/files/", {"text/", "files/", "platform.h"}},
-    {"src/syntax/", {"text/", "syntax/", "platform.h"}},
-    {"src/server/", {"text/", "server/", "syntax/", "platform.h"}},
+    {"src/editor/", {"editor/", "platform/platform.h"}},
+    {"src/view/",
+     {"editor/", "language/syntax/", "language/server/server.h", "language/server/suggestions.h", "view/",
+      "platform/platform.h"}},
+    {"src/documents/document.", {"editor/text/", "documents/document.", "platform/platform.h"}},
+    {"src/documents/recovery.", {"editor/text/", "documents/recovery.", "platform/platform.h"}},
+    {"src/documents/", {""}},
+    {"src/platform/", {"editor/text/"}},
 };
 static const Rule libraries[] = {
-    {"src/syntax/languages.c", {"tomlc17.h"}},
-    {"src/syntax/", {"tree_sitter/api.h"}},
-    {"src/server/", {"yyjson.h"}},
+    {"src/language/syntax/languages.c", {"tomlc17.h"}},
+    {"src/language/syntax/", {"tree_sitter/api.h"}},
+    {"src/language/server/", {"yyjson.h"}},
 };
 static const Rule standard = {
     NULL,
@@ -51,11 +57,8 @@ static const Rule *find_rule(const Rule *rules, size_t count, const char *place)
     return NULL;
 }
 
-static bool is_beside(const char *path, const char *name) {
-    char beside[2 * NAME_LIMIT];
-    int folder = (int)(strrchr(path, '/') - path);
-    snprintf(beside, sizeof beside, "%.*s/%s", folder, path, name);
-    FILE *file = fopen(beside, "rb");
+static bool exists(const char *path) {
+    FILE *file = fopen(path, "rb");
 
     if (file) {
         fclose(file);
@@ -76,7 +79,12 @@ static bool may_include(const char *path, const char *line) {
         return true;
     }
 
-    return is_beside(path, name) || allows(find_rule(folders, sizeof folders / sizeof *folders, path), name);
+    char beside[2 * NAME_LIMIT];
+    int folder = (int)(strrchr(path, '/') - path);
+    snprintf(beside, sizeof beside, "%.*s/%s", folder, path, name);
+    const char *full_name = exists(beside) ? beside + strlen("src/") : name;
+
+    return allows(find_rule(folders, sizeof folders / sizeof *folders, path), full_name);
 }
 
 static int count_wrong(const char *path) {
@@ -100,18 +108,22 @@ static int count_wrong(const char *path) {
 
 int main(int count, char **paths) {
     CHECK(count > 1);
-    CHECK(may_include("src/view/a.c", "#include \"server/server.h\""));
-    CHECK(!may_include("src/view/a.c", "#include \"server/messages.h\""));
-    CHECK(!may_include("src/text/a.c", "#include \"platform.h\""));
-    CHECK(may_include("src/text/a.c", "#include \"walk.h\""));
+    CHECK(may_include("src/view/a.c", "#include \"language/server/server.h\""));
+    CHECK(!may_include("src/view/a.c", "#include \"language/server/messages.h\""));
+    CHECK(!may_include("src/editor/text/a.c", "#include \"platform/platform.h\""));
+    CHECK(may_include("src/editor/text/a.c", "#include \"walk.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"sides.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"app.h\""));
-    CHECK(!may_include("src/actions/action.c", "#include \"opening.h\""));
-    CHECK(may_include("src/actions/workspace/a.c", "#include \"opening.h\""));
-    CHECK(!may_include("src/unknown/a.c", "#include \"text/buffer.h\""));
+    CHECK(!may_include("src/actions/action.c", "#include \"documents/opening.h\""));
+    CHECK(may_include("src/actions/workspace/a.c", "#include \"documents/opening.h\""));
+    CHECK(!may_include("src/documents/document.c", "#include \"opening.h\""));
+    CHECK(may_include("src/documents/opening.c", "#include \"document.h\""));
+    CHECK(!may_include("src/language/server/a.c", "#include \"language/suggesting.h\""));
+    CHECK(may_include("src/language/suggesting.c", "#include \"language/server/server.h\""));
+    CHECK(!may_include("src/unknown/a.c", "#include \"editor/text/buffer.h\""));
     CHECK(!may_include("src/app.c", "#include <unistd.h>"));
     CHECK(!may_include("src/app.c", "#include <yyjson.h>"));
-    CHECK(may_include("src/server/server.c", "#include <yyjson.h>"));
+    CHECK(may_include("src/language/server/server.c", "#include <yyjson.h>"));
     int wrong = 0;
 
     for (int i = 1; i < count; i++) {

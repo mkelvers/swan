@@ -1,6 +1,6 @@
 #include "find.h"
 
-#include "text/unicode.h"
+#include "editor/text/unicode.h"
 
 #include <string.h>
 

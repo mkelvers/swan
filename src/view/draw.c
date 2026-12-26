@@ -1,9 +1,9 @@
 #include "draw.h"
 
+#include "editor/text/allocate.h"
+#include "editor/text/unicode.h"
+#include "editor/text/walk.h"
 #include "scroll.h"
-#include "text/allocate.h"
-#include "text/unicode.h"
-#include "text/walk.h"
 #include "words.h"
 
 #include <math.h>

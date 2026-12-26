@@ -1,6 +1,6 @@
 #include "frame.h"
 
-#include "text/allocate.h"
+#include "editor/text/allocate.h"
 
 #include <math.h>
 #include <stdbool.h>

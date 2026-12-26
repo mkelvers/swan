@@ -1,14 +1,14 @@
 #include "drawing.h"
 
+#include "actions/commanding.h"
 #include "app.h"
 #include "blinking.h"
-#include "commanding.h"
-#include "definitions.h"
-#include "information.h"
-#include "previewing.h"
+#include "documents/starting.h"
+#include "language/definitions.h"
+#include "language/information.h"
+#include "language/previewing.h"
+#include "language/suggesting.h"
 #include "searching.h"
-#include "starting.h"
-#include "suggesting.h"
 #include "view/draw.h"
 
 #include <stdlib.h>

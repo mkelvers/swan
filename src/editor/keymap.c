@@ -1,6 +1,6 @@
 #include "keymap.h"
 
-#include "platform.h"
+#include "platform/platform.h"
 
 #define SHIFT MODIFIER_SHIFT
 #define CONTROL MODIFIER_CONTROL

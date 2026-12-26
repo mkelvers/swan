@@ -1,8 +1,8 @@
 #pragma once
 
 #include "editor/editor.h"
-#include "server/server.h"
-#include "syntax/syntax.h"
+#include "language/server/server.h"
+#include "language/syntax/syntax.h"
 #include "view/layout.h"
 
 #define DEFAULT_FONT_SIZE 13.0f

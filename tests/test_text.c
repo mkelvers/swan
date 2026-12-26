@@ -1,9 +1,9 @@
 #include "test.h"
 
-#include "text/buffer.h"
-#include "text/undo.h"
-#include "text/unicode.h"
-#include "text/walk.h"
+#include "editor/text/buffer.h"
+#include "editor/text/undo.h"
+#include "editor/text/unicode.h"
+#include "editor/text/walk.h"
 
 static Buffer *buffer_of(const char *text) {
     char *bytes = malloc(strlen(text) + 1);
