@@ -1,5 +1,6 @@
 #pragma once
 
+#include "files/document.h"
 #include "platform.h"
 
 void tell(const char *title, const char *detail);
@@ -9,5 +10,7 @@ void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool 
 void open_language(void);
 void language_installed(void);
 void new_document(void);
+// Shows another version of the file on the left, in the same place. Takes the bytes.
+void show_newer(LoadedFile file);
 void reload_if_changed(void);
 
