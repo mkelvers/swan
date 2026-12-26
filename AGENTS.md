@@ -13,3 +13,11 @@ Put a new file with the subject it is about. It goes directly in `src/` only if 
 Everything Swan can do on request, such as from the command panel, is in `src/actions/`. Each section is a folder and each action is a file in it. Their names are what the command panel shows.
 
 What Swan needs from the system is in `src/platform/platform.h`, and each system has a folder beside it.
+
+## Docs
+
+Every file in `docs/` starts with `title` and `description` front matter, and is listed in `docs/README.md`.
+
+`docs/internals/` explains how Swan works. Change it along with the code.
+
+`docs/plans/` holds what was agreed before building. Once agreed, change only its `status` (`agreed`, `built` or `dropped`). If the build differs, add a dated line under "Changes" at the end.
