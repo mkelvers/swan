@@ -42,3 +42,4 @@ Changing links and checksums to get newer versions. Taking it out again means de
 
 - 2026-12-26: Swan doesn't ask, and shows nothing. “language: install servers” is the only way to download a server, and failures are written to the terminal.
 - 2026-12-26: Servers that need Node were built and taken out again. npm chooses the versions of most of their packages, so an install could break without any change here.
+- 2026-12-26: Servers are downloaded and updated by themselves, and also those that need Node. See [automatic-languages.md](automatic-languages.md).
