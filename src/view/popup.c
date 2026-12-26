@@ -83,8 +83,10 @@ static Layout lay_out(const View *view, Box anchor, const Note *note) {
         widest = row.columns > widest ? row.columns : widest;
     }
 
-    float above = anchor.y - margin;
-    float below = view->height - margin - anchor.y - anchor.height;
+    // Leaves the next line free, so that the mouse can get to what is there.
+    float gap = line_height + 2;
+    float above = anchor.y - gap - margin;
+    float below = view->height - margin - anchor.y - anchor.height - gap;
     size_t wanted = layout.count < ROW_LIMIT ? layout.count : ROW_LIMIT;
     bool under = below >= (float)wanted * line_height + 2 * down || below >= above;
     float space = ((under ? below : above) - 2 * down) / line_height;
@@ -94,7 +96,7 @@ static Layout lay_out(const View *view, Box anchor, const Note *note) {
     float width = ceilf((float)widest * cell) + 2 * across;
     float height = (float)layout.visible * line_height + 2 * down;
     float left = fmaxf(margin, fminf(anchor.x - across, view->width - margin - width));
-    float top = under ? anchor.y + anchor.height + 2 : anchor.y - height - 2;
+    float top = under ? anchor.y + anchor.height + gap : anchor.y - gap - height;
     layout.box = (Box){view_snap(view, (double)left), view_snap(view, (double)top), width, height};
 
     return layout;

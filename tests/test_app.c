@@ -1229,10 +1229,10 @@ static void test_information(void) {
 
     // The popup stays while the mouse is on it, or outside for just a moment.
     float height = app_cursor_box().height;
-    app_mouse_move(x, y + 1.5f * height);
+    app_mouse_move(x, y + 2.5f * height);
     fake_wait(1);
-    CHECK(shows("intone") && app_over_text(x, y + 1.5f * height));
-    app_mouse_down(x, y + 1.5f * height, 1, false);
+    CHECK(shows("intone") && app_over_text(x, y + 2.5f * height));
+    app_mouse_down(x, y + 2.5f * height, 1, false);
     app_mouse_up();
     CHECK(shows("intone") && cursor_offset() == 0);
     app_mouse_move(x - 26, y);
@@ -1278,6 +1278,62 @@ static void test_information(void) {
     app_command(COMMAND_DOCUMENT_START);
     CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", "null") && shows("No information found."));
     stop();
+}
+
+static void test_information_nearby(void) {
+    // Popups open below near the top and above near the bottom, and the next line is free on both sides.
+    static const int lines[] = {3, 25};
+
+    for (size_t i = 0; i < 2; i++) {
+        char text[1024] = "";
+
+        for (int line = 0; line < 28; line++) {
+            strcat(text, "int one = 1;\n");
+        }
+
+        fake_file("/a.c", text);
+        start("/a.c");
+        begin_server(extras);
+        float x;
+        float y;
+        point_at(5, (float)lines[i], &x, &y);
+        float height = app_cursor_box().height;
+        float next = i == 0 ? y + height : y - height;
+        float popup = i == 0 ? y + 2.5f * height : y - 2.5f * height;
+        static const char first[] = "{\"contents\":\"first word\"}";
+        app_mouse_move(x, y);
+        fake_wait(0.5);
+        CHECK(say_result("textDocument/hover", first) && shows("first word"));
+
+        // Between the two it stays, also on a space or on a word without information.
+        float space = x + 2 * 13 * 0.6f;
+        app_mouse_move(space, next);
+        fake_wait(1);
+        CHECK(!say_result("textDocument/hover", "null") && shows("first word"));
+        app_mouse_move(x, next);
+        fake_wait(1);
+        CHECK(shows("first word") && say_result("textDocument/hover", "null") && shows("first word"));
+        app_mouse_move(x, popup);
+        fake_wait(1);
+        CHECK(shows("first word") && app_over_text(x, popup));
+
+        // An answer that comes after the mouse has gone on to the popup isn't shown.
+        app_mouse_move(x, next);
+        fake_wait(0.5);
+        app_mouse_move(x, popup);
+        CHECK(say_result("textDocument/hover", "{\"contents\":\"next word\"}") && shows("first word"));
+
+        app_mouse_move(x, next);
+        fake_wait(0.5);
+        CHECK(say_result("textDocument/hover", "{\"contents\":\"next word\"}"));
+        CHECK(shows("next word") && !shows("first word"));
+
+        // And back again, from the other direction.
+        app_mouse_move(x, y);
+        fake_wait(1);
+        CHECK(say_result("textDocument/hover", first) && shows("first word"));
+        stop();
+    }
 }
 
 static void answer_definition(const char *path, int line, int character) {
@@ -1561,7 +1617,7 @@ static void test_nowhere_to_go(void) {
     app_follow(x + 12 * cell, y);
     CHECK(say_result("textDocument/definition", "null") && shows("No definition found.") && cursor_offset() == 23);
     const DrawItem *letter = item_of("N", 0);
-    CHECK(fabsf(letter->x - (x + 11.5f * cell)) < 1 && letter->y > y + height / 2 && letter->y < y + 2 * height);
+    CHECK(fabsf(letter->x - (x + 11.5f * cell)) < 1 && letter->y > y + 1.5f * height && letter->y < y + 3 * height);
 
     // Neither a sign, a space nor the end of a line is a word.
     static const int columns[] = {3, 8, 16, 40};
@@ -2321,6 +2377,7 @@ int main(int count, char **arguments) {
     test_problems();
     test_suggestions();
     test_information();
+    test_information_nearby();
     test_markdown();
     test_selecting_information();
     test_definition();
