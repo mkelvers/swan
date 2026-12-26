@@ -171,7 +171,7 @@ static Match name_there(void) {
     return name;
 }
 
-static void all_referenced(const Reference *places, size_t count) {
+static void all_referenced(const Reference *places, size_t count, bool private) {
     show_uses(name_there(), places, count);
 }
 
@@ -189,7 +189,7 @@ static void searched(const ProjectFile *found, size_t count) {
     ServerFile *files = allocate(count * sizeof *files);
 
     for (size_t i = 0; i < count; i++) {
-        files[i] = (ServerFile){found[i].path, found[i].file.bytes, found[i].file.length};
+        files[i] = (ServerFile){found[i].path, found[i].file.bytes, found[i].file.length, found[i].file.stamp};
     }
 
     server_search_references(app.server, app.left.path, name_offset(), files, count, all_referenced);
@@ -206,7 +206,7 @@ static void search_files(Match name) {
     free(text);
 }
 
-static void referenced(const Reference *places, size_t count) {
+static void referenced(const Reference *places, size_t count, bool private) {
     Match name = name_there();
     bool declared = definition.here;
 
@@ -214,7 +214,7 @@ static void referenced(const Reference *places, size_t count) {
         declared = declares(&places[i], name);
     }
 
-    if (declared && !server_has_project(app.server)) {
+    if (declared && !private && !server_has_project(app.server)) {
         search_files(name);
     } else if (declared) {
         show_uses(name, places, count);

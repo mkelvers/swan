@@ -2493,6 +2493,8 @@ static void test_references_without_project(void) {
     fake_file("/w/b.c", "  # include <x/lib.h>\n#include <more.h>\none;\n#include \"\n#include");
     fake_file("/w/c.c", "one1; one_; _one; on; phone;");
     fake_file("/w/one.txt", "one");
+    fake_file("/w/quiet.c", "// one \\\n one\n/* one\n * one **/ x = \"one \\\" one\"; y = '\\''; /**/ // one");
+    fake_file("/w/late.c", "/**/ '\"' + one");
     fake_file("/w/.git/one.c", "one");
     start("/w");
     app_open("/w/src/a.c");
@@ -2510,10 +2512,12 @@ static void test_references_without_project(void) {
     sent = take_sent();
     CHECK(was_told(&sent, "textDocument/didOpen", "/w/b.c") && was_told(&sent, "textDocument/didOpen", "/w/src/in/a.h"));
     CHECK(!was_told(&sent, "textDocument/didOpen", "/w/src/a.c") && !was_told(&sent, "textDocument/didOpen", "/w/c.c"));
+    CHECK(!was_told(&sent, "textDocument/didOpen", "/w/quiet.c") && was_told(&sent, "textDocument/didOpen", "/w/late.c"));
     CHECK(!was_told(&sent, "textDocument/didOpen", "/w/.git/one.c") && has_option(&sent, "/w/b.c", "-I/w/lib"));
     free_sent(&sent);
     say_problems("file:///w/b.c", 1, none);
     say_problems("file:///w/b.c", 1, none);
+    say_problems("file:///w/late.c", 1, none);
     CHECK(!say_references(uses, uses, false));
     say_problems("file:///w/src/in/a.h", 1, none);
     CHECK(say_references(uses, uses, false) && current_references() && shows("b.c") && !has_popup());
@@ -2522,9 +2526,20 @@ static void test_references_without_project(void) {
     free_sent(&sent);
     CHECK(app_close_tab() && strcmp(current_path(), "/w/src/a.c") == 0);
 
-    // A server that never says that it has read a file isn't waited for forever.
+    // What it has read already isn't read again, unless it or the headers have changed, also if the name is gone from it.
     look_for_one();
     fake_finish_work();
+    CHECK(say_references(uses, uses, false) && current_references() && app_close_tab());
+    fake_file("/w/b.c", "two;");
+    platform_delete("/w/late.c");
+    look_for_one();
+    fake_finish_work();
+    sent = take_sent();
+    CHECK(was_told(&sent, "textDocument/didOpen", "/w/b.c") && was_told(&sent, "textDocument/didOpen", "/w/late.c"));
+    CHECK(was_told(&sent, "textDocument/didOpen", "/w/src/in/a.h") && !has_option(&sent, "/w/b.c", "-I/w/lib"));
+    free_sent(&sent);
+
+    // A server that never says that it has read a file isn't waited for forever.
     CHECK(!say_references(uses, uses, false));
     fake_wait(11);
     CHECK(say_references(uses, uses, false) && current_references() && app_close_tab());

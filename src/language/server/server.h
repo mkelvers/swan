@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/text/buffer.h"
+#include "platform/platform.h"
 #include "positions.h"
 #include "suggestions.h"
 
@@ -15,7 +16,8 @@ typedef struct {
     Position end;
     bool declaration; // Or the definition.
 } Reference;
-typedef void (*ReferenceAnswer)(const Reference *places, size_t count);
+// Private means that no other file can use the name.
+typedef void (*ReferenceAnswer)(const Reference *places, size_t count, bool private);
 typedef void (*DefinitionAnswer)(const char *path, Position start, Position end);
 typedef enum {
     PROBLEM_ERROR = 1,
@@ -73,8 +75,9 @@ typedef struct {
     const char *path;
     const char *text;
     size_t length;
+    FileStamp stamp;
 } ServerFile;
-// The same, after the server has read these files too. It forgets them again.
+// The same, after the server has read these files too. It reads each only once, until the file changes.
 bool server_search_references(Server *server, const char *path, size_t offset, const ServerFile *files, size_t count,
                               ReferenceAnswer answered);
 // Asks without the files that the server still hasn't read, as some never say that they have.

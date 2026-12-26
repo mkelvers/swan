@@ -33,10 +33,17 @@ typedef struct {
     size_t count;
 } ReferenceList;
 typedef struct {
+    char *path;
+    FileStamp stamp;
+} ReadFile;
+typedef struct {
+    int private_request;
+    bool private;
     int requests[2]; // 0 if no answer is expected.
     ReferenceList found[2];
     Document *files; // Open only until the answer comes.
     size_t file_count;
+    FileStamp *stamps; // Of the files.
     size_t unread;
     size_t offset;
     ReferenceAnswer answered;
@@ -83,6 +90,8 @@ struct Server {
     DefinitionQuestion define;
     DefinitionQuestion link;
     ReferenceQuestion references;
+    ReadFile *read; // What the server knows although it is closed.
+    size_t read_count;
     int uses_request;
     bool uses_waiting; // Until the server is ready.
     size_t uses_offset;

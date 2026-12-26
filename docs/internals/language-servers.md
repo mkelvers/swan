@@ -85,6 +85,8 @@ A server leads from a definition to its declaration and back, so the answer to w
 
 By itself, clangd knows only the open file, unless the project has a `compile_commands.json`. So without a project, `src/language/project.c` reads the C files of the workspace in the background, or of the repository if there is no workspace, and finds those with the name in them. The server opens these too, and knows exactly which places mean the same name. They are closed again after the answer.
 
+Reading a file is what takes time, so three things keep it rare. Names in comments and strings don't count. `textDocument/symbolInfo`, which only clangd has, tells when a name can't be used in another file, such as a local variable, and then Swan doesn't look any further. And clangd remembers what it has read after a file is closed, so a file is read again only if it has changed since.
+
 Those files can only be understood with their headers. `project.c` finds the folder that every `#include` counts from, and `send_command` tells clangd. This also helps with definitions, information and mistakes, and happens as soon as a file is open. Compiler options that change the code, such as `-D`, still need a `compile_commands.json`.
 
 It reads up to 20,000 files, skips those over 4 MB and what begins with a dot, and shows the server no more than 300 with the name. With a `compile_commands.json`, clangd reads the project itself, and right after the first start some uses can be missing.

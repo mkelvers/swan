@@ -6,6 +6,7 @@
 #include "problems.h"
 #include "protocol.h"
 #include "questions.h"
+#include "references.h"
 
 #include <string.h>
 
@@ -23,6 +24,8 @@ static void clear_document(Document *document) {
 
 static void open_document(Server *server, const Language *language, const char *path, const Buffer *text) {
     Document *document = &server->edited;
+    // It may be left with changes that are never saved.
+    forget_read(server, path);
     document->language = language;
     document->path = duplicate(path);
     document->uri = uri_for(path);
@@ -91,6 +94,7 @@ void server_use_headers(Server *server, const char *const *options, size_t count
     server->headers = allocate(count * sizeof *server->headers);
     server->header_count = count;
     server->knows_headers = true;
+    read_again(server);
 
     for (size_t i = 0; i < count; i++) {
         server->headers[i] = duplicate(options[i]);
@@ -228,6 +232,7 @@ void server_close(Server *server) {
     inbox_clear(&server->inbox);
     free(server->root);
     free_headers(server);
+    forget_read(server, NULL);
 
     if (server->receiving) {
         server->closed = true;

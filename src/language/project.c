@@ -150,22 +150,57 @@ static bool in_word(char byte) {
            (unsigned char)byte >= 0x80;
 }
 
+// Where a comment, a string or a character that begins at the offset ends, or the offset itself.
+static size_t skip_quiet(const char *text, size_t length, size_t offset) {
+    char first = text[offset];
+    char second = offset + 1 < length ? text[offset + 1] : 0;
+    size_t i = offset;
+
+    if (first == '/' && second == '/') {
+        for (; i < length && text[i] != '\n'; i++) {
+            // A line that ends with a backslash goes on in the next one.
+            i += text[i] == '\\' && i + 1 < length;
+        }
+    } else if (first == '/' && second == '*') {
+        for (i += 2; i < length && !(text[i] == '/' && text[i - 1] == '*' && i > offset + 2);) {
+            i++;
+        }
+
+        i++;
+    } else if (first == '"' || first == '\'') {
+        for (i++; i < length && text[i] != first && text[i] != '\n'; i++) {
+            i += text[i] == '\\' && i + 1 < length;
+        }
+
+        i++;
+    }
+
+    return i < length ? i : length;
+}
+
+// What only comments and strings mention isn't used there. Common words are in most files that way.
 static bool has_word(const char *text, size_t length, const char *word) {
     size_t size = strlen(word);
 
-    for (size_t i = 0; i + size <= length; i++) {
-        const char *next = memchr(text + i, *word, length - size - i + 1);
+    for (size_t i = 0; i < length;) {
+        size_t next = skip_quiet(text, length, i);
 
-        if (!next) {
-            return false;
+        if (next > i) {
+            i = next;
+            continue;
         }
 
-        i = (size_t)(next - text);
+        size_t end = i;
 
-        if (memcmp(next, word, size) == 0 && (i == 0 || !in_word(next[-1])) &&
-            (i + size == length || !in_word(next[size]))) {
+        while (end < length && in_word(text[end])) {
+            end++;
+        }
+
+        if (end - i == size && memcmp(text + i, word, size) == 0) {
             return true;
         }
+
+        i = end > i ? end : i + 1;
     }
 
     return false;

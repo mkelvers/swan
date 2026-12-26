@@ -146,7 +146,7 @@ static void found_uses(const Use *uses, size_t count) {
     }
 }
 
-static void found_references(const Reference *places, size_t count) {
+static void found_references(const Reference *places, size_t count, bool private) {
     replied = count == 4;
     *reply = 0;
 
@@ -291,7 +291,7 @@ static void test_clangd_alone(void) {
     CHECK(server_wants_headers(server));
     server_use_headers(server, (const char *const[]){option}, 1);
     size_t one = (size_t)(strstr(code, "one(") - code);
-    const ServerFile files[] = {{header_path, header, sizeof header - 1}, {other_path, other, sizeof other - 1}};
+    const ServerFile files[] = {{header_path, header, sizeof header - 1, {0}}, {other_path, other, sizeof other - 1, {0}}};
     replied = false;
 
     // It only has to start first. Then the first answer is complete.
