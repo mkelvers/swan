@@ -12,6 +12,7 @@
 #include "searching.h"
 #include "typing.h"
 #include "view/scroll.h"
+#include "workspace.h"
 
 #include <stdlib.h>
 
@@ -61,7 +62,7 @@ static bool run_app_command(Command command) {
         new_document();
         return true;
     case COMMAND_OPEN: {
-        char *path = platform_choose_open(open_folder());
+        char *path = platform_choose_open(workspace_folder());
 
         if (path) {
             app_open(path);

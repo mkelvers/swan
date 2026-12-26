@@ -15,6 +15,7 @@
 #include "mouse.h"
 #include "searching.h"
 #include "typing.h"
+#include "workspace.h"
 
 #include <stdlib.h>
 
@@ -68,9 +69,16 @@ void app_start(const char *path) {
     start_searching();
     start_panel();
     place_sides();
-    show_start(NULL);
+    bool folder = path && platform_is_folder(path);
 
-    if (!restore_orphan() && path) {
+    // It opens even if restored work takes the place of the start view.
+    if (folder) {
+        open_workspace(path);
+    }
+
+    show_start();
+
+    if (!restore_orphan() && path && !folder) {
         app_open(path);
     }
 
@@ -82,6 +90,7 @@ void app_stop(void) {
     server_close(app.server);
     stop_previewing();
     stop_starting();
+    stop_workspace();
     stop_searching();
     stop_panel();
     stop_defining();

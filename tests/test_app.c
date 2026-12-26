@@ -4,6 +4,7 @@
 #include "fake_server.h"
 #include "sides.h"
 #include "view/theme.h"
+#include "workspace.h"
 
 #include <math.h>
 
@@ -75,27 +76,61 @@ static void test_start_view(void) {
     stop();
 }
 
-static void test_folder(void) {
+static void test_workspace(void) {
     fake.folder = "/project";
-    start("/project");
-    CHECK(fake.start_shown && strcmp(fake.title, "/project") == 0);
+    start(NULL);
+    CHECK(!workspace_folder() && !workspace_name());
 
+    // The start view opens it, and then chooses the files in it.
+    fake_choose("/project");
+    CHECK(app_key(KEY_ENTER, 0));
+    CHECK(strcmp(workspace_folder(), "/project") == 0 && strcmp(workspace_name(), "project") == 0);
+    CHECK(fake.start_shown && strcmp(fake.title, "project") == 0);
     fake_file("/project/a.txt", "hello");
     fake_choose("/project/a.txt");
     app_command(COMMAND_OPEN);
     CHECK(strcmp(fake.chosen_in, "/project") == 0);
     CHECK(!fake.start_shown && strcmp(fake.title, "/project/a.txt") == 0);
 
-    // A folder takes the place of a document, so unsaved work comes first.
+    // A new file begins in it.
+    app_command(COMMAND_NEW);
+    type("new");
+    fake_choose("/project/b.txt");
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(strcmp(fake.chosen_in, "/project") == 0 && strcmp(fake_contents("/project/b.txt"), "new") == 0);
+
+    // A file from elsewhere leaves it open, and a copy of that file belongs where it was.
+    fake_file("/downloads/c.txt", "other");
+    app_open("/downloads/c.txt");
+    CHECK(strcmp(fake.title, "/downloads/c.txt") == 0 && strcmp(workspace_folder(), "/project") == 0);
+    app_command(COMMAND_SAVE_AS);
+    CHECK(strcmp(fake.chosen_in, "") == 0);
+
+    // Another folder takes its place, but unsaved work comes first.
     type("my ");
     app_command(COMMAND_FIND);
+    fake.folder = "/second/";
     fake_answer(CANCEL);
-    app_open("/project");
-    CHECK(!fake.start_shown && fake.modified);
+    app_open("/second/");
+    CHECK(!fake.start_shown && fake.modified && strcmp(workspace_folder(), "/project") == 0);
     fake_answer(DONT_SAVE);
-    app_open("/project");
+    app_open("/second/");
     CHECK(fake.start_shown && !fake.modified && app_draw()->count == 0);
-    CHECK(strcmp(fake_contents("/project/a.txt"), "hello") == 0);
+    CHECK(strcmp(workspace_folder(), "/second") == 0 && strcmp(fake.title, "second") == 0);
+    CHECK(strcmp(fake_contents("/downloads/c.txt"), "other") == 0);
+    stop();
+    CHECK(!workspace_folder());
+
+    fake.folder = "/";
+    start("/");
+    CHECK(fake.start_shown && strcmp(workspace_folder(), "/") == 0 && strcmp(workspace_name(), "/") == 0);
+    stop();
+
+    // Without one, dialogs begin where the system likes.
+    start("/a.txt");
+    app_command(COMMAND_OPEN);
+    CHECK(!workspace_folder() && strcmp(fake.chosen_in, "") == 0);
     stop();
 }
 
@@ -388,7 +423,9 @@ static void test_recovery(void) {
 
     fake.orphan = "/recovery/crashed";
     fake_answer(0);
-    start(NULL);
+    fake.folder = "/project";
+    start("/project");
+    CHECK(strcmp(workspace_folder(), "/project") == 0);
     CHECK(fake.modified && strcmp(fake.title, "/a.txt") == 0);
     CHECK(fake_contents("/recovery/crashed"));
     fake_wait(1.1);
@@ -1647,7 +1684,7 @@ int main(int count, char **arguments) {
     use_languages("build/home");
     test_open_edit_save();
     test_start_view();
-    test_folder();
+    test_workspace();
     test_panel();
     test_reload();
     test_typing_during_save();

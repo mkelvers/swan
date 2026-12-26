@@ -10,6 +10,7 @@
 #include "searching.h"
 #include "starting.h"
 #include "view/scroll.h"
+#include "workspace.h"
 
 #include <string.h>
 
@@ -79,7 +80,8 @@ void app_open(const char *path) {
     }
 
     if (platform_is_folder(path)) {
-        show_start(path);
+        open_workspace(path);
+        show_start();
         return;
     }
 

@@ -22,7 +22,12 @@ void refresh(uint64_t revision_before) {
         set_typing(true);
         syntax_update(app.left.syntax, app.left.editor.buffer);
         server_update(app.server, app.left.editor.buffer);
-        platform_title(app.left.path, is_modified());
+
+        // The start view has given the window the name of the workspace.
+        if (!is_starting()) {
+            platform_title(app.left.path, is_modified());
+        }
+
         find_starts_at(selection_start(&app.left.editor.selections[0]));
 
         if (is_modified()) {

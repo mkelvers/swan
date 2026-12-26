@@ -34,14 +34,15 @@ typedef struct {
 FontSize platform_font(float points, float scale);
 void platform_redraw(void);
 void platform_title(const char *path, bool modified);
-// The folder may be NULL. Otherwise the window has its name.
-void platform_show_start(const char *folder);
+// The window has the name of the workspace, which may be NULL.
+void platform_show_start(const char *workspace);
 void platform_hide_start(void);
 char *platform_paste(size_t *length);
 void platform_copy(const char *text, size_t length);
 // Chooses a file or a folder. It begins in the given folder, unless that is NULL.
 char *platform_choose_open(const char *folder);
-char *platform_choose_save(const char *suggested);
+// The folder may be NULL here too.
+char *platform_choose_save(const char *folder, const char *suggested);
 int platform_ask(const char *title, const char *detail, const char *const *buttons, int count);
 typedef struct {
     int64_t file;

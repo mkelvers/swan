@@ -1,20 +1,15 @@
 #include "starting.h"
 
-#include "editor/text/allocate.h"
 #include "language/definitions.h"
 #include "language/previewing.h"
 #include "opening.h"
 #include "searching.h"
 #include "sides.h"
+#include "workspace.h"
 
-#include <string.h>
+static bool shown;
 
-static struct {
-    bool shown;
-    char *folder;
-} start;
-
-void show_start(const char *folder) {
+void show_start(void) {
     close_preview();
     close_find();
 
@@ -24,32 +19,21 @@ void show_start(const char *folder) {
 
     set_document(NULL, 0, NULL, (FileStamp){0}, false);
 
-    if (folder) {
-        char *own = duplicate(folder);
-        free(start.folder);
-        start.folder = own;
-    }
-
-    start.shown = true;
-    platform_show_start(start.folder);
+    shown = true;
+    platform_show_start(workspace_name());
 }
 
 void leave_start(void) {
-    if (start.shown) {
-        start.shown = false;
+    if (shown) {
+        shown = false;
         platform_hide_start();
     }
 }
 
 bool is_starting(void) {
-    return start.shown;
-}
-
-const char *open_folder(void) {
-    return start.folder;
+    return shown;
 }
 
 void stop_starting(void) {
-    free(start.folder);
-    memset(&start, 0, sizeof start);
+    shown = false;
 }

@@ -170,8 +170,8 @@ void platform_title(const char *path, bool modified) {
     fake.modified = modified;
 }
 
-void platform_show_start(const char *folder) {
-    platform_title(folder, false);
+void platform_show_start(const char *workspace) {
+    platform_title(workspace, false);
     fake.start_shown = true;
 }
 
@@ -209,8 +209,9 @@ char *platform_choose_open(const char *folder) {
     return take_choice();
 }
 
-char *platform_choose_save(const char *suggested) {
+char *platform_choose_save(const char *folder, const char *suggested) {
     CHECK(suggested);
+    snprintf(fake.chosen_in, sizeof fake.chosen_in, "%s", folder ? folder : "");
 
     return take_choice();
 }

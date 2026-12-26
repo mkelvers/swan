@@ -6,6 +6,7 @@
 #include "opening.h"
 #include "recovering.h"
 #include "sides.h"
+#include "workspace.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,7 +89,8 @@ void save_document(bool choose_path) {
     }
 
     if (!app.left.path || choose_path) {
-        char *path = platform_choose_save(app.left.path ? display_name() : "Untitled.txt");
+        char *path = app.left.path ? platform_choose_save(NULL, display_name())
+                                   : platform_choose_save(workspace_folder(), "Untitled.txt");
 
         if (!path) {
             saves.then_quit = false;
