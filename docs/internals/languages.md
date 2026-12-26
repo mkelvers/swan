@@ -1,3 +1,8 @@
+---
+title: Languages
+description: How to add a language, and what each setting does.
+---
+
 # Languages
 
 Swan comes without any languages. You list the ones you want in a file, and Swan installs them the next time it starts. Without any, it is a plain text editor.
@@ -23,7 +28,7 @@ The languages stay in `~/Library/Application Support/Swan/Languages`, so later s
 
 ## Ready to copy
 
-[`languages/`](../languages) has C, with colour rules of our own. To use it, from this repository:
+[`languages/`](../../languages) has C, with colour rules of our own. To use it, from this repository:
 
 ```sh
 mkdir -p ~/.swan

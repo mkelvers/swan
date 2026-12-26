@@ -1,17 +1,15 @@
+---
+title: Language servers
+description: How Swan runs a language server and uses its answers.
+---
+
 # Language servers
 
 A language server is a separate program that understands one language. Swan tells it what is in the open file, and it answers with mistakes, suggestions and definitions. All of them speak the [Language Server Protocol](https://microsoft.github.io/language-server-protocol/), so Swan needs no code for a single language.
 
-## Plan
+C is the only language that Swan has for now, with [clangd](https://clangd.llvm.org).
 
-C comes first, with [clangd](https://clangd.llvm.org), and works. It is the only language that Swan has for now.
-
-1. **Connection.** Built. Swan starts the server and keeps it up to date.
-2. **Errors.** Built. Mistakes are underlined, with a message.
-3. **Suggestions.** Built. A list while you type.
-4. **Extras.** Built. Information about the code under the mouse, and showing its source on the right.
-
-## Decided
+## How it behaves
 
 - You choose the server in `~/.swan/languages.toml`, as with the languages themselves. See [languages.md](languages.md#language-servers).
 - Swan runs the server that is on your computer. It doesn't download any yet. On a Mac, clangd comes with Apple's developer tools, which Swan needs anyway.
