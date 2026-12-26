@@ -20,8 +20,8 @@ static void clear_document(Document *document) {
     document->text = NULL;
 }
 
-static void open_document(Server *server, Document *document, const Language *language, const char *path,
-                          const Buffer *text) {
+static void open_document(Server *server, const Language *language, const char *path, const Buffer *text) {
+    Document *document = &server->edited;
     document->language = language;
     document->path = duplicate(path);
     document->uri = uri_for(path);
@@ -33,22 +33,21 @@ static void open_document(Server *server, Document *document, const Language *la
     }
 }
 
-static void close_document(Server *server, Document *document) {
+static void close_document(Server *server) {
     server->describe_request = 0;
     server->define_request = 0;
 
-    if (document->path && server->ready) {
-        send_about_document(server, document, "textDocument/didClose");
+    if (server->edited.path && server->ready) {
+        send_about_document(server, &server->edited, "textDocument/didClose");
     }
 
-    clear_document(document);
+    clear_document(&server->edited);
 }
 
 void server_rest(Server *server) {
     if (server) {
         server_forget_suggestions(server);
-        close_document(server, &server->shown);
-        close_document(server, &server->edited);
+        close_document(server);
     }
 }
 
@@ -84,10 +83,6 @@ bool server_fits(const Server *server, const char *path, const Buffer *text) {
     return same;
 }
 
-static bool is_edited(const Server *server, const char *path) {
-    return server->edited.path && strcmp(server->edited.path, path) == 0;
-}
-
 Server *server_open(Server *previous, const char *path, const Buffer *text) {
     const Language *language = served_language(path, text);
 
@@ -96,7 +91,7 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
         return NULL;
     }
 
-    if (previous && is_edited(previous, path)) {
+    if (find_document(previous, path)) {
         server_update(previous, text);
         return previous;
     }
@@ -108,7 +103,7 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
         free(root);
         server_rest(previous);
         previous->language = language;
-        open_document(previous, &previous->edited, language, path, text);
+        open_document(previous, language, path, text);
 
         return previous;
     }
@@ -116,28 +111,10 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
     server_close(previous);
     Server *server = allocate(sizeof *server);
     *server = (Server){.language = language, .root = root};
-    open_document(server, &server->edited, language, path, text);
+    open_document(server, language, path, text);
     start_program(server);
 
     return server;
-}
-
-void server_show(Server *server, const char *path, const Buffer *text) {
-    if (!server) {
-        return;
-    }
-
-    close_document(server, &server->shown);
-    const Language *language = path ? language_for(path) : NULL;
-    bool same = language && language_server(language, 0) == language_server(server->language, 0);
-
-    if (same && !is_edited(server, path) && buffer_length(text) <= TEXT_LIMIT) {
-        open_document(server, &server->shown, language, path, text);
-    }
-}
-
-bool server_shows(const Server *server) {
-    return server && server->shown.path;
 }
 
 static bool splits_newline(const Buffer *text, size_t offset) {
@@ -200,12 +177,17 @@ void server_close(Server *server) {
         yyjson_mut_obj_add_str(leave, yyjson_mut_doc_get_root(leave), "method", "exit");
         send_message(server, leave);
         platform_stop(server->process);
+        server->process = NULL;
     }
 
     clear_document(&server->edited);
-    clear_document(&server->shown);
     clear_suggestions(server);
     inbox_clear(&server->inbox);
     free(server->root);
-    free(server);
+
+    if (server->receiving) {
+        server->closed = true;
+    } else {
+        free(server);
+    }
 }

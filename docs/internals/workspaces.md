@@ -31,7 +31,7 @@ While a file is open, a bar above the text shows the tabs. `src/documents/choosi
 
 ⌘1 to ⌘9 go to a tab by its place in the list. ⌘W closes the current one, or the window when there is none. A file that changed on disk is read again when its tab becomes current, unless it has unsaved changes.
 
-One language server runs at a time, for the current tab. If that tab needs none, the last one stays for the other tabs and the right side. `workspace: reload` starts it again only from a file that uses it. See [language-servers.md](language-servers.md).
+One language server runs at a time, for the current tab. If that tab needs none, the last one stays for the other tabs. `workspace: reload` starts it again only from a file that uses it. See [language-servers.md](language-servers.md).
 
 ## Unsaved changes
 

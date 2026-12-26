@@ -77,8 +77,6 @@ void build_menus(void) {
     NSMenu *go = add_menu(@"Go");
     add_command(go, @"Go to Definition", COMMAND_DEFINE, run);
     add_command(go, @"Back", COMMAND_GO_BACK, run);
-    add_command(go, @"Left Side", COMMAND_FOCUS_LEFT, run);
-    add_command(go, @"Right Side", COMMAND_FOCUS_RIGHT, run);
     [go addItem:NSMenuItem.separatorItem];
     add_command(go, @"Show Information", COMMAND_DESCRIBE, run);
     [go addItem:NSMenuItem.separatorItem];

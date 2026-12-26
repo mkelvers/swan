@@ -27,11 +27,12 @@ struct Server {
     const Language *language;
     char *root;
     Document edited;
-    Document shown;
 
     PlatformProcess *process; // NULL if it couldn't start or gave up.
     int starts;
     Inbox inbox;
+    bool receiving;
+    bool closed; // By what an answer led to, so receive has to free it.
     bool ready;
     Sync sync;
     bool wants_saves;

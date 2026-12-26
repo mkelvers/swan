@@ -524,7 +524,7 @@ static void test_panel(void) {
     CHECK(app_input_context().length == 4 && app_draw()->count == before);
     app_command(COMMAND_PANEL);
     CHECK(app_input_context().length == 0 && app_over_text(400, 40) && !app_over_text(400, 400));
-    CHECK(app_close_source() && app_input_context().length == 4 && !app_close_source());
+    CHECK(app_close_panel() && app_input_context().length == 4 && !app_close_panel());
     app_command(COMMAND_PANEL);
     app_mouse_down(400, 400, 1, false);
     app_mouse_up();
@@ -1362,25 +1362,15 @@ static void test_information_nearby(void) {
     }
 }
 
+static bool server_runs(void) {
+    return fake_program_write("", 0);
+}
+
 static void answer_definition(const char *path, int line, int character) {
     char answer[256];
     snprintf(answer, sizeof answer, "[{\"uri\":\"file://%s\",\"range\":{\"start\":{\"line\":%d,\"character\":%d}}}]", path,
              line, character);
     CHECK(say_result("textDocument/definition", answer));
-}
-
-static bool right_is_open(void) {
-    return app.right.path;
-}
-
-static bool on_right(void) {
-    return app_cursor_box().x > 400;
-}
-
-// Another file shows in a preview first.
-static void open_definition(const char *path, int line, int character) {
-    answer_definition(path, line, character);
-    CHECK(shows(strrchr(path, '/') + 1) && app_key(KEY_ENTER, 0) && right_is_open());
 }
 
 static void test_definition(void) {
@@ -1391,54 +1381,52 @@ static void test_definition(void) {
     app_resize(800, 600, 2);
     CHECK(app_key(KEY_F12, 0) && shows("No definition found."));
     begin_server(extras);
-    CHECK(!app_close_source() && app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right());
     float x;
     float y;
     point_at(7, 0, &x, &y);
     type("//");
     app_follow(x, y);
-    open_definition("/b.h", 2, 4);
-    // The file on the left stays as it is, without a question.
-    CHECK(strcmp(fake.title, "/a.c") == 0 && fake.modified && fake.programs_started == 1);
-    CHECK(on_right() && cursor_offset() == 6 && shows("int two") && shows("//int one") && right_is_open());
+    answer_definition("/b.h", 2, 4);
 
-    // Nothing changes it.
-    type("x");
-    app_compose("x", 1, 1);
-    static const Command edits[] = {COMMAND_NEWLINE, COMMAND_LINE_BELOW, COMMAND_LINE_ABOVE, COMMAND_TAB, COMMAND_INDENT,
-                                    COMMAND_OUTDENT, COMMAND_DELETE_LEFT, COMMAND_DELETE_RIGHT, COMMAND_DELETE_WORD_LEFT,
-                                    COMMAND_DELETE_WORD_RIGHT, COMMAND_DELETE_LINE_LEFT, COMMAND_DELETE_LINE_RIGHT,
-                                    COMMAND_DELETE_LINE, COMMAND_MOVE_LINE_UP, COMMAND_MOVE_LINE_DOWN,
-                                    COMMAND_COPY_LINE_UP, COMMAND_COPY_LINE_DOWN, COMMAND_UNDO, COMMAND_REDO, COMMAND_CUT,
-                                    COMMAND_PASTE, COMMAND_SUGGEST};
+    // Another file opens in a tab, and the one before keeps its changes without a question.
+    CHECK(strcmp(fake.title, "/b.h") == 0 && !fake.modified && tab_count() == 2 && fake.programs_started == 1);
+    CHECK(cursor_offset() == 6 && shows("int two") && !shows("//int one"));
 
-    for (size_t i = 0; i < sizeof edits / sizeof *edits; i++) {
-        app_command(edits[i]);
-        CHECK(cursor_offset() == 6 && app_input_context().composition->length == 0);
-    }
-
-    InputContext context = app_input_context();
-    CHECK(context.length - context.selection_start >= 4 && memcmp(context.text + context.selection_start, "two;", 4) == 0);
-
-    // Another definition opens in the same place, and the way back ends on the left.
+    // The next one does too, and the way back leads through all of them.
     CHECK(app_key(KEY_F12, 0));
-    open_definition("/c.h", 0, 4);
-    CHECK(shows("int three") && !shows("int two") && cursor_offset() == 4);
-    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && cursor_offset() == 6 && on_right());
-    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !on_right() && cursor_offset() == 7);
+    answer_definition("/c.h", 0, 4);
+    CHECK(strcmp(fake.title, "/c.h") == 0 && tab_count() == 3 && cursor_offset() == 4);
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/b.h") == 0 && cursor_offset() == 6);
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/a.c") == 0 && fake.modified && cursor_offset() == 7);
+    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 7);
     type("y");
     CHECK(shows("//int oyne"));
 
-    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && on_right());
-    CHECK(app_key(KEY_LEFT, MODIFIER_COMMAND | MODIFIER_OPTION) && !on_right() && !app_close_source());
-    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_close_source() && !on_right());
-    CHECK(!shows("int two") && !app_close_source() && fake.programs_stopped == 0);
+    // A file that is open already gets no second tab, and one that was closed comes back.
+    app_command(COMMAND_DEFINE);
+    answer_definition("/b.h", 2, 4);
+    CHECK(strcmp(fake.title, "/b.h") == 0 && tab_count() == 3);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/c.h", 0, 4);
+    app_open("/b.h");
+    CHECK(app_close_tab() && tab_count() == 2);
+    app_open("/c.h");
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/b.h") == 0 && tab_count() == 3 && cursor_offset() == 6);
+    type("x");
+    CHECK(fake.modified && shows("int xtwo") && app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/a.c") == 0);
 
     // What can't be opened says why.
     app_command(COMMAND_DEFINE);
     answer_definition("/missing.h", 0, 0);
-    CHECK(shows("/missing.h") && !on_right() && !right_is_open());
+    CHECK(shows("/missing.h") && tab_count() == 3 && strcmp(fake.title, "/a.c") == 0);
     CHECK(app_key(KEY_F12, 0) && say_result("textDocument/definition", "null") && shows("No definition found."));
+    CHECK(fake.programs_started == 1 && fake.programs_stopped == 0);
+
+    // An answer that comes after going to another tab leads nowhere.
+    app_command(COMMAND_DEFINE);
+    app_open("/c.h");
+    answer_definition("/a.c", 0, 0);
+    CHECK(strcmp(fake.title, "/c.h") == 0);
     stop();
 }
 
@@ -1450,7 +1438,6 @@ static void test_same_file(void) {
     }
 
     fake_file("/a.c", text);
-    fake_file("/b.h", "int two;\nint more;\n");
     fake_link("/private/a.c", "/a.c");
     start("/a.c");
     app_resize(800, 600, 2);
@@ -1460,117 +1447,37 @@ static void test_same_file(void) {
     app_command(COMMAND_RIGHT);
     app_command(COMMAND_DEFINE);
     answer_definition("/private/a.c", 150, 4);
-    CHECK(!on_right() && !right_is_open() && shows("n150") && !shows("int n0;"));
-    size_t offset = cursor_offset();
+    CHECK(tab_count() == 1 && shows("n150") && !shows("int n0;"));
     CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1 && shows("int n0;"));
     CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1);
-
-    // The same goes for the file on the right, and from there back to the one on the left.
-    app_command(COMMAND_DEFINE);
-    open_definition("/b.h", 0, 4);
-    app_command(COMMAND_DEFINE);
-    answer_definition("/b.h", 1, 4);
-    CHECK(on_right() && cursor_offset() == 13);
-    app_command(COMMAND_DEFINE);
-    answer_definition("/a.c", 150, 4);
-    CHECK(!on_right() && cursor_offset() == offset && shows("int two") && right_is_open());
-    CHECK(app_key('-', MODIFIER_CONTROL) && on_right() && cursor_offset() == 13);
-
-    // Closing the right side forgets only the places there.
-    CHECK(app_close_source() && app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1 && !shows("int two"));
-
-    // Opening the same file on the left closes the right side.
-    app_command(COMMAND_DEFINE);
-    open_definition("/b.h", 0, 4);
-    CHECK(right_is_open());
-    app_open("/b.h");
-    CHECK(!on_right() && !right_is_open() && shows("int two"));
-    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !right_is_open());
-
-    // A file on the right that changes on the disk is read again.
-    app_command(COMMAND_DEFINE);
-    open_definition("/a.c", 150, 4);
-    fake_file("/a.c", "int changed;\n");
-    app_set_active(true);
-    CHECK(shows("int changed") && right_is_open());
     stop();
 }
 
-static void test_preview(void) {
-    char text[4000] = "typedef struct {\n    int width;\n} Size;\n\n";
-
-    for (int i = 0; i < 100; i++) {
-        snprintf(text + strlen(text), sizeof text - strlen(text), "int n%d;\n", i);
-    }
-
-    fake_file("/a.c", "\n\n\nSize one;\nint two;\n");
-    fake_file("/shapes/size.h", text);
-    start("/a.c");
-    app_resize(800, 600, 2);
+// The answer itself leads to a file that needs another server, or none.
+static void test_definition_elsewhere(void) {
+    fake.folder = "/one";
+    fake_file("/one/.clangd", "");
+    fake_file("/two/.clangd", "");
+    fake_file("/one/a.c", "int one;\n");
+    fake_file("/two/b.c", "int two;\n");
+    fake_file("/one/n.txt", "words\n");
+    start("/one/a.c");
     begin_server(extras);
-    float x;
-    float y;
-    point_at(1, 3, &x, &y);
-    app_follow(x, y);
-    answer_definition("/shapes/size.h", 2, 2);
-
-    // What comes before the name is part of it, and nothing on the left moves.
-    CHECK(shows("typedef struct") && shows("int width") && shows("size.h") && !shows("/shapes") && !right_is_open());
-    CHECK(!on_right() && cursor_offset() == 0 && shows("Size one") && !shows("n40;"));
-
-    // It scrolls by whole lines and stays inside its box.
-    float height = app_cursor_box().height;
-    app_mouse_move(x, y + 5 * height);
-    CHECK(!app_over_text(x, y + 5 * height));
-    app_scroll(0, 38 * height);
-    CHECK(shows("n40;") && !shows("typedef struct"));
-    CHECK(app_key(KEY_UP, 0) && app_key(KEY_PAGE_DOWN, 0) && !shows("n34;") && app_key(KEY_PAGE_UP, 0) && shows("n34;"));
-    CHECK(cursor_offset() == 0);
-    app_mouse_down(x, y + 5 * height, 1, false);
-    app_mouse_up();
-    CHECK(shows("size.h") && cursor_offset() == 0);
-
-    // Escape, Close, typing and a click elsewhere close it.
-    CHECK(app_key(KEY_ESCAPE, 0) && !shows("size.h") && !app_close_source());
-    app_mouse_down(x, y, 1, false);
-    app_mouse_up();
     app_command(COMMAND_DEFINE);
-    answer_definition("/shapes/size.h", 2, 2);
-    CHECK(app_close_source() && !shows("size.h"));
+    answer_definition("/two/b.c", 0, 4);
+    CHECK(strcmp(fake.title, "/two/b.c") == 0 && cursor_offset() == 4);
+    CHECK(fake.programs_started == 2 && fake.programs_stopped == 1 && strcmp(fake.program_folder, "/two") == 0);
+    begin_server(extras);
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/one/a.c") == 0 && fake.programs_started == 3);
+    begin_server(extras);
     app_command(COMMAND_DEFINE);
-    answer_definition("/shapes/size.h", 2, 2);
-    type("x");
-    CHECK(!shows("size.h") && fake.modified && shows("Sxize one"));
-    app_command(COMMAND_DEFINE);
-    answer_definition("/shapes/size.h", 2, 2);
-    app_mouse_down(x, y, 1, false);
-    app_mouse_up();
-    CHECK(!shows("size.h"));
+    answer_definition("/one/n.txt", 0, 2);
+    CHECK(strcmp(fake.title, "/one/n.txt") == 0 && cursor_offset() == 2 && fake.programs_stopped == 2 && server_runs());
 
-    // Its file name opens it at the definition, also after scrolling.
-    app_follow(x, y);
-    answer_definition("/shapes/size.h", 2, 2);
-    CHECK(app_key(KEY_PAGE_DOWN, 0));
-    app_mouse_down(x, y + 1.3f * height, 1, false);
-    app_mouse_up();
-    CHECK(on_right() && right_is_open() && shows("typedef struct") && shows("size.h") && !shows("/shapes"));
-    CHECK(cursor_offset() == 34 && app_key('-', MODIFIER_CONTROL) && !on_right());
-
-    // There it needs no preview.
-    app_command(COMMAND_DEFINE);
-    answer_definition("/shapes/size.h", 1, 8);
-    CHECK(on_right() && cursor_offset() == 25);
-    CHECK(app_close_source() && !on_right());
-
-    // Every size of the window leaves it inside.
-    for (int size = 60; size <= 600; size += 20) {
-        app_resize((float)size * 1.5f, (float)size, 2);
-        app_command(COMMAND_DEFINE);
-        answer_definition("/shapes/size.h", 2, 2);
-        size_t open = app_draw()->count;
-        CHECK(app_key(KEY_ESCAPE, 0) && app_draw()->count != open);
-    }
-
+    // Another workspace is a new beginning.
+    app_open("/one");
+    app_open("/two/b.c");
+    CHECK(app_key('-', MODIFIER_CONTROL) && tab_count() == 1 && strcmp(fake.title, "/two/b.c") == 0);
     stop();
 }
 
@@ -1617,13 +1524,12 @@ static void test_marks(void) {
     app_mouse_up();
     CHECK(highlights() == 0);
 
-    // So are they in a preview, and on both sides.
+    // In another file only its definition is.
     app_follow(x + 13 * cell, y + 2 * height);
     answer_definition("/b.h", 1, 4);
-    CHECK(highlights() == 2 && app_key(KEY_ESCAPE, 0) && highlights() == 0);
-    app_follow(x + 13 * cell, y + 2 * height);
-    open_definition("/b.h", 1, 4);
-    CHECK(highlights() == 2 && app_close_source() && highlights() == 0);
+    CHECK(strcmp(fake.title, "/b.h") == 0 && highlights() == 1);
+    app_open("/a.c");
+    CHECK(highlights() == 0);
     stop();
 }
 
@@ -1694,64 +1600,6 @@ static void test_nowhere_to_go(void) {
     answer_definition("/a.c", 2, 11);
     CHECK(cursor_offset() == 35 && app_key('-', MODIFIER_CONTROL) && cursor_offset() == 5);
     stop();
-}
-
-static void test_right_side(void) {
-    fake_file("/a.c", "int one;\n");
-    fake_file("/b.h", "int two;\nint two_more;\n");
-    start("/a.c");
-    app_resize(800, 600, 2);
-    begin_server(extras);
-    app_command(COMMAND_DEFINE);
-    open_definition("/b.h", 1, 4);
-
-    // The mouse, information, problems and Find work there too.
-    float x;
-    float y;
-    point_at(5, 0, &x, &y);
-    app_mouse_down(x, y, 2, false);
-    app_mouse_up();
-    InputContext context = app_input_context();
-    CHECK(context.selection_start == 4 && context.selection_end == 7);
-    CHECK(app_key('f', MODIFIER_COMMAND) && app_key('g', MODIFIER_COMMAND) && app_cursor_box().x > 400);
-    type("one");
-    CHECK(shows("results"));
-    CHECK(app_key(KEY_LEFT, MODIFIER_COMMAND | MODIFIER_OPTION) && !shows("results"));
-    app_mouse_move(x, y + 100);
-    app_mouse_move(x, y);
-    fake_wait(0.5);
-    CHECK(say_result("textDocument/hover", "{\"contents\":\"about two\"}") && shows("about two") && !on_right());
-    app_mouse_move(20, y);
-    fake_wait(1);
-    CHECK(!shows("about two"));
-    const SaidProblem problems[] = {{0, 4, 7, 1, "two is wrong"}, {0}};
-    say_problems("file:///b.h", 1, problems);
-    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_key(KEY_F8, 0));
-    CHECK(cursor_offset() == 4 && shows("two is wrong"));
-
-    // A click goes to its side, also on the header.
-    app_mouse_down(100, 200, 1, false);
-    app_mouse_up();
-    CHECK(!on_right());
-    app_mouse_down(500, app.left.y + 4, 1, false);
-    app_mouse_up();
-    CHECK(on_right() && !app_over_text(500, app.left.y + 4) && app_over_text(500, 200));
-    app_resize(360, 200, 2);
-    CHECK(shows("b.h"));
-    app_command(COMMAND_ZOOM_IN);
-    CHECK(app_close_source());
-
-    // The server hears about both files again after a crash.
-    app_command(COMMAND_DEFINE);
-    open_definition("/b.h", 0, 4);
-    CHECK(fake_program_end());
-    begin_server(extras);
-    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", "{\"contents\":\"back\"}") && shows("back"));
-    stop();
-}
-
-static bool server_runs(void) {
-    return fake_program_write("", 0);
 }
 
 // What the server was told last about the text of a file. It has to ask for full texts.
@@ -1925,64 +1773,6 @@ static void test_stopping_server(void) {
     CHECK(!server_runs());
     app_open("/a.c");
     CHECK(fake.programs_started == 5 && server_runs());
-    stop();
-}
-
-static void test_right_side_across_tabs(void) {
-    static const char about[] = "{\"contents\":\"about it\"}";
-    const SaidProblem problems[] = {{0, 4, 7, 1, "it is wrong"}, {0}};
-    fake_file("/a.c", "int one;\n");
-    fake_file("/b.h", "int two;\n");
-    fake_file("/c.h", "int three;\n");
-    fake_file("/n.txt", "words\n");
-    start("/a.c");
-    begin_server("{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true}");
-    app_command(COMMAND_DEFINE);
-    open_definition("/b.h", 0, 4);
-
-    // The right side keeps the server while the left side has none.
-    app_open("/n.txt");
-    check_told("file:///b.h", "int two;\n");
-    CHECK(right_is_open() && shows("int two") && shows("words") && !on_right());
-    CHECK(app_key('i', MODIFIER_COMMAND) && shows("No information found."));
-    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && on_right());
-    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", about) && shows("about it"));
-    say_problems("file:///b.h", 2, problems);
-    CHECK(app_key(KEY_F8, 0) && cursor_offset() == 4 && shows("it is wrong"));
-    fake_file("/b.h", "int more;\n");
-    app_set_active(true);
-    check_told("file:///b.h", "int more;\n");
-    CHECK(app_key(KEY_F12, 0));
-    open_definition("/c.h", 0, 4);
-    check_told("file:///c.h", "int three;\n");
-
-    // It hears about that file again after a crash too.
-    CHECK(fake_program_end());
-    begin_server(extras);
-    check_told("file:///c.h", "int three;\n");
-    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", about) && shows("about it"));
-
-    // Closing it changes nothing for the other tab.
-    CHECK(app_close_source() && !right_is_open() && server_runs());
-    app_open("/a.c");
-    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", about) && fake.programs_stopped == 0);
-
-    // Once the right side is the only one that needs the server, it stops with it.
-    app_command(COMMAND_DEFINE);
-    open_definition("/b.h", 0, 4);
-    app_open("/a.c");
-    CHECK(app_close_tab() && strcmp(fake.title, "/n.txt") == 0 && right_is_open() && server_runs());
-    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_key('i', MODIFIER_COMMAND));
-    CHECK(say_result("textDocument/hover", about) && shows("about it"));
-    CHECK(app_close_source() && !server_runs() && fake.programs_stopped == 1);
-
-    // So does the last tab, which closes the right side.
-    app_open("/a.c");
-    begin_server(extras);
-    app_command(COMMAND_DEFINE);
-    open_definition("/b.h", 0, 4);
-    app_open("/a.c");
-    CHECK(app_close_tab() && server_runs() && app_close_tab() && !right_is_open() && !server_runs());
     stop();
 }
 
@@ -2206,7 +1996,7 @@ static const char everything[] =
     "\"completionProvider\":{\"triggerCharacters\":[\".\"]}}";
 
 static void check_server_is_needed(void) {
-    bool needed = app.right.path;
+    bool needed = false;
 
     for (size_t i = 0; i < tab_count(); i++) {
         const char *path = side_of(tab_at(i))->path;
@@ -2290,34 +2080,25 @@ static void fuzz_server(uint64_t seed) {
             random_place(&random, place, sizeof place);
             snprintf(message, sizeof message, "{\"uri\":\"file:///%s\",\"contents\":\"word\\n\\nword\",%s}",
                      random_number(&random) % 2 ? "a.c" : "b.c", place);
-            switch (random_number(&random) % 8) {
-            case 4:
+            switch (random_number(&random) % 5) {
+            case 0:
                 app_command(COMMAND_FIRST_TAB + random_number(&random) % 3);
                 break;
-            case 5:
+            case 1:
                 fake_answer(DONT_SAVE);
                 app_close_tab();
                 fake_forget_answers();
                 app_open("/a.c");
                 break;
-            case 0:
-                app_command(COMMAND_FOCUS_LEFT);
-                break;
-            case 1:
-                app_command(COMMAND_FOCUS_RIGHT);
-                break;
             case 2:
-                app_close_source();
-                break;
-            case 3:
                 fake_answer(DONT_SAVE);
                 app_open((const char *[]){"/a.c", "/b.c", "/n.txt"}[random_number(&random) % 3]);
                 fake_forget_answers();
                 break;
-            case 6:
+            case 3:
                 app_command(COMMAND_NEW);
                 break;
-            case 7:
+            case 4:
                 fake_answer(DONT_SAVE);
                 if (tab_count() > 1) {
                     app_close_tab();
@@ -2409,11 +2190,9 @@ int main(int count, char **arguments) {
     test_selecting_information();
     test_definition();
     test_same_file();
-    test_right_side();
+    test_definition_elsewhere();
     test_server_across_tabs();
     test_stopping_server();
-    test_right_side_across_tabs();
-    test_preview();
     test_nowhere_to_go();
     test_marks();
 

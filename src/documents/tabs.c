@@ -84,10 +84,8 @@ static void leave_left(void) {
     clear_marks();
     close_suggestions();
     close_popup();
-    focus_side(&app.left);
     app_mouse_up();
     editor_compose(&app.left.editor, "", 0, 0);
-    forget_visits(true);
 }
 
 static void clear_left(void) {
@@ -137,10 +135,6 @@ static void bring_back(size_t index) {
 static void show_nothing(void) {
     server_close(app.server);
     app.server = NULL;
-
-    if (app.right.path) {
-        close_right();
-    }
 
     close_find();
     place_sides();
@@ -215,6 +209,7 @@ void remove_all_tabs(void) {
         remove_tab(tabs.list[tabs.count > 1 && tabs.current == 0 ? 1 : 0]);
     }
 
+    forget_visits();
     show_nothing();
 }
 

@@ -89,7 +89,6 @@ void click_tab_bar(float x) {
         close_tab(tab);
     } else if (tab) {
         show_tab(tab);
-        focus_side(&app.left);
     }
 }
 

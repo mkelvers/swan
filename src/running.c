@@ -8,7 +8,6 @@
 #include "editor/text/walk.h"
 #include "language/definitions.h"
 #include "language/information.h"
-#include "language/previewing.h"
 #include "language/suggesting.h"
 #include "searching.h"
 #include "typing.h"
@@ -18,8 +17,8 @@
 #include <stdlib.h>
 
 static size_t word_near_cursor(void) {
-    const Buffer *buffer = app.side->editor.buffer;
-    size_t head = app.side->editor.selections[0].head;
+    const Buffer *buffer = app.left.editor.buffer;
+    size_t head = app.left.editor.selections[0].head;
     size_t before = head > 0 ? walk_previous(buffer, head) : 0;
 
     return !walk_is_word(buffer, head) && walk_is_word(buffer, before) ? before : head;
@@ -39,29 +38,18 @@ static bool run_app_command(Command command) {
     switch (command) {
     case COMMAND_SUGGEST:
         leave_find_field();
-
-        if (app.side == &app.left) {
-            ask_for_suggestions(0);
-        }
+        ask_for_suggestions(0);
         return true;
     case COMMAND_DESCRIBE:
         leave_find_field();
-        describe_at(app.side, word_near_cursor(), false);
+        describe_at(word_near_cursor(), false);
         return true;
     case COMMAND_DEFINE:
         leave_find_field();
-        define_at(word_near_cursor(), app.side->editor.selections[0].head);
+        define_at(word_near_cursor(), app.left.editor.selections[0].head);
         return true;
     case COMMAND_GO_BACK:
         go_back();
-        return true;
-    case COMMAND_FOCUS_LEFT:
-        focus_side(&app.left);
-        return true;
-    case COMMAND_FOCUS_RIGHT:
-        if (app.right.path) {
-            focus_side(&app.right);
-        }
         return true;
     case COMMAND_NEXT_PROBLEM:
         go_to_problem(true);
@@ -101,8 +89,8 @@ static bool run_app_command(Command command) {
         if (is_finding()) {
             close_find();
         } else {
-            size_t head = app.side->editor.selections[0].head;
-            editor_select(&app.side->editor, head, head);
+            size_t head = app.left.editor.selections[0].head;
+            editor_select(&app.left.editor, head, head);
         }
         return true;
     case COMMAND_ZOOM_IN:
@@ -117,11 +105,6 @@ static bool run_app_command(Command command) {
     default:
         return false;
     }
-}
-
-static bool only_reads(Command command) {
-    return command_moves(command) || command == COMMAND_SELECT_ALL || command == COMMAND_SELECT_LINE ||
-           command == COMMAND_COPY;
 }
 
 bool app_allows(Command command) {
@@ -148,10 +131,6 @@ static void run_command(Command command, bool extend) {
     }
 
     uint64_t before = app.left.editor.revision;
-
-    if (has_preview() && !extend && run_in_preview(command)) {
-        return;
-    }
 
     if (command == COMMAND_COPY && copy_from_popup()) {
         return;
@@ -180,20 +159,15 @@ static void run_command(Command command, bool extend) {
     }
 
     Editor *editor = focused();
-
-    if (editor == &app.right.editor && !only_reads(command)) {
-        return;
-    }
-
     uint64_t field_before = find_field()->revision;
-    editor_run(editor, command, extend, view_page(&app.side->view));
+    editor_run(editor, command, extend, view_page(&app.left.view));
 
     if (editor == find_field()) {
         if (editor->revision != field_before) {
             update_find();
         }
     } else if (command != COMMAND_SELECT_ALL && command != COMMAND_COPY) {
-        scroll_to_cursor(&app.side->view, &app.side->editor, REVEAL_NEAREST);
+        scroll_to_cursor(&app.left.view, &app.left.editor, REVEAL_NEAREST);
     }
 
     refresh(before);
