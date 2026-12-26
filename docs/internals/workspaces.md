@@ -10,8 +10,11 @@ description: What is on screen when, and how workspaces, open files and closing 
 | Workspace | Open files | Swan shows |
 | --- | --- | --- |
 | none | none | the start view, with the swan |
-| open | none | the empty editor, with the name of the workspace |
-| either | some | the current file |
+| open | none | the sidebar and the empty editor |
+| none | some | the current file |
+| open | some | the sidebar and the current file |
+
+The title bar has the name of the workspace, or of the current file if none is open. It has a shade of its own, except above the start view.
 
 The start view is the first page. It shows only when there is nothing else to show, whether Swan has just started or everything was closed. `update_start` in `src/documents/starting.c` is the only place that decides this.
 
@@ -32,6 +35,24 @@ While a file is open, a bar above the text shows the tabs. `src/documents/choosi
 ⌘1 to ⌘9 go to a tab by its place in the list. ⌘W closes the current one, or the window when there is none. A file that changed on disk is read again when its tab becomes current, unless it has unsaved changes.
 
 One language server runs at a time, for the current tab. If that tab needs none, the last one stays for the other tabs. `workspace: reload` starts it again only from a file that uses it. See [language-servers.md](language-servers.md).
+
+## Sidebar
+
+The sidebar shows the files of the workspace, left of the tab bar and the text. `src/sidebar/tree.c` has the list and `src/sidebar/sidebar.c` the rest, such as the mouse, scrolling and the width. `src/view/file_list.c` draws it.
+
+Folders come first, then files, each by name without regard to case. Folders and files have the same color, and only the current file and the row under the mouse are brighter. A folder is read when it is opened, and closing it forgets which folders in it were open. `is_hidden` in `tree.c` has the files that never show.
+
+An arrow shows whether a folder is open. Files have an icon from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme). `file_icon` in `src/view/file_icons.c` finds it by the whole name, then by the longest ending, and then again without the last part of the name. A file that it doesn't know gets a blank page.
+
+Swan draws the icons without their colors. The main shade of an icon gets the color of the file's name, and its other shades are fainter. `remove_color` in `characters.m` does that. `draw_file_row` then makes the whole icon fainter than the name, as solid shapes look bolder than text. Arrows are as strong as the names.
+
+The icons are the theme's own SVG files, in the app's resources. `just app` fetches the version that the `justfile` names, once, and Swan itself downloads nothing. The theme's `material-icons.json` says which file gets which icon. `src/view/icons/` has what Swan adds: the arrows, and `more.json` for files that the theme has no icon for. To update the theme, change its version and hash in the `justfile`.
+
+Clicking a file opens it with `app_open`, unless it is gone or became a folder since it was listed. The row of the current file is found by its path, or else by the file itself, as a link or another way to write an accent gives the same file another path.
+
+The list is read again after every save and when Swan becomes active. That reads the workspace and all open folders on the main thread. Opening a workspace starts a fresh list.
+
+The width isn't stored on disk. A narrow window shows less of the sidebar, and `app.left.x` is where it ends. Everything that is drawn or clicked on the left side has to count from there.
 
 ## Unsaved changes
 

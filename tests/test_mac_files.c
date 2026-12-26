@@ -272,6 +272,47 @@ static void test_folders(void) {
     CHECK(unsetenv("HOME") == 0 && !platform_config_folder() && !platform_data_folder());
 }
 
+static const FolderEntry *entry_named(const FolderEntry *entries, size_t count, const char *name) {
+    for (size_t i = 0; i < count; i++) {
+        if (strcmp(entries[i].name, name) == 0) {
+            return &entries[i];
+        }
+    }
+
+    return NULL;
+}
+
+static void test_listing(void) {
+    char error[ERROR_LIMIT];
+    CHECK(platform_make_folder(in_folder("list/folder")) && platform_make_folder(in_folder("list/closed")));
+    CHECK(save(in_folder("list/file ærø 漢字"), filled('a', 3), error));
+    CHECK(symlink("..", in_folder("list/back")) == 0 && symlink("nowhere", in_folder("list/broken")) == 0);
+    CHECK(symlink("file ærø 漢字", in_folder("list/link")) == 0);
+
+    FolderEntry *entries;
+    size_t count;
+    CHECK(platform_list(in_folder("list"), &entries, &count, error) && count == 6);
+    const FolderEntry *file = entry_named(entries, count, "file ærø 漢字");
+    CHECK(file && !file->folder && file->file == platform_stamp(in_folder("list/file ærø 漢字")).file);
+    CHECK(entry_named(entries, count, "folder")->folder && entry_named(entries, count, "back")->folder);
+    CHECK(!entry_named(entries, count, "broken")->folder && !entry_named(entries, count, "link")->folder);
+    CHECK(entry_named(entries, count, "link")->file == file->file);
+
+    for (size_t i = 0; i < count; i++) {
+        free(entries[i].name);
+    }
+
+    free(entries);
+    CHECK(platform_list(in_folder("list/back/list/folder"), &entries, &count, error) && count == 0);
+    free(entries);
+
+    CHECK(chmod(in_folder("list/closed"), 0) == 0);
+    CHECK(!platform_list(in_folder("list/closed"), &entries, &count, error) && strstr(error, "permission"));
+    CHECK(chmod(in_folder("list/closed"), 0700) == 0);
+    CHECK(!platform_list(in_folder("list/none"), &entries, &count, error) && strstr(error, "no longer exists"));
+    CHECK(!platform_list(in_folder("list/link"), &entries, &count, error));
+}
+
 static void in_own_process(void (*test)(void)) {
     pid_t child = fork();
     CHECK(child >= 0);
@@ -291,6 +332,7 @@ int main(int count, char **arguments) {
     test_leftover_name(); // First, while the names still start from zero.
     test_keeps_attributes();
     test_refuses();
+    test_listing();
     test_killed_while_saving((uint64_t)getpid());
     CHECK(setenv("HOME", folder, 1) == 0);
     in_own_process(test_recovery);

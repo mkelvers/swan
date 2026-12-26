@@ -1,7 +1,7 @@
 ---
 title: Workspaces and tabs
 description: The original plan for workspaces, several open files, and the start view.
-status: agreed
+status: built
 ---
 
 # Workspaces and tabs
@@ -43,3 +43,12 @@ Much of Swan is about one document, and that stays so: the current tab is on the
 
 - 2026-12-26: ⌘1 to ⌘9 go to a tab by its place.
 - 2026-12-26: An × shows on the tab under the mouse, and closes it.
+- 2026-12-26: The sidebar leaves out the version control and system files that Zed hides by default. Its edge can be dragged, and Swan forgets the width when it quits.
+- 2026-12-26: The name of the workspace is in the title bar, also while a file is open, and not in the sidebar.
+- 2026-12-26: Folders and files are told apart by the brightness of their names, as rows have no icons.
+- 2026-12-26: Rows have icons after all: an arrow for a folder, and an icon from Seti in one color for a file.
+- 2026-12-26: Folders and files have the same color, between that of the text and the muted one.
+- 2026-12-26: The icons are from File Icons instead of Seti, as it knows many more languages.
+- 2026-12-26: The icons are from Material Icon Theme instead, without their colors, and folders only have arrows.
+- 2026-12-26: The icons of files are smaller and fainter than the names, as they looked too bold.
+- 2026-12-26: The icons are SVG files in the app's resources, not part of the code.

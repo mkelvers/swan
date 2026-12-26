@@ -207,7 +207,7 @@ static Box suggestions_box(void) {
 }
 
 bool over_suggestions(float x, float y) {
-    return suggestions_visible() && inside(suggestions_box(), x, y - app.left.y);
+    return suggestions_visible() && inside(suggestions_box(), x - app.left.x, y - app.left.y);
 }
 
 bool run_in_suggestions(Command command) {
@@ -257,6 +257,6 @@ void draw_visible_suggestions(Frame *frame, const Theme *theme) {
         const Suggestion *suggestions = server_suggestions(app.server, &count, &incomplete);
         size_t first = frame->count;
         draw_suggestions(frame, &app.left.view, theme, suggestions_box(), suggestions, &suggest.list);
-        frame_move(frame, first, 0, app.left.y);
+        frame_move(frame, first, app.left.x, app.left.y);
     }
 }

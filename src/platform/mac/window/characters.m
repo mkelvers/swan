@@ -1,5 +1,7 @@
 #import "characters.h"
 
+#import "platform/platform.h"
+
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
 
@@ -13,6 +15,50 @@ typedef struct {
 } Atlas;
 
 enum { MASK_SIZE = 2048, COLOR_SIZE = 1024 };
+
+static NSImage *load_icon(const char *name, size_t length) {
+    NSString *file = [[NSString alloc] initWithBytes:name length:length encoding:NSUTF8StringEncoding];
+    char *path = platform_resource([@"icons" stringByAppendingPathComponent:file].fileSystemRepresentation);
+    NSImage *image = [[NSImage alloc] initWithContentsOfFile:@(path)];
+    free(path);
+
+    return image;
+}
+
+static double brightness(const unsigned char *pixel) {
+    return (0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2]) / pixel[3];
+}
+
+// Leaves one byte for each pixel: how much of the row's color it gets. That is all of it for the main shade of an
+// icon, whether dark, bright or see-through, and less for its other shades. So every icon is as strong as the names.
+static void remove_color(unsigned char *pixels, size_t count) {
+    enum { SHADES = 16 };
+    double weights[SHADES] = {0};
+    double sums[SHADES] = {0};
+    int main = 0;
+    unsigned char most = 1;
+
+    for (size_t i = 0; i < count; i++) {
+        const unsigned char *pixel = pixels + i * 4;
+
+        if (pixel[3] > 0) {
+            double shade = brightness(pixel);
+            int slot = MIN(SHADES - 1, (int)(shade * SHADES));
+            weights[slot] += pixel[3];
+            sums[slot] += shade * pixel[3];
+            main = weights[slot] > weights[main] ? slot : main;
+            most = MAX(most, pixel[3]);
+        }
+    }
+
+    double shade = weights[main] > 0 ? sums[main] / weights[main] : 0;
+
+    for (size_t i = 0; i < count; i++) {
+        const unsigned char *pixel = pixels + i * 4;
+        double other = pixel[3] > 0 ? fabs(brightness(pixel) - shade) : 0;
+        pixels[i] = (unsigned char)lround(pixel[3] * 255.0 / most * (1 - fmin(0.75, other * 1.5)));
+    }
+}
 
 static bool reserve(Atlas *atlas, uint32_t width, uint32_t height, Slot *slot) {
     if (atlas->x + width > atlas->size) {
@@ -54,6 +100,7 @@ static bool has_color(CTLineRef line) {
     Atlas _colors;
     Slot _plain[2][128]; // The second ones are bold.
     NSMutableDictionary<NSData *, NSValue *> *_others[2];
+    NSMutableDictionary<NSData *, NSValue *> *_icons;
 }
 
 - (instancetype)initWithDevice:(id<MTLDevice>)device {
@@ -103,6 +150,7 @@ static bool has_color(CTLineRef line) {
     memset(_plain, 0, sizeof _plain);
     _others[0] = [NSMutableDictionary new];
     _others[1] = [NSMutableDictionary new];
+    _icons = [NSMutableDictionary new];
     _masks = (Atlas){[self textureWithSize:MASK_SIZE format:MTLPixelFormatR8Unorm], MASK_SIZE, 0, 0};
     _colors = (Atlas){nil, COLOR_SIZE, 0, 0};
 }
@@ -222,6 +270,52 @@ static bool has_color(CTLineRef line) {
     }
 
     others[[NSData dataWithBytes:text length:length]] = [NSValue value:slot withObjCType:@encode(Slot)];
+
+    return YES;
+}
+
+- (BOOL)findIcon:(const char *)text length:(size_t)length cells:(uint32_t)cells slot:(Slot *)slot {
+    NSData *key = [NSData dataWithBytes:text length:length];
+    NSValue *known = _icons[key];
+
+    if (known) {
+        [known getValue:slot size:sizeof *slot];
+        return YES;
+    }
+
+    *slot = (Slot){.kind = KIND_MASK, .ready = true};
+    uint32_t width = cells * _cellWidth + 2 * _margin;
+
+    if (!reserve(&_masks, width, _cellHeight, slot)) {
+        return NO;
+    }
+
+    NSImage *image = load_icon(text, length);
+    size_t count = (size_t)width * _cellHeight;
+    NSMutableData *pixels = [NSMutableData dataWithLength:count * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, width, _cellHeight, 8, width * 4, space,
+                                                 (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+
+    if (image && context) {
+        double size = _cellHeight * 0.7;
+        NSRect box = NSMakeRect((width - size) / 2, (_cellHeight - size) / 2, size, size);
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:context flipped:NO];
+        [image drawInRect:box];
+        [NSGraphicsContext restoreGraphicsState];
+    }
+
+    unsigned char *bytes = pixels.mutableBytes;
+    remove_color(bytes, count);
+
+    [_masks.texture replaceRegion:MTLRegionMake2D(slot->x, slot->y, width, _cellHeight)
+                      mipmapLevel:0
+                        withBytes:bytes
+                      bytesPerRow:width];
+    CGContextRelease(context);
+    CGColorSpaceRelease(space);
+    _icons[key] = [NSValue value:slot withObjCType:@encode(Slot)];
 
     return YES;
 }

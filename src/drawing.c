@@ -4,12 +4,14 @@
 #include "app.h"
 #include "blinking.h"
 #include "documents/choosing.h"
+#include "documents/starting.h"
 #include "documents/tabs.h"
 #include "language/information.h"
 #include "language/linking.h"
 #include "language/suggesting.h"
 #include "language/uses.h"
 #include "searching.h"
+#include "sidebar/sidebar.h"
 #include "view/draw.h"
 
 #include <stdlib.h>
@@ -41,6 +43,8 @@ static void draw_document(const Theme *theme) {
     free(query);
     // Lines that are scrolled half out of view go under it.
     draw_tabs(&drawing.frame, theme);
+    // So do tabs that are scrolled to the side.
+    draw_sidebar(&drawing.frame, theme);
     draw_open_popup(&drawing.frame, theme);
     draw_find(&drawing.frame, theme, cursor_visible() && !has_panel());
     draw_visible_suggestions(&drawing.frame, theme);
@@ -52,6 +56,13 @@ const Frame *app_draw(void) {
 
     if (current_tab()) {
         draw_document(theme);
+    } else {
+        draw_sidebar(&drawing.frame, theme);
+    }
+
+    // The line below the title bar.
+    if (!is_starting()) {
+        frame_rectangle(&drawing.frame, 0, 0, app.width, 1, theme->border);
     }
 
     draw_open_panel(&drawing.frame, theme, cursor_visible());

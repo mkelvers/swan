@@ -1,0 +1,274 @@
+#include "sidebar.h"
+
+#include "actions/commanding.h"
+#include "app.h"
+#include "documents/opening.h"
+#include "documents/tabs.h"
+#include "editor/text/allocate.h"
+#include "tree.h"
+#include "view/file_list.h"
+#include "workspace.h"
+
+#include <math.h>
+#include <string.h>
+
+#define DEFAULT_WIDTH 220.0f
+#define NARROWEST 120.0f
+#define ROOM_FOR_TEXT 240.0f
+#define EDGE_REACH 4.0f
+
+static struct {
+    Tree tree;
+    float width; // The one that was chosen, or 0. A narrow window shows less of it.
+    double scroll; // In rows, so that it stays in place when the size of the text changes.
+    bool has_mouse;
+    float x;
+    float y;
+    // The row of the current file, as long as the current tab has this path.
+    char *found_for;
+    size_t found;
+} sidebar;
+
+static float fit_width(float width) {
+    return fminf(fmaxf(NARROWEST, fminf(width, app.width - ROOM_FOR_TEXT)), app.width);
+}
+
+float sidebar_space(void) {
+    return workspace_folder() ? fit_width(sidebar.width > 0 ? sidebar.width : DEFAULT_WIDTH) : 0;
+}
+
+static Box list_box(void) {
+    return (Box){0, 0, sidebar_space(), app.height};
+}
+
+static void scroll_to(double scroll) {
+    double visible = (double)((list_box().height - 2 * FILE_LIST_PADDING) / file_row_height(&app.left.view));
+    sidebar.scroll = fmax(0, fmin(scroll, (double)sidebar.tree.count - visible));
+}
+
+static void rows_changed(void) {
+    free(sidebar.found_for);
+    sidebar.found_for = NULL;
+    platform_redraw();
+}
+
+void restart_sidebar(void) {
+    const char *folder = workspace_folder();
+    char error[ERROR_LIMIT];
+    sidebar.scroll = 0;
+    bool readable = true;
+
+    if (folder) {
+        readable = tree_read(&sidebar.tree, folder, error);
+    } else {
+        tree_free(&sidebar.tree);
+    }
+
+    rows_changed();
+    place_sides();
+
+    if (!readable) {
+        tell_unopened(folder, error);
+    }
+}
+
+void refresh_sidebar(void) {
+    if (workspace_folder()) {
+        tree_refresh(&sidebar.tree, workspace_folder());
+        rows_changed();
+    }
+}
+
+bool over_sidebar(float x, float y) {
+    return inside((Box){0, 0, sidebar_space(), app.height}, x, y);
+}
+
+static bool row_at(float x, float y, size_t *index) {
+    Box list = list_box();
+
+    if (!inside(list, x, y)) {
+        return false;
+    }
+
+    double row = floor((double)((y - list.y - FILE_LIST_PADDING) / file_row_height(&app.left.view)) + sidebar.scroll);
+
+    if (row < 0 || row >= (double)sidebar.tree.count) {
+        return false;
+    }
+
+    *index = (size_t)row;
+
+    return true;
+}
+
+static void toggle_folder(size_t index) {
+    char error[ERROR_LIMIT];
+    bool readable = true;
+
+    if (sidebar.tree.rows[index].open) {
+        tree_close(&sidebar.tree, index);
+    } else {
+        readable = tree_open(&sidebar.tree, index, error);
+    }
+
+    rows_changed();
+
+    if (!readable) {
+        char *path = duplicate(sidebar.tree.rows[index].path);
+        refresh_sidebar();
+        tell_unopened(path, error);
+        free(path);
+    }
+}
+
+static void open_listed(const char *path) {
+    // It may have changed since it was listed. A missing path would open as a new file, and a folder as a workspace.
+    bool missing = !exists(platform_stamp(path)) && !tab_of(path);
+
+    if (missing || platform_is_folder(path)) {
+        refresh_sidebar();
+    }
+
+    if (missing) {
+        tell_unopened(path, "The file no longer exists.");
+    } else if (!platform_is_folder(path)) {
+        app_open(path);
+    }
+}
+
+void click_sidebar(float x, float y) {
+    size_t index;
+
+    if (!row_at(x, y, &index)) {
+        return;
+    }
+
+    if (sidebar.tree.rows[index].folder) {
+        toggle_folder(index);
+        return;
+    }
+
+    char *path = duplicate(sidebar.tree.rows[index].path);
+    open_listed(path);
+    free(path);
+}
+
+void scroll_sidebar(float y) {
+    scroll_to(sidebar.scroll + (double)(y / file_row_height(&app.left.view)));
+    platform_redraw();
+}
+
+void move_over_sidebar(float x, float y) {
+    bool was = sidebar.has_mouse;
+    sidebar.has_mouse = over_sidebar(x, y);
+    sidebar.x = x;
+    sidebar.y = y;
+
+    if (was || sidebar.has_mouse) {
+        platform_redraw();
+    }
+}
+
+void leave_sidebar(void) {
+    move_over_sidebar(-1, -1);
+}
+
+bool over_sidebar_edge(float x, float y) {
+    float edge = sidebar_space();
+
+    return edge > 0 && fabsf(x - edge) < EDGE_REACH && y >= 0 && y < app.height;
+}
+
+void drag_sidebar_edge(float x) {
+    sidebar.width = roundf(fit_width(x));
+    place_sides();
+    platform_redraw();
+}
+
+// The same file can have several paths, such as one through a link or with an accent written in another way.
+static size_t find_row(const char *path) {
+    const Tree *tree = &sidebar.tree;
+
+    for (size_t i = 0; i < tree->count; i++) {
+        if (!tree->rows[i].folder && strcmp(tree->rows[i].path, path) == 0) {
+            return i;
+        }
+    }
+
+    FileStamp stamp = platform_stamp(path);
+
+    for (size_t i = 0; exists(stamp) && i < tree->count; i++) {
+        const TreeRow *row = &tree->rows[i];
+
+        if (!row->folder && row->file == stamp.file && same_stamp(stamp, platform_stamp(row->path))) {
+            return i;
+        }
+    }
+
+    return SIZE_MAX;
+}
+
+static size_t current_row(void) {
+    const char *path = current_tab() ? app.left.path : NULL;
+
+    if (!path) {
+        return SIZE_MAX;
+    }
+
+    if (!sidebar.found_for || strcmp(sidebar.found_for, path) != 0) {
+        free(sidebar.found_for);
+        sidebar.found_for = duplicate(path);
+        sidebar.found = find_row(path);
+    }
+
+    return sidebar.found;
+}
+
+static void draw_rows(Frame *frame, const Theme *theme, Box list) {
+    const View *view = &app.left.view;
+    float height = file_row_height(view);
+    size_t current = current_row();
+    size_t under = SIZE_MAX;
+
+    // Rows may have moved under a mouse that didn't.
+    if (sidebar.has_mouse && !has_panel() && !over_sidebar_edge(sidebar.x, sidebar.y)) {
+        row_at(sidebar.x, sidebar.y, &under);
+    }
+
+    // One more, for the space above the first row.
+    for (size_t i = sidebar.scroll < 1 ? 0 : (size_t)sidebar.scroll - 1; i < sidebar.tree.count; i++) {
+        double top = (double)(list.y + FILE_LIST_PADDING) + ((double)i - sidebar.scroll) * (double)height;
+
+        if (top >= (double)(list.y + list.height)) {
+            break;
+        }
+
+        const TreeRow *row = &sidebar.tree.rows[i];
+        FileRow shown = {name_of(row->path), row->depth, row->folder, row->open, i == current, i == under};
+        draw_file_row(frame, view, theme, view_snap(view, top), list.width, shown);
+    }
+}
+
+void draw_sidebar(Frame *frame, const Theme *theme) {
+    if (!workspace_folder()) {
+        return;
+    }
+
+    Box list = list_box();
+    // The window may have grown, or the list become shorter.
+    scroll_to(sidebar.scroll);
+    draw_file_list(frame, theme, list.width, app.height);
+    draw_rows(frame, theme, list);
+    float content = (float)sidebar.tree.count * file_row_height(&app.left.view) + 2 * FILE_LIST_PADDING;
+
+    if (content > list.height) {
+        float above = (float)sidebar.scroll * file_row_height(&app.left.view);
+        draw_file_scroll(frame, &app.left.view, theme, list, above / content, list.height / content);
+    }
+}
+
+void stop_sidebar(void) {
+    tree_free(&sidebar.tree);
+    free(sidebar.found_for);
+    memset(&sidebar, 0, sizeof sidebar);
+}

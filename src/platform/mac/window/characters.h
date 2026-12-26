@@ -28,4 +28,5 @@ typedef struct {
 - (id<MTLTexture>)colors;
 // Returns NO if the texture is full.
 - (BOOL)find:(const char *)text length:(size_t)length cells:(uint32_t)cells bold:(BOOL)bold slot:(Slot *)slot;
+- (BOOL)findIcon:(const char *)text length:(size_t)length cells:(uint32_t)cells slot:(Slot *)slot;
 @end

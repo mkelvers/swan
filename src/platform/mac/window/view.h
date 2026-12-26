@@ -7,4 +7,5 @@ NSColor *color_from(uint32_t color);
 @interface EditorView : NSView
 - (instancetype)initWithRenderer:(Renderer *)renderer;
 - (void)syncWithWindow;
+- (void)colorTitleBar;
 @end

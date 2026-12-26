@@ -17,7 +17,9 @@
 #include "language/uses.h"
 #include "mouse.h"
 #include "searching.h"
+#include "sidebar/sidebar.h"
 #include "typing.h"
+#include "view/file_icons.h"
 #include "workspace.h"
 
 #include <stdlib.h>
@@ -49,12 +51,17 @@ void app_set_active(bool active) {
 
     if (active) {
         reload_if_changed();
+        refresh_sidebar();
     } else {
         app_mouse_leave();
     }
 
     restart_blink();
     platform_redraw();
+}
+
+bool app_has_start(void) {
+    return is_starting();
 }
 
 void app_start(const char *path) {
@@ -72,6 +79,7 @@ void app_start(const char *path) {
     // It comes before the tabs, as opening it later would close them.
     if (folder) {
         open_workspace(path);
+        restart_sidebar();
     }
 
     update_start();
@@ -90,6 +98,8 @@ void app_stop(void) {
     server_close(app.server);
     stop_starting();
     stop_workspace();
+    stop_sidebar();
+    stop_file_icons();
     stop_searching();
     stop_panel();
     stop_defining();

@@ -4,6 +4,7 @@
 #include "app.h"
 #include "documents/choosing.h"
 #include "searching.h"
+#include "sidebar/sidebar.h"
 #include "view/scroll.h"
 
 #include <math.h>
@@ -43,7 +44,8 @@ Editor *focused(void) {
 }
 
 void place_sides(void) {
-    app.left.view.width = app.width;
+    app.left.x = sidebar_space();
+    app.left.view.width = fmaxf(app.width - app.left.x, 1);
     app.left.y = tab_bar_space();
     app.left.view.height = fmaxf(app.height - app.left.y, 1);
     scroll_by(&app.left.view, &app.left.editor, 0, 0);

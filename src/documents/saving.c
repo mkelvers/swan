@@ -4,6 +4,7 @@
 #include "editor/text/allocate.h"
 #include "opening.h"
 #include "recovering.h"
+#include "sidebar/sidebar.h"
 #include "starting.h"
 #include "workspace.h"
 
@@ -48,6 +49,8 @@ static void save_done(void *context) {
         if (!is_modified(tab)) {
             drop_recovery(tab);
         }
+
+        refresh_sidebar();
     } else {
         char title[ERROR_LIMIT];
         snprintf(title, sizeof title, "Couldn’t save “%.150s”", display_name(tab));

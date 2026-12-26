@@ -54,6 +54,10 @@ EditorView *window_view(void) {
     return view;
 }
 
+char *platform_resource(const char *name) {
+    return strdup([NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@(name)].fileSystemRepresentation);
+}
+
 FontSize platform_font(float points, float scale) {
     return [renderer loadFont:points scale:scale];
 }
@@ -75,11 +79,13 @@ void platform_show_start(void) {
 
     start_view = start_view ?: [[StartView alloc] initWithFrame:NSZeroRect];
     [view addSubview:start_view];
+    [view colorTitleBar];
 }
 
 void platform_hide_start(void) {
     [start_view removeFromSuperview];
     window.titleVisibility = NSWindowTitleVisible;
+    [view colorTitleBar];
 }
 
 void platform_background(void (*work)(void *), void (*done)(void *), void *context) {

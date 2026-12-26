@@ -13,6 +13,7 @@ typedef struct {
     uint32_t text;
     uint32_t text_length;
     bool bold;
+    bool icon;
 } DrawItem;
 typedef struct {
     DrawItem *items;
@@ -34,3 +35,5 @@ void frame_move(Frame *frame, size_t first, float x, float y);
 void frame_bold(Frame *frame, size_t first);
 void frame_character(Frame *frame, float x, float y, float width, float height, uint32_t color, const char *text,
                      size_t length);
+// Draws a file in the icons folder of Swan's resources in the middle of the box.
+void frame_icon(Frame *frame, float x, float y, float width, float height, uint32_t color, const char *icon);

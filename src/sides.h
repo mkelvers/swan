@@ -31,6 +31,6 @@ bool exists(FileStamp stamp);
 bool character_at(float x, float y, size_t *offset);
 // The text that typing changes: the document, or the field to find something.
 Editor *focused(void);
-// Below the bar with the tabs.
+// Beside the sidebar and below the bar with the tabs.
 void place_sides(void);
 void set_font_size(float size);

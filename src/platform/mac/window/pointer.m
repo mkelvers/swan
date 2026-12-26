@@ -51,7 +51,8 @@
 
 - (void)showPointerAt:(NSPoint)point {
     bool text = app_over_text((float)point.x, (float)point.y) && NSPointInRect(point, self.bounds);
-    NSCursor *plain = text ? NSCursor.IBeamCursor : NSCursor.arrowCursor;
+    bool edge = app_over_edge((float)point.x, (float)point.y) && NSPointInRect(point, self.bounds);
+    NSCursor *plain = edge ? NSCursor.resizeLeftRightCursor : text ? NSCursor.IBeamCursor : NSCursor.arrowCursor;
     [app_over_link() ? NSCursor.pointingHandCursor : plain set];
 }
 

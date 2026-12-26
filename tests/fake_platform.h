@@ -3,6 +3,7 @@
 #include "platform/platform.h"
 
 void fake_reset(void);
+// A path that ends with a slash is an empty folder.
 void fake_file(const char *path, const char *text);
 // Another path to the same file.
 void fake_link(const char *path, const char *target);
@@ -29,7 +30,10 @@ typedef struct {
     char last_detail[256];
     const char *orphans[4]; // The next ones that an earlier run left behind.
     int recoveries;
-    const char *folder;
+    const char *folder; // One that is empty, unless files are in it.
+    const char *unreadable; // A folder that can't be listed.
+    const char *loop; // A link to the folder that it is in.
+    int lists; // How many folders were read.
     bool start_shown;
     char chosen_in[256];
     bool programs_missing;

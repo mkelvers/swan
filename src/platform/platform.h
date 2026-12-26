@@ -33,7 +33,7 @@ typedef struct {
 } FontSize;
 FontSize platform_font(float points, float scale);
 void platform_redraw(void);
-// Of a file, or of the workspace while no file is open. NULL is a file without a name.
+// Of the workspace, or of the file if none is open. NULL is a file without a name.
 void platform_title(const char *path, bool modified);
 void platform_show_start(void);
 void platform_hide_start(void);
@@ -52,6 +52,13 @@ typedef struct {
 #define ERROR_LIMIT 256
 FileStamp platform_stamp(const char *path);
 bool platform_is_folder(const char *path);
+typedef struct {
+    char *name;
+    bool folder; // A link to one is one too.
+    int64_t file; // As in its FileStamp.
+} FolderEntry;
+// Everything in a folder, in any order.
+bool platform_list(const char *path, FolderEntry **entries, size_t *count, char error[ERROR_LIMIT]);
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]);
 typedef enum {
     WRITE_DOCUMENT,
@@ -68,6 +75,8 @@ char *platform_recovery_orphan(void);
 char *platform_config_folder(void);
 char *platform_data_folder(void);
 char *platform_temporary_folder(void);
+// The path of a file that is part of Swan.
+char *platform_resource(const char *name);
 bool platform_make_folder(const char *path);
 void platform_delete_folder(const char *path);
 bool platform_move(const char *from, const char *to);

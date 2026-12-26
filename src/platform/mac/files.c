@@ -4,6 +4,7 @@
 #include "platform/platform.h"
 
 #include <copyfile.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -53,6 +54,63 @@ bool platform_is_folder(const char *path) {
     struct stat status;
 
     return stat(path, &status) == 0 && S_ISDIR(status.st_mode);
+}
+
+static FolderEntry entry_of(DIR *folder, const struct dirent *found) {
+    FolderEntry entry = {duplicate(found->d_name), found->d_type == DT_DIR, (int64_t)found->d_ino};
+    struct stat status;
+
+    // Asking about every file would make a large folder slow. A link that leads nowhere stays as it is.
+    if ((found->d_type == DT_LNK || found->d_type == DT_UNKNOWN) &&
+        fstatat(dirfd(folder), found->d_name, &status, 0) == 0) {
+        entry.folder = S_ISDIR(status.st_mode);
+        entry.file = (int64_t)status.st_ino;
+    }
+
+    return entry;
+}
+
+bool platform_list(const char *path, FolderEntry **entries, size_t *count, char error[ERROR_LIMIT]) {
+    DIR *folder = opendir(path);
+    FolderEntry *list = NULL;
+    size_t length = 0;
+    size_t capacity = 0;
+    struct dirent *found;
+
+    while (folder && (errno = 0, found = readdir(folder))) {
+        if (strcmp(found->d_name, ".") == 0 || strcmp(found->d_name, "..") == 0) {
+            continue;
+        }
+
+        if (length == capacity) {
+            capacity = capacity ? 2 * capacity : 64;
+            list = reallocate(list, capacity * sizeof *list);
+        }
+
+        list[length++] = entry_of(folder, found);
+    }
+
+    int code = errno;
+
+    if (folder) {
+        closedir(folder);
+    }
+
+    if (!folder || code != 0) {
+        describe(error, code);
+
+        for (size_t i = 0; i < length; i++) {
+            free(list[i].name);
+        }
+
+        free(list);
+        return false;
+    }
+
+    *entries = list;
+    *count = length;
+
+    return true;
 }
 
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {

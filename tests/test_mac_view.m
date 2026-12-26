@@ -6,6 +6,11 @@
 #import "platform/mac/window/window.h"
 
 #include "app.h"
+#include "sides.h"
+#include "view/draw.h"
+#include "platform/mac/window/characters.h"
+#include "view/file_icons.h"
+#include "view/file_list.h"
 #include "view/theme.h"
 
 #import <Carbon/Carbon.h>
@@ -323,6 +328,7 @@ static void test_start_view(NSString *folder) {
     CHECK(start && window.titleVisibility == NSWindowTitleHidden);
     CHECK([start.accessibilityLabel isEqualToString:@"Open"]);
     CHECK(window.firstResponder == window_view());
+    CHECK([window.backgroundColor isEqual:color_from(theme_for(view_is_dark(window_view()))->background)]);
 
     // It stays in the middle, and fits in the smallest window.
     NSSize sizes[] = {{900, 640}, {360, 172}, {900, 640}};
@@ -351,6 +357,7 @@ static void test_start_view(NSString *folder) {
 
     app_open(folder.fileSystemRepresentation);
     CHECK(!start_view() && window.titleVisibility == NSWindowTitleVisible);
+    CHECK([window.backgroundColor isEqual:color_from(theme_for(view_is_dark(window_view()))->title_bar)]);
     CHECK([window.title isEqualToString:folder.lastPathComponent]);
     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"" action:@selector(runCommand:) keyEquivalent:@""];
     item.tag = COMMAND_SAVE;
@@ -375,24 +382,177 @@ static void click(float x, float y) {
     [window_view() mouseUp:event];
 }
 
+static NSString *current_name(void) {
+    return @(app.left.path ?: "").lastPathComponent;
+}
+
 static void test_tab_clicks(NSString *folder) {
     NSWindow *window = window_view().window;
     [window_view() syncWithWindow];
     NSString *other = [folder stringByAppendingPathComponent:@"other.txt"];
     CHECK([@"text\n" writeToFile:other atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
     app_open(other.fileSystemRepresentation);
-    CHECK([window.title isEqualToString:@"other.txt"]);
+    CHECK([current_name() isEqualToString:@"other.txt"]);
 
     // The first tab is for sample.c. Its × is at its end, which is where the second one begins.
     float cell = [renderer loadFont:13 scale:2].cell_width;
     float width = ceilf(8 * cell) + 2 * (ceilf(cell) + 14);
-    click(width / 2, 15);
-    CHECK([window.title isEqualToString:@"sample.c"]);
-    click(width + width / 2, 15);
-    CHECK([window.title isEqualToString:@"other.txt"]);
-    click(width + ceilf(9 * cell) + 2 * (ceilf(cell) + 14) - 10, 15);
-    CHECK([window.title isEqualToString:@"sample.c"] && app_close_tab());
+    float left = app.left.x;
+    CHECK(left > 0);
+    click(left + width / 2, 15);
+    CHECK([current_name() isEqualToString:@"sample.c"]);
+    click(left + width + width / 2, 15);
+    CHECK([current_name() isEqualToString:@"other.txt"]);
+    click(left + width + ceilf(9 * cell) + 2 * (ceilf(cell) + 14) - 10, 15);
+    CHECK([current_name() isEqualToString:@"sample.c"] && app_close_tab());
     CHECK([window.title isEqualToString:folder.lastPathComponent]);
+}
+
+static NSEvent *mouse_event(NSEventType type, float x, float y) {
+    return [NSEvent mouseEventWithType:type
+                              location:[window_view() convertPoint:NSMakePoint(x, y) toView:nil]
+                         modifierFlags:0
+                             timestamp:0
+                          windowNumber:window_view().window.windowNumber
+                               context:nil
+                           eventNumber:0
+                            clickCount:1
+                              pressure:1];
+}
+
+static float middle_of_row(int row) {
+    float height = file_row_height(&app.left.view);
+
+    return FILE_LIST_PADDING + ((float)row + 0.5f) * height;
+}
+
+static void drag_back(float edge) {
+    app_mouse_down(app.left.x, 200, 1, false);
+    app_mouse_drag(edge, 200);
+    app_mouse_up();
+}
+
+static NSString *make_project(NSString *folder) {
+    NSString *project = [folder stringByAppendingPathComponent:@"lighthouse"];
+    NSArray *names = @[
+        @".git/HEAD", @".gitignore", @"docs/guide.md", @"docs/plans/lamp.md", @"README.md", @"src/lamp/lamp.c",
+        @"src/lamp/lamp.h", @"src/main.c", @"src/a much longer name than there is room for.c", @"tests/test_lamp.c",
+        @"justfile", @"Ærø 灯台.txt"
+    ];
+
+    for (NSString *name in names) {
+        NSString *path = [project stringByAppendingPathComponent:name];
+        NSString *text = [name hasSuffix:@".h"] ? @"#pragma once\n\nvoid light(int turns);\n"
+                                                : @"#include \"lamp/lamp.h\"\n\nint main(void) {\n    light(3);\n}\n";
+        CHECK([NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent
+                                      withIntermediateDirectories:YES
+                                                       attributes:nil
+                                                            error:NULL]);
+        CHECK([text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    }
+
+    return project;
+}
+
+static void test_sidebar(NSString *folder) {
+    NSString *project = make_project(folder);
+    app_open(project.fileSystemRepresentation);
+    [window_view() syncWithWindow];
+    // The rows are docs, src and tests, and then the files.
+    float row = file_row_height(&app.left.view);
+    click(30, FILE_LIST_PADDING + 1.5f * row);
+    write_picture([folder stringByAppendingPathComponent:@"sidebar empty.png"], 900, 420, true);
+    [window_view() syncWithWindow];
+    click(60, FILE_LIST_PADDING + 2.5f * row);
+    // Now lamp.c, lamp.h and the long name are above main.c.
+    click(60, FILE_LIST_PADDING + 6.5f * row);
+    CHECK([current_name() isEqualToString:@"main.c"]);
+    CHECK([window_view().window.title isEqualToString:@"lighthouse"]);
+    click(60, middle_of_row(3));
+    CHECK([current_name() isEqualToString:@"lamp.c"]);
+    click(60, middle_of_row(6));
+    CHECK([current_name() isEqualToString:@"main.c"]);
+
+    // The edge has a cursor of its own, and can be dragged.
+    float edge = app.left.x;
+    [window_view() mouseMoved:mouse_event(NSEventTypeMouseMoved, edge, 200)];
+    CHECK(NSCursor.currentCursor == NSCursor.resizeLeftRightCursor);
+    [window_view() mouseDown:mouse_event(NSEventTypeLeftMouseDown, edge, 200)];
+    [window_view() mouseDragged:mouse_event(NSEventTypeLeftMouseDragged, edge + 60, 200)];
+    [window_view() mouseUp:mouse_event(NSEventTypeLeftMouseUp, edge + 60, 200)];
+    CHECK(app.left.x == edge + 60);
+    [window_view() mouseMoved:mouse_event(NSEventTypeMouseMoved, edge, 200)];
+    CHECK(NSCursor.currentCursor == NSCursor.arrowCursor);
+    drag_back(edge);
+
+    app_mouse_move(60, middle_of_row(4));
+    write_picture([folder stringByAppendingPathComponent:@"sidebar dark.png"], 900, 420, true);
+    write_picture([folder stringByAppendingPathComponent:@"sidebar light.png"], 900, 420, false);
+    app_mouse_leave();
+    write_picture([folder stringByAppendingPathComponent:@"sidebar narrow.png"], 360, 200, true);
+
+    app_open(folder.fileSystemRepresentation);
+    [window_view() syncWithWindow];
+}
+
+static bool is_empty(Characters *characters, const char *icon) {
+    Slot slot;
+    CHECK([characters findIcon:icon length:strlen(icon) cells:2 slot:&slot]);
+    unsigned char pixels[128 * 64];
+    CHECK(slot.width <= 128 && characters.cellHeight <= 64);
+    [characters.masks getBytes:pixels
+                   bytesPerRow:slot.width
+                    fromRegion:MTLRegionMake2D(slot.x, slot.y, slot.width, characters.cellHeight)
+                   mipmapLevel:0];
+
+    for (size_t i = 0; i < (size_t)slot.width * characters.cellHeight; i++) {
+        if (pixels[i] > 128) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// Every file that the lists name has an icon that isn't empty.
+static void check_icons(Characters *characters, NSString *project, NSString *list) {
+    NSData *json = [NSData dataWithContentsOfFile:[@"build/icons" stringByAppendingPathComponent:list]];
+    NSDictionary *lists = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
+    NSMutableSet *drawn = [NSMutableSet new];
+
+    for (NSString *key in @[@"fileNames", @"fileExtensions"]) {
+        CHECK([lists[key] count] > 0);
+
+        for (NSString *name in lists[key]) {
+            NSString *file = [key isEqual:@"fileNames"] ? name : [@"a." stringByAppendingString:name];
+            NSString *icon = @(file_icon(file.UTF8String));
+            CHECK(!is_empty(characters, icon.UTF8String));
+            // Some also need a folder, which Swan doesn't look at.
+            CHECK([name containsString:@"/"] || [lists[key][name] isEqual:@"file"] || ![icon isEqual:@"file.svg"]);
+
+            if (![name containsString:@"/"] && ![drawn containsObject:icon]) {
+                [drawn addObject:icon];
+                CHECK([NSData.data writeToFile:[project stringByAppendingPathComponent:file] atomically:NO]);
+            }
+        }
+    }
+}
+
+static void test_file_icons(NSString *folder) {
+    NSString *project = [folder stringByAppendingPathComponent:@"icons"];
+    CHECK([NSFileManager.defaultManager createDirectoryAtPath:project
+                                  withIntermediateDirectories:YES
+                                                   attributes:nil
+                                                        error:NULL]);
+    Characters *characters = [[Characters alloc] initWithDevice:renderer.device];
+    [characters loadFont:13 scale:2];
+    check_icons(characters, project, @"material-icons.json");
+    check_icons(characters, project, @"more.json");
+    CHECK(!is_empty(characters, "file.svg") && !is_empty(characters, "arrow_down.svg"));
+    CHECK(!is_empty(characters, "arrow_right.svg") && is_empty(characters, "unheard-of.svg"));
+    app_open(project.fileSystemRepresentation);
+    [window_view() syncWithWindow];
+    write_picture([folder stringByAppendingPathComponent:@"icons.png"], 300, 7000, true);
 }
 
 static void test_language_loads(void) {
@@ -440,6 +600,8 @@ int main(int count, char **arguments) {
         test_window_draws();
         test_language_loads();
         test_tab_clicks(folder);
+        test_file_icons(folder);
+        test_sidebar(folder);
         app_open(path.fileSystemRepresentation);
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);
         write_picture([folder stringByAppendingPathComponent:@"light.png"], 760, 460, false);
@@ -449,7 +611,7 @@ int main(int count, char **arguments) {
         app_open(other.fileSystemRepresentation);
         app_command(COMMAND_NEW);
         app_command(COMMAND_FIRST_TAB);
-        app_mouse_move(200, 15);
+        app_mouse_move(app.left.x + 200, 15);
         write_picture([folder stringByAppendingPathComponent:@"tabs dark.png"], 760, 260, true);
         write_picture([folder stringByAppendingPathComponent:@"tabs light.png"], 760, 260, false);
         write_picture([folder stringByAppendingPathComponent:@"tabs narrow.png"], 360, 200, true);
