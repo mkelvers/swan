@@ -21,16 +21,16 @@ small := "-DPIECE_LIMIT=64"
 small_syntax := small + " -DSYNTAX_LIMIT=120000 -DBLOCK_BYTES=500"
 
 text := "src/editor/text/*.c"
-syntax := text + " src/syntax/*.c"
-server := syntax + " src/server/*.c"
+syntax := text + " src/language/syntax/*.c"
+server := syntax + " src/language/server/*.c"
 editor := text + " src/editor/*.c"
-core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/files/*.c src/editor/*.c " + server
+core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/files/*.c src/language/*.c src/editor/*.c " + server
 mac_files := "src/mac/*.c"
 mac_view := mac_files + " src/mac/menus.m src/mac/window/*.m"
 # The tests with a platform of their own load real languages too.
 fake_platform := "src/mac/system.c tests/fake_platform.c"
 # The test includes syntax.c, to look at what it keeps to itself.
-syntax_test := text + " src/syntax/languages.c src/syntax/parsing.c src/syntax/rules.c src/syntax/coloring.c src/mac/system.c tests/test_syntax.c"
+syntax_test := text + " src/language/syntax/languages.c src/language/syntax/parsing.c src/language/syntax/rules.c src/language/syntax/coloring.c src/mac/system.c tests/test_syntax.c"
 
 app := "build/Swan.app"
 
@@ -107,7 +107,7 @@ compile-tests: \
     (compile "editor" memory_checks small editor fake_platform "tests/test_editor.c") \
     (compile "app" memory_checks small core fake_platform "tests/test_app.c" libraries) \
     (compile "includes" memory_checks "tests/test_includes.c") \
-    (compile "grammars" memory_checks text mac_files "src/syntax/languages.c tests/test_grammars.c" libraries) \
+    (compile "grammars" memory_checks text mac_files "src/language/syntax/languages.c tests/test_grammars.c" libraries) \
     (compile "syntax" memory_checks small_syntax syntax_test libraries) \
     (compile "syntax_threads" thread_checks small_syntax syntax_test libraries) \
     (compile "languages_test" memory_checks syntax mac_files "tests/test_languages.c" libraries) \

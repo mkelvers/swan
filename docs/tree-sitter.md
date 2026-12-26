@@ -48,7 +48,7 @@ I found no size limit for colours in the Zed code I read; it only refuses to ope
 ## Structure
 
 ```text
-src/syntax/
+src/language/syntax/
   syntax.h, syntax.c        what the rest of Swan uses
   parsing.h, parsing.c      runs Tree-sitter, in the background if it takes long
   coloring.h, coloring.c    says which part of the text has which colour
@@ -62,7 +62,7 @@ tests/languages/<language>/ code and expected colours for the tests
 justfile                    builds Swan, and pins the libraries that it is built with
 ```
 
-- `src/syntax/` may use `src/editor/text/` and `platform.h`, and nothing else. `tests/test_includes.c` enforces that.
+- `src/language/syntax/` may use `src/editor/text/` and `platform.h`, and nothing else. `tests/test_includes.c` enforces that.
 - Only this folder knows about Tree-sitter, and only `languages.c` about [tomlc17](https://github.com/cktan/tomlc17), which reads TOML. The build fetches both into `build/`, so the first one needs the internet and later ones don't.
 - The tests let Swan install every language in `languages/languages.toml`, so they check that too.
 

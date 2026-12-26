@@ -1,9 +1,9 @@
 #pragma once
 
+#include "language/syntax/languages.h"
 #include "messages.h"
 #include "platform.h"
 #include "server.h"
-#include "syntax/languages.h"
 
 #include <yyjson.h>
 

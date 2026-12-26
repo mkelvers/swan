@@ -1,5 +1,5 @@
 #include "examples.h"
-#include "syntax/languages.h"
+#include "language/syntax/languages.h"
 
 #include <stdbool.h>
 #include <tree_sitter/api.h>

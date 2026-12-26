@@ -2,18 +2,18 @@
 
 #include "blinking.h"
 #include "commanding.h"
-#include "definitions.h"
 #include "drawing.h"
-#include "information.h"
+#include "language/definitions.h"
+#include "language/information.h"
+#include "language/previewing.h"
+#include "language/suggesting.h"
+#include "language/syntax/install.h"
 #include "mouse.h"
 #include "opening.h"
-#include "previewing.h"
 #include "recovering.h"
 #include "saving.h"
 #include "searching.h"
 #include "starting.h"
-#include "suggesting.h"
-#include "syntax/install.h"
 #include "typing.h"
 
 #include <stdlib.h>

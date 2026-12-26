@@ -2,13 +2,13 @@
 
 #include "app.h"
 #include "blinking.h"
-#include "definitions.h"
 #include "editor/text/allocate.h"
-#include "information.h"
+#include "language/definitions.h"
+#include "language/information.h"
+#include "language/suggesting.h"
 #include "saving.h"
 #include "searching.h"
 #include "starting.h"
-#include "suggesting.h"
 #include "view/scroll.h"
 
 #include <string.h>

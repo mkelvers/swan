@@ -50,7 +50,7 @@ C comes first, with [clangd](https://clangd.llvm.org), and works. It is the only
 ## Structure
 
 ```text
-src/server/
+src/language/server/
   server.h, server.c        what the rest of Swan uses, and which files are open
   connection.h, connection.c  starts the program, and handles its messages
   messages.h, messages.c    finds the messages in what the program writes
@@ -64,8 +64,8 @@ src/server/
 src/mac/process.c           runs the program
 ```
 
-`src/server/` is the only folder that uses [yyjson](https://github.com/ibireme/yyjson), a small library that reads and writes JSON. It is pinned in the `justfile`.
+`src/language/server/` is the only folder that uses [yyjson](https://github.com/ibireme/yyjson), a small library that reads and writes JSON. It is pinned in the `justfile`.
 
 ## Cost in a year
 
-The protocol is stable, and servers announce what they can do, so new versions of them should keep working. Taking it out again means deleting `src/server`, `src/mac/process.c` and their few calls in the files directly in `src/`.
+The protocol is stable, and servers announce what they can do, so new versions of them should keep working. Taking it out again means deleting `src/language/server`, `src/mac/process.c` and their few calls in the files directly in `src/`.

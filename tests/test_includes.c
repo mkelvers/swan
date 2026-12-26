@@ -11,19 +11,20 @@ typedef struct {
 
 static const Rule folders[] = {
     {"src/editor/text/", {"editor/text/"}},
+    {"src/language/syntax/", {"editor/text/", "language/syntax/", "platform.h"}},
+    {"src/language/server/", {"editor/text/", "language/server/", "language/syntax/", "platform.h"}},
+    {"src/language/", {""}},
     {"src/actions/action.", {"actions/action."}},
     // An action may use all of Swan.
     {"src/actions/", {""}},
     {"src/editor/", {"editor/", "platform.h"}},
-    {"src/view/", {"editor/", "syntax/", "server/server.h", "server/suggestions.h", "view/", "platform.h"}},
+    {"src/view/", {"editor/", "language/syntax/", "language/server/server.h", "language/server/suggestions.h", "view/", "platform.h"}},
     {"src/files/", {"editor/text/", "files/", "platform.h"}},
-    {"src/syntax/", {"editor/text/", "syntax/", "platform.h"}},
-    {"src/server/", {"editor/text/", "server/", "syntax/", "platform.h"}},
 };
 static const Rule libraries[] = {
-    {"src/syntax/languages.c", {"tomlc17.h"}},
-    {"src/syntax/", {"tree_sitter/api.h"}},
-    {"src/server/", {"yyjson.h"}},
+    {"src/language/syntax/languages.c", {"tomlc17.h"}},
+    {"src/language/syntax/", {"tree_sitter/api.h"}},
+    {"src/language/server/", {"yyjson.h"}},
 };
 static const Rule standard = {
     NULL,
@@ -102,8 +103,8 @@ static int count_wrong(const char *path) {
 
 int main(int count, char **paths) {
     CHECK(count > 1);
-    CHECK(may_include("src/view/a.c", "#include \"server/server.h\""));
-    CHECK(!may_include("src/view/a.c", "#include \"server/messages.h\""));
+    CHECK(may_include("src/view/a.c", "#include \"language/server/server.h\""));
+    CHECK(!may_include("src/view/a.c", "#include \"language/server/messages.h\""));
     CHECK(!may_include("src/editor/text/a.c", "#include \"platform.h\""));
     CHECK(may_include("src/editor/text/a.c", "#include \"walk.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"sides.h\""));
@@ -113,7 +114,7 @@ int main(int count, char **paths) {
     CHECK(!may_include("src/unknown/a.c", "#include \"editor/text/buffer.h\""));
     CHECK(!may_include("src/app.c", "#include <unistd.h>"));
     CHECK(!may_include("src/app.c", "#include <yyjson.h>"));
-    CHECK(may_include("src/server/server.c", "#include <yyjson.h>"));
+    CHECK(may_include("src/language/server/server.c", "#include <yyjson.h>"));
     int wrong = 0;
 
     for (int i = 1; i < count; i++) {

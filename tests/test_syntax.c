@@ -1,6 +1,6 @@
 #include "examples.h"
 
-#include "syntax/syntax.c"
+#include "language/syntax/syntax.c"
 
 #include <pthread.h>
 

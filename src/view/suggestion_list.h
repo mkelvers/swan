@@ -1,8 +1,8 @@
 #pragma once
 
 #include "frame.h"
+#include "language/server/suggestions.h"
 #include "layout.h"
-#include "server/suggestions.h"
 #include "theme.h"
 
 // The anchor is the first character of the word. The list opens below it, or above it if there is more room.

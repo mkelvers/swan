@@ -1,6 +1,6 @@
 #pragma once
 
-#include "syntax/syntax.h"
+#include "language/syntax/syntax.h"
 
 typedef struct {
     size_t start;

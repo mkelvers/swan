@@ -1,6 +1,6 @@
 #include "examples.h"
 
-#include "server/server.h"
+#include "language/server/server.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <signal.h>

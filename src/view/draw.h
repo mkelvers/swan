@@ -2,8 +2,8 @@
 
 #include "editor/find.h"
 #include "frame.h"
+#include "language/server/server.h"
 #include "layout.h"
-#include "server/server.h"
 #include "theme.h"
 
 typedef struct {

@@ -1,8 +1,8 @@
 #include "saving.h"
 
 #include "app.h"
-#include "definitions.h"
 #include "files/document.h"
+#include "language/definitions.h"
 #include "opening.h"
 #include "recovering.h"
 #include "sides.h"
