@@ -28,7 +28,7 @@ static int by_start(const void *a, const void *b) {
 }
 
 Document *find_document(Server *server, const char *path) {
-    if (path && strcmp(path, server->edited.path) == 0) {
+    if (path && server->edited.path && strcmp(path, server->edited.path) == 0) {
         return &server->edited;
     }
 

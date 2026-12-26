@@ -199,6 +199,7 @@ void remove_tab(Tab *tab) {
 
     if (!current) {
         tabs.current -= index < tabs.current;
+        close_unneeded_server();
     } else if (tabs.count > 0) {
         bring_back(index < tabs.count ? index : tabs.count - 1);
     } else {

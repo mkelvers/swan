@@ -139,7 +139,10 @@ static void initialized(Server *server, yyjson_val *result) {
     yyjson_mut_val *parameters;
     send_message(server, new_call("initialized", &parameters));
     server->ready = true;
-    send_opened(server, &server->edited);
+
+    if (server->edited.path) {
+        send_opened(server, &server->edited);
+    }
 
     if (server->shown.path) {
         send_opened(server, &server->shown);

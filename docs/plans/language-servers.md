@@ -49,3 +49,4 @@ The protocol is stable, and servers announce what they can do, so new versions o
 - 2026-12-26: The other languages weren't tested, as only C comes with Swan.
 - 2026-12-26: Information is asked for as Markdown, with coloured code, and its text can be selected.
 - 2026-12-26: The code is in `src/language/server/`, split into more files, and the `justfile` pins yyjson.
+- 2026-12-26: A tab whose file has no server keeps the last server running while another tab needs it.
