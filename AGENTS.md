@@ -16,7 +16,7 @@ What Swan needs from the system is in `src/platform/platform.h`, and each system
 
 ## Docs
 
-Every file in `docs/` starts with `title` and `description` front matter, and is listed in `docs/README.md`.
+Every file in `docs/` starts with `title` and `description` front matter.
 
 `docs/internals/` explains how Swan works. Change it along with the code.
 
