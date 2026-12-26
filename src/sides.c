@@ -5,6 +5,7 @@
 #include "blinking.h"
 #include "documents/choosing.h"
 #include "documents/document.h"
+#include "documents/opening.h"
 #include "editor/text/allocate.h"
 #include "language/definitions.h"
 #include "language/information.h"
@@ -147,6 +148,7 @@ bool load_right(const char *path, char error[ERROR_LIMIT]) {
     }
 
     server_show(app.server, app.right.path, app.right.editor.buffer);
+    close_unneeded_server();
     place_sides();
     platform_redraw();
 
@@ -156,6 +158,7 @@ bool load_right(const char *path, char error[ERROR_LIMIT]) {
 void close_right(void) {
     focus_side(&app.left);
     server_show(app.server, NULL, NULL);
+    close_unneeded_server();
     unload_side(&app.right);
     forget_visits(false);
     place_sides();

@@ -15,7 +15,7 @@ typedef enum {
 
 typedef struct {
     const Language *language;
-    char *path; // NULL if none is open, which goes for both while the server rests.
+    char *path; // NULL if none is open.
     char *uri;
     Buffer *text;
     int version;

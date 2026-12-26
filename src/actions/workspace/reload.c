@@ -28,8 +28,12 @@ static void reload(void) {
         return;
     }
 
-    server_close(app.server);
-    app.server = NULL;
+    // Without a server of its own, the one that runs is for other files.
+    if (server_exists(app.left.path, app.left.editor.buffer)) {
+        server_close(app.server);
+        app.server = NULL;
+    }
+
     show_newer(file);
     reload_right_if_changed();
 }
