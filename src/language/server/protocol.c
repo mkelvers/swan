@@ -70,12 +70,8 @@ int send_request(Server *server, yyjson_mut_doc *message) {
     return server->last_request;
 }
 
-void send_command(Server *server, const Document *about) {
-    yyjson_mut_val *parameters;
-    yyjson_mut_doc *message = new_call("workspace/didChangeConfiguration", &parameters);
-    yyjson_mut_val *settings = yyjson_mut_obj_add_obj(message, parameters, "settings");
-    yyjson_mut_val *commands = yyjson_mut_obj_add_obj(message, settings, "compilationDatabaseChanges");
-    yyjson_mut_val *command = yyjson_mut_obj_add_obj(message, commands, about->path);
+static void add_command(yyjson_mut_doc *message, yyjson_mut_val *commands, const Server *server, const char *path) {
+    yyjson_mut_val *command = yyjson_mut_obj_add_obj(message, commands, path);
     yyjson_mut_obj_add_str(message, command, "workingDirectory", server->root);
     yyjson_mut_val *words = yyjson_mut_obj_add_arr(message, command, "compilationCommand");
     yyjson_mut_arr_add_str(message, words, "clang");
@@ -87,13 +83,29 @@ void send_command(Server *server, const Document *about) {
     }
 
     yyjson_mut_arr_add_str(message, words, "-c");
-    yyjson_mut_arr_add_str(message, words, about->path);
+    yyjson_mut_arr_add_str(message, words, path);
+}
+
+void send_commands(Server *server, const ReadFile *files, size_t count) {
+    yyjson_mut_val *parameters;
+    yyjson_mut_doc *message = new_call("workspace/didChangeConfiguration", &parameters);
+    yyjson_mut_val *settings = yyjson_mut_obj_add_obj(message, parameters, "settings");
+    yyjson_mut_val *commands = yyjson_mut_obj_add_obj(message, settings, "compilationDatabaseChanges");
+
+    for (size_t i = 0; i < count; i++) {
+        add_command(message, commands, server, files[i].path);
+    }
+
     send_message(server, message);
+}
+
+void send_command(Server *server, char *path) {
+    send_commands(server, &(ReadFile){.path = path}, 1);
 }
 
 void send_opened(Server *server, const Document *opened) {
     if (server->knows_headers) {
-        send_command(server, opened);
+        send_command(server, opened->path);
     }
 
     yyjson_mut_val *parameters;

@@ -1,5 +1,6 @@
 #include "connection.h"
 
+#include "ahead.h"
 #include "completion.h"
 #include "download.h"
 #include "paths.h"
@@ -16,6 +17,8 @@ enum { ARGUMENT_LIMIT = 32, START_LIMIT = 3 };
 
 static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
     yyjson_mut_val *abilities = yyjson_mut_obj_add_obj(message, parameters, "capabilities");
+    yyjson_mut_val *window = yyjson_mut_obj_add_obj(message, abilities, "window");
+    yyjson_mut_obj_add_bool(message, window, "workDoneProgress", true);
     yyjson_mut_val *document = yyjson_mut_obj_add_obj(message, abilities, "textDocument");
     yyjson_mut_val *synchronization = yyjson_mut_obj_add_obj(message, document, "synchronization");
     yyjson_mut_obj_add_bool(message, synchronization, "didSave", true);
@@ -91,6 +94,9 @@ static void forget_program(Server *server) {
     server->ready = false;
     forget_answers(server);
     forget_read(server, NULL);
+    server->reads_ahead = false;
+    server->ahead_begun = false;
+    server->ahead_request = 0;
     inbox_clear(&server->inbox);
 }
 
@@ -153,6 +159,8 @@ static void initialized(Server *server, yyjson_val *result) {
         send_opened(server, &server->edited);
         ask_waiting(server);
     }
+
+    send_ahead(server);
 }
 
 // A server may wait for its answer, so every question gets one.
@@ -197,6 +205,8 @@ static bool handle(Server *server, yyjson_doc *document) {
     if (method) {
         if (strcmp(method, "textDocument/publishDiagnostics") == 0) {
             read_problems(server, parameters);
+        } else if (strcmp(method, "$/progress") == 0) {
+            read_progress(server, parameters);
         }
 
         return false;
@@ -212,6 +222,9 @@ static bool handle(Server *server, yyjson_doc *document) {
     if (request == server->initialize_request) {
         server->initialize_request = 0;
         initialized(server, result);
+    } else if (request == server->ahead_request) {
+        server->ahead_request = 0;
+        server->ahead_begun = true;
     } else if (request == server->suggest_request) {
         read_suggestions(server, document);
         return true;

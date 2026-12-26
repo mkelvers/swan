@@ -20,28 +20,38 @@ static void free_places(ReferenceList *list) {
     *list = (ReferenceList){0};
 }
 
-void forget_read(Server *server, const char *path) {
+// Every path if it is NULL.
+static void drop(ReadFile **files, size_t *count, const char *path) {
     size_t kept = 0;
 
-    for (size_t i = 0; i < server->read_count; i++) {
-        if (path && strcmp(server->read[i].path, path) != 0) {
-            server->read[kept++] = server->read[i];
+    for (size_t i = 0; i < *count; i++) {
+        if (path && strcmp((*files)[i].path, path) != 0) {
+            (*files)[kept++] = (*files)[i];
         } else {
-            free(server->read[i].path);
+            free((*files)[i].path);
         }
     }
 
-    server->read_count = kept;
+    *count = kept;
 
     if (kept == 0) {
-        free(server->read);
-        server->read = NULL;
+        free(*files);
+        *files = NULL;
     }
+}
+
+void forget_read(Server *server, const char *path) {
+    drop(&server->read, &server->read_count, path);
+    drop(&server->ahead, &server->ahead_count, path);
 }
 
 void read_again(Server *server) {
     for (size_t i = 0; i < server->read_count; i++) {
-        server->read[i].stamp = (FileStamp){-1, -1, -1};
+        server->read[i].outdated = true;
+    }
+
+    for (size_t i = 0; i < server->ahead_count; i++) {
+        server->ahead[i].outdated = true;
     }
 }
 
@@ -53,6 +63,10 @@ static const ReadFile *find_read(const Server *server, const char *path) {
     }
 
     return NULL;
+}
+
+bool was_read(const Server *server, const char *path) {
+    return find_read(server, path);
 }
 
 static bool same(FileStamp a, FileStamp b) {
@@ -203,9 +217,9 @@ void file_was_read(Server *server, const char *path) {
 
         if (file->version > 0 && strcmp(file->path, path) == 0) {
             file->version = 0;
-
+            forget_read(server, path);
             server->read = reallocate(server->read, (server->read_count + 1) * sizeof *server->read);
-            server->read[server->read_count++] = (ReadFile){duplicate(path), question->stamps[i]};
+            server->read[server->read_count++] = (ReadFile){duplicate(path), question->stamps[i], false};
 
             if (--question->unread == 0) {
                 ask_both(server);
@@ -219,6 +233,32 @@ void server_stop_reading(Server *server) {
         server->references.unread = 0;
         ask_both(server);
     }
+}
+
+// A file that has changed since the server read it is read again if the name is in it. If it still isn't, the name is
+// gone, and maybe the file too.
+static void leave_out_gone(const Server *server, ReferenceList *list) {
+    size_t kept = 0;
+
+    for (size_t i = 0, end; i < list->count; i = end) {
+        const char *path = list->places[i].path;
+        const ReadFile *read = find_read(server, path);
+        bool gone = read && !same(platform_stamp(path), read->stamp);
+
+        for (end = i + 1; end < list->count && strcmp(list->places[end].path, path) == 0;) {
+            end++;
+        }
+
+        for (size_t j = i; j < end; j++) {
+            if (gone) {
+                free(list->places[j].path);
+            } else {
+                list->places[kept++] = list->places[j];
+            }
+        }
+    }
+
+    list->count = kept;
 }
 
 void read_references(Server *server, int request, yyjson_val *result) {
@@ -246,6 +286,7 @@ void read_references(Server *server, int request, yyjson_val *result) {
 
     ReferenceList list = combine(question->found[WITH_DECLARATIONS], question->found[WITHOUT_DECLARATIONS]);
     memset(question->found, 0, sizeof question->found);
+    leave_out_gone(server, &list);
     close_files(server);
     question->answered(list.places, list.count, question->private);
     free_places(&list);
@@ -262,34 +303,6 @@ static void open_file(Server *server, const char *path, char *text, size_t lengt
     *file = (Document){.language = server->edited.language, .path = duplicate(path), .uri = uri_for(path),
                        .text = buffer_new(text, length), .version = 1};
     send_opened(server, file);
-}
-
-// The name may be gone from a file since the server has read it, and so may the file.
-static void open_changed(Server *server) {
-    size_t i = 0;
-
-    while (i < server->read_count) {
-        FileStamp stamp = platform_stamp(server->read[i].path);
-        char error[ERROR_LIMIT];
-        char *text;
-        size_t length;
-
-        if (same(stamp, server->read[i].stamp)) {
-            i++;
-            continue;
-        }
-
-        char *path = duplicate(server->read[i].path);
-
-        if (!platform_read(path, &text, &length, &stamp, error)) {
-            text = NULL;
-            length = 0;
-        }
-
-        // This takes it from the list.
-        open_file(server, path, text, length, stamp);
-        free(path);
-    }
 }
 
 static bool begin_question(Server *server, const char *path, size_t offset, ReferenceAnswer answered) {
@@ -314,13 +327,12 @@ bool server_search_references(Server *server, const char *path, size_t offset, c
     for (size_t i = 0; i < count; i++) {
         const ReadFile *read = find_read(server, files[i].path);
 
-        if (strcmp(files[i].path, path) != 0 && !(read && same(read->stamp, files[i].stamp))) {
+        if (strcmp(files[i].path, path) != 0 && !(read && !read->outdated && same(read->stamp, files[i].stamp))) {
             char *text = memcpy(allocate(files[i].length), files[i].text, files[i].length);
             open_file(server, files[i].path, text, files[i].length, files[i].stamp);
         }
     }
 
-    open_changed(server);
     server->references.unread = server->references.file_count;
 
     if (server->references.unread == 0) {

@@ -101,7 +101,7 @@ void server_use_headers(Server *server, const char *const *options, size_t count
     }
 
     if (server->ready && server->edited.path) {
-        send_command(server, &server->edited);
+        send_command(server, server->edited.path);
     }
 }
 

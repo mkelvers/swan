@@ -8,7 +8,7 @@
 #include <string.h>
 
 // A folder can hold anything, such as a link to itself.
-enum { PATH_LIMIT = 20000, SIZE_LIMIT = 4 * 1024 * 1024, FOUND_LIMIT = 300 };
+enum { PATH_LIMIT = 20000, SIZE_LIMIT = 4 * 1024 * 1024, FOUND_LIMIT = 300, AHEAD_LIMIT = 2000 };
 
 typedef struct {
     char **items;
@@ -23,6 +23,8 @@ typedef struct {
     Strings paths; // In the order of their names, without the folders.
     Strings includes; // Each begins with its quote or <.
     Strings headers; // Options for the folders that an #include counts from.
+    ServerFile *files; // Without their texts.
+    size_t file_count;
     ProjectFile *found;
     size_t found_count;
 } Search;
@@ -33,6 +35,8 @@ static struct {
     char *folder; // The one that the headers are of.
     char *sought; // The one that they are being looked for in.
     Strings headers;
+    ServerFile *files;
+    size_t file_count;
 } project;
 
 static void add(Strings *strings, char *item) {
@@ -51,6 +55,14 @@ static void free_strings(Strings *strings) {
 
     free(strings->items);
     *strings = (Strings){0};
+}
+
+static void free_files(ServerFile *files, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        free((char *)files[i].path);
+    }
+
+    free(files);
 }
 
 static char *part(const char *text, size_t length) {
@@ -331,6 +343,7 @@ static void run(void *context) {
     Search *search = context;
     char error[ERROR_LIMIT];
     list_files(search);
+    search->files = allocate(search->paths.count * sizeof *search->files);
 
     for (size_t i = 0; i < search->paths.count; i++) {
         const char *path = search->paths.items[i];
@@ -340,6 +353,7 @@ static void run(void *context) {
             continue;
         }
 
+        search->files[search->file_count++] = (ServerFile){.path = duplicate(path), .stamp = file.stamp};
         read_includes(&search->includes, file.bytes, file.length);
 
         if (search->name && search->found_count < FOUND_LIMIT && has_word(file.bytes, file.length, search->name)) {
@@ -360,6 +374,7 @@ static void free_search(Search *search) {
     }
 
     free(search->found);
+    free_files(search->files, search->file_count);
     free_strings(&search->paths);
     free_strings(&search->includes);
     free_strings(&search->headers);
@@ -411,6 +426,11 @@ static void share_headers(void) {
 
         if (strcmp(folder, project.folder) == 0) {
             server_use_headers(app.server, (const char *const *)project.headers.items, project.headers.count);
+
+            // It takes a while and a lot of memory in a large project, so there every file waits until it matters.
+            if (project.file_count <= AHEAD_LIMIT) {
+                server_read_ahead(app.server, project.files, project.file_count);
+            }
         }
 
         free(folder);
@@ -427,6 +447,11 @@ static void done(void *context) {
         free_strings(&project.headers);
         project.headers = search->headers;
         search->headers = (Strings){0};
+        free_files(project.files, project.file_count);
+        project.files = search->files;
+        project.file_count = search->file_count;
+        search->files = NULL;
+        search->file_count = 0;
         share_headers();
     }
 
@@ -479,5 +504,6 @@ void stop_project(void) {
     free(project.folder);
     free(project.sought);
     free_strings(&project.headers);
+    free_files(project.files, project.file_count);
     memset(&project, 0, sizeof project);
 }

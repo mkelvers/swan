@@ -293,7 +293,8 @@ static void test_clangd_alone(void) {
     CHECK(server_wants_headers(server));
     server_use_headers(server, (const char *const[]){option}, 1);
     size_t one = (size_t)(strstr(code, "one(") - code);
-    const ServerFile files[] = {{header_path, header, sizeof header - 1, {0}}, {other_path, other, sizeof other - 1, {0}}};
+    const ServerFile files[] = {{header_path, header, sizeof header - 1, platform_stamp(header_path)},
+                                {other_path, other, sizeof other - 1, platform_stamp(other_path)}};
     replied = false;
 
     // It only has to start first. Then the first answer is complete.
@@ -302,6 +303,20 @@ static void test_clangd_alone(void) {
     }
 
     CHECK(wait_for(has_reply, 20) && strcmp(reply, "one.h!:1 one.c!:1 two.c:2 two.c:2 ") == 0);
+    server_close(server);
+
+    // It can also read them before it is asked, and then knows them without opening any.
+    server = server_open(NULL, open_path, text);
+    server_use_headers(server, (const char *const[]){option}, 1);
+    server_read_ahead(server, files, 2);
+    replied = false;
+
+    for (int i = 0; i < 200 && !replied; i++) {
+        server_find_references(server, open_path, one, found_references);
+        wait_for(has_reply, 0.1);
+    }
+
+    CHECK(replied && strcmp(reply, "one.h!:1 one.c!:1 two.c:2 two.c:2 ") == 0);
     server_close(server);
     buffer_free(text);
 }
