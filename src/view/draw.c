@@ -436,21 +436,3 @@ void draw_find_bar(Frame *frame, const View *view, const Editor *field, const Th
                         view->font.line_height, theme->danger, missing_label + i, 1);
     }
 }
-
-float source_header_height(const View *view) {
-    return ceilf(view->font.line_height) + 11;
-}
-
-void draw_source_header(Frame *frame, const View *view, const Theme *theme, const char *path, bool focused) {
-    const float across = 12;
-    const float y = 5;
-    float cell = view->font.cell_width;
-    float height = source_header_height(view);
-    float columns = (view->width - 2 * across) / cell;
-    size_t room = columns > 0 ? (size_t)columns : 0;
-    const char *slash = strrchr(path, '/');
-    const char *name = slash ? slash + 1 : path;
-    frame_rectangle(frame, 0, 0, view->width, height, theme->raised);
-    frame_rectangle(frame, 0, height - 1, view->width, 1, theme->border);
-    draw_words(frame, view, across, y, name, room, focused ? theme->text : theme->muted);
-}

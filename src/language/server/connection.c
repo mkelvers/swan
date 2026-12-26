@@ -73,7 +73,6 @@ static void forget_program(Server *server) {
     forget_question(server);
     clear_suggestions(server);
     clear_problems(&server->edited);
-    clear_problems(&server->shown);
     platform_redraw();
 
     if (server->suggested) {
@@ -142,10 +141,6 @@ static void initialized(Server *server, yyjson_val *result) {
 
     if (server->edited.path) {
         send_opened(server, &server->edited);
-    }
-
-    if (server->shown.path) {
-        send_opened(server, &server->shown);
     }
 }
 
@@ -224,6 +219,7 @@ static void receive(void *context, const char *bytes, size_t length) {
     size_t size;
     InboxState state = INBOX_WAITING;
     inbox_add(&server->inbox, bytes, length);
+    server->receiving = true;
 
     while (server->process && (state = inbox_next(&server->inbox, &body, &size)) == INBOX_MESSAGE) {
         yyjson_doc *message = yyjson_read(body, size, 0);
@@ -237,5 +233,11 @@ static void receive(void *context, const char *bytes, size_t length) {
         language_report(server->language, "Its language server wrote something that isn't a message.");
         platform_stop(server->process);
         forget_program(server);
+    }
+
+    server->receiving = false;
+
+    if (server->closed) {
+        free(server);
     }
 }

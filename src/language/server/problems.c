@@ -28,11 +28,9 @@ static int by_start(const void *a, const void *b) {
 }
 
 Document *find_document(Server *server, const char *path) {
-    if (path && server->edited.path && strcmp(path, server->edited.path) == 0) {
-        return &server->edited;
-    }
+    bool open = server && path && server->edited.path && strcmp(path, server->edited.path) == 0;
 
-    return path && server->shown.path && strcmp(path, server->shown.path) == 0 ? &server->shown : NULL;
+    return open ? &server->edited : NULL;
 }
 
 void read_problems(Server *server, yyjson_val *parameters) {
@@ -105,7 +103,7 @@ void move_problems(Document *document, Change change) {
 }
 
 const Problem *server_problems(Server *server, const char *path, size_t *count) {
-    const Document *document = server ? find_document(server, path) : NULL;
+    const Document *document = find_document(server, path);
     *count = document ? document->problem_count : 0;
 
     return document ? document->problems : NULL;

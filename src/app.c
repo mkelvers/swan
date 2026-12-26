@@ -11,7 +11,6 @@
 #include "drawing.h"
 #include "language/definitions.h"
 #include "language/information.h"
-#include "language/previewing.h"
 #include "language/suggesting.h"
 #include "language/syntax/install.h"
 #include "mouse.h"
@@ -26,7 +25,6 @@ void app_resize(float width, float height, float scale) {
 
     if (scale_changed || width != app.width || height != app.height) {
         close_suggestions();
-        close_preview();
     }
 
     app.width = width;
@@ -34,9 +32,7 @@ void app_resize(float width, float height, float scale) {
 
     if (scale_changed) {
         app.left.view.scale = scale;
-        app.right.view.scale = scale;
         app.left.view.font = platform_font(app.font_size, scale);
-        app.right.view.font = app.left.view.font;
     }
 
     place_sides();
@@ -50,7 +46,6 @@ void app_set_active(bool active) {
 
     if (active) {
         reload_if_changed();
-        reload_right_if_changed();
     } else {
         app_mouse_leave();
     }
@@ -65,11 +60,7 @@ void app_start(const char *path) {
     app.width = 800;
     app.height = 600;
     app.left.view = (View){.scale = 2, .font = platform_font(DEFAULT_FONT_SIZE, 2)};
-    app.right.view = app.left.view;
-    app.side = &app.left;
     editor_open(&app.left.editor, NULL, 0);
-    editor_open(&app.right.editor, NULL, 0);
-    start_previewing();
     start_searching();
     start_panel();
     place_sides();
@@ -94,7 +85,6 @@ void app_start(const char *path) {
 void app_stop(void) {
     close_suggestions();
     server_close(app.server);
-    stop_previewing();
     stop_starting();
     stop_workspace();
     stop_searching();
@@ -109,13 +99,8 @@ void app_stop(void) {
     stop_mouse();
     stop_drawing();
     stop_blinking();
-    Side *sides[] = {&app.left, &app.right};
-
-    for (int i = 0; i < 2; i++) {
-        syntax_close(sides[i]->syntax);
-        editor_close(&sides[i]->editor);
-        free(sides[i]->path);
-    }
-
+    syntax_close(app.left.syntax);
+    editor_close(&app.left.editor);
+    free(app.left.path);
     app = (App){0};
 }

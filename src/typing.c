@@ -49,11 +49,6 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
 
     clear_marks();
     Editor *editor = focused();
-
-    if (editor == &app.right.editor) {
-        return;
-    }
-
     uint64_t before = app.left.editor.revision;
     uint64_t field_before = find_field()->revision;
     bool composed = editor->composition.length > 0;
@@ -99,11 +94,6 @@ void app_compose(const char *text, size_t length, size_t cursor) {
     }
 
     clear_marks();
-
-    if (focused() == &app.right.editor) {
-        return;
-    }
-
     uint64_t before = app.left.editor.revision;
     close_popup();
     close_suggestions();
@@ -143,9 +133,9 @@ Box app_cursor_box(void) {
         return panel_cursor();
     }
 
-    Box cursor = in_find_field() ? find_cursor() : view_cursor(&app.side->view, &app.side->editor);
-    cursor.x += app.side->x;
-    cursor.y += app.side->y;
+    Box cursor = in_find_field() ? find_cursor() : view_cursor(&app.left.view, &app.left.editor);
+    cursor.x += app.left.x;
+    cursor.y += app.left.y;
 
     return cursor;
 }

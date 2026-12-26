@@ -1,11 +1,13 @@
 #include "definitions.h"
 
 #include "blinking.h"
+#include "documents/opening.h"
+#include "documents/tabs.h"
 #include "editor/text/allocate.h"
 #include "editor/text/walk.h"
 #include "information.h"
-#include "previewing.h"
 #include "searching.h"
+#include "sides.h"
 #include "view/scroll.h"
 
 #include <string.h>
@@ -17,17 +19,10 @@ typedef struct {
     Position position;
 } Visit;
 
-// A name that was followed, or its definition.
-typedef struct {
-    const Side *side;
-    Match place;
-} Mark;
-
 static struct {
-    Side *side;
     size_t offset;
     size_t from; // Where going back returns to.
-    Mark marks[MARK_LIMIT];
+    Match marks[2];
     size_t mark_count;
     Visit visits[VISIT_LIMIT];
     size_t visit_count;
@@ -40,42 +35,28 @@ void clear_marks(void) {
     }
 }
 
-void mark_word(const Side *side, size_t offset) {
-    Mark mark = {.side = side};
+static void mark_word(size_t offset) {
+    const Buffer *buffer = app.left.editor.buffer;
 
-    if (walk_is_word(side->editor.buffer, offset)) {
-        walk_word(side->editor.buffer, offset, &mark.place.start, &mark.place.end);
-        definition.marks[definition.mark_count++] = mark;
+    if (walk_is_word(buffer, offset)) {
+        Match *mark = &definition.marks[definition.mark_count++];
+        walk_word(buffer, offset, &mark->start, &mark->end);
     }
 }
 
-size_t marks_on(const Side *side, Match marks[MARK_LIMIT]) {
-    size_t count = 0;
+const Match *marks(size_t *count) {
+    *count = definition.mark_count;
 
-    for (size_t i = 0; i < definition.mark_count; i++) {
-        if (definition.marks[i].side == side) {
-            marks[count++] = definition.marks[i].place;
-        }
-    }
-
-    return count;
+    return definition.marks;
 }
 
-void forget_visits(bool of_left) {
-    size_t kept = 0;
-
-    for (size_t i = 0; i < definition.visit_count; i++) {
-        if (!of_left && is_on_left(definition.visits[i].path)) {
-            definition.visits[kept++] = definition.visits[i];
-        } else {
-            free(definition.visits[i].path);
-        }
+void forget_visits(void) {
+    while (definition.visit_count > 0) {
+        free(definition.visits[--definition.visit_count].path);
     }
-
-    definition.visit_count = kept;
 }
 
-void tell_unreadable(const char *path, const char *error) {
+static void tell_unreadable(const char *path, const char *error) {
     size_t size = strlen(path) + strlen(error) + sizeof "Couldn’t open “”.\n\n";
     char *note = allocate(size);
     snprintf(note, size, "Couldn’t open “%s”.\n\n%s", path, error);
@@ -83,31 +64,28 @@ void tell_unreadable(const char *path, const char *error) {
     free(note);
 }
 
-// Another file opens on the right, so that nothing is ever shown twice.
 static bool go_to(const char *path, Position position) {
-    Side *side = is_on_left(path) ? &app.left : &app.right;
     char error[ERROR_LIMIT];
 
-    if (!on_screen(path) && !load_right(path, error)) {
+    if (!open_file(path, error)) {
         tell_unreadable(path, error);
         return false;
     }
 
     close_popup();
-    focus_side(side);
     leave_find_field();
-    size_t offset = position_offset(side->editor.buffer, position);
-    editor_select(&side->editor, offset, offset);
-    scroll_to_cursor(&side->view, &side->editor, REVEAL_CENTER);
+    size_t offset = position_offset(app.left.editor.buffer, position);
+    editor_select(&app.left.editor, offset, offset);
+    scroll_to_cursor(&app.left.view, &app.left.editor, REVEAL_CENTER);
     restart_blink();
     platform_redraw();
 
     return true;
 }
 
-void go_to_new(const char *path, Position position) {
-    const Side *from = definition.side;
-    Visit here = {duplicate(from->path), position_at(from->editor.buffer, definition.from)};
+static void go_to_new(const char *path, Position position) {
+    const Tab *from = current_tab();
+    Visit here = {duplicate(app.left.path), position_at(app.left.editor.buffer, definition.from)};
 
     if (!go_to(path, position)) {
         free(here.path);
@@ -115,11 +93,10 @@ void go_to_new(const char *path, Position position) {
     }
 
     clear_marks();
-    mark_word(app.side, app.side->editor.selections[0].head);
+    mark_word(app.left.editor.selections[0].head);
 
-    // The right side may have gone from there to another file.
-    if (from->path && strcmp(from->path, here.path) == 0) {
-        mark_word(from, definition.offset);
+    if (current_tab() == from) {
+        mark_word(definition.offset);
     }
 
     if (definition.visit_count == VISIT_LIMIT) {
@@ -132,15 +109,14 @@ void go_to_new(const char *path, Position position) {
 
 // Some servers answer a keyword, such as static in C, with the name that it belongs to.
 static bool is_there_already(const char *path, Position position) {
-    const Side *side = definition.side;
-    const Buffer *text = side->editor.buffer;
+    const Buffer *text = app.left.editor.buffer;
 
-    if (is_on_left(path) ? side != &app.left : strcmp(path, side->path) != 0) {
+    if (tab_of(path) != current_tab()) {
         return false;
     }
 
     size_t offset = position_offset(text, position);
-    bool keyword = syntax_kind_at(side->syntax, definition.offset) == KIND_KEYWORD;
+    bool keyword = syntax_kind_at(app.left.syntax, definition.offset) == KIND_KEYWORD;
     Match word;
     walk_word(text, definition.offset, &word.start, &word.end);
 
@@ -150,23 +126,20 @@ static bool is_there_already(const char *path, Position position) {
 
 static void defined(const char *path, Position position) {
     if (!path) {
-        open_note_at(definition.side, definition.offset, "No definition found.");
+        open_note_at(definition.offset, "No definition found.");
     } else if (is_there_already(path, position)) {
-        open_note_at(definition.side, definition.offset, "This is the definition.");
-    } else if (on_screen(path)) {
-        go_to_new(path, position);
+        open_note_at(definition.offset, "This is the definition.");
     } else {
-        open_preview(definition.side, definition.offset, path, position);
+        go_to_new(path, position);
     }
 }
 
 void define_at(size_t offset, size_t from) {
-    definition.side = app.side;
     definition.offset = offset;
     definition.from = from;
 
-    if (!server_define(app.server, app.side->path, offset, defined)) {
-        open_note_at(app.side, offset, "No definition found.");
+    if (!server_define(app.server, app.left.path, offset, defined)) {
+        open_note_at(offset, "No definition found.");
     }
 }
 
@@ -179,6 +152,6 @@ void go_back(void) {
 }
 
 void stop_defining(void) {
-    forget_visits(true);
+    forget_visits();
     memset(&definition, 0, sizeof definition);
 }

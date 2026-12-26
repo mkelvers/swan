@@ -185,7 +185,7 @@ static void test_clangd(void) {
         include++;
     }
 
-    server_show(server, header, shown);
+    server = server_open(server, header, shown);
     replied = false;
     CHECK(server_define(server, header, include + 14, defined) && wait_for(has_reply, 10));
     CHECK(strstr(reply, ".h:") && strncmp(reply, header, strlen(header)) != 0);

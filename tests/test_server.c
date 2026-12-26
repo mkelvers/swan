@@ -321,54 +321,6 @@ static void test_questions(void) {
     fake_reset();
 }
 
-static void test_second_file(void) {
-    Buffer *text = text_of("a;\n");
-    Buffer *shown = text_of("b;\n\nc;\n");
-    Server *server = server_open(NULL, "/a.c", text);
-    server_show(server, "/b.h", shown);
-    begin_server("{\"textDocumentSync\":2,\"hoverProvider\":true}");
-    Sent sent = take_sent();
-    CHECK(sent.count == 3 && is_call(sent_at(&sent, 2), "textDocument/didOpen"));
-    CHECK(yyjson_equals_str(at(sent_at(&sent, 2), "params.textDocument.uri"), "file:///b.h"));
-    free_sent(&sent);
-
-    size_t count;
-    const SaidProblem problems[] = {{2, 0, 1, 1, "wrong"}, {0}};
-    say_problems("file:///b.h", 1, problems);
-    CHECK(server_problems(server, "/b.h", &count)[0].start == 4 && count == 1);
-    server_problems(server, "/a.c", &count);
-    CHECK(count == 0);
-    CHECK(server_describe(server, "/b.h", 4, described));
-    sent = take_sent();
-    CHECK(yyjson_equals_str(at(sent_at(&sent, 0), "params.textDocument.uri"), "file:///b.h"));
-    CHECK(yyjson_get_int(at(sent_at(&sent, 0), "params.position.line")) == 2);
-    free_sent(&sent);
-
-    // The same file is never open twice, whichever side goes to it.
-    server_show(server, "/a.c", text);
-    CHECK(!server_describe(server, "/b.h", 0, described));
-    server_show(server, "/b.h", shown);
-    server = server_open(server, "/b.h", shown);
-    sent = take_sent();
-    static const char *const calls[] = {"didClose", "didOpen", "didClose", "didClose", "didOpen"};
-    CHECK(sent.count == 5);
-
-    for (size_t i = 0; i < 5; i++) {
-        CHECK(strcmp(yyjson_get_str(at(sent_at(&sent, i), "method")) + sizeof "textDocument/" - 1, calls[i]) == 0);
-    }
-
-    free_sent(&sent);
-    // Another server's language isn't its business.
-    server_show(server, "/notes.txt", text);
-    server_show(server, NULL, NULL);
-    sent = take_sent();
-    CHECK(sent.count == 0);
-    server_close(server);
-    buffer_free(text);
-    buffer_free(shown);
-    fake_reset();
-}
-
 static void test_resting(void) {
     enum { LARGE = 16 * 1024 * 1024 + 1 };
     char *bytes = calloc(LARGE + 1, 1);
@@ -397,13 +349,6 @@ static void test_resting(void) {
     Sent sent = take_sent();
     CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "initialized"));
     free_sent(&sent);
-
-    // A second file still works, and the first one may be the same afterwards.
-    server_show(server, "/one/a.c", text);
-    CHECK(server_shows(server) && server_describe(server, "/one/a.c", 0, described) && !server_triggers(server, '.'));
-    server_show(server, NULL, NULL);
-    CHECK(!server_shows(server) && !server_shows(NULL));
-    free_sent(&(Sent[]){take_sent()}[0]);
 
     server = server_open(server, "/one/a.c", text);
     sent = take_sent();
@@ -572,8 +517,7 @@ int main(int count, char **arguments) {
         test_suggestions();
         test_filter();
         test_questions();
-        test_second_file();
-        test_trouble();
+            test_trouble();
         test_resting();
     }
 

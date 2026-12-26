@@ -21,18 +21,12 @@ typedef struct {
 // in no project, such as a header of the system, joins the project that is open.
 // Returns NULL if the file's language has none.
 Server *server_open(Server *previous, const char *path, const Buffer *text);
-// Closes its files and keeps the program running, for a file that has no server. Until server_open, it can only help
-// with a file that server_show opens.
+// Closes its file and keeps the program running, for a file that has no server.
 void server_rest(Server *server);
 bool server_exists(const char *path, const Buffer *text);
 // Whether server_open would keep this server for the file. False without a server.
 bool server_fits(const Server *server, const char *path, const Buffer *text);
 void server_update(Server *server, const Buffer *text);
-// Opens a second file, which is only read, in place of the last one. A NULL path closes it, and so does server_open
-// when it goes to another file.
-void server_show(Server *server, const char *path, const Buffer *text);
-// Whether it has a second file open. False without a server.
-bool server_shows(const Server *server);
 // In the order of the text. They move along with it until the server has looked again.
 const Problem *server_problems(Server *server, const char *path, size_t *count);
 // Asks what could be typed at the offset. The last suggestions stay until the answer comes. The trigger is the

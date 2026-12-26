@@ -85,7 +85,7 @@ static int ask_about(Server *server, const Document *about, const char *method, 
 }
 
 bool server_describe(Server *server, const char *path, size_t offset, void (*answered)(const char *text, bool markdown)) {
-    const Document *document = server ? find_document(server, path) : NULL;
+    const Document *document = find_document(server, path);
 
     if (!document || !server->ready || !server->describes) {
         return false;
@@ -99,7 +99,7 @@ bool server_describe(Server *server, const char *path, size_t offset, void (*ans
 
 bool server_define(Server *server, const char *path, size_t offset,
                    void (*answered)(const char *path, Position position)) {
-    const Document *document = server ? find_document(server, path) : NULL;
+    const Document *document = find_document(server, path);
 
     if (!document || !server->ready || !server->defines) {
         return false;
