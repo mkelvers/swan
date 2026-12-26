@@ -12,6 +12,4 @@ Put a new file with the subject it is about. It goes directly in `src/` only if 
 
 Everything Swan can do on request, such as from the command panel, is in `src/actions/`. Each section is a folder and each action is a file in it. Their names are what the command panel shows.
 
-A folder has a `README.md` only if its file names don't explain enough. It says how the parts work together, not what each function does. Update it when that changes.
-
 What Swan needs from the system is in `src/platform/platform.h`, and each system has a folder beside it.
