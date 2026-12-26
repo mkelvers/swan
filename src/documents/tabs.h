@@ -31,7 +31,6 @@ bool is_modified(Tab *tab);
 // Adds an empty one after the current one, and goes to it.
 void add_tab(void);
 void show_tab(Tab *tab);
-void show_next_tab(bool forward);
 // Neither asks about unsaved changes.
 void remove_tab(Tab *tab);
 void remove_all_tabs(void);

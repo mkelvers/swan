@@ -217,22 +217,25 @@ static void test_tabs(void) {
     app_command(COMMAND_REDO);
     CHECK(fake.modified);
 
-    // A new tab comes after the current one, and the keys go around.
+    // A new tab comes after the current one, and the keys go by place.
     app_open("/c.txt");
-    CHECK(app_key(KEY_TAB, MODIFIER_CONTROL) && strcmp(fake.title, "/b.txt") == 0 && holds("my bee"));
-    CHECK(app_key(KEY_TAB, MODIFIER_CONTROL) && strcmp(fake.title, "/a.txt") == 0);
-    CHECK(app_key(KEY_TAB, MODIFIER_CONTROL | MODIFIER_SHIFT) && strcmp(fake.title, "/b.txt") == 0);
+    CHECK(app_key('3', MODIFIER_COMMAND) && strcmp(fake.title, "/b.txt") == 0 && holds("my bee"));
+    CHECK(app_key('1', MODIFIER_COMMAND) && strcmp(fake.title, "/a.txt") == 0);
+    CHECK(app_key('3', MODIFIER_COMMAND) && strcmp(fake.title, "/b.txt") == 0);
+
+    // A place without a tab changes nothing.
+    CHECK(app_key('4', MODIFIER_COMMAND) && app_key('9', MODIFIER_COMMAND) && strcmp(fake.title, "/b.txt") == 0);
 
     // It works from the field to find something too.
     app_command(COMMAND_FIND);
-    CHECK(app_key(KEY_TAB, MODIFIER_CONTROL | MODIFIER_SHIFT) && strcmp(fake.title, "/c.txt") == 0);
+    CHECK(app_key('2', MODIFIER_COMMAND) && strcmp(fake.title, "/c.txt") == 0);
     app_command(COMMAND_CANCEL);
 
     // Text that is still being composed doesn't come along.
     app_compose("x", 1, 1);
-    app_command(COMMAND_NEXT_TAB);
+    app_command(COMMAND_FIRST_TAB);
     CHECK(app_input_context().composition->length == 0);
-    app_command(COMMAND_PREVIOUS_TAB);
+    app_command(COMMAND_FIRST_TAB + 1);
     CHECK(app_input_context().composition->length == 0 && holds("sea"));
 
     // The window and its text may change in the meantime.
@@ -1849,7 +1852,7 @@ static void fuzz_server(uint64_t seed) {
                      random_number(&random) % 2 ? "a.c" : "b.c", place);
             switch (random_number(&random) % 7) {
             case 4:
-                app_command(COMMAND_NEXT_TAB);
+                app_command(COMMAND_FIRST_TAB + random_number(&random) % 3);
                 break;
             case 5:
                 fake_answer(DONT_SAVE);

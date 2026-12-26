@@ -180,12 +180,6 @@ void show_tab(Tab *tab) {
     }
 }
 
-void show_next_tab(bool forward) {
-    if (tabs.count > 0) {
-        show_tab(tabs.list[(tabs.current + (forward ? 1 : tabs.count - 1)) % tabs.count]);
-    }
-}
-
 void remove_tab(Tab *tab) {
     size_t index = index_of(tab);
     bool current = tab == current_tab();

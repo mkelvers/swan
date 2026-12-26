@@ -26,6 +26,16 @@ static size_t word_near_cursor(void) {
 }
 
 static bool run_app_command(Command command) {
+    if (command >= COMMAND_FIRST_TAB && command <= COMMAND_NINTH_TAB) {
+        size_t index = command - COMMAND_FIRST_TAB;
+
+        if (index < tab_count()) {
+            show_tab(tab_at(index));
+        }
+
+        return true;
+    }
+
     switch (command) {
     case COMMAND_SUGGEST:
         leave_find_field();
@@ -77,12 +87,6 @@ static bool run_app_command(Command command) {
         return true;
     case COMMAND_SAVE_AS:
         save_tab(current_tab(), true);
-        return true;
-    case COMMAND_NEXT_TAB:
-        show_next_tab(true);
-        return true;
-    case COMMAND_PREVIOUS_TAB:
-        show_next_tab(false);
         return true;
     case COMMAND_FIND:
         open_find();
@@ -224,7 +228,7 @@ bool app_key(uint32_t key, unsigned modifiers) {
         return true;
     }
 
-    if (in_field && key == KEY_TAB && !(modifiers & MODIFIER_CONTROL)) {
+    if (in_field && key == KEY_TAB) {
         leave_find_field();
         refresh(app.left.editor.revision);
         return true;

@@ -27,7 +27,7 @@ Choosing a file to open begins in the workspace, and so does saving a new file. 
 
 Every open file is a tab, with or without a workspace. `src/documents/tabs.c` has the list. The text, view and colours of the current tab are in `app.left`, where the rest of Swan works with them. They move into its `Tab` when another one becomes current, so use `side_of` to reach any tab.
 
-⌃⇥ and ⌃⇧⇥ go to the next and previous tab. ⌘W closes the current one, or the window when there is none. A file that changed on disk is read again when its tab becomes current, unless it has unsaved changes.
+⌘1 to ⌘9 go to a tab by its place in the list. ⌘W closes the current one, or the window when there is none. A file that changed on disk is read again when its tab becomes current, unless it has unsaved changes.
 
 One language server runs at a time, for the current tab. See [language-servers.md](language-servers.md).
 
