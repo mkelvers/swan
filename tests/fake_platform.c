@@ -428,7 +428,13 @@ void platform_quit(void) {
 
 // A real program would only see the real files, and not the fake ones.
 bool platform_run(const char *const *arguments) {
+    fake.runs++;
+
     return false;
+}
+
+bool platform_has_program(const char *name) {
+    return !fake.programs_missing;
 }
 
 PlatformProcess *platform_start(const char *const *arguments, const char *folder,

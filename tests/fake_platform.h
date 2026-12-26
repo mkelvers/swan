@@ -37,6 +37,7 @@ typedef struct {
     bool start_shown;
     char chosen_in[256];
     bool programs_missing;
+    int runs; // How often platform_run was used, which always fails.
     int programs_started;
     int programs_stopped;
     char program[256];

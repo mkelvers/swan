@@ -1,6 +1,7 @@
 #include "connection.h"
 
 #include "completion.h"
+#include "download.h"
 #include "paths.h"
 #include "problems.h"
 #include "protocol.h"
@@ -60,14 +61,18 @@ void start_program(Server *server) {
     for (int i = 0; i < ARGUMENT_LIMIT && (arguments[i] = language_server(server->language, i)); i++) {
     }
 
+    const char *wanted = arguments[0];
+    char *program = server_program(server->language);
+    arguments[0] = program;
     server->starts++;
-    server->process = platform_start(arguments, server->root, receive, ended, server);
+    server->process = program ? platform_start(arguments, server->root, receive, ended, server) : NULL;
+    free(program);
 
     if (server->process) {
         send_initialize(server);
     } else {
         char problem[ERROR_LIMIT];
-        snprintf(problem, sizeof problem, "Couldn't start its language server, %s.", arguments[0]);
+        snprintf(problem, sizeof problem, "Couldn't start its language server, %s.", wanted);
         language_report(server->language, problem);
     }
 }

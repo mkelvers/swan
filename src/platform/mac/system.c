@@ -17,6 +17,14 @@ static char *in_home(const char *place) {
     return length > 0 && length < (int)sizeof path ? strdup(path) : NULL;
 }
 
+const char *platform_name(void) {
+#ifdef __aarch64__
+    return "mac-arm64";
+#else
+    return "mac-x64";
+#endif
+}
+
 char *platform_config_folder(void) {
     return in_home(".swan");
 }
