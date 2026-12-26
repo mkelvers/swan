@@ -3,6 +3,7 @@
 #include "actions/commanding.h"
 #include "app.h"
 #include "blinking.h"
+#include "documents/choosing.h"
 #include "documents/tabs.h"
 #include "editor/text/walk.h"
 #include "language/definitions.h"
@@ -195,6 +196,12 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
     }
 
     close_suggestions();
+
+    if (over_tab_bar(x, y)) {
+        click_tab_bar(x);
+        return;
+    }
+
     mouse.drag_x = x;
     mouse.drag_y = y;
 
@@ -306,6 +313,7 @@ void app_mouse_move(float x, float y) {
     mouse.moved = platform_time();
     float far = app.left.view.font.line_height;
     mouse.clicked &= fabsf(x - mouse.clicked_x) < far && fabsf(y - mouse.clicked_y) < far;
+    move_over_tabs(x, y);
     move_near_popup(x, y);
     select_in_panel(x, y);
 
@@ -313,6 +321,10 @@ void app_mouse_move(float x, float y) {
         mouse.hover_ticking = true;
         platform_after(HOVER_SECONDS, hover_tick, NULL);
     }
+}
+
+void app_mouse_leave(void) {
+    leave_tabs();
 }
 
 static long scrolled_rows(float y) {
@@ -339,6 +351,11 @@ void app_scroll(float x, float y) {
 
     if (over_popup(mouse.x, mouse.y)) {
         scroll_popup(scrolled_rows(y));
+        return;
+    }
+
+    if (over_tab_bar(mouse.x, mouse.y)) {
+        scroll_tab_bar(x + y);
         return;
     }
 

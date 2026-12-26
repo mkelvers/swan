@@ -40,5 +40,6 @@ void app_follow(float x, float y);
 void app_mouse_drag(float x, float y);
 void app_mouse_up(void);
 void app_mouse_move(float x, float y);
+void app_mouse_leave(void);
 void app_scroll(float x, float y);
 bool app_over_text(float x, float y);

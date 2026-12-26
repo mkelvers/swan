@@ -38,3 +38,8 @@ status: agreed
 ## Cost in a year
 
 Much of Swan is about one document, and that stays so: the current tab is on the left side, and the others wait in a list. Taking several files out again would be hard, but the bar and the sidebar both need them.
+
+## Changes
+
+- 2026-12-26: ⌘1 to ⌘9 go to a tab by its place.
+- 2026-12-26: An × shows on the tab under the mouse, and closes it.

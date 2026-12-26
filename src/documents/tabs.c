@@ -10,7 +10,6 @@
 #include "recovering.h"
 #include "searching.h"
 #include "starting.h"
-#include "view/scroll.h"
 
 #include <string.h>
 
@@ -125,7 +124,7 @@ static void bring_back(size_t index) {
     app.left = tab->side;
     tab->side = (Side){0};
     fit_view(&app.left.view, &window);
-    scroll_by(&app.left.view, &app.left.editor, 0, 0);
+    place_sides();
     show_language();
     find_starts_at(selection_start(&app.left.editor.selections[0]));
     set_typing(false);
@@ -144,6 +143,7 @@ static void show_nothing(void) {
     }
 
     close_find();
+    place_sides();
     set_typing(false);
     update_start();
     update_title();
@@ -169,6 +169,7 @@ void add_tab(void) {
     tabs.list[index] = tab;
     tabs.count++;
     tabs.current = index;
+    place_sides();
     update_start();
 }
 

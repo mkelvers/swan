@@ -210,20 +210,22 @@ bool may_discard(void) {
     return may_close(CLOSE_NOTHING, current_tab()->id, NULL);
 }
 
-bool app_close_tab(void) {
-    Tab *tab = current_tab();
-
-    if (!tab) {
-        return false;
-    }
-
+void close_tab(Tab *tab) {
     uint64_t id = tab->id;
 
     if (may_close(CLOSE_TAB, id, NULL)) {
         close_now(CLOSE_TAB, id, NULL);
     }
+}
 
-    return true;
+bool app_close_tab(void) {
+    Tab *tab = current_tab();
+
+    if (tab) {
+        close_tab(tab);
+    }
+
+    return tab;
 }
 
 bool app_may_close(void) {

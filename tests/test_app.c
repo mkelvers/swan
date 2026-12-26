@@ -362,6 +362,100 @@ static const DrawItem *item_of(const char *letter, int skipped) {
     return NULL;
 }
 
+static bool is_drawn(const char *letter) {
+    const Frame *frame = app_draw();
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+
+        if (item->text_length == strlen(letter) && memcmp(frame->text + item->text, letter, item->text_length) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void click(float x, float y) {
+    app_mouse_move(x, y);
+    app_mouse_down(x, y, 1, false);
+    app_mouse_up();
+}
+
+static void test_tab_bar(void) {
+    fake_file("/first.c", "1");
+    fake_file("/second.c", "2");
+    start("/first.c");
+
+    // It is there for a single file, above the text.
+    float height = app.left.y;
+    CHECK(height > 0 && shows("first.c") && app_cursor_box().y >= height && !app_over_text(100, height - 1));
+    CHECK(app_over_text(100, height + 1));
+    app_open("/second.c");
+    CHECK(app.left.y == height && shows("first.csecond.c"));
+    float y = height / 2;
+    float first = item_of("f", 0)->x;
+    float second = item_of("n", 0)->x;
+    CHECK(item_of("f", 0)->color == theme_for(false)->muted && item_of("n", 0)->color == theme_for(false)->text);
+    click(first, y);
+    CHECK(strcmp(fake.title, "/first.c") == 0 && item_of("f", 0)->color == theme_for(false)->text);
+
+    // The × shows only under the mouse, and moves nothing.
+    app_mouse_leave();
+    CHECK(!is_drawn("×"));
+    app_mouse_move(second, y);
+    CHECK(is_drawn("×") && item_of("n", 0)->x == second);
+    float close = item_of("×", 0)->x + 2;
+    CHECK(close > second && item_of("×", 0)->color == theme_for(false)->muted);
+    app_mouse_move(close, y);
+    CHECK(item_of("×", 0)->color == theme_for(false)->text);
+    app_mouse_move(close, height + 50);
+    CHECK(!is_drawn("×"));
+
+    // It closes a tab that isn't current, and asks first if it has to.
+    click(second, y);
+    type("my ");
+    click(first, y);
+    fake_answer(CANCEL);
+    click(close, y);
+    CHECK(tab_count() == 2 && strstr(fake.last_question, "second.c") && strcmp(fake.title, "/first.c") == 0);
+    fake_answer(DONT_SAVE);
+    click(close, y);
+    CHECK(tab_count() == 1 && strcmp(fake.title, "/first.c") == 0 && !is_drawn("×"));
+
+    // Clicking beside the tabs does nothing.
+    click(700, y);
+    CHECK(tab_count() == 1 && cursor_offset() == 0);
+
+    // Tabs that don't fit scroll, and the current one stays in sight until then.
+    for (int i = 0; i < 12; i++) {
+        app_command(COMMAND_NEW);
+    }
+
+    CHECK(!is_drawn("f") && is_drawn("U"));
+    app_mouse_move(400, y);
+    app_scroll(-100000, 0);
+    CHECK(is_drawn("f") && app.left.view.scroll_x == 0);
+    app_scroll(0, 100000);
+    CHECK(!is_drawn("f"));
+    app_key('1', MODIFIER_COMMAND);
+    CHECK(is_drawn("f") && item_of("f", 0)->x == first);
+    app_resize(100, 300, 2);
+    app_command(COMMAND_FIRST_TAB + 5);
+    CHECK(is_drawn("U") && !is_drawn("f"));
+    app_resize(800, 600, 2);
+
+    while (app_close_tab()) {
+    }
+
+    CHECK(app.left.y == 0 && app_draw()->count == 0);
+
+    // A long name ends early.
+    app_open("/a-very-long-name-that-goes-on-and-on-until-nobody-wants-to-read-it.txt");
+    CHECK(is_drawn("…") && !shows("wants"));
+    stop();
+}
+
 static void test_panel(void) {
     start(NULL);
     CHECK(!app_key('p', MODIFIER_COMMAND) && app_draw()->count == 0);
@@ -911,10 +1005,10 @@ static void fuzz(uint64_t seed) {
         float x = (float)(random_number(&random) % 900) - 50;
         float y = (float)(random_number(&random) % 700) - 50;
         Command command = (Command)(1 + random_number(&random) % COMMAND_ZOOM_RESET);
-        bool asks = command == COMMAND_NEW || command == COMMAND_OPEN || command == COMMAND_SAVE ||
+        bool asks = command == COMMAND_OPEN || command == COMMAND_SAVE ||
                     command == COMMAND_SAVE_AS;
 
-        // A click can reload the file, which asks about unsaved changes.
+        // A click can reload or close the file, which asks about unsaved changes.
         fake_answer(step % 2 ? DONT_SAVE : CANCEL);
 
         switch (random_number(&random) % 9) {
@@ -946,6 +1040,11 @@ static void fuzz(uint64_t seed) {
         }
 
         fake_forget_answers();
+
+        if (tab_count() == 0) {
+            app_open("/a.c");
+        }
+
         const Frame *frame = app_draw();
         Box cursor = app_cursor_box();
         CHECK(isfinite(cursor.x) && isfinite(cursor.y));
@@ -1552,9 +1651,9 @@ static void test_right_side(void) {
     app_mouse_down(100, 200, 1, false);
     app_mouse_up();
     CHECK(!on_right());
-    app_mouse_down(500, 4, 1, false);
+    app_mouse_down(500, app.left.y + 4, 1, false);
     app_mouse_up();
-    CHECK(on_right() && !app_over_text(500, 4) && app_over_text(500, 200));
+    CHECK(on_right() && !app_over_text(500, app.left.y + 4) && app_over_text(500, 200));
     app_resize(360, 200, 2);
     CHECK(shows("b.h"));
     app_command(COMMAND_ZOOM_IN);
@@ -1830,6 +1929,8 @@ static void fuzz_server(uint64_t seed) {
             app_scroll(0, y - 150);
             break;
         case 8:
+            fake_answer(DONT_SAVE);
+
             if (random_number(&random) % 2) {
                 app_follow(x, y);
             } else {
@@ -1837,6 +1938,11 @@ static void fuzz_server(uint64_t seed) {
             }
 
             app_mouse_up();
+            fake_forget_answers();
+
+            if (tab_count() == 0) {
+                app_open("/a.c");
+            }
             break;
         case 9:
             random_place(&random, place, sizeof place);
@@ -1924,6 +2030,7 @@ int main(int count, char **arguments) {
     test_workspace();
     test_closing_workspace();
     test_tabs();
+    test_tab_bar();
     test_saving_all();
     test_panel();
     test_reload();

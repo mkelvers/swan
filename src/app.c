@@ -2,6 +2,7 @@
 
 #include "actions/commanding.h"
 #include "blinking.h"
+#include "documents/choosing.h"
 #include "documents/closing.h"
 #include "documents/opening.h"
 #include "documents/recovering.h"
@@ -50,6 +51,8 @@ void app_set_active(bool active) {
     if (active) {
         reload_if_changed();
         reload_right_if_changed();
+    } else {
+        app_mouse_leave();
     }
 
     restart_blink();
@@ -99,6 +102,7 @@ void app_stop(void) {
     stop_defining();
     stop_informing();
     stop_recovering();
+    stop_choosing();
     stop_closing();
     stop_tabs();
     stop_typing();

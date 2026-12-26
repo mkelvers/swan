@@ -35,7 +35,7 @@ bool character_at(const Side *side, float x, float y, size_t *offset);
 // The text that typing changes: one of the sides, or the field to find something.
 Editor *focused(void);
 void focus_side(Side *side);
-// Splits the window in two while the right side is open.
+// Below the bar with the tabs. Splits the window in two while the right side is open.
 void place_sides(void);
 void set_font_size(float size);
 bool load_side(Side *side, const char *path, char error[ERROR_LIMIT]);

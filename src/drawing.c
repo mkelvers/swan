@@ -3,6 +3,7 @@
 #include "actions/commanding.h"
 #include "app.h"
 #include "blinking.h"
+#include "documents/choosing.h"
 #include "documents/tabs.h"
 #include "language/definitions.h"
 #include "language/information.h"
@@ -44,20 +45,24 @@ static void draw_right(const Theme *theme, const char *query, size_t length) {
     frame_move(&drawing.frame, first, app.right.x, app.right.y);
     first = drawing.frame.count;
     draw_source_header(&drawing.frame, &app.right.view, theme, app.right.path, app.side == &app.right);
-    frame_move(&drawing.frame, first, app.right.x, 0);
-    frame_rectangle(&drawing.frame, app.right.x - 1, 0, 1, app.height, theme->border);
+    frame_move(&drawing.frame, first, app.right.x, app.left.y);
+    frame_rectangle(&drawing.frame, app.right.x - 1, app.left.y, 1, app.left.view.height, theme->border);
 }
 
 static void draw_document(const Theme *theme) {
     size_t length;
     char *query = visible_query(&length);
+    size_t first = drawing.frame.count;
     draw_side(&app.left, theme, query, length);
+    frame_move(&drawing.frame, first, 0, app.left.y);
 
     if (app.right.path) {
         draw_right(theme, query, length);
     }
 
     free(query);
+    // Lines that are scrolled half out of view go under it.
+    draw_tabs(&drawing.frame, theme);
     draw_open_popup(&drawing.frame, theme);
     draw_find(&drawing.frame, theme, cursor_visible() && !has_panel());
     draw_open_preview(&drawing.frame, theme);
