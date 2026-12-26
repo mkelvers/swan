@@ -47,4 +47,5 @@ The protocol is stable, and servers announce what they can do, so new versions o
 - 2026-12-26: Going to a definition in another file shows a preview, and can open the file on the right side.
 - 2026-12-26: A file that belongs to no project, such as a system header, keeps the server running.
 - 2026-12-26: The other languages weren't tested, as only C comes with Swan.
+- 2026-12-26: Information is asked for as Markdown, with coloured code, and its text can be selected.
 - 2026-12-26: The code is in `src/language/server/`, split into more files, and the `justfile` pins yyjson.

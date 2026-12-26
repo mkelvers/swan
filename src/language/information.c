@@ -3,6 +3,7 @@
 #include "editor/find.h"
 #include "editor/text/allocate.h"
 #include "editor/text/walk.h"
+#include "markdown.h"
 #include "previewing.h"
 #include "searching.h"
 #include "view/popup.h"
@@ -13,11 +14,15 @@
 #define LEAVE_SECONDS 0.3
 
 static struct {
-    char *text;
+    Note note;
     Side *side; // Also while the server is asked for one.
     Match place;
     bool of_mouse;
     size_t top;
+    size_t select_from;
+    size_t select_to;
+    Match unit; // What the click that began it selected.
+    int clicks;
     bool leaving;
     double left;
     bool asking;
@@ -29,17 +34,18 @@ void close_popup(void) {
     popup.asking = false;
     popup.leaving = false;
 
-    if (popup.text) {
-        free(popup.text);
-        popup.text = NULL;
+    if (has_popup()) {
+        note_free(&popup.note);
         platform_redraw();
     }
 }
 
-static void open_popup(Side *side, char *text, Match place, bool of_mouse) {
+static void open_popup(Side *side, Note note, Match place, bool of_mouse) {
     close_popup();
     popup.side = side;
-    popup.text = text;
+    popup.note = note;
+    popup.select_from = 0;
+    popup.select_to = 0;
     popup.place = place;
     popup.top = 0;
     popup.of_mouse = of_mouse;
@@ -47,7 +53,7 @@ static void open_popup(Side *side, char *text, Match place, bool of_mouse) {
 }
 
 bool has_popup(void) {
-    return popup.text;
+    return popup.note.length > 0;
 }
 
 bool is_asking(void) {
@@ -65,25 +71,27 @@ static bool touches(const Problem *problem, size_t offset) {
     return offset >= problem->start && offset < end;
 }
 
-// Returns NULL if there are none. The place is where all of them are.
-static char *problems_at(const Side *side, size_t offset, Match *place) {
+static void add_gap(Note *note) {
+    note_add(note, "\n\n", note->length > 0 ? 2 : 0, 0);
+}
+
+// Empty if there are none. The place is where all of them are.
+static Note problems_at(const Side *side, size_t offset, Match *place) {
     size_t count;
     const Problem *problems = server_problems(app.server, side->path, &count);
-    char *text = NULL;
-    size_t length = 0;
+    Note note = {0};
     *place = (Match){0, SIZE_MAX};
 
     for (size_t i = 0; i < count && problems[i].start <= offset; i++) {
         if (touches(&problems[i], offset)) {
-            size_t size = strlen(problems[i].message) + sizeof "\n\n";
-            text = reallocate(text, length + size);
-            length += (size_t)snprintf(text + length, size, "%s%s", length ? "\n\n" : "", problems[i].message);
+            add_gap(&note);
+            note_add(&note, problems[i].message, strlen(problems[i].message), 0);
             place->start = problems[i].start;
             place->end = problems[i].end < place->end ? problems[i].end : place->end;
         }
     }
 
-    return text;
+    return note;
 }
 
 static Box popup_anchor(void) {
@@ -91,13 +99,13 @@ static Box popup_anchor(void) {
 }
 
 bool over_popup(float x, float y) {
-    if (!popup.text) {
+    if (!has_popup()) {
         return false;
     }
 
     // Reaches over the gap to the word.
     size_t limit;
-    Box box = popup_box(&popup.side->view, popup_anchor(), popup.text, &limit);
+    Box box = popup_box(&popup.side->view, popup_anchor(), &popup.note, &limit);
 
     return inside((Box){box.x, box.y - 3, box.width, box.height + 6}, x - popup.side->x,
                   y - popup.side->y);
@@ -113,18 +121,19 @@ static void leave_popup(void *unused) {
 }
 
 void move_near_popup(float x, float y) {
-    if ((!popup.text && !popup.asking) || !popup.of_mouse) {
+    // One with selected text stays, so that there is time to copy it.
+    if ((!has_popup() && !popup.asking) || !popup.of_mouse || popup.select_from != popup.select_to) {
         return;
     }
 
     size_t offset;
-    Match place = popup.text ? popup.place : popup.word;
+    Match place = has_popup() ? popup.place : popup.word;
     bool over = side_at(x) == popup.side && character_at(popup.side, x, y, &offset) && offset >= place.start &&
                 offset < place.end;
 
     if (over || over_popup(x, y)) {
         popup.leaving = false;
-    } else if (!popup.text) {
+    } else if (!has_popup()) {
         close_popup();
     } else if (!popup.leaving) {
         popup.leaving = true;
@@ -135,21 +144,95 @@ void move_near_popup(float x, float y) {
 
 void scroll_popup(long rows) {
     size_t limit;
-    popup_box(&popup.side->view, popup_anchor(), popup.text, &limit);
+    popup_box(&popup.side->view, popup_anchor(), &popup.note, &limit);
     long top = (long)popup.top + rows;
     popup.top = top < 0 ? 0 : (size_t)top > limit ? limit : (size_t)top;
     platform_redraw();
 }
 
-void open_note_at(Side *side, size_t offset, const char *note) {
-    open_popup(side, duplicate(note), (Match){offset, offset}, false);
+static Match popup_selection(void) {
+    bool forward = popup.select_from < popup.select_to;
+
+    return forward ? (Match){popup.select_from, popup.select_to} : (Match){popup.select_to, popup.select_from};
+}
+
+static size_t popup_offset(float x, float y) {
+    return popup_offset_at(&popup.side->view, popup_anchor(), &popup.note, popup.top, x - popup.side->x,
+                           y - popup.side->y);
+}
+
+static Match popup_unit(size_t offset) {
+    Match unit = {offset, offset};
+    char *text = allocate(popup.note.length);
+    memcpy(text, popup.note.text, popup.note.length);
+    Buffer *buffer = buffer_new(text, popup.note.length);
+
+    if (popup.clicks == 2) {
+        walk_word(buffer, offset, &unit.start, &unit.end);
+    } else if (popup.clicks >= 3) {
+        size_t line = buffer_line_at(buffer, offset);
+        unit = (Match){buffer_line_start(buffer, line), buffer_line_end(buffer, line)};
+    }
+
+    buffer_free(buffer);
+
+    return unit;
+}
+
+void click_popup(float x, float y, int clicks, bool extend) {
+    popup.clicks = extend ? 1 : clicks;
+    popup.unit = extend ? (Match){popup.select_from, popup.select_from} : popup_unit(popup_offset(x, y));
+    popup.leaving = false;
+    drag_in_popup(x, y);
+}
+
+void drag_in_popup(float x, float y) {
+    if (!has_popup()) {
+        return;
+    }
+
+    Match unit = popup_unit(popup_offset(x, y));
+    bool backward = unit.start < popup.unit.start;
+    popup.select_from = backward ? popup.unit.end : popup.unit.start;
+    popup.select_to = backward ? unit.start : unit.end;
+    platform_redraw();
+}
+
+int side_of_popup(float y) {
+    if (!has_popup()) {
+        return 0;
+    }
+
+    size_t limit;
+    Box box = popup_box(&popup.side->view, popup_anchor(), &popup.note, &limit);
+    y -= popup.side->y;
+
+    return y < box.y ? -1 : y > box.y + box.height;
+}
+
+bool copy_from_popup(void) {
+    Match selected = popup_selection();
+
+    if (!has_popup() || selected.start == selected.end) {
+        return false;
+    }
+
+    platform_copy(popup.note.text + selected.start, selected.end - selected.start);
+
+    return true;
+}
+
+void open_note_at(Side *side, size_t offset, const char *text) {
+    Note note = {0};
+    note_add(&note, text, strlen(text), 0);
+    open_popup(side, note, (Match){offset, offset}, false);
 }
 
 void open_note(const char *note) {
     open_note_at(app.side, app.side->editor.selections[0].head, note);
 }
 
-static void described(const char *description) {
+static void described(const char *description, bool markdown) {
     if (!popup.asking) {
         return;
     }
@@ -161,19 +244,25 @@ static void described(const char *description) {
 
     bool of_mouse = popup.of_mouse;
     Match place;
-    char *text = problems_at(popup.side, popup.word.start, &place);
+    Note note = problems_at(popup.side, popup.word.start, &place);
 
-    if (description && text) {
-        size_t length = strlen(text);
-        size_t size = strlen(description) + sizeof "\n\n";
-        text = reallocate(text, length + size);
-        snprintf(text + length, size, "\n\n%s", description);
-    } else if (description) {
-        text = duplicate(description);
+    if (description) {
+        add_gap(&note);
+
+        if (markdown) {
+            add_markdown(&note, description, popup.side->path);
+        } else {
+            note_add(&note, description, strlen(description), 0);
+        }
     }
 
-    if (text) {
-        open_popup(popup.side, text, popup.word, of_mouse);
+    if (note.length > 0) {
+        // The problems are already open, and some of their text may be selected.
+        size_t anchor = has_popup() && popup.select_from < note.length ? popup.select_from : 0;
+        size_t head = has_popup() && popup.select_to < note.length ? popup.select_to : 0;
+        open_popup(popup.side, note, popup.word, of_mouse);
+        popup.select_from = anchor;
+        popup.select_to = head;
     } else if (!of_mouse) {
         open_note("No information found.");
     }
@@ -183,12 +272,13 @@ static void described(const char *description) {
 
 void describe_at(Side *side, size_t offset, bool of_mouse) {
     Match place;
-    char *text = problems_at(side, offset, &place);
+    Note note = problems_at(side, offset, &place);
+    bool found = note.length > 0;
     bool word = walk_is_word(side->editor.buffer, offset);
     close_popup();
 
-    if (text) {
-        open_popup(side, text, place, of_mouse);
+    if (found) {
+        open_popup(side, note, place, of_mouse);
     }
 
     if (word) {
@@ -198,7 +288,7 @@ void describe_at(Side *side, size_t offset, bool of_mouse) {
         popup.asking = server_describe(app.server, side->path, offset, described);
     }
 
-    if (!text && !popup.asking && !of_mouse) {
+    if (!found && !popup.asking && !of_mouse) {
         open_note("No information found.");
     }
 }
@@ -227,19 +317,20 @@ void go_to_problem(bool forward) {
     editor_select(&app.side->editor, found->start, found->start);
     scroll_to_cursor(&app.side->view, &app.side->editor, REVEAL_CENTER);
     Match place;
-    char *text = problems_at(app.side, found->start, &place);
-    open_popup(app.side, text, place, false);
+    Note note = problems_at(app.side, found->start, &place);
+    open_popup(app.side, note, place, false);
 }
 
 void draw_open_popup(Frame *frame, const Theme *theme) {
-    if (popup.text) {
+    if (has_popup()) {
         size_t first = frame->count;
-        draw_popup(frame, &popup.side->view, theme, popup_anchor(), popup.text, popup.top);
+        draw_popup(frame, &popup.side->view, theme, popup_anchor(), &popup.note, popup.top,
+                   popup_selection());
         frame_move(frame, first, popup.side->x, popup.side->y);
     }
 }
 
 void stop_informing(void) {
-    free(popup.text);
+    note_free(&popup.note);
     memset(&popup, 0, sizeof popup);
 }

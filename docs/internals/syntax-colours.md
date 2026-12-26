@@ -95,7 +95,7 @@ Swan's text is stored as a tree, and an edit leaves most of that tree shared wit
 
 The theme is called Vivid: black or white backgrounds with strong colours, and no beige or brown. It replaced the old palette everywhere, including the cursor, selection and search matches. Code has a contrast of at least 4.5:1 on the normal background and 3:1 on selections and matches.
 
-There are eight colours: keyword, string, comment, number, function, type, constant and punctuation. Variables keep the normal text colour. Tree-sitter reads what follows a `#define` as plain text, so it stays uncoloured.
+There are eight colours: keyword, string, comment, number, function, type, constant and punctuation. Variables keep the normal text colour. Tree-sitter reads what a `#define` stands for as plain text, so the rules mark it as `@code`, and Swan parses it again by itself. More than 4 KB of it stays uncoloured.
 
 ## Windows
 

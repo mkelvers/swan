@@ -55,7 +55,7 @@ struct Server {
     bool defines;
     int describe_request;
     int define_request;
-    void (*described)(const char *text);
+    void (*described)(const char *text, bool markdown);
     void (*defined)(const char *path, Position position);
 };
 

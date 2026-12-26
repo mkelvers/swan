@@ -25,6 +25,7 @@ static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
     yyjson_mut_obj_add_bool(message, item, "snippetSupport", false);
     yyjson_mut_val *description = yyjson_mut_obj_add_obj(message, document, "hover");
     yyjson_mut_val *formats = yyjson_mut_obj_add_arr(message, description, "contentFormat");
+    yyjson_mut_arr_add_str(message, formats, "markdown");
     yyjson_mut_arr_add_str(message, formats, "plaintext");
     yyjson_mut_val *definition = yyjson_mut_obj_add_obj(message, document, "definition");
     yyjson_mut_obj_add_bool(message, definition, "linkSupport", false);

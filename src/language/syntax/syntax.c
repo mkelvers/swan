@@ -32,6 +32,7 @@ void syntax_close(Syntax *syntax) {
     delete_tree(syntax->tree);
     buffer_free(syntax->text);
     ts_query_cursor_delete(syntax->cursor);
+    ts_parser_delete(syntax->code_parser);
     forget_blocks(syntax);
     free(syntax->matches);
     free(syntax);

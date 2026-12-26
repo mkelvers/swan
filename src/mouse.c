@@ -17,12 +17,14 @@
 #include <string.h>
 
 #define HOVER_SECONDS 0.4
+#define POPUP_ROW_SECONDS 0.05
 
 typedef enum {
     DRAG_NONE,
     DRAG_TEXT,
     DRAG_FIELD,
     DRAG_PANEL,
+    DRAG_POPUP,
     DRAG_SCROLLBAR,
 } Drag;
 
@@ -77,7 +79,11 @@ bool app_over_text(float x, float y) {
         return over_panel_field(x, y);
     }
 
-    if (is_starting() || over_preview(x, y) || over_popup(x, y) || over_suggestions(x, y)) {
+    if (over_popup(x, y)) {
+        return true;
+    }
+
+    if (is_starting() || over_preview(x, y) || over_suggestions(x, y)) {
         return false;
     }
 
@@ -115,6 +121,15 @@ static void drag_text(void) {
 static void drag_tick(void *unused) {
     (void)unused;
     mouse.drag_ticking = false;
+
+    if (mouse.drag == DRAG_POPUP && side_of_popup(mouse.drag_y) != 0) {
+        scroll_popup(side_of_popup(mouse.drag_y));
+        drag_in_popup(mouse.drag_x, mouse.drag_y);
+        mouse.drag_ticking = true;
+        platform_after(POPUP_ROW_SECONDS, drag_tick, NULL);
+        return;
+    }
+
     float y = mouse.drag_y - app.side->y;
     float height = app.side->view.height;
     float over = y < 0 ? y : y > height ? y - height : 0;
@@ -149,7 +164,13 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
         return;
     }
 
-    if (is_starting() || over_popup(x, y)) {
+    if (is_starting()) {
+        return;
+    }
+
+    if (over_popup(x, y)) {
+        mouse.drag = DRAG_POPUP;
+        click_popup(x, y, clicks, extend);
         return;
     }
 
@@ -218,7 +239,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 }
 
 void app_follow(float x, float y) {
-    if (has_panel() || over_find_bar(x, y) || !app_over_text(x, y)) {
+    if (has_panel() || over_find_bar(x, y) || over_popup(x, y) || !app_over_text(x, y)) {
         app_mouse_down(x, y, 1, false);
         return;
     }
@@ -250,6 +271,14 @@ void app_mouse_drag(float x, float y) {
         break;
     case DRAG_PANEL:
         drag_in_panel_field(x);
+        return;
+    case DRAG_POPUP:
+        drag_in_popup(x, y);
+
+        if (!mouse.drag_ticking && side_of_popup(y) != 0) {
+            mouse.drag_ticking = true;
+            platform_after(POPUP_ROW_SECONDS, drag_tick, NULL);
+        }
         return;
     case DRAG_FIELD:
         drag_in_find_field(x);

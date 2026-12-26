@@ -141,6 +141,10 @@ static void run_command(Command command, bool extend) {
         return;
     }
 
+    if (command == COMMAND_COPY && copy_from_popup()) {
+        return;
+    }
+
     clear_marks();
     bool popup = has_popup();
     close_popup();

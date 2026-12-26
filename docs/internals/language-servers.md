@@ -36,6 +36,10 @@ C is the only language that Swan has for now, with [clangd](https://clangd.llvm.
 ## Information and definitions
 
 - Rest the mouse on a word, or press Command I, to see what it is. Mistakes come first. The mouse can move onto the popup, and scroll it if it is long.
+- Swan asks for Markdown. It shows headings, lists, bold text and code, and leaves what it doesn't know, such as a table or a link, as it was written. Nothing is left out.
+- Code gets the colours of the language of the file. A block that doesn't say which language it is in stays plain.
+- clangd puts the code last. Swan moves it to the top, and what it says about types and parameters to the end. Other answers keep their order.
+- Drag, double-click or triple-click to select text in the popup, and press Command C to copy it. The popup stays open while something is selected.
 - F12 or a Command click goes to the definition of a name. In the file that you are in, only the cursor moves. Another file shows in a preview under the name. If only a declaration is known, as with `printf`, it goes there.
 - The name that you came from and the one at its definition are highlighted until you click, type or move the cursor.
 - The preview scrolls, with the mouse or with Up, Down and the page keys. Enter or a click on its file name opens the whole file on the right side, and yours stays on the left. Escape or a click elsewhere closes it.
@@ -60,10 +64,15 @@ src/language/server/
   paths.h, paths.c          the folder of the project, and paths as the protocol writes them
   positions.h, positions.c  turns places in the text into the protocol's, and back
 src/platform/mac/process.c  runs the program
+src/language/markdown.c     reads the Markdown of an answer
+src/view/note.c             the text of a popup, and how each part of it looks
+src/view/popup.c            draws it
 ```
 
 `src/language/server/` is the only folder that uses [yyjson](https://github.com/ibireme/yyjson), a small library that reads and writes JSON. It is pinned in the `justfile`.
 
 ## Cost in a year
+
+The Markdown reader is our own, so an answer that looks wrong is ours to fix. Asking for `plaintext` in `connection.c` goes back to plain answers.
 
 The protocol is stable, and servers announce what they can do, so new versions of them should keep working. Taking it out again means deleting `src/language/server`, `src/platform/mac/process.c` and their few calls in the rest of Swan.

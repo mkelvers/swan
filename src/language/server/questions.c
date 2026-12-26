@@ -7,8 +7,37 @@
 
 #include <string.h>
 
+// Longer than any in the code, so that none of them ends it.
+static size_t fence_for(const char *code) {
+    size_t longest = 2;
+
+    for (; *code; code++) {
+        size_t length = strspn(code, "`");
+        longest = length > longest ? length : longest;
+        code += length > 0 ? length - 1 : 0;
+    }
+
+    return longest + 1;
+}
+
+static char *fenced(const char *language, const char *code) {
+    size_t fence = fence_for(code);
+    size_t size = 2 * fence + strlen(language) + strlen(code) + sizeof "\n\n";
+    char *marks = allocate(fence + 1);
+    char *text = allocate(size);
+    memset(marks, '`', fence);
+    marks[fence] = 0;
+    snprintf(text, size, "%s%s\n%s\n%s", marks, language, code, marks);
+    free(marks);
+
+    return text;
+}
+
 static char *add_paragraph(char *text, yyjson_val *part) {
-    const char *more = yyjson_is_str(part) ? yyjson_get_str(part) : yyjson_get_str(yyjson_obj_get(part, "value"));
+    const char *value = yyjson_is_str(part) ? yyjson_get_str(part) : yyjson_get_str(yyjson_obj_get(part, "value"));
+    const char *language = yyjson_get_str(yyjson_obj_get(part, "language"));
+    char *code = language && value && *value ? fenced(language, value) : NULL;
+    const char *more = code ? code : value;
 
     if (!more || !*more) {
         return text;
@@ -18,6 +47,7 @@ static char *add_paragraph(char *text, yyjson_val *part) {
     size_t size = length + strlen(more) + sizeof "\n\n";
     text = reallocate(text, size);
     snprintf(text + length, size - length, "%s%s", length ? "\n\n" : "", more);
+    free(code);
 
     return text;
 }
@@ -31,8 +61,9 @@ void read_description(Server *server, yyjson_val *result) {
         text = add_paragraph(text, part);
     }
 
+    bool plain = yyjson_equals_str(yyjson_obj_get(contents, "kind"), "plaintext");
     server->describe_request = 0;
-    server->described(text);
+    server->described(text, !plain);
     free(text);
 }
 
@@ -53,7 +84,7 @@ static int ask_about(Server *server, const Document *about, const char *method, 
     return send_request(server, message);
 }
 
-bool server_describe(Server *server, const char *path, size_t offset, void (*answered)(const char *text)) {
+bool server_describe(Server *server, const char *path, size_t offset, void (*answered)(const char *text, bool markdown)) {
     const Document *document = server ? find_document(server, path) : NULL;
 
     if (!document || !server->ready || !server->describes) {

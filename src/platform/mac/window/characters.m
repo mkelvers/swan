@@ -48,11 +48,12 @@ static bool has_color(CTLineRef line) {
 @implementation Characters {
     id<MTLDevice> _device;
     CTFontRef _font;
+    CTFontRef _boldFont;
     float _baseline;
     Atlas _masks;
     Atlas _colors;
-    Slot _plain[128];
-    NSMutableDictionary<NSData *, NSValue *> *_others;
+    Slot _plain[2][128]; // The second ones are bold.
+    NSMutableDictionary<NSData *, NSValue *> *_others[2];
 }
 
 - (instancetype)initWithDevice:(id<MTLDevice>)device {
@@ -63,19 +64,24 @@ static bool has_color(CTLineRef line) {
 }
 
 - (void)dealloc {
+    [self releaseFonts];
+}
+
+- (void)releaseFonts {
     if (_font) {
         CFRelease(_font);
+        CFRelease(_boldFont);
     }
 }
 
 - (void)loadFont:(float)points scale:(float)scale {
-    if (_font) {
-        CFRelease(_font);
-    }
+    [self releaseFonts];
 
     // Working in pixels keeps every cell on whole ones, which keeps text sharp.
     NSFont *font = [NSFont monospacedSystemFontOfSize:(CGFloat)(points * scale) weight:NSFontWeightRegular];
     _font = (CTFontRef)CFBridgingRetain(font);
+    font = [NSFont monospacedSystemFontOfSize:(CGFloat)(points * scale) weight:NSFontWeightBold];
+    _boldFont = (CTFontRef)CFBridgingRetain(font);
 
     UniChar character = '0';
     CGGlyph glyph;
@@ -95,7 +101,8 @@ static bool has_color(CTLineRef line) {
     // Frames still being drawn may use the old textures, so replace them rather
     // than write over them. The one for emoji is made when first needed.
     memset(_plain, 0, sizeof _plain);
-    _others = [NSMutableDictionary new];
+    _others[0] = [NSMutableDictionary new];
+    _others[1] = [NSMutableDictionary new];
     _masks = (Atlas){[self textureWithSize:MASK_SIZE format:MTLPixelFormatR8Unorm], MASK_SIZE, 0, 0};
     _colors = (Atlas){nil, COLOR_SIZE, 0, 0};
 }
@@ -129,15 +136,16 @@ static bool has_color(CTLineRef line) {
     return CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)string);
 }
 
-- (BOOL)rasterise:(const char *)bytes length:(size_t)length cells:(uint32_t)cells into:(Slot *)slot {
+- (BOOL)rasterise:(const char *)bytes length:(size_t)length cells:(uint32_t)cells bold:(BOOL)bold into:(Slot *)slot {
+    CTFontRef font = bold ? _boldFont : _font;
     NSString *text = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding] ?: @"\uFFFD";
-    CTLineRef line = [self newLine:text font:_font];
+    CTLineRef line = [self newLine:text font:font];
     double room = cells * _cellWidth;
     double advance = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
 
     // Characters from other fonts can be wider than their cells, so shrink those.
     if (advance > room + 0.5) {
-        CTFontRef smaller = CTFontCreateCopyWithAttributes(_font, CTFontGetSize(_font) * room / advance, NULL, NULL);
+        CTFontRef smaller = CTFontCreateCopyWithAttributes(font, CTFontGetSize(font) * room / advance, NULL, NULL);
         CFRelease(line);
         line = [self newLine:text font:smaller];
         CFRelease(smaller);
@@ -186,11 +194,11 @@ static bool has_color(CTLineRef line) {
     return YES;
 }
 
-- (BOOL)find:(const char *)text length:(size_t)length cells:(uint32_t)cells slot:(Slot *)slot {
+- (BOOL)find:(const char *)text length:(size_t)length cells:(uint32_t)cells bold:(BOOL)bold slot:(Slot *)slot {
     if (length == 1 && (unsigned char)text[0] < 128) {
-        Slot *plain = &_plain[(unsigned char)text[0]];
+        Slot *plain = &_plain[bold ? 1 : 0][(unsigned char)text[0]];
 
-        if (!plain->ready && ![self rasterise:text length:1 cells:1 into:plain]) {
+        if (!plain->ready && ![self rasterise:text length:1 cells:1 bold:bold into:plain]) {
             return NO;
         }
 
@@ -199,7 +207,8 @@ static bool has_color(CTLineRef line) {
     }
 
     NSData *key = [NSData dataWithBytesNoCopy:(void *)text length:length freeWhenDone:NO];
-    NSValue *known = _others[key];
+    NSMutableDictionary<NSData *, NSValue *> *others = _others[bold ? 1 : 0];
+    NSValue *known = others[key];
 
     if (known) {
         [known getValue:slot size:sizeof *slot];
@@ -208,11 +217,11 @@ static bool has_color(CTLineRef line) {
 
     *slot = (Slot){0};
 
-    if (![self rasterise:text length:length cells:cells into:slot]) {
+    if (![self rasterise:text length:length cells:cells bold:bold into:slot]) {
         return NO;
     }
 
-    _others[[NSData dataWithBytes:text length:length]] = [NSValue value:slot withObjCType:@encode(Slot)];
+    others[[NSData dataWithBytes:text length:length]] = [NSValue value:slot withObjCType:@encode(Slot)];
 
     return YES;
 }

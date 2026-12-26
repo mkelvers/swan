@@ -3,7 +3,6 @@
 #include "editor/text/allocate.h"
 
 #include <math.h>
-#include <stdbool.h>
 #include <string.h>
 
 void frame_begin(Frame *frame, uint32_t background) {
@@ -39,7 +38,7 @@ void frame_character(Frame *frame, float x, float y, float width, float height, 
     }
 
     memcpy(frame->text + frame->text_length, text, length);
-    push(frame, (DrawItem){x, y, width, height, color, (uint32_t)frame->text_length, (uint32_t)length});
+    push(frame, (DrawItem){x, y, width, height, color, (uint32_t)frame->text_length, (uint32_t)length, false});
     frame->text_length += length;
 }
 
@@ -47,6 +46,12 @@ void frame_move(Frame *frame, size_t first, float x, float y) {
     for (size_t i = first; i < frame->count; i++) {
         frame->items[i].x += x;
         frame->items[i].y += y;
+    }
+}
+
+void frame_bold(Frame *frame, size_t first) {
+    for (size_t i = first; i < frame->count; i++) {
+        frame->items[i].bold = true;
     }
 }
 
