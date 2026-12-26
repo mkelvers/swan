@@ -4,6 +4,8 @@
 #include "platform/platform.h"
 
 void tell(const char *title, const char *detail);
+// About a file or a folder that couldn't be opened.
+void tell_unopened(const char *path, const char *error);
 // The names are listed before the detail if there is more than one.
 int ask_about(const char *title, const char *const *names, size_t count, const char *detail,
               const char *const buttons[3]);

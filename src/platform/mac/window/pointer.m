@@ -36,7 +36,8 @@
     NSPoint point = [self pointOf:event];
     bool text = app_over_text((float)point.x, (float)point.y) && NSPointInRect(point, self.bounds);
     app_mouse_move((float)point.x, (float)point.y);
-    [text ? NSCursor.IBeamCursor : NSCursor.arrowCursor set];
+    bool edge = app_over_edge((float)point.x, (float)point.y) && NSPointInRect(point, self.bounds);
+    [edge ? NSCursor.resizeLeftRightCursor : text ? NSCursor.IBeamCursor : NSCursor.arrowCursor set];
 }
 
 - (void)mouseExited:(NSEvent *)event {

@@ -6,6 +6,9 @@
 #import "platform/mac/window/window.h"
 
 #include "app.h"
+#include "sides.h"
+#include "view/draw.h"
+#include "view/file_list.h"
 #include "view/theme.h"
 
 #import <Carbon/Carbon.h>
@@ -386,13 +389,107 @@ static void test_tab_clicks(NSString *folder) {
     // The first tab is for sample.c. Its × is at its end, which is where the second one begins.
     float cell = [renderer loadFont:13 scale:2].cell_width;
     float width = ceilf(8 * cell) + 2 * (ceilf(cell) + 14);
-    click(width / 2, 15);
+    float left = app.left.x;
+    CHECK(left > 0);
+    click(left + width / 2, 15);
     CHECK([window.title isEqualToString:@"sample.c"]);
-    click(width + width / 2, 15);
+    click(left + width + width / 2, 15);
     CHECK([window.title isEqualToString:@"other.txt"]);
-    click(width + ceilf(9 * cell) + 2 * (ceilf(cell) + 14) - 10, 15);
+    click(left + width + ceilf(9 * cell) + 2 * (ceilf(cell) + 14) - 10, 15);
     CHECK([window.title isEqualToString:@"sample.c"] && app_close_tab());
     CHECK([window.title isEqualToString:folder.lastPathComponent]);
+}
+
+static NSEvent *mouse_event(NSEventType type, float x, float y) {
+    return [NSEvent mouseEventWithType:type
+                              location:[window_view() convertPoint:NSMakePoint(x, y) toView:nil]
+                         modifierFlags:0
+                             timestamp:0
+                          windowNumber:window_view().window.windowNumber
+                               context:nil
+                           eventNumber:0
+                            clickCount:1
+                              pressure:1];
+}
+
+static float middle_of_row(int row) {
+    float height = file_row_height(&app.left.view);
+
+    return app.left.y + FILE_LIST_PADDING + ((float)row + 0.5f) * height;
+}
+
+static void drag_back(float edge) {
+    app_mouse_down(app.left.x, 200, 1, false);
+    app_mouse_drag(edge, 200);
+    app_mouse_up();
+}
+
+static NSString *make_project(NSString *folder) {
+    NSString *project = [folder stringByAppendingPathComponent:@"lighthouse"];
+    NSArray *names = @[
+        @".git/HEAD", @".gitignore", @"docs/guide.md", @"docs/plans/lamp.md", @"README.md", @"src/lamp/lamp.c",
+        @"src/lamp/lamp.h", @"src/main.c", @"src/a much longer name than there is room for.c", @"tests/test_lamp.c",
+        @"justfile", @"Ærø 灯台.txt"
+    ];
+
+    for (NSString *name in names) {
+        NSString *path = [project stringByAppendingPathComponent:name];
+        NSString *text = [name hasSuffix:@".h"] ? @"#pragma once\n\nvoid light(int turns);\n"
+                                                : @"#include \"lamp/lamp.h\"\n\nint main(void) {\n    light(3);\n}\n";
+        CHECK([NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent
+                                      withIntermediateDirectories:YES
+                                                       attributes:nil
+                                                            error:NULL]);
+        CHECK([text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    }
+
+    return project;
+}
+
+static void test_sidebar(NSString *folder) {
+    NSString *project = make_project(folder);
+    NSWindow *window = window_view().window;
+    app_open(project.fileSystemRepresentation);
+    [window_view() syncWithWindow];
+    // The rows are docs, src and tests, and then the files. No tab has made the header yet.
+    float header = source_header_height(&app.left.view);
+    float row = file_row_height(&app.left.view);
+    click(30, header + FILE_LIST_PADDING + 1.5f * row);
+    write_picture([folder stringByAppendingPathComponent:@"sidebar empty.png"], 900, 420, true);
+    [window_view() syncWithWindow];
+    click(60, header + FILE_LIST_PADDING + 2.5f * row);
+    // Now lamp.c, lamp.h and the long name are above main.c.
+    click(60, header + FILE_LIST_PADDING + 6.5f * row);
+    CHECK([window.title isEqualToString:@"main.c"] && app.left.y == header);
+    click(60, middle_of_row(3));
+    CHECK([window.title isEqualToString:@"lamp.c"]);
+    click(60, middle_of_row(6));
+    CHECK([window.title isEqualToString:@"main.c"]);
+
+    // The edge has a cursor of its own, and can be dragged.
+    float edge = app.left.x;
+    [window_view() mouseMoved:mouse_event(NSEventTypeMouseMoved, edge, 200)];
+    CHECK(NSCursor.currentCursor == NSCursor.resizeLeftRightCursor);
+    [window_view() mouseDown:mouse_event(NSEventTypeLeftMouseDown, edge, 200)];
+    [window_view() mouseDragged:mouse_event(NSEventTypeLeftMouseDragged, edge + 60, 200)];
+    [window_view() mouseUp:mouse_event(NSEventTypeLeftMouseUp, edge + 60, 200)];
+    CHECK(app.left.x == edge + 60);
+    [window_view() mouseMoved:mouse_event(NSEventTypeMouseMoved, edge, 200)];
+    CHECK(NSCursor.currentCursor == NSCursor.arrowCursor);
+    drag_back(edge);
+
+    app_mouse_move(60, middle_of_row(4));
+    write_picture([folder stringByAppendingPathComponent:@"sidebar dark.png"], 900, 420, true);
+    write_picture([folder stringByAppendingPathComponent:@"sidebar light.png"], 900, 420, false);
+    app_mouse_leave();
+    write_picture([folder stringByAppendingPathComponent:@"sidebar narrow.png"], 360, 200, true);
+    char error[ERROR_LIMIT];
+    CHECK(load_right([project stringByAppendingPathComponent:@"src/lamp/lamp.h"].fileSystemRepresentation, error));
+    write_picture([folder stringByAppendingPathComponent:@"sidebar right.png"], 900, 420, true);
+    close_right();
+
+    app_open(folder.fileSystemRepresentation);
+    [window_view() syncWithWindow];
 }
 
 static void test_language_loads(void) {
@@ -440,6 +537,7 @@ int main(int count, char **arguments) {
         test_window_draws();
         test_language_loads();
         test_tab_clicks(folder);
+        test_sidebar(folder);
         app_open(path.fileSystemRepresentation);
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);
         write_picture([folder stringByAppendingPathComponent:@"light.png"], 760, 460, false);
@@ -449,7 +547,7 @@ int main(int count, char **arguments) {
         app_open(other.fileSystemRepresentation);
         app_command(COMMAND_NEW);
         app_command(COMMAND_FIRST_TAB);
-        app_mouse_move(200, 15);
+        app_mouse_move(app.left.x + 200, 15);
         write_picture([folder stringByAppendingPathComponent:@"tabs dark.png"], 760, 260, true);
         write_picture([folder stringByAppendingPathComponent:@"tabs light.png"], 760, 260, false);
         write_picture([folder stringByAppendingPathComponent:@"tabs narrow.png"], 360, 200, true);

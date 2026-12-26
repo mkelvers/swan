@@ -1,0 +1,180 @@
+#include "tree.h"
+
+#include "editor/text/allocate.h"
+#include "editor/text/unicode.h"
+
+#include <string.h>
+
+// The paths of the folders to open, in the order of strcmp.
+typedef struct {
+    char **paths;
+    size_t count;
+} OpenFolders;
+
+// The ones that Zed hides.
+static bool is_hidden(const char *name) {
+    static const char *const hidden[] = {".git", ".svn", ".hg", ".jj", ".sl", ".repo", "CVS", ".DS_Store", "Thumbs.db"};
+
+    for (size_t i = 0; i < sizeof hidden / sizeof *hidden; i++) {
+        if (strcmp(name, hidden[i]) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static int compare_names(const char *a, const char *b) {
+    size_t a_left = strlen(a);
+    size_t b_left = strlen(b);
+    // Two names can differ in case alone.
+    int exact = strcmp(a, b);
+
+    while (a_left > 0 && b_left > 0) {
+        size_t a_size;
+        size_t b_size;
+        uint32_t x = unicode_fold(unicode_decode(a, a_left, &a_size));
+        uint32_t y = unicode_fold(unicode_decode(b, b_left, &b_size));
+
+        if (x != y) {
+            return x < y ? -1 : 1;
+        }
+
+        a += a_size;
+        b += b_size;
+        a_left -= a_size;
+        b_left -= b_size;
+    }
+
+    return a_left == b_left ? exact : a_left > 0 ? 1 : -1;
+}
+
+static int by_name(const void *a, const void *b) {
+    const FolderEntry *x = a;
+    const FolderEntry *y = b;
+
+    return x->folder != y->folder ? y->folder - x->folder : compare_names(x->name, y->name);
+}
+
+static int by_path(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static char *join(const char *folder, const char *name) {
+    size_t length = strlen(folder);
+    bool ends = length > 0 && folder[length - 1] == '/';
+    size_t size = length + strlen(name) + 2;
+    char *path = allocate(size);
+    snprintf(path, size, "%s%s%s", folder, ends ? "" : "/", name);
+
+    return path;
+}
+
+static void make_room(Tree *tree, size_t count) {
+    if (tree->count + count > tree->capacity) {
+        tree->capacity = 2 * tree->capacity + count;
+        tree->rows = reallocate(tree->rows, tree->capacity * sizeof *tree->rows);
+    }
+}
+
+static bool add_contents(Tree *tree, const char *folder, size_t depth, OpenFolders open, char error[ERROR_LIMIT]) {
+    FolderEntry *entries;
+    size_t count;
+
+    if (!platform_list(folder, &entries, &count, error)) {
+        return false;
+    }
+
+    qsort(entries, count, sizeof *entries, by_name);
+
+    for (size_t i = 0; i < count; i++) {
+        FolderEntry entry = entries[i];
+
+        if (!is_hidden(entry.name)) {
+            char *path = join(folder, entry.name);
+            size_t index = tree->count;
+            make_room(tree, 1);
+            tree->rows[tree->count++] = (TreeRow){path, depth, entry.folder, false, entry.file};
+
+            if (entry.folder && open.count > 0 && bsearch(&path, open.paths, open.count, sizeof(char *), by_path)) {
+                char ignored[ERROR_LIMIT];
+                bool opened = add_contents(tree, path, depth + 1, open, ignored);
+                tree->rows[index].open = opened;
+            }
+        }
+
+        free(entry.name);
+    }
+
+    free(entries);
+
+    return true;
+}
+
+bool tree_read(Tree *tree, const char *folder, char error[ERROR_LIMIT]) {
+    tree_free(tree);
+
+    return add_contents(tree, folder, 0, (OpenFolders){0}, error);
+}
+
+bool tree_open(Tree *tree, size_t index, char error[ERROR_LIMIT]) {
+    Tree inside = {0};
+    size_t after = index + 1;
+
+    if (!add_contents(&inside, tree->rows[index].path, tree->rows[index].depth + 1, (OpenFolders){0}, error)) {
+        return false;
+    }
+
+    make_room(tree, inside.count);
+    memmove(tree->rows + after + inside.count, tree->rows + after, (tree->count - after) * sizeof *tree->rows);
+
+    if (inside.count > 0) {
+        memcpy(tree->rows + after, inside.rows, inside.count * sizeof *tree->rows);
+    }
+
+    tree->count += inside.count;
+    tree->rows[index].open = true;
+    free(inside.rows);
+
+    return true;
+}
+
+void tree_close(Tree *tree, size_t index) {
+    size_t after = index + 1;
+    size_t end = after;
+
+    while (end < tree->count && tree->rows[end].depth > tree->rows[index].depth) {
+        free(tree->rows[end++].path);
+    }
+
+    memmove(tree->rows + after, tree->rows + end, (tree->count - end) * sizeof *tree->rows);
+    tree->count -= end - after;
+    tree->rows[index].open = false;
+}
+
+void tree_refresh(Tree *tree, const char *folder) {
+    Tree now = {0};
+    OpenFolders open = {.paths = allocate(tree->count * sizeof(char *))};
+    char ignored[ERROR_LIMIT];
+
+    for (size_t i = 0; i < tree->count; i++) {
+        if (tree->rows[i].open) {
+            open.paths[open.count++] = tree->rows[i].path;
+        }
+    }
+
+    qsort(open.paths, open.count, sizeof(char *), by_path);
+    add_contents(&now, folder, 0, open, ignored);
+    free(open.paths);
+    tree_free(tree);
+    *tree = now;
+}
+
+void tree_free(Tree *tree) {
+    for (size_t i = 0; i < tree->count; i++) {
+        free(tree->rows[i].path);
+    }
+
+    free(tree->rows);
+    *tree = (Tree){0};
+}

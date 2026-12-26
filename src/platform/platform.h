@@ -52,6 +52,13 @@ typedef struct {
 #define ERROR_LIMIT 256
 FileStamp platform_stamp(const char *path);
 bool platform_is_folder(const char *path);
+typedef struct {
+    char *name;
+    bool folder; // A link to one is one too.
+    int64_t file; // As in its FileStamp.
+} FolderEntry;
+// Everything in a folder, in any order.
+bool platform_list(const char *path, FolderEntry **entries, size_t *count, char error[ERROR_LIMIT]);
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]);
 typedef enum {
     WRITE_DOCUMENT,

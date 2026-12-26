@@ -10,8 +10,9 @@ description: What is on screen when, and how workspaces, open files and closing 
 | Workspace | Open files | Swan shows |
 | --- | --- | --- |
 | none | none | the start view, with the swan |
-| open | none | the empty editor, with the name of the workspace |
-| either | some | the current file |
+| open | none | the sidebar and the empty editor |
+| none | some | the current file |
+| open | some | the sidebar and the current file |
 
 The start view is the first page. It shows only when there is nothing else to show, whether Swan has just started or everything was closed. `update_start` in `src/documents/starting.c` is the only place that decides this.
 
@@ -32,6 +33,18 @@ While a file is open, a bar above the text shows the tabs. `src/documents/choosi
 ⌘1 to ⌘9 go to a tab by its place in the list. ⌘W closes the current one, or the window when there is none. A file that changed on disk is read again when its tab becomes current, unless it has unsaved changes.
 
 One language server runs at a time, for the current tab. If that tab needs none, the last one stays for the other tabs and the right side. `workspace: reload` starts it again only from a file that uses it. See [language-servers.md](language-servers.md).
+
+## Sidebar
+
+The sidebar shows the files of the workspace, left of the tab bar and the text. `src/sidebar/tree.c` has the list and `src/sidebar/sidebar.c` the rest, such as the mouse, scrolling and the width. `src/view/file_list.c` draws it.
+
+Folders come first, then files, each by name without regard to case. The names of folders are brighter than those of files. A folder is read when it is opened, and closing it forgets which folders in it were open. `is_hidden` in `tree.c` has the files that never show.
+
+Clicking a file opens it with `app_open`, unless it is gone or became a folder since it was listed. The row of the current file is found by its path, or else by the file itself, as a link or another way to write an accent gives the same file another path.
+
+The list is read again after every save and when Swan becomes active. That reads the workspace and all open folders on the main thread. Opening a workspace starts a fresh list.
+
+The width isn't stored on disk. A narrow window shows less of the sidebar, and `app.left.x` is where it ends. Everything that is drawn or clicked on the left side has to count from there.
 
 ## Unsaved changes
 

@@ -43,3 +43,5 @@ void app_mouse_move(float x, float y);
 void app_mouse_leave(void);
 void app_scroll(float x, float y);
 bool app_over_text(float x, float y);
+// The line beside the sidebar, which can be dragged sideways.
+bool app_over_edge(float x, float y);

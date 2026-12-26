@@ -5,6 +5,7 @@
 #include "opening.h"
 #include "recovering.h"
 #include "saving.h"
+#include "sidebar/sidebar.h"
 #include "starting.h"
 #include "tabs.h"
 #include "workspace.h"
@@ -163,6 +164,7 @@ static void close_now(Closing what, uint64_t only, const char *folder) {
         }
 
         remove_all_tabs();
+        restart_sidebar();
         return;
     case CLOSE_WINDOW:
         platform_quit();

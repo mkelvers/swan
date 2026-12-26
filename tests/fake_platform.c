@@ -25,7 +25,7 @@ typedef struct {
     void *context;
 } Timer;
 
-enum { FILE_LIMIT = 16, JOB_LIMIT = 16, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
+enum { FILE_LIMIT = 512, JOB_LIMIT = 16, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
 
 static FakeFile files[FILE_LIMIT];
 static Job jobs[JOB_LIMIT];
@@ -61,7 +61,21 @@ void fake_reset(void) {
     fake = (FakeState){0};
 }
 
-static FakeFile *file_at(const char *path) {
+// The path without the link back.
+static void follow_loop(const char *path, char target[256]) {
+    size_t length = fake.loop ? strlen(fake.loop) : 0;
+    snprintf(target, 256, "%s", path);
+
+    while (length > 0 && strncmp(target, fake.loop, length) == 0 && (target[length] == '/' || !target[length])) {
+        size_t parent = (size_t)(strrchr(fake.loop, '/') - fake.loop);
+        memmove(target + parent, target + length, strlen(target + length) + 1);
+    }
+}
+
+static FakeFile *file_at(const char *given) {
+    char path[256];
+    follow_loop(given, path);
+
     for (size_t i = 0; i < FILE_LIMIT; i++) {
         if (files[i].bytes && strcmp(files[i].path, path) == 0) {
             return &files[i];
@@ -255,8 +269,65 @@ FileStamp platform_stamp(const char *path) {
     return file ? file->stamp : (FileStamp){0};
 }
 
+// Returns what comes after the folder in the path of something in it, or NULL.
+static const char *inside_folder(const char *folder, const char *path) {
+    size_t length = strlen(folder);
+    length -= length > 0 && folder[length - 1] == '/';
+
+    return strncmp(path, folder, length) == 0 && path[length] == '/' ? path + length + 1 : NULL;
+}
+
 bool platform_is_folder(const char *path) {
-    return fake.folder && strcmp(fake.folder, path) == 0;
+    char folder[256];
+    follow_loop(path, folder);
+    bool found = fake.folder && strcmp(fake.folder, folder) == 0;
+
+    for (size_t i = 0; !found && i < FILE_LIMIT; i++) {
+        found = files[i].bytes && inside_folder(folder, files[i].path);
+    }
+
+    return found;
+}
+
+static void add_entry(FolderEntry *entries, size_t *count, const char *name, size_t length, bool folder, int64_t file) {
+    for (size_t i = 0; i < *count; i++) {
+        if (strlen(entries[i].name) == length && memcmp(entries[i].name, name, length) == 0) {
+            return;
+        }
+    }
+
+    entries[(*count)++] = (FolderEntry){strndup(name, length), folder, file};
+}
+
+bool platform_list(const char *path, FolderEntry **entries, size_t *count, char error[ERROR_LIMIT]) {
+    char folder[256];
+    follow_loop(path, folder);
+
+    if (!platform_is_folder(path) || (fake.unreadable && strcmp(fake.unreadable, folder) == 0)) {
+        snprintf(error, ERROR_LIMIT, "You don’t have permission.");
+        return false;
+    }
+
+    *entries = malloc((FILE_LIMIT + 1) * sizeof **entries);
+    *count = 0;
+    fake.lists++;
+
+    for (size_t i = 0; i < FILE_LIMIT; i++) {
+        const char *rest = files[i].bytes ? inside_folder(folder, files[i].path) : NULL;
+
+        if (rest && *rest) {
+            size_t length = strcspn(rest, "/");
+            add_entry(*entries, count, rest, length, rest[length] == '/', files[i].stamp.file);
+        }
+    }
+
+    const char *loop = fake.loop ? inside_folder(folder, fake.loop) : NULL;
+
+    if (loop && !strchr(loop, '/')) {
+        add_entry(*entries, count, loop, strlen(loop), true, 0);
+    }
+
+    return true;
 }
 
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {

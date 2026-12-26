@@ -12,6 +12,7 @@
 #include "language/previewing.h"
 #include "language/suggesting.h"
 #include "searching.h"
+#include "sidebar/sidebar.h"
 #include "view/draw.h"
 #include "view/scroll.h"
 
@@ -70,10 +71,12 @@ void focus_side(Side *side) {
 
 void place_sides(void) {
     bool open = app.right.path;
-    app.left.view.width = open ? floorf(app.width / 2) : app.width;
+    app.left.x = sidebar_space();
+    float room = app.width - app.left.x;
+    app.left.view.width = fmaxf(open ? floorf(room / 2) : room, 1);
     app.left.y = tab_bar_space();
     app.left.view.height = fmaxf(app.height - app.left.y, 1);
-    app.right.x = app.left.view.width + 1;
+    app.right.x = app.left.x + app.left.view.width + 1;
     app.right.y = app.left.y + source_header_height(&app.right.view);
     app.right.view.width = fmaxf(app.width - app.right.x, 1);
     app.right.view.height = fmaxf(app.height - app.right.y, 1);

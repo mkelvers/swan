@@ -11,6 +11,7 @@
 #include "language/previewing.h"
 #include "language/suggesting.h"
 #include "searching.h"
+#include "sidebar/sidebar.h"
 #include "typing.h"
 #include "view/scroll.h"
 
@@ -27,6 +28,7 @@ typedef enum {
     DRAG_PANEL,
     DRAG_POPUP,
     DRAG_SCROLLBAR,
+    DRAG_SIDEBAR,
 } Drag;
 
 static struct {
@@ -84,13 +86,19 @@ bool app_over_text(float x, float y) {
         return true;
     }
 
-    if (!current_tab() || over_preview(x, y) || over_suggestions(x, y)) {
+    if (!current_tab() || over_preview(x, y) || over_suggestions(x, y) || over_sidebar(x, y) ||
+        over_sidebar_edge(x, y)) {
         return false;
     }
 
     const Side *side = side_at(x);
 
     return over_find_bar(x, y) || (y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
+}
+
+bool app_over_edge(float x, float y) {
+    return over_sidebar_edge(x, y) && !has_panel() && !over_popup(x, y) && !over_preview(x, y) &&
+           !over_suggestions(x, y);
 }
 
 static Match unit_at(size_t offset, int clicks) {
@@ -146,6 +154,22 @@ static void drag_tick(void *unused) {
     platform_after(1.0 / 60, drag_tick, NULL);
 }
 
+static bool press_sidebar(float x, float y) {
+    if (over_sidebar_edge(x, y)) {
+        mouse.drag = DRAG_SIDEBAR;
+        mouse.drag_offset = x - sidebar_space();
+        return true;
+    }
+
+    if (!over_sidebar(x, y)) {
+        return false;
+    }
+
+    click_sidebar(x, y);
+
+    return true;
+}
+
 void app_mouse_down(float x, float y, int clicks, bool extend) {
     if (over_panel_field(x, y)) {
         mouse.drag = DRAG_PANEL;
@@ -166,6 +190,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
     }
 
     if (!current_tab()) {
+        press_sidebar(x, y);
         return;
     }
 
@@ -196,6 +221,10 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
     }
 
     close_suggestions();
+
+    if (press_sidebar(x, y)) {
+        return;
+    }
 
     if (over_tab_bar(x, y)) {
         click_tab_bar(x);
@@ -279,6 +308,9 @@ void app_mouse_drag(float x, float y) {
     case DRAG_PANEL:
         drag_in_panel_field(x);
         return;
+    case DRAG_SIDEBAR:
+        drag_sidebar_edge(x - mouse.drag_offset);
+        return;
     case DRAG_POPUP:
         drag_in_popup(x, y);
 
@@ -314,6 +346,7 @@ void app_mouse_move(float x, float y) {
     float far = app.left.view.font.line_height;
     mouse.clicked &= fabsf(x - mouse.clicked_x) < far && fabsf(y - mouse.clicked_y) < far;
     move_over_tabs(x, y);
+    move_over_sidebar(x, y);
     move_near_popup(x, y);
     select_in_panel(x, y);
 
@@ -325,6 +358,7 @@ void app_mouse_move(float x, float y) {
 
 void app_mouse_leave(void) {
     leave_tabs();
+    leave_sidebar();
 }
 
 static long scrolled_rows(float y) {
@@ -351,6 +385,11 @@ void app_scroll(float x, float y) {
 
     if (over_popup(mouse.x, mouse.y)) {
         scroll_popup(scrolled_rows(y));
+        return;
+    }
+
+    if (over_sidebar(mouse.x, mouse.y)) {
+        scroll_sidebar(y);
         return;
     }
 

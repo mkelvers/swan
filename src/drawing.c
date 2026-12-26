@@ -10,6 +10,7 @@
 #include "language/previewing.h"
 #include "language/suggesting.h"
 #include "searching.h"
+#include "sidebar/sidebar.h"
 #include "view/draw.h"
 
 #include <stdlib.h>
@@ -54,7 +55,7 @@ static void draw_document(const Theme *theme) {
     char *query = visible_query(&length);
     size_t first = drawing.frame.count;
     draw_side(&app.left, theme, query, length);
-    frame_move(&drawing.frame, first, 0, app.left.y);
+    frame_move(&drawing.frame, first, app.left.x, app.left.y);
 
     if (app.right.path) {
         draw_right(theme, query, length);
@@ -63,6 +64,8 @@ static void draw_document(const Theme *theme) {
     free(query);
     // Lines that are scrolled half out of view go under it.
     draw_tabs(&drawing.frame, theme);
+    // So do tabs that are scrolled to the side.
+    draw_sidebar(&drawing.frame, theme);
     draw_open_popup(&drawing.frame, theme);
     draw_find(&drawing.frame, theme, cursor_visible() && !has_panel());
     draw_open_preview(&drawing.frame, theme);
@@ -75,6 +78,8 @@ const Frame *app_draw(void) {
 
     if (current_tab()) {
         draw_document(theme);
+    } else {
+        draw_sidebar(&drawing.frame, theme);
     }
 
     draw_open_panel(&drawing.frame, theme, cursor_visible());

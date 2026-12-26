@@ -19,6 +19,12 @@ void tell(const char *title, const char *detail) {
     platform_ask(title, detail, buttons, 1);
 }
 
+void tell_unopened(const char *path, const char *error) {
+    char title[ERROR_LIMIT];
+    snprintf(title, sizeof title, "Couldn’t open “%.150s”", name_of(path));
+    tell(title, error);
+}
+
 int ask_about(const char *title, const char *const *names, size_t count, const char *detail,
               const char *const buttons[3]) {
     enum { NAME_LIMIT = 10, REST = 40 };
@@ -153,9 +159,7 @@ void app_open(const char *path) {
     char error[ERROR_LIMIT];
 
     if (exists(platform_stamp(path)) && !document_load(path, &file, error)) {
-        char title[ERROR_LIMIT];
-        snprintf(title, sizeof title, "Couldn’t open “%.150s”", name_of(path));
-        tell(title, error);
+        tell_unopened(path, error);
         return;
     }
 

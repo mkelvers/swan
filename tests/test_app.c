@@ -27,6 +27,8 @@ static void type(const char *text) {
     app_text(text, strlen(text), NO_REPLACEMENT, NO_REPLACEMENT);
 }
 
+static bool shows(const char *wanted);
+
 static void test_open_edit_save(void) {
     fake_file("/a.txt", "hello");
     start("/a.txt");
@@ -86,7 +88,7 @@ static void test_workspace(void) {
     fake_choose("/project");
     CHECK(app_key(KEY_ENTER, 0));
     CHECK(strcmp(workspace_folder(), "/project") == 0);
-    CHECK(!fake.start_shown && strcmp(fake.title, "/project") == 0 && app_draw()->count == 0);
+    CHECK(!fake.start_shown && strcmp(fake.title, "/project") == 0 && shows("project"));
     type("lost");
     app_mouse_down(100, 5, 1, false);
     app_mouse_up();
@@ -126,7 +128,7 @@ static void test_workspace(void) {
     CHECK(fake.modified && strcmp(workspace_folder(), "/project") == 0);
     fake_answer(DONT_SAVE);
     app_open("/second/");
-    CHECK(!fake.start_shown && !fake.modified && app_draw()->count == 0);
+    CHECK(!fake.start_shown && !fake.modified && shows("second") && !shows("project"));
     CHECK(strcmp(workspace_folder(), "/second") == 0 && strcmp(fake.title, "/second") == 0);
     CHECK(strcmp(fake_contents("/downloads/c.txt"), "other") == 0);
     stop();
@@ -453,6 +455,444 @@ static void test_tab_bar(void) {
     // A long name ends early.
     app_open("/a-very-long-name-that-goes-on-and-on-until-nobody-wants-to-read-it.txt");
     CHECK(is_drawn("…") && !shows("wants"));
+    stop();
+}
+
+typedef struct {
+    float x;
+    float y;
+    uint32_t color;
+} Word;
+
+// Where the sidebar has a name, which it doesn't if x is less than 0.
+static Word listed(const char *name) {
+    const Frame *frame = app_draw();
+    size_t length = strlen(name);
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *first = &frame->items[i];
+        size_t matched = 0;
+
+        // It draws one character at a time, and each row on a line of its own.
+        for (size_t j = i; j < frame->count && matched < length; j++) {
+            const DrawItem *item = &frame->items[j];
+
+            if (item->text_length == 0 || item->y != first->y || item->x >= app.left.x ||
+                strncmp(name + matched, frame->text + item->text, item->text_length) != 0) {
+                break;
+            }
+
+            matched += item->text_length;
+        }
+
+        bool begins = i == 0 || frame->items[i - 1].y != first->y || frame->items[i - 1].text_length == 0;
+        const DrawItem *next = &frame->items[i + length < frame->count ? i + length : i];
+        bool ends = next->text_length == 0 || next->y != first->y;
+
+        if (matched == length && begins && (ends || (unsigned char)name[0] >= 0x80)) {
+            return (Word){first->x, first->y, first->color};
+        }
+    }
+
+    return (Word){-1, -1, 0};
+}
+
+static bool is_listed(const char *name) {
+    return listed(name).x >= 0;
+}
+
+static void click_name(const char *name) {
+    Word word = listed(name);
+    CHECK(word.x >= 0);
+    click(word.x + 1, word.y + 1);
+}
+
+static bool is_above(const char *name, const char *other) {
+    return is_listed(name) && is_listed(other) && listed(name).y < listed(other).y;
+}
+
+// The current file's row is as light as its text.
+static bool is_highlighted(const char *name) {
+    const Frame *frame = app_draw();
+    Word word = listed(name);
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+
+        if (item->x == 0 && item->width == app.left.x && item->color == theme_for(false)->background &&
+            item->y <= word.y && item->y + item->height > word.y) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void test_sidebar(void) {
+    static const char *const hidden[] = {".git/HEAD", ".svn/a", ".hg/a", ".jj/a", ".sl/a", ".repo/a", "CVS/a",
+                                         ".DS_Store", "Thumbs.db"};
+    fake_file("/project/b.txt", "bee");
+    fake_file("/project/A.txt", "hey");
+    fake_file("/project/.gitignore", "out");
+    fake_file("/project/.env", "");
+    fake_file("/project/zoo/ape/deep.txt", "deep");
+    fake_file("/project/zoo/cat.txt", "cat");
+    fake_file("/project/Bar/a.txt", "");
+    fake_file("/project/empty/", "");
+    fake_file("/other/a.txt", "far");
+
+    for (size_t i = 0; i < sizeof hidden / sizeof *hidden; i++) {
+        char path[64];
+        snprintf(path, sizeof path, "/project/%s", hidden[i]);
+        fake_file(path, "");
+    }
+
+    // Without a workspace it isn't there.
+    start("/other/a.txt");
+    CHECK(app.left.x == 0 && !is_listed("other"));
+    app_open("/project");
+    CHECK(app.left.x > 0 && !fake.start_shown && tab_count() == 0 && fake.lists == 1);
+
+    // The name comes first, then the folders and then the files, by name.
+    CHECK(is_above("project", "Bar") && is_above("Bar", "empty") && is_above("empty", "zoo") && is_above("zoo", ".env"));
+    CHECK(is_above(".env", ".gitignore") && is_above(".gitignore", "A.txt") && is_above("A.txt", "b.txt"));
+    CHECK(!is_listed("cat.txt") && !is_listed("HEAD"));
+
+    for (size_t i = 0; i < sizeof hidden / sizeof *hidden; i++) {
+        char name[64];
+        snprintf(name, sizeof name, "%.*s", (int)strcspn(hidden[i], "/"), hidden[i]);
+        CHECK(!is_listed(name));
+    }
+
+    // Folders open and close, and only then are they read.
+    click_name("zoo");
+    CHECK(fake.lists == 2 && is_above("zoo", "ape") && is_above("ape", "cat.txt") && is_above("cat.txt", ".env"));
+    CHECK(listed("ape").x > listed("zoo").x && !is_listed("deep.txt"));
+    click_name("ape");
+    CHECK(is_above("ape", "deep.txt") && is_above("deep.txt", "cat.txt"));
+    click_name("zoo");
+    CHECK(!is_listed("ape") && !is_listed("deep.txt") && !is_listed("cat.txt") && is_listed("b.txt"));
+    float below = listed(".env").y;
+    click_name("empty");
+    CHECK(listed(".env").y == below && fake.questions == 0);
+    click_name("empty");
+
+    // A file opens in a tab of its own, or its tab comes back.
+    CHECK(!is_highlighted("A.txt"));
+    click_name("A.txt");
+    CHECK(strcmp(fake.title, "/project/A.txt") == 0 && is_highlighted("A.txt") && !is_highlighted("b.txt"));
+    click_name("b.txt");
+    CHECK(tab_count() == 2 && is_highlighted("b.txt") && !is_highlighted("A.txt"));
+    type("my ");
+    click_name("A.txt");
+    click_name("b.txt");
+    CHECK(tab_count() == 2 && fake.modified && holds("my bee") && fake.questions == 0);
+
+    // Neither a file from elsewhere nor one in a closed folder has a row.
+    app_open("/other/a.txt");
+    CHECK(!is_highlighted("A.txt") && !is_highlighted("b.txt"));
+    app_open("/project/zoo/cat.txt");
+    CHECK(!is_highlighted("zoo") && !is_listed("cat.txt"));
+    click_name("zoo");
+    CHECK(is_highlighted("cat.txt"));
+
+    // Clicking its name or the empty space below does nothing.
+    click(30, 10);
+    click(30, 590);
+    CHECK(tab_count() == 4 && strcmp(fake.title, "/project/zoo/cat.txt") == 0);
+    CHECK(!app_over_text(30, 100) && app_over_text(app.left.x + 50, 100));
+    app_command(COMMAND_PANEL);
+    click(listed("A.txt").x, listed("A.txt").y + 1);
+    CHECK(strcmp(fake.title, "/project/zoo/cat.txt") == 0);
+
+    // The same workspace again starts with a fresh list, and closing it takes the list away.
+    fake_answer(DONT_SAVE);
+    app_open("/project");
+    CHECK(is_listed("zoo") && !is_listed("cat.txt") && tab_count() == 0);
+    run_action("workspace: close");
+    CHECK(app.left.x == 0 && fake.start_shown && app_draw()->count == 0);
+    stop();
+}
+
+static void test_sidebar_changes(void) {
+    fake_file("/project/a/one.txt", "1");
+    fake_file("/project/a/b/two.txt", "2");
+    fake_file("/project/c/three.txt", "3");
+    fake_file("/project/z.txt", "z");
+    start("/project");
+    click_name("a");
+    click_name("b");
+    click_name("c");
+
+    // A new file shows once it is saved.
+    app_command(COMMAND_NEW);
+    type("new");
+    fake_choose("/project/a/new.txt");
+    app_command(COMMAND_SAVE);
+    CHECK(!is_listed("new.txt"));
+    fake_finish_work();
+    CHECK(is_above("two.txt", "new.txt") && is_above("new.txt", "one.txt") && is_highlighted("new.txt"));
+    CHECK(is_listed("three.txt"));
+
+    // What others change shows after coming back, and open folders stay open.
+    app_set_active(false);
+    platform_delete("/project/a/one.txt");
+    platform_delete("/project/c/three.txt");
+    fake_file("/project/c", "now a file");
+    fake_file("/project/d/four.txt", "4");
+    CHECK(is_listed("one.txt") && !is_listed("d"));
+    app_set_active(true);
+    CHECK(!is_listed("one.txt") && !is_listed("three.txt") && is_listed("two.txt") && is_listed("new.txt"));
+    CHECK(is_above("d", "c") && !is_listed("four.txt") && is_highlighted("new.txt"));
+
+    // A file that went away since isn't opened as a new one.
+    size_t open = tab_count();
+    platform_delete("/project/z.txt");
+    click_name("z.txt");
+    CHECK(tab_count() == open && !is_listed("z.txt") && strstr(fake.last_question, "Couldn’t open “z.txt”"));
+
+    // One that is a folder by now isn't opened as a workspace.
+    platform_delete("/project/c");
+    fake_file("/project/c/three.txt", "3");
+    click_name("c");
+    CHECK(tab_count() == open && strcmp(workspace_folder(), "/project") == 0 && is_above("c", "d"));
+    click_name("c");
+    CHECK(is_listed("three.txt"));
+
+    // Its tab still has the text of a file that is gone.
+    platform_delete("/project/a/new.txt");
+    app_open("/project/c/three.txt");
+    click_name("new.txt");
+    CHECK(strcmp(fake.title, "/project/a/new.txt") == 0 && holds("new"));
+
+    // Folders that can't be read say so, and stay closed.
+    int questions = fake.questions;
+    fake.unreadable = "/project/d";
+    click_name("d");
+    CHECK(fake.questions == questions + 1 && strstr(fake.last_question, "“d”") && !is_listed("four.txt"));
+    fake.unreadable = NULL;
+    click_name("d");
+    CHECK(is_listed("four.txt"));
+    fake.unreadable = "/project/d";
+    app_set_active(true);
+    CHECK(!is_listed("four.txt") && is_listed("d") && fake.questions == questions + 1);
+    platform_delete("/project/d/four.txt");
+    click_name("d");
+    CHECK(fake.questions == questions + 2 && !is_listed("d"));
+
+    // The same goes for the workspace itself.
+    fake.unreadable = "/project";
+    app_open("/project");
+    CHECK(fake.questions == questions + 3 && is_listed("project") && !is_listed("a"));
+    fake.unreadable = NULL;
+    app_set_active(true);
+    CHECK(is_listed("a"));
+    stop();
+}
+
+static void test_sidebar_links(void) {
+    fake_file("/project/a.txt", "a");
+    fake_link("/project/also.txt", "/project/a.txt");
+    fake.loop = "/project/loop";
+    start("/project");
+
+    // A link back to the workspace can be opened again and again.
+    click_name("loop");
+    app_set_active(true);
+    CHECK(shows("looploopa.txtalso.txta.txtalso.txt"));
+    click(listed("a.txt").x + 1, listed("a.txt").y + 1);
+    CHECK(strcmp(fake.title, "/project/loop/a.txt") == 0 && is_highlighted("a.txt"));
+
+    // Two paths to one file are one tab.
+    click_name("also.txt");
+    CHECK(tab_count() == 1);
+    stop();
+}
+
+static void test_long_sidebar(void) {
+    char path[128];
+
+    for (int i = 0; i < 100; i++) {
+        snprintf(path, sizeof path, "/project/%02d.txt", i);
+        fake_file(path, "x");
+    }
+
+    fake_file("/project/a name that is much longer than the sidebar is wide.txt", "");
+    fake_file("/project/Ærø.txt", "");
+    fake_file("/project/漢字.txt", "");
+    fake_file("/project/\xFFodd.txt", "");
+    start("/project");
+    CHECK(is_listed("00.txt") && !is_listed("99.txt"));
+    float row = listed("01.txt").y - listed("00.txt").y;
+    app_mouse_move(50, 300);
+    app_scroll(0, 10 * row);
+    float y = listed("12.txt").y;
+    CHECK(!is_listed("00.txt") && y > 0);
+
+    // Coming back, opening a file and larger text leave it where it was.
+    app_set_active(false);
+    app_set_active(true);
+    CHECK(listed("12.txt").y == y);
+    click_name("12.txt");
+    CHECK(strcmp(fake.title, "/project/12.txt") == 0 && listed("12.txt").y == y && app.left.view.scroll_y == 0);
+    app_command(COMMAND_ZOOM_IN);
+    CHECK(is_listed("12.txt") && !is_listed("00.txt") && listed("11.txt").y < 3 * row);
+    app_command(COMMAND_ZOOM_RESET);
+
+    // It stops at both ends. The last row is whole.
+    app_mouse_move(50, 300);
+    app_scroll(0, 100000);
+    CHECK(is_drawn("漢") && is_drawn("Æ") && !is_listed("12.txt") && item_of("漢", 0)->y + row <= 600);
+    CHECK(is_above("99.txt", "Ærø.txt") && is_drawn("…") && !shows("wide"));
+    app_scroll(0, -100000);
+    CHECK(listed("01.txt").y - row > 0 && is_listed("00.txt"));
+
+    // Fewer files than before can't leave it past its end.
+    app_scroll(0, 100000);
+
+    for (int i = 0; i < 98; i++) {
+        snprintf(path, sizeof path, "/project/%02d.txt", i);
+        platform_delete(path);
+    }
+
+    app_set_active(true);
+    CHECK(is_listed("98.txt") && is_listed("99.txt"));
+    stop();
+}
+
+static void drag(float from, float to) {
+    app_mouse_move(from, 300);
+    app_mouse_down(from, 300, 1, false);
+    app_mouse_drag(to, 300);
+    app_mouse_up();
+}
+
+static void test_sidebar_width(void) {
+    fake_file("/project/a name of quite some length.c", "int one;\nint two;\n");
+    start("/project");
+    float before = app.left.x;
+    CHECK(app_over_edge(before - 1, 300) && app_over_edge(before + 1, 300) && !app_over_edge(before - 20, 300));
+    CHECK(shows("…"));
+
+    // Also without a file.
+    drag(before - 2, before + 98);
+    CHECK(app.left.x == before + 100 && app.left.view.width == 800 - app.left.x);
+    CHECK(!shows("…") && shows("a name of quite some length.c"));
+    click(30, listed("project").y + 30);
+    CHECK(tab_count() == 1 && app_cursor_box().x > app.left.x && app.left.x == before + 100);
+
+    // The text beside it doesn't select, and works as before.
+    drag(app.left.x + 1, before + 51);
+    CHECK(app.left.x == before + 50 && cursor_offset() == 0);
+    Box cursor = app_cursor_box();
+    app_mouse_down(cursor.x + 4.5f * 13 * 0.6f, cursor.y + 1, 2, false);
+    app_mouse_up();
+    app_command(COMMAND_COPY);
+    CHECK(strcmp(fake.clipboard, "one") == 0 && !app_over_edge(cursor.x, 300));
+
+    // Neither side can be dragged away.
+    drag(app.left.x, -100);
+    CHECK(app.left.x > 50);
+    drag(app.left.x, 5000);
+    CHECK(app.left.x > before && app.left.view.width >= 200);
+
+    // A narrow window takes from it for a while.
+    float wide = app.left.x;
+    app_resize(360, 200, 2);
+    CHECK(app.left.x < before && app.left.view.width >= 200);
+    app_resize(800, 600, 2);
+    CHECK(app.left.x == wide);
+
+    // It goes on into the next workspace.
+    app_open("/project");
+    CHECK(app.left.x == wide);
+
+    for (int width = 1; width < 200; width += 7) {
+        app_resize((float)width, 100, 2);
+        CHECK(app_draw()->count > 0 && app.left.view.width >= 1 && app.left.x <= (float)width);
+    }
+
+    stop();
+}
+
+// What opens at a place in the text has to be beside the sidebar too.
+static void test_beside_sidebar(void) {
+    fake_file("/project/a.c", "int one;\nint two = one;\n");
+    fake_file("/project/b.h", "int three;\n");
+    start("/project");
+    app_open("/project/a.c");
+    begin_server("{\"textDocumentSync\":2,\"hoverProvider\":true,\"definitionProvider\":true,"
+                 "\"completionProvider\":{}}");
+    float side = app.left.x;
+    Box cursor = app_cursor_box();
+    float cell = 13 * 0.6f;
+    float x = cursor.x + 5 * cell;
+    float y = cursor.y + cursor.height / 2;
+    CHECK(cursor.x > side);
+
+    app_mouse_move(x, y);
+    fake_wait(0.5);
+    CHECK(say_result("textDocument/hover", "{\"contents\":\"%%%\"}") && item_of("%", 0)->x > side);
+    CHECK(app_over_text(item_of("%", 0)->x, item_of("%", 0)->y + 2));
+    app_mouse_move(30, 300);
+    fake_wait(1);
+    CHECK(!is_drawn("%"));
+
+    // Nothing is asked about what is under the sidebar.
+    app_mouse_move(30, y);
+    fake_wait(1);
+    CHECK(!say_result("textDocument/hover", "null"));
+
+    app_command(COMMAND_SUGGEST);
+    CHECK(say_suggestions("{\"items\":[{\"label\":\"@one\"},{\"label\":\"@two\"}]}"));
+    DrawItem second = *item_of("@", 1);
+    CHECK(second.x > side && !app_over_text(second.x, second.y + 1));
+    click(second.x + 1, second.y + 1);
+    CHECK(shows("@twoint one"));
+    app_command(COMMAND_UNDO);
+
+    app_command(COMMAND_FIND);
+    type("$");
+    CHECK(item_of("$", 0)->x > side && app_over_text(item_of("$", 0)->x, item_of("$", 0)->y));
+    click(item_of("$", 0)->x + cell, item_of("$", 0)->y + 1);
+    type("$");
+    CHECK(app_input_context().length == 2 && app_key(KEY_ESCAPE, 0));
+
+    app_follow(x, y);
+    CHECK(say_result("textDocument/definition",
+                     "[{\"uri\":\"file:///project/b.h\",\"range\":{\"start\":{\"line\":0,\"character\":4}}}]"));
+    CHECK(shows("int three;") && app_key(KEY_ENTER, 0) && app.right.path);
+    CHECK(app.right.x == side + app.left.view.width + 1 && app.right.x + app.right.view.width == 800);
+    CHECK(app_cursor_box().x > app.right.x && is_highlighted("a.c") && !is_highlighted("b.h"));
+    click(app.right.x + app.right.view.width / 2, 300);
+    CHECK(app.side == &app.right);
+    click(side + app.left.view.width / 2, 300);
+    CHECK(app.side == &app.left);
+
+    // What the sidebar opens leaves the right side when it was there.
+    click_name("b.h");
+    CHECK(!app.right.path && strcmp(fake.title, "/project/b.h") == 0);
+
+    // The edge shows no cursor for text, and scrolling there moves only the list.
+    app_mouse_move(30, 300);
+    app_scroll(0, 1000);
+    CHECK(app.left.view.scroll_y == 0 && is_listed("a.c"));
+    app_mouse_move(side + 100, 300);
+    app_scroll(0, 20);
+    CHECK(app.left.view.scroll_y > 0);
+
+    // Tabs that are scrolled to the side don't take its clicks.
+    for (int i = 0; i < 12; i++) {
+        app_command(COMMAND_NEW);
+    }
+
+    Tab *tab = current_tab();
+    click(30, 10);
+    CHECK(current_tab() == tab);
+    app_mouse_move(side + 100, 10);
+    app_scroll(-100000, 0);
+    click(side + 20, 10);
+    CHECK(strcmp(fake.title, "/project/a.c") == 0);
     stop();
 }
 
@@ -994,11 +1434,18 @@ static void test_idle(void) {
     stop();
 }
 
+// With and without the sidebar.
+static void start_somewhere(uint64_t seed) {
+    fake.folder = "/";
+    start(seed % 2 ? "/" : "/a.c");
+    app_open("/a.c");
+}
+
 static void fuzz(uint64_t seed) {
     static const char *const typed[] = {"a", "é", "\t", "漢字", "👩‍👩‍👧", "x\ny", " ", "\xFF", "\x01", "(", "\""};
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 9;
     fake_file("/a.c", "int main(void) {\n\treturn 0;\n}\n\n漢字 👍🏽 a\r\n");
-    start("/a.c");
+    start_somewhere(seed);
 
     for (int step = 0; step < 400; step++) {
         const char *text = typed[random_number(&random) % 11];
@@ -1058,6 +1505,82 @@ static void fuzz(uint64_t seed) {
 
         InputContext context = app_input_context();
         CHECK(context.selection_start <= context.selection_end && context.selection_end <= context.length);
+    }
+
+    stop();
+}
+
+// Files come and go while everything is clicked.
+static void fuzz_sidebar(uint64_t seed) {
+    static const char *const paths[] = {"/w/a/b/c.txt", "/w/a/b/d/e.txt", "/w/a/f.c", "/w/é/漢字.txt", "/w/empty/",
+                                        "/w/g.txt", "/w/a", "/w/a/b", "/w/.git/x", "/w/\xFF\x01\t.txt",
+                                        "/w/a very long name that goes on for much longer than anything is wide.txt"};
+    uint64_t random = seed * 0x9E3779B97F4A7C15u + 11;
+    fake_file(paths[0], "c");
+    fake_file(paths[2], "int f;\n");
+    fake.loop = "/w/a/loop";
+    fake.folder = "/w";
+    start("/w");
+
+    for (int step = 0; step < 200; step++) {
+        const char *path = paths[random_number(&random) % 11];
+        float x = (float)(random_number(&random) % 260) - 10;
+        float y = (float)(random_number(&random) % 300) - 10;
+        fake_answer(random_number(&random) % 2 ? DONT_SAVE : CANCEL);
+
+        switch (random_number(&random) % 11) {
+        case 0:
+            fake_file(path, "text");
+            break;
+        case 1:
+            platform_delete(path);
+            break;
+        case 2:
+            fake.unreadable = random_number(&random) % 2 ? "/w/a/b" : NULL;
+            break;
+        case 3:
+            app_set_active(random_number(&random) % 2);
+            break;
+        case 4:
+            app_mouse_move(x, y);
+            app_scroll(0, 3 * y - 400);
+            break;
+        case 5:
+            app_resize((float)(random_number(&random) % 900 + 1), (float)(random_number(&random) % 600 + 1), 2);
+            break;
+        case 6:
+            app_mouse_down(app.left.x + 1, y, 1, false);
+            app_mouse_drag(3 * x, y);
+            app_mouse_up();
+            break;
+        case 7:
+            type("x");
+            app_command((Command)(COMMAND_ZOOM_IN + random_number(&random) % 3));
+            break;
+        case 8:
+            if (random_number(&random) % 8 == 0) {
+                app_open("/w");
+            } else if (current_tab()) {
+                fake_choose(random_number(&random) % 2 ? path : NULL);
+                app_command(COMMAND_SAVE_AS);
+            }
+            break;
+        default:
+            click(x, y);
+            break;
+        }
+
+        fake_finish_work();
+        fake_forget_answers();
+        CHECK(strcmp(workspace_folder(), "/w") == 0 && app.left.x > 0 && app.left.x <= app.width);
+        const Frame *frame = app_draw();
+        CHECK(frame->count > 0 && frame->count < 200000);
+
+        for (size_t i = 0; i < frame->count; i++) {
+            const DrawItem *item = &frame->items[i];
+            CHECK(isfinite(item->x) && isfinite(item->y) && isfinite(item->width) && isfinite(item->height));
+            CHECK(item->text + item->text_length <= frame->text_length);
+        }
     }
 
     stop();
@@ -2141,7 +2664,7 @@ static void fuzz_server(uint64_t seed) {
                                     KEY_F8, KEY_DELETE, KEY_F12};
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 7;
     fake_file("/a.c", "int abc;\n\"ab\";\nab.a\n");
-    start("/a.c");
+    start_somewhere(seed);
     fake_file("/b.c", "ab;\nabc");
     fake_file("/n.txt", "ab;\nabc");
     app_resize(400, 300, 2);
@@ -2300,6 +2823,12 @@ int main(int count, char **arguments) {
     test_closing_workspace();
     test_tabs();
     test_tab_bar();
+    test_sidebar();
+    test_sidebar_changes();
+    test_sidebar_links();
+    test_long_sidebar();
+    test_sidebar_width();
+    test_beside_sidebar();
     test_saving_all();
     test_panel();
     test_reload();
@@ -2335,6 +2864,7 @@ int main(int count, char **arguments) {
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);
+        fuzz_sidebar(seed);
         fuzz_server(seed);
         fuzz_markdown(seed);
     }

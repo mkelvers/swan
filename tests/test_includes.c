@@ -24,6 +24,8 @@ static const Rule folders[] = {
     {"src/documents/document.", {"editor/text/", "documents/document.", "platform/platform.h"}},
     {"src/documents/recovery.", {"editor/text/", "documents/recovery.", "platform/platform.h"}},
     {"src/documents/", {""}},
+    {"src/sidebar/tree.", {"editor/text/", "sidebar/tree.", "platform/platform.h"}},
+    {"src/sidebar/", {""}},
     {"src/platform/", {"editor/text/"}},
 };
 static const Rule libraries[] = {
@@ -118,6 +120,7 @@ int main(int count, char **paths) {
     CHECK(may_include("src/actions/workspace/a.c", "#include \"documents/opening.h\""));
     CHECK(!may_include("src/documents/document.c", "#include \"opening.h\""));
     CHECK(may_include("src/documents/opening.c", "#include \"document.h\""));
+    CHECK(!may_include("src/sidebar/tree.c", "#include \"sides.h\""));
     CHECK(!may_include("src/language/server/a.c", "#include \"language/suggesting.h\""));
     CHECK(may_include("src/language/suggesting.c", "#include \"language/server/server.h\""));
     CHECK(!may_include("src/unknown/a.c", "#include \"editor/text/buffer.h\""));
