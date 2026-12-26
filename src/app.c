@@ -11,8 +11,10 @@
 #include "drawing.h"
 #include "language/definitions.h"
 #include "language/information.h"
+#include "language/linking.h"
 #include "language/suggesting.h"
 #include "language/syntax/install.h"
+#include "language/uses.h"
 #include "mouse.h"
 #include "searching.h"
 #include "typing.h"
@@ -25,6 +27,7 @@ void app_resize(float width, float height, float scale) {
 
     if (scale_changed || width != app.width || height != app.height) {
         close_suggestions();
+        leave_link();
     }
 
     app.width = width;
@@ -90,6 +93,8 @@ void app_stop(void) {
     stop_searching();
     stop_panel();
     stop_defining();
+    stop_linking();
+    stop_uses();
     stop_informing();
     stop_recovering();
     stop_choosing();

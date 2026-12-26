@@ -6,8 +6,10 @@
 #include "editor/text/allocate.h"
 #include "editor/text/walk.h"
 #include "information.h"
+#include "linking.h"
 #include "searching.h"
 #include "sides.h"
+#include "uses.h"
 #include "view/scroll.h"
 
 #include <string.h>
@@ -22,33 +24,9 @@ typedef struct {
 static struct {
     size_t offset;
     size_t from; // Where going back returns to.
-    Match marks[2];
-    size_t mark_count;
     Visit visits[VISIT_LIMIT];
     size_t visit_count;
 } definition;
-
-void clear_marks(void) {
-    if (definition.mark_count > 0) {
-        definition.mark_count = 0;
-        platform_redraw();
-    }
-}
-
-static void mark_word(size_t offset) {
-    const Buffer *buffer = app.left.editor.buffer;
-
-    if (walk_is_word(buffer, offset)) {
-        Match *mark = &definition.marks[definition.mark_count++];
-        walk_word(buffer, offset, &mark->start, &mark->end);
-    }
-}
-
-const Match *marks(size_t *count) {
-    *count = definition.mark_count;
-
-    return definition.marks;
-}
 
 void forget_visits(void) {
     while (definition.visit_count > 0) {
@@ -64,7 +42,7 @@ static void tell_unreadable(const char *path, const char *error) {
     free(note);
 }
 
-static bool go_to(const char *path, Position position) {
+static bool go_to(const char *path, Position start, Position end) {
     char error[ERROR_LIMIT];
 
     if (!open_file(path, error)) {
@@ -72,31 +50,28 @@ static bool go_to(const char *path, Position position) {
         return false;
     }
 
+    leave_link();
     close_popup();
     leave_find_field();
-    size_t offset = position_offset(app.left.editor.buffer, position);
-    editor_select(&app.left.editor, offset, offset);
+    const Buffer *buffer = app.left.editor.buffer;
+    size_t offset = position_offset(buffer, start);
+    // Some servers answer with the whole definition instead of its name.
+    bool name = end.line == start.line && end.unit > start.unit;
+    editor_select(&app.left.editor, offset, name ? position_offset(buffer, end) : offset);
     scroll_to_cursor(&app.left.view, &app.left.editor, REVEAL_CENTER);
+    update_uses();
     restart_blink();
     platform_redraw();
 
     return true;
 }
 
-static void go_to_new(const char *path, Position position) {
-    const Tab *from = current_tab();
+static void go_to_new(const char *path, Position start, Position end) {
     Visit here = {duplicate(app.left.path), position_at(app.left.editor.buffer, definition.from)};
 
-    if (!go_to(path, position)) {
+    if (!go_to(path, start, end)) {
         free(here.path);
         return;
-    }
-
-    clear_marks();
-    mark_word(app.left.editor.selections[0].head);
-
-    if (current_tab() == from) {
-        mark_word(definition.offset);
     }
 
     if (definition.visit_count == VISIT_LIMIT) {
@@ -124,13 +99,13 @@ static bool is_there_already(const char *path, Position position) {
            (keyword && buffer_line_at(text, offset) == buffer_line_at(text, definition.offset));
 }
 
-static void defined(const char *path, Position position) {
+static void defined(const char *path, Position start, Position end) {
     if (!path) {
         open_note_at(definition.offset, "No definition found.");
-    } else if (is_there_already(path, position)) {
-        open_note_at(definition.offset, "This is the definition.");
+    } else if (is_there_already(path, start)) {
+        go_to(path, start, end);
     } else {
-        go_to_new(path, position);
+        go_to_new(path, start, end);
     }
 }
 
@@ -143,10 +118,16 @@ void define_at(size_t offset, size_t from) {
     }
 }
 
+void go_to_definition(size_t offset, const char *path, Position start, Position end) {
+    definition.offset = offset;
+    definition.from = offset;
+    defined(path, start, end);
+}
+
 void go_back(void) {
     if (definition.visit_count > 0) {
         Visit visit = definition.visits[--definition.visit_count];
-        go_to(visit.path, visit.position);
+        go_to(visit.path, visit.position, visit.position);
         free(visit.path);
     }
 }

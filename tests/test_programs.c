@@ -130,9 +130,19 @@ static void described(const char *description, bool markdown) {
     snprintf(reply, sizeof reply, "%s", description ? description : "");
 }
 
-static void defined(const char *path, Position position) {
+static void defined(const char *path, Position start, Position end) {
     replied = true;
-    snprintf(reply, sizeof reply, "%s:%zu:%zu", path ? path : "", position.line, position.unit);
+    snprintf(reply, sizeof reply, "%s:%zu:%zu-%zu:%zu", path ? path : "", start.line, start.unit, end.line, end.unit);
+}
+
+static void found_uses(const Use *uses, size_t count) {
+    replied = true;
+    *reply = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        size_t length = strlen(reply);
+        snprintf(reply + length, sizeof reply - length, "%zu-%zu ", uses[i].start, uses[i].end);
+    }
 }
 
 static bool has_reply(void) {
@@ -167,7 +177,15 @@ static void test_clangd(void) {
     CHECK(strstr(reply, "variable `one`") && strstr(reply, "int one"));
     replied = false;
     CHECK(server_define(server, open_path, one, defined) && wait_for(has_reply, 10));
-    CHECK(strstr(reply, "/swan.c:1:4"));
+    CHECK(strstr(reply, "/swan.c:1:4-1:7"));
+    replied = false;
+    CHECK(server_find_uses(server, open_path, one, found_uses) && wait_for(has_reply, 10));
+    char uses[64];
+    snprintf(uses, sizeof uses, "23-26 %zu-%zu ", one, one + 3);
+    CHECK(strcmp(reply, uses) == 0);
+    replied = false;
+    CHECK(server_define(server, open_path, 12, defined) && wait_for(has_reply, 10));
+    CHECK(strstr(reply, "stdio.h:0:0"));
     replied = false;
     CHECK(server_define(server, open_path, one + 6, defined) && wait_for(has_reply, 10));
     CHECK(strstr(reply, "stdio.h:"));

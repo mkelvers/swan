@@ -16,7 +16,9 @@ typedef struct {
     uint32_t warning;
     uint32_t current_line;
     uint32_t selection;
+    uint32_t use;
     uint32_t match;
+    uint32_t link;
     uint32_t scrollbar;
     uint32_t kinds[KIND_COUNT];
 } Theme;

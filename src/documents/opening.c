@@ -4,9 +4,10 @@
 #include "blinking.h"
 #include "closing.h"
 #include "editor/text/allocate.h"
-#include "language/definitions.h"
 #include "language/information.h"
+#include "language/linking.h"
 #include "language/suggesting.h"
+#include "language/uses.h"
 #include "searching.h"
 #include "starting.h"
 #include "tabs.h"
@@ -96,7 +97,8 @@ void language_installed(void) {
 }
 
 void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool byte_order_mark) {
-    clear_marks();
+    leave_link();
+    clear_uses();
     close_suggestions();
     editor_close(&app.left.editor);
     editor_open(&app.left.editor, bytes, length);
@@ -113,6 +115,7 @@ void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool 
     close_popup();
     set_typing(false);
     find_starts_at(0);
+    update_uses();
     update_title();
     restart_blink();
     platform_redraw();

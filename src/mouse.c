@@ -8,6 +8,7 @@
 #include "editor/text/walk.h"
 #include "language/definitions.h"
 #include "language/information.h"
+#include "language/linking.h"
 #include "language/suggesting.h"
 #include "searching.h"
 #include "typing.h"
@@ -31,6 +32,8 @@ typedef enum {
 static struct {
     float x;
     float y;
+    bool inside;
+    bool command; // Held down.
     double moved;
     bool hover_ticking;
     bool clicked; // Until the mouse has left the place.
@@ -175,7 +178,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 
     keep_quiet(x, y);
 
-    clear_marks();
+    leave_link();
     close_popup();
 
     if (over_suggestions(x, y)) {
@@ -241,15 +244,18 @@ void app_follow(float x, float y) {
     }
 
     keep_quiet(x, y);
-    clear_marks();
     close_popup();
     close_suggestions();
     size_t offset;
+    Match place;
 
     // Servers take what is next to a name for the name itself.
-    if (character_at(x, y, &offset) && walk_is_word(app.left.editor.buffer, offset)) {
+    if (character_at(x, y, &offset) && link_around(offset, &place)) {
         leave_find_field();
-        define_at(offset, offset);
+
+        if (!follow_link(offset)) {
+            define_at(offset, offset);
+        }
     }
 }
 
@@ -295,14 +301,40 @@ void app_mouse_up(void) {
     mouse.drag = DRAG_NONE;
 }
 
+static void update_link(void) {
+    float x = mouse.x;
+    float y = mouse.y;
+    size_t offset;
+    bool may_link = mouse.command && mouse.inside && mouse.drag == DRAG_NONE && !has_panel() && !over_popup(x, y);
+
+    if (may_link && app_over_text(x, y) && !over_find_bar(x, y) && character_at(x, y, &offset)) {
+        point_at_link(offset);
+    } else {
+        leave_link();
+    }
+}
+
+void app_hold_command(bool held) {
+    if (held != mouse.command) {
+        mouse.command = held;
+        update_link();
+    }
+}
+
+bool app_over_link(void) {
+    return visible_link();
+}
+
 void app_mouse_move(float x, float y) {
     mouse.x = x;
     mouse.y = y;
+    mouse.inside = true;
     mouse.moved = platform_time();
     float far = app.left.view.font.line_height;
     mouse.clicked &= fabsf(x - mouse.clicked_x) < far && fabsf(y - mouse.clicked_y) < far;
     move_over_tabs(x, y);
     move_near_popup(x, y);
+    update_link();
     select_in_panel(x, y);
 
     if (!mouse.hover_ticking) {
@@ -312,6 +344,9 @@ void app_mouse_move(float x, float y) {
 }
 
 void app_mouse_leave(void) {
+    mouse.inside = false;
+    mouse.command = false;
+    leave_link();
     leave_tabs();
 }
 
@@ -347,6 +382,7 @@ void app_scroll(float x, float y) {
 
     close_suggestions();
     scroll_by(&app.left.view, &app.left.editor, (double)x, (double)y);
+    update_link();
     platform_redraw();
 }
 

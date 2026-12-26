@@ -67,12 +67,41 @@ void read_description(Server *server, yyjson_val *result) {
     free(text);
 }
 
-void read_definition(Server *server, yyjson_val *result) {
+void read_definition(DefinitionQuestion *question, yyjson_val *result) {
     yyjson_val *place = yyjson_is_arr(result) ? yyjson_arr_get_first(result) : result;
+    yyjson_val *range = yyjson_obj_get(place, "range");
     char *path = path_in(yyjson_get_str(yyjson_obj_get(place, "uri")));
-    server->define_request = 0;
-    server->defined(path, position_in(yyjson_obj_get(yyjson_obj_get(place, "range"), "start")));
+    question->request = 0;
+    question->answered(path, position_in(yyjson_obj_get(range, "start")), position_in(yyjson_obj_get(range, "end")));
     free(path);
+}
+
+void read_uses(Server *server, yyjson_val *result) {
+    Use *uses = allocate(yyjson_arr_size(result) * sizeof *uses);
+    size_t count = 0;
+    yyjson_arr_iter items = yyjson_arr_iter_with(result);
+
+    for (yyjson_val *item; (item = yyjson_arr_iter_next(&items));) {
+        yyjson_val *range = yyjson_obj_get(item, "range");
+        Use use = {read_position(server->edited.text, yyjson_obj_get(range, "start")),
+                   read_position(server->edited.text, yyjson_obj_get(range, "end"))};
+
+        if (use.start < use.end) {
+            uses[count++] = use;
+        }
+    }
+
+    server->uses_request = 0;
+    server->found_uses(uses, count);
+    free(uses);
+}
+
+void forget_answers(Server *server) {
+    server->describe_request = 0;
+    server->define.request = 0;
+    server->link.request = 0;
+    server->uses_request = 0;
+    server->uses_waiting = false;
 }
 
 static int ask_about(Server *server, const Document *about, const char *method, size_t offset) {
@@ -97,16 +126,49 @@ bool server_describe(Server *server, const char *path, size_t offset, void (*ans
     return true;
 }
 
-bool server_define(Server *server, const char *path, size_t offset,
-                   void (*answered)(const char *path, Position position)) {
+static bool ask_definition(Server *server, DefinitionQuestion *question, const char *path, size_t offset,
+                           DefinitionAnswer answered) {
     const Document *document = find_document(server, path);
 
     if (!document || !server->ready || !server->defines) {
         return false;
     }
 
-    server->defined = answered;
-    server->define_request = ask_about(server, document, "textDocument/definition", offset);
+    question->answered = answered;
+    question->request = ask_about(server, document, "textDocument/definition", offset);
+
+    return true;
+}
+
+bool server_define(Server *server, const char *path, size_t offset, DefinitionAnswer answered) {
+    return server && ask_definition(server, &server->define, path, offset, answered);
+}
+
+bool server_find_link(Server *server, const char *path, size_t offset, DefinitionAnswer answered) {
+    return server && ask_definition(server, &server->link, path, offset, answered);
+}
+
+void ask_waiting(Server *server) {
+    if (server->uses_waiting && server->finds_uses) {
+        server->uses_request = ask_about(server, &server->edited, "textDocument/documentHighlight", server->uses_offset);
+    }
+
+    server->uses_waiting = false;
+}
+
+bool server_find_uses(Server *server, const char *path, size_t offset,
+                      void (*answered)(const Use *uses, size_t count)) {
+    if (!find_document(server, path) || !server->process || (server->ready && !server->finds_uses)) {
+        return false;
+    }
+
+    server->found_uses = answered;
+    server->uses_offset = offset;
+    server->uses_waiting = true;
+
+    if (server->ready) {
+        ask_waiting(server);
+    }
 
     return true;
 }

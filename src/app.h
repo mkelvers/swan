@@ -34,8 +34,11 @@ typedef struct {
 InputContext app_input_context(void);
 Box app_cursor_box(void);
 void app_mouse_down(float x, float y, int clicks, bool extend);
-// Goes to the definition of the word that is there. The cursor stays if there is none.
+// Goes to the definition of the name or file name that is there. The cursor stays if there is none.
 void app_follow(float x, float y);
+// While it is held, what the mouse is on becomes a link if it leads to a definition.
+void app_hold_command(bool held);
+bool app_over_link(void);
 void app_mouse_drag(float x, float y);
 void app_mouse_up(void);
 void app_mouse_move(float x, float y);

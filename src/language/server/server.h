@@ -5,6 +5,11 @@
 #include "suggestions.h"
 
 typedef struct Server Server;
+typedef struct {
+    size_t start;
+    size_t end;
+} Use;
+typedef void (*DefinitionAnswer)(const char *path, Position start, Position end);
 typedef enum {
     PROBLEM_ERROR = 1,
     PROBLEM_WARNING,
@@ -38,11 +43,15 @@ const Suggestion *server_suggestions(const Server *server, size_t *count, bool *
 // Where an edit of a suggestion goes now, after more was typed at the cursor.
 TextEdit server_edit_now(const Server *server, TextEdit edit);
 void server_forget_suggestions(Server *server);
-// Both return false if the server can't help. An edit makes them forget the question, and the answer never comes.
+// All of these return false if the server can't help. An edit makes them forget the question, and the answer never comes.
 // The text is NULL if there is nothing to say, and so is the path if there is no definition.
 bool server_describe(Server *server, const char *path, size_t offset,
                      void (*answered)(const char *text, bool markdown));
-bool server_define(Server *server, const char *path, size_t offset,
-                   void (*answered)(const char *path, Position position));
+bool server_define(Server *server, const char *path, size_t offset, DefinitionAnswer answered);
+// The same question for a name that the mouse is only on. It doesn't replace the one of server_define.
+bool server_find_link(Server *server, const char *path, size_t offset, DefinitionAnswer answered);
+// Asks where the name at the offset is in the same file. A server that is still starting answers once it is ready.
+bool server_find_uses(Server *server, const char *path, size_t offset,
+                      void (*answered)(const Use *uses, size_t count));
 void server_saved(Server *server);
 void server_close(Server *server);

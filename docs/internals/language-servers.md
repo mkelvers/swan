@@ -41,8 +41,9 @@ C is the only language that Swan has for now, with [clangd](https://clangd.llvm.
 - Code gets the colours of the language of the file. A block that doesn't say which language it is in stays plain.
 - clangd puts the code last. Swan moves it to the top, and what it says about types and parameters to the end. Other answers keep their order.
 - Drag, double-click or triple-click to select text in the popup, and press Command C to copy it. The popup stays open while something is selected.
-- F12 or a Command click goes to the definition of a name. A definition in another file opens in a tab of its own, or goes to its tab if it is open already. If only a declaration is known, as with `printf`, it goes there.
-- The name that you came from and the one at its definition are highlighted until you click, type or move the cursor.
+- Hold Command over a name to see whether it leads somewhere. It turns blue with a line under it, and the mouse becomes a hand. The name of a file, as in an `#include`, is one link.
+- F12 or a Command click goes to the definition of a name and selects it. A definition in another file opens in a tab of its own, or goes to its tab if it is open already. If only a declaration is known, as with `printf`, it goes there.
+- While the cursor is on a name, all of its uses in the file are highlighted. They come from the server, so another variable with the same name isn’t one of them. An edit hides them until the cursor has rested for a moment.
 - Control minus goes back, also to a tab that was closed since. Closing the workspace forgets the way.
 - What is built into a language, such as `sizeof` in C, has no source to show. Then the cursor stays where it is, and a note says so.
 
@@ -57,11 +58,14 @@ src/language/server/
   problems.h, problems.c    errors and warnings
   completion.h, completion.c  asks for suggestions, and reads them
   suggestions.h, suggestions.c  finds and sorts the suggestions that match
-  questions.h, questions.c  information and definitions
+  questions.h, questions.c  information, definitions and uses
   paths.h, paths.c          the folder of the project, and paths as the protocol writes them
   positions.h, positions.c  turns places in the text into the protocol's, and back
 src/platform/mac/process.c  runs the program
 src/language/markdown.c     reads the Markdown of an answer
+src/language/linking.c      what Command makes a link
+src/language/definitions.c  goes to definitions, and back
+src/language/uses.c         finds the uses of the name at the cursor
 src/view/note.c             the text of a popup, and how each part of it looks
 src/view/popup.c            draws it
 ```
