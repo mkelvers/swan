@@ -1,12 +1,12 @@
 #include "app.h"
 
 #include "blinking.h"
+#include "commanding.h"
 #include "definitions.h"
 #include "drawing.h"
 #include "information.h"
 #include "mouse.h"
 #include "opening.h"
-#include "panel/panel.h"
 #include "previewing.h"
 #include "recovering.h"
 #include "saving.h"

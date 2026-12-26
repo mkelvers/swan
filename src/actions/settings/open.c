@@ -1,7 +1,7 @@
-#include "panel/option.h"
+#include "actions/action.h"
 
 // There are no settings yet.
 static void open_settings(void) {
 }
 
-PANEL_OPTION(open_settings);
+ACTION(open_settings);

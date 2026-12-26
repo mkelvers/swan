@@ -1,6 +1,6 @@
+#include "actions/action.h"
 #include "files/document.h"
 #include "opening.h"
-#include "panel/option.h"
 #include "saving.h"
 #include "sides.h"
 
@@ -34,4 +34,4 @@ static void reload(void) {
     reload_right_if_changed();
 }
 
-PANEL_OPTION(reload);
+ACTION(reload);

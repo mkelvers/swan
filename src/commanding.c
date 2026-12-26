@@ -1,10 +1,10 @@
-#include "panel.h"
+#include "commanding.h"
 
+#include "actions/action.h"
 #include "app.h"
 #include "blinking.h"
 #include "editor/find.h"
 #include "information.h"
-#include "option.h"
 #include "sides.h"
 #include "suggesting.h"
 #include "text/allocate.h"
@@ -17,16 +17,16 @@
 static struct {
     Editor field;
     bool open;
-    // The options that fit what is typed.
-    const PanelOption **found;
+    // The actions that fit what is typed.
+    const Action **found;
     size_t found_count;
     size_t selected;
     size_t top;
 } panel;
 
-static bool fits(const PanelOption *option, const char *query, size_t length) {
-    size_t name_length = strlen(option->name);
-    Buffer *name = buffer_new(duplicate(option->name), name_length);
+static bool fits(const Action *action, const char *query, size_t length) {
+    size_t name_length = strlen(action->name);
+    Buffer *name = buffer_new(duplicate(action->name), name_length);
     Match match;
     bool found = length == 0 || find_first(name, query, length, 0, name_length, &match);
     buffer_free(name);
@@ -34,13 +34,13 @@ static bool fits(const PanelOption *option, const char *query, size_t length) {
     return found;
 }
 
-static void find_options(void) {
+static void find_actions(void) {
     size_t length = buffer_length(panel.field.buffer);
     char *query = allocate(length);
     buffer_read(panel.field.buffer, 0, length, query);
     size_t count = 0;
 
-    for (const PanelOption *option = first_option(); option; option = option->next) {
+    for (const Action *action = first_action(); action; action = action->next) {
         count++;
     }
 
@@ -49,9 +49,9 @@ static void find_options(void) {
     panel.selected = 0;
     panel.top = 0;
 
-    for (const PanelOption *option = first_option(); option; option = option->next) {
-        if (fits(option, query, length)) {
-            panel.found[panel.found_count++] = option;
+    for (const Action *action = first_action(); action; action = action->next) {
+        if (fits(action, query, length)) {
+            panel.found[panel.found_count++] = action;
         }
     }
 
@@ -121,7 +121,7 @@ void toggle_panel(void) {
     editor_close(&panel.field);
     start_panel();
     panel.open = true;
-    find_options();
+    find_actions();
     show_change();
 }
 
@@ -155,7 +155,7 @@ bool run_in_panel(Command command, bool extend) {
     editor_run(&panel.field, command, extend, 1);
 
     if (panel.field.revision != before) {
-        find_options();
+        find_actions();
     }
 
     show_change();
@@ -171,7 +171,7 @@ void type_in_panel(const char *text, size_t length, size_t start, size_t end) {
     }
 
     editor_insert(&panel.field, text, length, start == NO_REPLACEMENT ? EDIT_TYPE : EDIT_OTHER);
-    find_options();
+    find_actions();
     show_change();
 }
 

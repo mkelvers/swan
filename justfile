@@ -24,7 +24,7 @@ text := "src/text/*.c"
 syntax := text + " src/syntax/*.c"
 server := syntax + " src/server/*.c"
 editor := text + " src/editor/*.c"
-core := "src/*.c src/panel/*.c src/panel/*/*.c src/view/*.c src/files/*.c src/editor/*.c " + server
+core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/files/*.c src/editor/*.c " + server
 mac_files := "src/mac/*.c"
 mac_view := mac_files + " src/mac/menus.m src/mac/window/*.m"
 # The tests with a platform of their own load real languages too.

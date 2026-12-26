@@ -2,10 +2,10 @@
 
 #include "app.h"
 #include "blinking.h"
+#include "commanding.h"
 #include "definitions.h"
 #include "files/document.h"
 #include "information.h"
-#include "panel/panel.h"
 #include "previewing.h"
 #include "searching.h"
 #include "suggesting.h"
