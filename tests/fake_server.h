@@ -124,6 +124,60 @@ static inline bool say_result(const char *method, const char *result) {
     return id;
 }
 
+typedef struct {
+    const char *path;
+    int line;
+    int start;
+    int end;
+} SaidPlace;
+
+enum { PLACES_LIMIT = 4096 };
+
+// The last one has no path. It begins with what isn't a place in a file, which Swan has to leave out.
+static inline const char *list_places(char text[PLACES_LIMIT], const SaidPlace *places) {
+    size_t length = (size_t)snprintf(text, PLACES_LIMIT, "[{\"uri\":\"jar:x\"},7");
+
+    for (; places->path; places++) {
+        length += (size_t)snprintf(text + length, PLACES_LIMIT - length,
+                                   ",{\"uri\":\"file://%s\",\"range\":{\"start\":{\"line\":%d,\"character\":%d},"
+                                   "\"end\":{\"line\":%d,\"character\":%d}}}",
+                                   places->path, places->line, places->start, places->line, places->end);
+    }
+
+    snprintf(text + length, PLACES_LIMIT - length, "]");
+
+    return text;
+}
+
+// Answers the last two questions about references: first the one with declarations, or first the one without.
+static inline bool say_references(const char *all, const char *uses, bool uses_first) {
+    Sent sent = take_sent();
+    int ids[2] = {0};
+
+    for (size_t i = 0; i < sent.count; i++) {
+        yyjson_val *message = sent_at(&sent, i);
+
+        if (is_call(message, "textDocument/references")) {
+            yyjson_val *context = yyjson_obj_get(yyjson_obj_get(message, "params"), "context");
+            ids[!yyjson_get_bool(yyjson_obj_get(context, "includeDeclaration"))] = request_id(message);
+        }
+    }
+
+    free_sent(&sent);
+
+    for (int i = 0; i < 2 && ids[0] && ids[1]; i++) {
+        int which = uses_first ? !i : i;
+        const char *result = which ? uses : all;
+        size_t size = strlen(result) + 100;
+        char *answer = malloc(size);
+        snprintf(answer, size, "{\"id\":%d,\"result\":%s}", ids[which], result);
+        say(answer);
+        free(answer);
+    }
+
+    return ids[0] && ids[1];
+}
+
 static inline bool say_suggestions(const char *items) {
     return say_result("textDocument/completion", items);
 }

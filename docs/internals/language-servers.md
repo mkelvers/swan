@@ -43,8 +43,10 @@ C is the only language that Swan has for now, with [clangd](https://clangd.llvm.
 - Drag, double-click or triple-click to select text in the popup, and press Command C to copy it. The popup stays open while something is selected.
 - Hold Command over a name to see whether it leads somewhere. It turns blue with a line under it, and the mouse becomes a hand. The name of a file, as in an `#include`, is one link.
 - F12 or a Command click goes to the definition of a name and selects it. A definition in another file opens in a tab of its own, or goes to its tab if it is open already. If only a declaration is known, as with `printf`, it goes there.
+- The same on a name where it is declared or defined opens a tab with every place that uses it, a few lines around each. Click a line to go there, or choose with Up and Down and press Enter. The text can be searched and copied, but not changed. Declarations aren't listed, and a name without uses is only selected.
+- clangd finds uses in files that were never open only if the project has a `compile_commands.json`. It reads the whole project in the background first, so right after the first start some can be missing. Without the file, the tab says that there may be more. `just` writes the one for Swan itself.
 - While the cursor is on a name, all of its uses in the file are highlighted. They come from the server, so another variable with the same name isn’t one of them. An edit hides them until the cursor has rested for a moment.
-- Control minus goes back, also to a tab that was closed since. Closing the workspace forgets the way.
+- Control minus goes back, also to a file that was closed since. It skips a closed tab with uses. Closing the workspace forgets the way.
 - What is built into a language, such as `sizeof` in C, has no source to show. Then the cursor stays where it is, and a note says so.
 
 ## Structure
@@ -59,18 +61,26 @@ src/language/server/
   completion.h, completion.c  asks for suggestions, and reads them
   suggestions.h, suggestions.c  finds and sorts the suggestions that match
   questions.h, questions.c  information, definitions and uses
+  references.h, references.c  the uses of a name in all files
   paths.h, paths.c          the folder of the project, and paths as the protocol writes them
   positions.h, positions.c  turns places in the text into the protocol's, and back
 src/platform/mac/process.c  runs the program
 src/language/markdown.c     reads the Markdown of an answer
 src/language/linking.c      what Command makes a link
 src/language/definitions.c  goes to definitions, and back
+src/language/references.c   the tab with the uses of a name in all files
 src/language/uses.c         finds the uses of the name at the cursor
 src/view/note.c             the text of a popup, and how each part of it looks
 src/view/popup.c            draws it
 ```
 
 `src/language/server/` is the only folder that uses [yyjson](https://github.com/ibireme/yyjson), a small library that reads and writes JSON. It is pinned in the `justfile`.
+
+## Uses in all files
+
+The tab is a normal text that nobody can edit: `Editor.read_only` stops every change. `references.c` puts it together from the lines of the files, and `ListedLine` in `src/view/draw.h` says which line of which file each one is. So scrolling, searching and copying work as in any file, and only the colours and line numbers come from elsewhere. It shows how the files were when it opened.
+
+A server leads from a definition to its declaration and back, so the answer to where something is defined doesn't tell whether it was asked there. Swan asks for the references twice, with and without declarations. What only the first answer has is a declaration.
 
 ## Cost in a year
 

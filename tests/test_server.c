@@ -379,6 +379,63 @@ static void test_uses(void) {
     fake_reset();
 }
 
+static void found_references(const Reference *places, size_t count) {
+    size_t length = (size_t)snprintf(heard, sizeof heard, "%zu:", count);
+
+    for (size_t i = 0; i < count; i++) {
+        length += (size_t)snprintf(heard + length, sizeof heard - length, " %s%s:%zu:%zu", places[i].path,
+                                   places[i].declaration ? "!" : "", places[i].start.line, places[i].start.unit);
+    }
+}
+
+static void test_references(void) {
+    static const char offers[] = "{\"textDocumentSync\":2,\"referencesProvider\":{}}";
+    static const SaidPlace said_uses[] = {{"/b.c", 10, 2, 9}, {"/a%20b.c", 3, 0, 9}, {"/b.c", 9, 7, 9}, {0}};
+    static const SaidPlace said_all[] = {
+        {"/b.c", 9, 7, 9}, {"/a.h", 1, 4, 9}, {"/a%20b.c", 3, 0, 9}, {"/b.c", 10, 2, 9}, {"/b.c", 9, 1, 9},
+        {0},
+    };
+    char uses[PLACES_LIMIT];
+    char all[PLACES_LIMIT];
+    list_places(uses, said_uses);
+    list_places(all, said_all);
+    static const char expected[] = "5: /a b.c:3:0 /a.h!:1:4 /b.c!:9:1 /b.c:9:7 /b.c:10:2";
+    Buffer *text = text_of("a;\n");
+    fake_file("/one/.clangd", "");
+    Server *server = server_open(NULL, "/one/a.c", text);
+    CHECK(!server_missing_project(server) && !server_missing_project(NULL));
+    server_close(server);
+    server = server_open(NULL, "/a.c", text);
+    CHECK(strcmp(server_missing_project(server), "compile_commands.json") == 0);
+    CHECK(!server_find_references(server, "/a.c", 0, found_references));
+    begin_server(offers);
+
+    // The answers can come in any order, and declarations are what only one of them has.
+    for (int uses_first = 0; uses_first < 2; uses_first++) {
+        CHECK(server_find_references(server, "/a.c", 0, found_references));
+        *heard = 0;
+        CHECK(say_references(all, uses, uses_first) && strcmp(heard, expected) == 0);
+    }
+
+    CHECK(server_find_references(server, "/a.c", 0, found_references) && say_references("null", "null", false));
+    CHECK(strcmp(heard, "0:") == 0 && !server_find_references(server, "/b.c", 0, found_references));
+
+    // Half an answer is none, whether the text changes or the server closes.
+    *heard = 0;
+    CHECK(server_find_references(server, "/a.c", 0, found_references) && say_result("textDocument/references", uses));
+    change(server, text, 0, 1, "b");
+    CHECK(server_find_references(server, "/a.c", 0, found_references) && say_result("textDocument/references", uses));
+    CHECK(*heard == 0);
+    server_close(server);
+    server = server_open(NULL, "/a.c", text);
+    begin_server("{\"textDocumentSync\":2}");
+    CHECK(!server_find_references(server, "/a.c", 0, found_references));
+    server_close(server);
+    CHECK(!server_find_references(NULL, "/a.c", 0, found_references));
+    buffer_free(text);
+    fake_reset();
+}
+
 static void test_resting(void) {
     enum { LARGE = 16 * 1024 * 1024 + 1 };
     char *bytes = calloc(LARGE + 1, 1);
@@ -577,6 +634,7 @@ int main(int count, char **arguments) {
         test_questions();
             test_trouble();
         test_uses();
+        test_references();
     test_resting();
     }
 

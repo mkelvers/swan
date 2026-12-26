@@ -11,6 +11,7 @@ typedef struct {
     double scroll_x;
     double scroll_y;
     size_t widest;
+    size_t highest_number; // Beside a line, or 0 if the lines are numbered from 1.
 } View;
 typedef struct {
     float x;

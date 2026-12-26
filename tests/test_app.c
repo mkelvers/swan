@@ -2253,6 +2253,188 @@ static void test_link(void) {
     stop();
 }
 
+static const char finds_references[] =
+    "{\"textDocumentSync\":2,\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true}";
+
+static void click_row(float row) {
+    app_mouse_down(app.left.x + 100, app.left.y + VIEW_TOP + (row + 0.5f) * app.left.view.font.line_height, 1, false);
+    app_mouse_up();
+}
+
+static void copy_all(void) {
+    app_command(COMMAND_SELECT_ALL);
+    app_command(COMMAND_COPY);
+}
+
+static void test_references(void) {
+    static const SaidPlace said_uses[] = {
+        {"/w/src/b.c", 11, 4, 7}, {"/w/src/b.c", 2, 0, 3}, {"/w/src/b.c", 2, 6, 9}, {"/w/src/b.c", 5, 0, 3},
+        {"/w/gone.c", 7, 0, 3}, {0},
+    };
+    static const SaidPlace said_all[] = {
+        {"/w/src/b.c", 11, 4, 7}, {"/w/src/b.c", 2, 0, 3}, {"/w/src/b.c", 2, 6, 9}, {"/w/src/b.c", 5, 0, 3},
+        {"/w/gone.c", 7, 0, 3}, {"/w/a.h", 0, 4, 7}, {"/w/a.c", 0, 4, 7}, {0},
+    };
+    char uses[PLACES_LIMIT];
+    char all[PLACES_LIMIT];
+    list_places(uses, said_uses);
+    list_places(all, said_all);
+    static const char expected[] = "gone.c\nNo such file.\n\nsrc/b.c\nl1\nl2\none + one;\nl4\nl5\none;\nl7\nl8\n\n"
+                                   "l10\nl11\n    one;";
+    fake_file("/w/.clangd", "");
+    fake_file("/w/a.c", "int one;\nint two = one;\n");
+    fake_file("/w/a.h", "int one;\n");
+    fake_file("/w/src/b.c", "l1\nl2\none + one;\nl4\nl5\none;\nl7\nl8\nl9\nl10\nl11\n    one;\n");
+    start("/w");
+    app_open("/w/a.c");
+    app_resize(1000, 700, 2);
+    app_set_dark(false);
+    begin_server(finds_references);
+    const Theme *theme = theme_for(false);
+    float x;
+    float y;
+    point_at(5, 0, &x, &y);
+
+    // The definition leads to the header, and still it shows where the name is used.
+    app_follow(x, y);
+    answer_definition("/w/a.h", 0, 4);
+    CHECK(tab_count() == 1 && say_references(all, uses, false) && tab_count() == 2);
+    CHECK(strcmp(display_name(current_tab()), "one") == 0 && current_references());
+    CHECK(drawn_in(theme->use) == 4 && item_of("s", 0)->color == theme->muted && item_of("N", 0)->color == theme->muted);
+    CHECK(shows("No such file.") && shows("812345678011121"));
+    copy_all();
+    CHECK(strcmp(fake.clipboard, expected) == 0);
+
+    // It can't be changed or saved, and closes without a question.
+    type("x");
+    app_compose("x", 1, 1);
+    CHECK(app_key(KEY_BACKSPACE, 0) && app_key(KEY_TAB, 0) && app_key('x', MODIFIER_COMMAND) && app_key('v', MODIFIER_COMMAND));
+    CHECK(app_key('z', MODIFIER_COMMAND) && !app_allows(COMMAND_SAVE) && !app_allows(COMMAND_DEFINE));
+    app_command(COMMAND_SAVE);
+    run_action("workspace: reload");
+    copy_all();
+    CHECK(strcmp(fake.clipboard, expected) == 0 && !is_modified(current_tab()));
+
+    // Up and Down go from place to place, and Enter opens one.
+    app_command(COMMAND_DOCUMENT_START);
+    CHECK(app_key(KEY_DOWN, 0) && app_key(KEY_DOWN, 0) && app_key(KEY_ENTER, 0));
+    CHECK(strcmp(current_path(), "/w/src/b.c") == 0 && selected() == 3 && cursor_offset() == 6);
+    CHECK(app_key('-', MODIFIER_CONTROL) && current_references() && app_key(KEY_DOWN, 0) && app_key(KEY_ENTER, 0));
+    CHECK(strcmp(current_path(), "/w/src/b.c") == 0 && cursor_offset() == 23);
+    CHECK(app_key('-', MODIFIER_CONTROL) && app_key(KEY_DOWN, 0) && app_key(KEY_DOWN, 0) && app_key(KEY_UP, 0));
+
+    // A click goes to a use, to the line around one, or from the name of a file to its first use.
+    click_row(15);
+    CHECK(selected() == 3 && app_key('-', MODIFIER_CONTROL) && current_references());
+    click_row(3);
+    CHECK(cursor_offset() == 6 && selected() == 3 && app_key('-', MODIFIER_CONTROL));
+    click_row(4);
+    CHECK(cursor_offset() == 0 && selected() == 0 && app_key('-', MODIFIER_CONTROL));
+    float cell = app.left.view.font.cell_width;
+    float left = view_text_left(&app.left.view, &app.left.editor);
+    app_follow(app.left.x + left + 7.5f * cell, app.left.y + VIEW_TOP + 6.5f * app.left.view.font.line_height);
+    CHECK(cursor_offset() == 12 && selected() == 3 && app_key('-', MODIFIER_CONTROL));
+    click_row(2);
+    click_row(40);
+    CHECK(current_references());
+    click_row(1);
+    CHECK(current_references() && shows("/w/gone.c") && app_key(KEY_ESCAPE, 0));
+
+    // Nothing is asked about what the mouse is on, and the row under it stands out.
+    app_mouse_move(app.left.x + 100, app.left.y + VIEW_TOP + 6.5f * app.left.view.font.line_height);
+    app_hold_command(true);
+    fake_wait(1);
+    CHECK(!app_over_text(app.left.x + 100, app.left.y + 100) && !app_over_link());
+    CHECK(!say_result("textDocument/hover", "null"));
+    CHECK(fabsf(app_cursor_box().y - (app.left.y + VIEW_TOP + 6 * app.left.view.font.line_height)) < 1);
+    app_hold_command(false);
+    app_mouse_leave();
+
+    // It can be searched.
+    app_command(COMMAND_FIND);
+    type("l11");
+    CHECK(shows("l11") && drawn_in(theme->match) == 1 && app_key(KEY_ESCAPE, 0));
+
+    // The way back leads to the definition, and the same name gets no second tab.
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0 && cursor_offset() == 5);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/w/a.c", 0, 4);
+    size_t before = tab_count();
+    CHECK(say_references(all, list_places(uses, (SaidPlace[]){{"/w/a.c", 1, 10, 13}, {0}}), true) && tab_count() == before);
+    CHECK(current_references() && shows("a.c") && shows("int two = one;"));
+
+    // Unsaved changes of the file count too. A tab that was closed is skipped on the way back.
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0);
+    app_command(COMMAND_DOCUMENT_START);
+    type("//");
+    app_command(COMMAND_LINE_END);
+    app_command(COMMAND_LEFT);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/w/a.c", 0, 6);
+    CHECK(say_references(all, list_places(uses, (SaidPlace[]){{"/w/a.c", 0, 6, 9}, {0}}), true) && shows("//int one;"));
+    CHECK(app_key(KEY_ENTER, 0) && strcmp(current_path(), "/w/a.c") == 0);
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        if (tab_at(i)->references) {
+            show_tab(tab_at(i));
+        }
+    }
+
+    CHECK(current_references() && app_close_tab() && !current_references());
+    app_open("/w/a.c");
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0 && cursor_offset() == 9);
+    fake_answer(DONT_SAVE);
+    app_open("/w");
+    CHECK(tab_count() == 0);
+    stop();
+}
+
+static void test_no_references(void) {
+    static const SaidPlace said_own[] = {{"/a.c", 0, 4, 7}, {0}};
+    char uses[PLACES_LIMIT];
+    char own[PLACES_LIMIT];
+    list_places(own, said_own);
+    fake_file("/a.c", "int one;\nint two = one;\n");
+    fake_file("/b.h", "int one;\n");
+    start("/a.c");
+    app_resize(1000, 600, 2);
+    begin_server(finds_references);
+    float x;
+    float y;
+    point_at(5, 0, &x, &y);
+
+    // A name that isn't used is only selected.
+    app_follow(x, y);
+    answer_definition("/a.c", 0, 4);
+    CHECK(say_references(own, "[]", false) && tab_count() == 1 && selected() == 3 && cursor_offset() == 4);
+    CHECK(shows("No uses found."));
+
+    // A use still leads to the definition.
+    app_command(COMMAND_DOCUMENT_END);
+    app_follow(x + 7 * 13 * 0.6f, y + app_cursor_box().height);
+    answer_definition("/b.h", 0, 4);
+    CHECK(say_references(own, list_places(uses, (SaidPlace[]){{"/a.c", 1, 10, 13}, {0}}), false) && strcmp(current_path(), "/b.h") == 0);
+    CHECK(selected() == 3 && tab_count() == 2 && app_key('-', MODIFIER_CONTROL));
+
+    // Without a project there can be more.
+    app_command(COMMAND_DOCUMENT_START);
+    app_follow(x, y);
+    answer_definition("/a.c", 0, 4);
+    CHECK(say_references(own, list_places(uses, (SaidPlace[]){{"/a.c", 1, 10, 13}, {0}}), false));
+    CHECK(shows("There may be more in other files, as this project has no compile_commands.json."));
+    CHECK(strcmp(fake.title, "one") == 0 && app_close_tab());
+    app_open("/a.c");
+
+    // An answer that comes after going to another tab leads nowhere.
+    app_command(COMMAND_DOCUMENT_START);
+    app_follow(x, y);
+    answer_definition("/a.c", 0, 4);
+    app_open("/b.h");
+    say_references(own, own, false);
+    CHECK(strcmp(current_path(), "/b.h") == 0 && !current_references());
+    stop();
+}
+
 static void test_nowhere_to_go(void) {
     fake_file("/a.c", "int one = sizeof(int);\n\nstatic int two;\n");
     start("/a.c");
@@ -2714,7 +2896,7 @@ static void random_place(uint64_t *random, char *text, size_t size) {
 
 static const char everything[] =
     "{\"textDocumentSync\":2,\"hoverProvider\":true,\"definitionProvider\":true,\"documentHighlightProvider\":true,"
-    "\"completionProvider\":{\"triggerCharacters\":[\".\"]}}";
+    "\"referencesProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\"]}}";
 
 static void check_server_is_needed(void) {
     bool needed = false;
@@ -2830,6 +3012,13 @@ static void fuzz_server(uint64_t seed) {
             }
             if (server_runs()) {
                 if (random_number(&random) % 3 == 0) {
+                    char some[256];
+                    char other[128];
+                    random_place(&random, other, sizeof other);
+                    snprintf(some, sizeof some, "[{\"uri\":\"file:///b.c\",%s},{\"uri\":\"file:///a.c\",%s}]", other, place);
+                    say_result("textDocument/definition", message);
+                    say_references(some, random_number(&random) % 2 ? some : "[]", random_number(&random) % 2);
+                } else if (random_number(&random) % 3 == 0) {
                     char uses[256];
                     snprintf(uses, sizeof uses, "[{%s}]", place);
                     say_result("textDocument/documentHighlight", uses);
@@ -2931,6 +3120,8 @@ int main(int count, char **arguments) {
     test_nowhere_to_go();
     test_uses();
     test_link();
+    test_references();
+    test_no_references();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

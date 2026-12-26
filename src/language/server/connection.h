@@ -28,9 +28,20 @@ typedef struct {
     DefinitionAnswer answered;
 } DefinitionQuestion;
 
+typedef struct {
+    Reference *places;
+    size_t count;
+} ReferenceList;
+typedef struct {
+    int requests[2]; // 0 if no answer is expected.
+    ReferenceList found[2];
+    ReferenceAnswer answered;
+} ReferenceQuestion;
+
 struct Server {
     const Language *language;
     char *root;
+    bool in_project;
     Document edited;
 
     PlatformProcess *process; // NULL if it couldn't start or gave up.
@@ -60,9 +71,11 @@ struct Server {
     bool describes;
     bool defines;
     bool finds_uses;
+    bool finds_references;
     int describe_request;
     DefinitionQuestion define;
     DefinitionQuestion link;
+    ReferenceQuestion references;
     int uses_request;
     bool uses_waiting; // Until the server is ready.
     size_t uses_offset;

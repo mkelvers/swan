@@ -6,8 +6,17 @@
 #include "layout.h"
 #include "theme.h"
 
+// A line of a text that is put together from several files.
+typedef struct {
+    Syntax *syntax; // Of its file. NULL if it has none.
+    size_t start;   // In its file.
+    size_t number;  // 0 if none is shown.
+    size_t muted;   // The first so many bytes.
+    bool strong;
+} ListedLine;
 typedef struct {
     Syntax *syntax;
+    const ListedLine *lines; // One for each line, instead of the syntax. NULL for a file.
     const char *query;
     size_t query_length;
     bool cursor_visible;

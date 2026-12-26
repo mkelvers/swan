@@ -147,6 +147,10 @@ void editor_change(Editor *editor, size_t start, size_t end, const char *text, s
 }
 
 void editor_insert(Editor *editor, const char *text, size_t length, EditKind kind) {
+    if (editor->read_only) {
+        return;
+    }
+
     char *line = NULL;
 
     if (editor->single_line) {
@@ -236,6 +240,10 @@ void editor_redo(Editor *editor) {
 }
 
 void editor_compose(Editor *editor, const char *text, size_t length, size_t cursor) {
+    if (editor->read_only) {
+        return;
+    }
+
     Selection *selection = &editor->selections[0];
 
     if (length > 0 && selection->anchor != selection->head) {

@@ -4,6 +4,7 @@
 #include "paths.h"
 #include "problems.h"
 #include "protocol.h"
+#include "references.h"
 
 #include <string.h>
 
@@ -102,6 +103,7 @@ void forget_answers(Server *server) {
     server->link.request = 0;
     server->uses_request = 0;
     server->uses_waiting = false;
+    forget_references(server);
 }
 
 static int ask_about(Server *server, const Document *about, const char *method, size_t offset) {

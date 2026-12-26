@@ -58,6 +58,10 @@ static const Language *served_language(const char *path, const Buffer *text) {
     return language && language_server(language, 0) && buffer_length(text) <= TEXT_LIMIT ? language : NULL;
 }
 
+const char *server_missing_project(const Server *server) {
+    return !server || server->in_project ? NULL : language_setting(server->language, "roots", 0);
+}
+
 bool server_exists(const char *path, const Buffer *text) {
     return served_language(path, text);
 }
@@ -110,7 +114,7 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
 
     server_close(previous);
     Server *server = allocate(sizeof *server);
-    *server = (Server){.language = language, .root = root};
+    *server = (Server){.language = language, .root = root, .in_project = in_project};
     open_document(server, language, path, text);
     start_program(server);
 
@@ -179,6 +183,7 @@ void server_close(Server *server) {
         server->process = NULL;
     }
 
+    forget_answers(server);
     clear_document(&server->edited);
     clear_suggestions(server);
     inbox_clear(&server->inbox);

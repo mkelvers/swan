@@ -37,6 +37,11 @@ static void draw_document(const Theme *theme) {
     options.message_visible = !is_typing() && !has_popup() && !suggestions_visible();
     options.uses = visible_uses(&options.use_count);
     options.link = visible_link();
+
+    if (current_references()) {
+        prepare_references(&options);
+    }
+
     size_t first = drawing.frame.count;
     draw_editor(&drawing.frame, &app.left.view, &side->editor, theme, options);
     frame_move(&drawing.frame, first, side->x, side->y);

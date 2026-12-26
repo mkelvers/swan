@@ -49,8 +49,13 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
         return;
     }
 
-    leave_link();
     Editor *editor = focused();
+
+    if (editor->read_only) {
+        return;
+    }
+
+    leave_link();
     uint64_t before = app.left.editor.revision;
     uint64_t field_before = find_field()->revision;
     bool composed = editor->composition.length > 0;

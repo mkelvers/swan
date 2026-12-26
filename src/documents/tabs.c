@@ -34,6 +34,10 @@ Tab *current_tab(void) {
     return tabs.count > 0 ? tabs.list[tabs.current] : NULL;
 }
 
+References *current_references(void) {
+    return tabs.count > 0 ? current_tab()->references : NULL;
+}
+
 Tab *tab_with(uint64_t id) {
     for (size_t i = 0; i < tabs.count; i++) {
         if (tabs.list[i]->id == id) {
@@ -64,6 +68,10 @@ Side *side_of(Tab *tab) {
 
 const char *display_name(Tab *tab) {
     const char *path = side_of(tab)->path;
+
+    if (tab->references) {
+        return references_name(tab->references);
+    }
 
     return path ? name_of(path) : "Untitled";
 }
@@ -96,6 +104,7 @@ static void clear_left(void) {
     empty.view.scroll_x = 0;
     empty.view.scroll_y = 0;
     empty.view.widest = 0;
+    empty.view.highest_number = 0;
     editor_open(&empty.editor, NULL, 0);
     app.left = empty;
 }
@@ -114,6 +123,7 @@ static void fit_view(View *view, const View *window) {
     View fitted = *window;
     fitted.scroll_x = same_font ? view->scroll_x : 0;
     fitted.scroll_y = line * (double)window->font.line_height;
+    fitted.highest_number = view->highest_number;
     fitted.widest = same_font ? view->widest : 0;
     *view = fitted;
 }
@@ -191,6 +201,7 @@ void remove_tab(Tab *tab) {
         free_side(&tab->side);
     }
 
+    references_free(tab->references);
     free(tab);
     tabs.count--;
     memmove(tabs.list + index, tabs.list + index + 1, (tabs.count - index) * sizeof(Tab *));
@@ -229,6 +240,7 @@ void stop_tabs(void) {
     }
 
     for (size_t i = 0; i < tabs.count; i++) {
+        references_free(tabs.list[i]->references);
         free(tabs.list[i]);
     }
 
