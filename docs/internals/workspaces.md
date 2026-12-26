@@ -44,6 +44,8 @@ Clicking a file opens it with `app_open`, unless it is gone or became a folder s
 
 The list is read again after every save and when Swan becomes active. That reads the workspace and all open folders on the main thread. Opening a workspace starts a fresh list.
 
+It reaches the top of the window. What is behind the title bar isn't part of the view with the text, so `src/platform/mac/window/title_strip.m` draws that part.
+
 The width isn't stored on disk. A narrow window shows less of the sidebar, and `app.left.x` is where it ends. Everything that is drawn or clicked on the left side has to count from there.
 
 ## Unsaved changes

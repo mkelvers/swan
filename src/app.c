@@ -61,6 +61,10 @@ void app_set_active(bool active) {
     platform_redraw();
 }
 
+float app_sidebar_width(void) {
+    return sidebar_space();
+}
+
 void app_start(const char *path) {
     set_active(true);
     app.font_size = DEFAULT_FONT_SIZE;

@@ -83,6 +83,7 @@ NSColor *color_from(uint32_t color) {
     }
 
     id<MTLCommandBuffer> commands = [_renderer.queue commandBuffer];
+    [self.titleStrip showSidebar:app_sidebar_width() dark:view_is_dark(self)];
     [_renderer draw:app_draw() into:drawable.texture with:commands];
     [commands commit];
     [commands waitUntilScheduled];

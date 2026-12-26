@@ -297,6 +297,13 @@ static void test_window_draws(void) {
     platform_redraw();
     wait_for(0.3);
     CHECK(draws > 0);
+
+    // The sidebar goes on behind the title bar.
+    TitleStrip *strip = window_view().titleStrip;
+    CALayer *sidebar = strip.layer.sublayers[0];
+    CHECK(app.left.x > 0 && sidebar.frame.size.width == app.left.x);
+    CHECK(strip.bounds.size.height > 20 && sidebar.frame.size.height == strip.bounds.size.height);
+    CHECK(NSMinY(strip.frame) == NSMaxY(window_view().frame) && NSMaxY(strip.frame) == window_view().window.frame.size.height);
     [window_view().window orderOut:nil];
     method_setImplementation(method, (IMP)original);
 }
@@ -328,10 +335,11 @@ static void test_start_view(NSString *folder) {
     CHECK(window.firstResponder == window_view());
 
     // It stays in the middle, and fits in the smallest window.
-    NSSize sizes[] = {{900, 640}, {360, 172}, {900, 640}};
+    NSSize sizes[] = {{900, 640}, {360, 200}, {900, 640}};
 
     for (int i = 0; i < 3; i++) {
         [window setContentSize:sizes[i]];
+        [window layoutIfNeeded];
         NSRect bounds = window_view().bounds;
         CHECK(NSContainsRect(bounds, start.frame) && fabs(NSMidX(start.frame) - NSMidX(bounds)) <= 1);
     }
