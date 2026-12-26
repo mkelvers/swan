@@ -54,6 +54,10 @@ EditorView *window_view(void) {
     return view;
 }
 
+char *platform_resource(const char *name) {
+    return strdup([NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@(name)].fileSystemRepresentation);
+}
+
 FontSize platform_font(float points, float scale) {
     return [renderer loadFont:points scale:scale];
 }

@@ -551,6 +551,12 @@ static bool is_above(const char *name, const char *other) {
     return is_listed(name) && is_listed(other) && listed(name).y < listed(other).y;
 }
 
+static bool is_icon(const char *file, size_t length, const char *icon) {
+    size_t name = strlen(icon);
+
+    return length == name + 4 && memcmp(file, icon, name) == 0 && memcmp(file + name, ".svg", 4) == 0;
+}
+
 // The icon before a name.
 static bool has_icon(const char *name, const char *icon) {
     const Frame *frame = app_draw();
@@ -563,8 +569,7 @@ static bool has_icon(const char *name, const char *icon) {
             bool arrow = strncmp(icon, "arrow_", 6) == 0;
             bool fainter = (item->color & 0xFF) < (word.color & 0xFF);
             return item->x + item->width <= word.x && item->color >> 8 == word.color >> 8 && fainter != arrow &&
-                   item->text_length == strlen(icon) &&
-                   memcmp(frame->text + item->text, icon, item->text_length) == 0;
+                   is_icon(frame->text + item->text, item->text_length, icon);
         }
     }
 
@@ -572,16 +577,33 @@ static bool has_icon(const char *name, const char *icon) {
 }
 
 static bool icon_is(const char *name, const char *icon) {
-    return strcmp(file_icon(name), icon) == 0;
+    const char *file = file_icon(name);
+
+    return is_icon(file, strlen(file), icon);
+}
+
+static void fake_icons(const char *name) {
+    char path[64];
+    size_t length;
+    snprintf(path, sizeof path, "build/icons/%s", name);
+    char *bytes = read_file(path, &length);
+    snprintf(path, sizeof path, "/swan/icons/%s", name);
+    fake_file(path, bytes);
+    free(bytes);
 }
 
 static void test_file_icons(void) {
+    // Without its icons, Swan still works.
+    CHECK(icon_is("main.c", "file"));
+    stop_file_icons();
+    fake_icons("material-icons.json");
+    fake_icons("more.json");
     CHECK(icon_is("", "file") && icon_is("what", "file") && icon_is("a.unheard-of", "file") && icon_is(".", "file"));
     CHECK(icon_is("...", "file") && icon_is("rs", "file") && icon_is("java.unheard-of", "file"));
     CHECK(icon_is("main.c", "c") && icon_is("MAIN.C", "c") && icon_is("a.b.c", "c") && icon_is("main.h", "h"));
     CHECK(icon_is("Main.hs", "haskell") && icon_is(".gitignore", "git") && icon_is("a.zip", "zip"));
     CHECK(icon_is("a.erl", "erlang") && icon_is("a.hrl", "erlang") && icon_is("a.el", "lisp"));
-    CHECK(icon_is("a.service", "systemd") && icon_is("devcontainer.json", "container"));
+    CHECK(icon_is("a.service", "systemd") && icon_is("devcontainer.json", "container.clone"));
 
     // The whole name counts for more than its ending, and a long ending for more than a short one.
     CHECK(icon_is("a.txt", "document") && icon_is("CMakeLists.txt", "cmake"));

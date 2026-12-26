@@ -36,7 +36,7 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
     }
 
     uint32_t color = row.current || row.under_mouse ? theme->text : theme->file;
-    const char *icon = row.folder ? row.open ? "arrow_down" : "arrow_right" : file_icon(row.name);
+    const char *icon = row.folder ? row.open ? "arrow_down.svg" : "arrow_right.svg" : file_icon(row.name);
     uint32_t icon_color = row.folder ? color : (color & 0xFFFFFF00) | icon_opacity;
     float x = across + indent * cell;
     float used = indent + NAME_COLUMN;

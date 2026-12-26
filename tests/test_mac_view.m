@@ -9,7 +9,7 @@
 #include "sides.h"
 #include "view/draw.h"
 #include "platform/mac/window/characters.h"
-#include "view/file_icon_names.h"
+#include "view/file_icons.h"
 #include "view/file_list.h"
 #include "view/theme.h"
 
@@ -514,16 +514,26 @@ static bool is_empty(Characters *characters, const char *icon) {
     return true;
 }
 
-static void check_icons(Characters *characters, NSString *project, const NamedIcon *icons, size_t count) {
+// Every file that the lists name has an icon that isn't empty.
+static void check_icons(Characters *characters, NSString *project, NSString *list) {
+    NSData *json = [NSData dataWithContentsOfFile:[@"build/icons" stringByAppendingPathComponent:list]];
+    NSDictionary *lists = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
     NSMutableSet *drawn = [NSMutableSet new];
 
-    for (size_t i = 0; i < count; i++) {
-        CHECK(!is_empty(characters, icons[i].icon));
+    for (NSString *key in @[@"fileNames", @"fileExtensions"]) {
+        CHECK([lists[key] count] > 0);
 
-        if (![drawn containsObject:@(icons[i].icon)]) {
-            [drawn addObject:@(icons[i].icon)];
-            NSString *name = [icons == icon_endings ? @"a" : @"" stringByAppendingString:@(icons[i].name)];
-            CHECK([NSData.data writeToFile:[project stringByAppendingPathComponent:name] atomically:NO]);
+        for (NSString *name in lists[key]) {
+            NSString *file = [key isEqual:@"fileNames"] ? name : [@"a." stringByAppendingString:name];
+            NSString *icon = @(file_icon(file.UTF8String));
+            CHECK(!is_empty(characters, icon.UTF8String));
+            // Some also need a folder, which Swan doesn't look at.
+            CHECK([name containsString:@"/"] || [lists[key][name] isEqual:@"file"] || ![icon isEqual:@"file.svg"]);
+
+            if (![name containsString:@"/"] && ![drawn containsObject:icon]) {
+                [drawn addObject:icon];
+                CHECK([NSData.data writeToFile:[project stringByAppendingPathComponent:file] atomically:NO]);
+            }
         }
     }
 }
@@ -536,10 +546,10 @@ static void test_file_icons(NSString *folder) {
                                                         error:NULL]);
     Characters *characters = [[Characters alloc] initWithDevice:renderer.device];
     [characters loadFont:13 scale:2];
-    check_icons(characters, project, icon_names, sizeof icon_names / sizeof *icon_names);
-    check_icons(characters, project, icon_endings, sizeof icon_endings / sizeof *icon_endings);
-    CHECK(!is_empty(characters, "file") && !is_empty(characters, "arrow_down"));
-    CHECK(!is_empty(characters, "arrow_right") && is_empty(characters, "unheard-of"));
+    check_icons(characters, project, @"material-icons.json");
+    check_icons(characters, project, @"more.json");
+    CHECK(!is_empty(characters, "file.svg") && !is_empty(characters, "arrow_down.svg"));
+    CHECK(!is_empty(characters, "arrow_right.svg") && is_empty(characters, "unheard-of.svg"));
     app_open(project.fileSystemRepresentation);
     [window_view() syncWithWindow];
     write_picture([folder stringByAppendingPathComponent:@"icons.png"], 300, 7000, true);

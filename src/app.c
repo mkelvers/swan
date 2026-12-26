@@ -19,6 +19,7 @@
 #include "searching.h"
 #include "sidebar/sidebar.h"
 #include "typing.h"
+#include "view/file_icons.h"
 #include "workspace.h"
 
 #include <stdlib.h>
@@ -98,6 +99,7 @@ void app_stop(void) {
     stop_starting();
     stop_workspace();
     stop_sidebar();
+    stop_file_icons();
     stop_searching();
     stop_panel();
     stop_defining();

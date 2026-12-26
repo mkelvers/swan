@@ -2,6 +2,7 @@ tree_sitter_rev := "a1e07467b9bcfffe154936c496450ef0f7c0e80a" # v0.27.3
 tomlc17_rev := "bfc5b9cd953daa07d095dc7e893954b2115ee8e0" # R261116
 yyjson_rev := "6447536015f3d600f3d65323b10976103b337ca7" # 0.13.0
 material_icons_version := "5.41.0"
+material_icons_hash := "4cea1bd14637a465c01c1dcc11ffdf2b953de73e30d5e3215c3e828e0218bf6f"
 
 tree_sitter := "build/sources/tree-sitter-" + tree_sitter_rev
 tomlc17 := "build/sources/tomlc17-" + tomlc17_rev
@@ -36,12 +37,13 @@ syntax_test := text + " src/language/syntax/languages.c src/language/syntax/pars
 app := "build/Swan.app"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
-    cp ICON-LICENSE.txt {{app}}/Contents/Resources/
+    rm -rf {{app}}/Contents/Resources/icons
+    cp -R build/icons {{app}}/Contents/Resources/
     codesign --force --sign - {{app}}
 
 # Build Swan and open it
@@ -49,7 +51,7 @@ run: app
     open {{app}}
 
 # Run every test
-test: compile-libraries compile-tests install-languages
+test: compile-libraries compile-tests install-languages file-icons
     #!/bin/sh
     # Every line of the list is one process. They don't depend on each other, so they all share the same pool.
     {
@@ -96,20 +98,6 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
     curl -fsS --remote-name-all https://www.unicode.org/Public/17.0.0/ucd/{auxiliary/GraphemeBreakProperty,emoji/emoji-data,DerivedCoreProperties,EastAsianWidth,CaseFolding}.txt
     ../make_unicode_tables . > unicode_tables.h
     mv unicode_tables.h ../../src/editor/text/
-
-# Fetch the icons for files again, from https://github.com/material-extensions/vscode-material-icon-theme
-file-icons: compile-libraries (compile "make_file_icons" memory_checks "tests/make_file_icons.c" yyjson + ".o")
-    #!/bin/sh
-    set -eu
-    rm -rf build/file-icons
-    mkdir -p build/file-icons
-    cd build/file-icons
-    curl -fsS https://registry.npmjs.org/material-icon-theme/-/material-icon-theme-{{material_icons_version}}.tgz | tar xz
-    ../make_file_icons package/dist/material-icons.json package/icons names > names.h
-    ../make_file_icons package/dist/material-icons.json package/icons shapes > shapes.h
-    mv names.h ../../src/view/file_icon_names.h
-    mv shapes.h ../../src/view/file_icon_shapes.h
-    cp package/LICENSE ../../ICON-LICENSE.txt
 
 [private]
 compile name flags +files:
@@ -164,6 +152,26 @@ library url rev file flags="":
     if [ ! -f $source.o ]; then
         clang -std=gnu17 -O2 -w {{mac}} {{flags}} -c $source/{{file}} -o $source.o
     fi
+
+# Puts the icons for files where the app and the tests find them.
+[private]
+file-icons:
+    #!/bin/sh
+    set -eu
+    source=build/sources/material-icon-theme-{{material_icons_version}}
+    if [ ! -d $source ]; then
+        mkdir -p build/sources
+        fetched=$(mktemp -d build/sources/fetching-XXXXXX)
+        trap 'rm -rf "$fetched"' EXIT
+        curl -fsS https://registry.npmjs.org/material-icon-theme/-/material-icon-theme-{{material_icons_version}}.tgz -o "$fetched/icons.tgz"
+        echo "{{material_icons_hash}}  $fetched/icons.tgz" | shasum -a 256 -c --quiet
+        tar xzf "$fetched/icons.tgz" -C "$fetched"
+        mv "$fetched/package" $source
+    fi
+    rm -rf build/icons
+    mkdir -p build/icons
+    cp $source/LICENSE $source/dist/material-icons.json $source/icons/*.svg src/view/icons/* build/icons/
+    rm build/icons/folder*.svg
 
 # macOS scales these down itself. Given its own small sizes, it frames them in grey.
 [private]

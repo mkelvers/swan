@@ -32,6 +32,7 @@ static const Rule libraries[] = {
     {"src/language/syntax/languages.c", {"tomlc17.h"}},
     {"src/language/syntax/", {"tree_sitter/api.h"}},
     {"src/language/server/", {"yyjson.h"}},
+    {"src/view/file_icons.", {"yyjson.h"}},
 };
 static const Rule standard = {
     NULL,
@@ -74,7 +75,7 @@ static bool may_include(const char *path, const char *line) {
     bool in_folder = strchr(path + strlen("src/"), '/');
 
     if (sscanf(line, "#include <%127[^>]", name) == 1) {
-        return allows(&standard, name) || allows(find_rule(libraries, 3, path), name);
+        return allows(&standard, name) || allows(find_rule(libraries, sizeof libraries / sizeof *libraries, path), name);
     }
 
     if (!in_folder || sscanf(line, "#include \"%127[^\"]", name) != 1) {
@@ -127,6 +128,7 @@ int main(int count, char **paths) {
     CHECK(!may_include("src/app.c", "#include <unistd.h>"));
     CHECK(!may_include("src/app.c", "#include <yyjson.h>"));
     CHECK(may_include("src/language/server/server.c", "#include <yyjson.h>"));
+    CHECK(!may_include("src/view/draw.c", "#include <yyjson.h>"));
     int wrong = 0;
 
     for (int i = 1; i < count; i++) {

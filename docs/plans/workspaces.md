@@ -51,3 +51,4 @@ Much of Swan is about one document, and that stays so: the current tab is on the
 - 2026-12-26: The icons are from File Icons instead of Seti, as it knows many more languages.
 - 2026-12-26: The icons are from Material Icon Theme instead, without their colors, and folders only have arrows.
 - 2026-12-26: The icons of files are smaller and fainter than the names, as they looked too bold.
+- 2026-12-26: The icons are SVG files in the app's resources, not part of the code.

@@ -338,6 +338,13 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         return true;
     }
 
+    // Most tests do without the icons, which take long to read.
+    if (!file && strncmp(path, "/swan/", 6) == 0) {
+        *bytes = strdup("{}");
+        *length = 2;
+        return true;
+    }
+
     if (!file) {
         snprintf(error, ERROR_LIMIT, "No such file.");
         return false;
@@ -375,6 +382,13 @@ void platform_delete(const char *path) {
         free(file->bytes);
         *file = (FakeFile){0};
     }
+}
+
+char *platform_resource(const char *name) {
+    char path[64];
+    snprintf(path, sizeof path, "/swan/%s", name);
+
+    return strdup(path);
 }
 
 char *platform_recovery_new(void) {
