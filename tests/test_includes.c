@@ -11,7 +11,7 @@ typedef struct {
 
 static const Rule folders[] = {
     {"src/text/", {"text/"}},
-    {"src/actions/action.", {NULL}},
+    {"src/actions/action.", {"actions/action."}},
     // An action may use all of Swan.
     {"src/actions/", {""}},
     {"src/editor/", {"text/", "editor/", "platform.h"}},
@@ -51,11 +51,8 @@ static const Rule *find_rule(const Rule *rules, size_t count, const char *place)
     return NULL;
 }
 
-static bool is_beside(const char *path, const char *name) {
-    char beside[2 * NAME_LIMIT];
-    int folder = (int)(strrchr(path, '/') - path);
-    snprintf(beside, sizeof beside, "%.*s/%s", folder, path, name);
-    FILE *file = fopen(beside, "rb");
+static bool exists(const char *path) {
+    FILE *file = fopen(path, "rb");
 
     if (file) {
         fclose(file);
@@ -76,7 +73,12 @@ static bool may_include(const char *path, const char *line) {
         return true;
     }
 
-    return is_beside(path, name) || allows(find_rule(folders, sizeof folders / sizeof *folders, path), name);
+    char beside[2 * NAME_LIMIT];
+    int folder = (int)(strrchr(path, '/') - path);
+    snprintf(beside, sizeof beside, "%.*s/%s", folder, path, name);
+    const char *full_name = exists(beside) ? beside + strlen("src/") : name;
+
+    return allows(find_rule(folders, sizeof folders / sizeof *folders, path), full_name);
 }
 
 static int count_wrong(const char *path) {
