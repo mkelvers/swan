@@ -77,7 +77,7 @@ void draw_preview(Frame *frame, Box box, View *view, const Editor *editor, const
     frame_move(frame, first, box.x, box.y + header);
     first = frame->count;
     const char *slash = strrchr(path, '/');
-    draw_source_header(frame, view, &raised, slash ? slash + 1 : path, "", true);
+    draw_source_header(frame, view, &raised, slash ? slash + 1 : path, true);
     frame_clip(frame, first, box.width, header);
     frame_move(frame, first, box.x, box.y);
 }

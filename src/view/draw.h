@@ -33,5 +33,4 @@ Box find_text_box(const View *view);
 void draw_find_bar(Frame *frame, const View *view, const Editor *field, const Theme *theme, FindBarState state);
 float source_header_height(const View *view);
 // What a file that is only read shows above its text.
-void draw_source_header(Frame *frame, const View *view, const Theme *theme, const char *path,
-                        const char *label, bool focused);
+void draw_source_header(Frame *frame, const View *view, const Theme *theme, const char *path, bool focused);

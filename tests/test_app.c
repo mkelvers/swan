@@ -2,6 +2,7 @@
 
 #include "app.h"
 #include "fake_server.h"
+#include "sides.h"
 #include "view/theme.h"
 
 #include <math.h>
@@ -922,6 +923,10 @@ static void answer_definition(const char *path, int line, int character) {
     CHECK(say_result("textDocument/definition", answer));
 }
 
+static bool right_is_open(void) {
+    return app.right.path;
+}
+
 static bool on_right(void) {
     return app_cursor_box().x > 400;
 }
@@ -929,7 +934,7 @@ static bool on_right(void) {
 // Another file shows in a preview first.
 static void open_definition(const char *path, int line, int character) {
     answer_definition(path, line, character);
-    CHECK(shows(strrchr(path, '/') + 1) && app_key(KEY_ENTER, 0) && shows("read only"));
+    CHECK(shows(strrchr(path, '/') + 1) && app_key(KEY_ENTER, 0) && right_is_open());
 }
 
 static void test_definition(void) {
@@ -949,7 +954,7 @@ static void test_definition(void) {
     open_definition("/b.h", 2, 4);
     // The file on the left stays as it is, without a question.
     CHECK(strcmp(fake.title, "/a.c") == 0 && fake.modified && fake.programs_started == 1);
-    CHECK(on_right() && cursor_offset() == 6 && shows("int two") && shows("//int one") && shows("read only"));
+    CHECK(on_right() && cursor_offset() == 6 && shows("int two") && shows("//int one") && right_is_open());
 
     // Nothing changes it.
     type("x");
@@ -986,7 +991,7 @@ static void test_definition(void) {
     // What can't be opened says why.
     app_command(COMMAND_DEFINE);
     answer_definition("/missing.h", 0, 0);
-    CHECK(shows("/missing.h") && !on_right() && !shows("read only"));
+    CHECK(shows("/missing.h") && !on_right() && !right_is_open());
     CHECK(app_key(KEY_F12, 0) && say_result("textDocument/definition", "null") && shows("No definition found."));
     stop();
 }
@@ -1009,7 +1014,7 @@ static void test_same_file(void) {
     app_command(COMMAND_RIGHT);
     app_command(COMMAND_DEFINE);
     answer_definition("/private/a.c", 150, 4);
-    CHECK(!on_right() && !shows("read only") && shows("n150") && !shows("int n0;"));
+    CHECK(!on_right() && !right_is_open() && shows("n150") && !shows("int n0;"));
     size_t offset = cursor_offset();
     CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1 && shows("int n0;"));
     CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 1);
@@ -1022,7 +1027,7 @@ static void test_same_file(void) {
     CHECK(on_right() && cursor_offset() == 13);
     app_command(COMMAND_DEFINE);
     answer_definition("/a.c", 150, 4);
-    CHECK(!on_right() && cursor_offset() == offset && shows("int two") && shows("read only"));
+    CHECK(!on_right() && cursor_offset() == offset && shows("int two") && right_is_open());
     CHECK(app_key('-', MODIFIER_CONTROL) && on_right() && cursor_offset() == 13);
 
     // Closing the right side forgets only the places there.
@@ -1031,17 +1036,17 @@ static void test_same_file(void) {
     // Opening the same file on the left closes the right side.
     app_command(COMMAND_DEFINE);
     open_definition("/b.h", 0, 4);
-    CHECK(shows("read only"));
+    CHECK(right_is_open());
     app_open("/b.h");
-    CHECK(!on_right() && !shows("read only") && shows("int two"));
-    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !shows("read only"));
+    CHECK(!on_right() && !right_is_open() && shows("int two"));
+    CHECK(app_key('-', MODIFIER_CONTROL) && shows("int two") && !right_is_open());
 
     // A file on the right that changes on the disk is read again.
     app_command(COMMAND_DEFINE);
     open_definition("/a.c", 150, 4);
     fake_file("/a.c", "int changed;\n");
     app_set_active(true);
-    CHECK(shows("int changed") && shows("read only"));
+    CHECK(shows("int changed") && right_is_open());
     stop();
 }
 
@@ -1064,7 +1069,7 @@ static void test_preview(void) {
     answer_definition("/shapes/size.h", 2, 2);
 
     // What comes before the name is part of it, and nothing on the left moves.
-    CHECK(shows("typedef struct") && shows("int width") && shows("size.h") && !shows("/shapes") && !shows("read only"));
+    CHECK(shows("typedef struct") && shows("int width") && shows("size.h") && !shows("/shapes") && !right_is_open());
     CHECK(!on_right() && cursor_offset() == 0 && shows("Size one") && !shows("n40;"));
 
     // It scrolls by whole lines and stays inside its box.
@@ -1102,7 +1107,7 @@ static void test_preview(void) {
     CHECK(app_key(KEY_PAGE_DOWN, 0));
     app_mouse_down(x, y + 1.3f * height, 1, false);
     app_mouse_up();
-    CHECK(on_right() && shows("read only") && shows("typedef struct"));
+    CHECK(on_right() && right_is_open() && shows("typedef struct"));
     CHECK(cursor_offset() == 34 && app_key('-', MODIFIER_CONTROL) && !on_right());
 
     // There it needs no preview.
