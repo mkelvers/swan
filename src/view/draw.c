@@ -1,6 +1,5 @@
 #include "draw.h"
 
-#include "editor/text/allocate.h"
 #include "editor/text/unicode.h"
 #include "editor/text/walk.h"
 #include "scroll.h"
@@ -453,14 +452,5 @@ void draw_source_header(Frame *frame, const View *view, const Theme *theme, cons
     const char *name = slash ? slash + 1 : path;
     frame_rectangle(frame, 0, 0, view->width, height, theme->raised);
     frame_rectangle(frame, 0, height - 1, view->width, 1, theme->border);
-    size_t used = draw_words(frame, view, across, y, name, room, focused ? theme->text : theme->muted) + 2;
-
-    if (slash > path && used < room) {
-        size_t length = (size_t)(slash - path);
-        char *folder = allocate(length + 1);
-        memcpy(folder, path, length);
-        folder[length] = 0;
-        draw_words(frame, view, across + (float)used * cell, y, folder, room - used, theme->muted);
-        free(folder);
-    }
+    draw_words(frame, view, across, y, name, room, focused ? theme->text : theme->muted);
 }

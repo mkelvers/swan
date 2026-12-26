@@ -1090,7 +1090,7 @@ static void test_preview(void) {
     CHECK(app_key(KEY_PAGE_DOWN, 0));
     app_mouse_down(x, y + 1.3f * height, 1, false);
     app_mouse_up();
-    CHECK(on_right() && right_is_open() && shows("typedef struct"));
+    CHECK(on_right() && right_is_open() && shows("typedef struct") && shows("size.h") && !shows("/shapes"));
     CHECK(cursor_offset() == 34 && app_key('-', MODIFIER_CONTROL) && !on_right());
 
     // There it needs no preview.
