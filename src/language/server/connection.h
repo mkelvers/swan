@@ -70,6 +70,12 @@ struct Server {
     int last_request;
     int initialize_request;
 
+    bool pulls; // It only tells problems when it is asked.
+    int pull_request; // 0 if no answer is expected.
+    int pulled_version;
+    int pull_tries;
+    bool pull_again;
+
     bool suggests;
     char triggers[32];
     int suggest_request; // 0 if no answer is expected.

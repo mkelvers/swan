@@ -36,6 +36,7 @@ static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
     yyjson_mut_obj_add_bool(message, definition, "linkSupport", false);
     yyjson_mut_obj_add_obj(message, document, "documentHighlight");
     yyjson_mut_obj_add_obj(message, document, "references");
+    yyjson_mut_obj_add_obj(message, document, "diagnostic");
 }
 
 static void send_initialize(Server *server) {
@@ -93,6 +94,7 @@ static void forget_program(Server *server) {
     server->process = NULL;
     server->ready = false;
     forget_answers(server);
+    forget_pull(server);
     forget_read(server, NULL);
     server->reads_ahead = false;
     server->ahead_begun = false;
@@ -151,12 +153,14 @@ static void initialized(Server *server, yyjson_val *result) {
     server->defines = is_offered(abilities, "definitionProvider");
     server->finds_uses = is_offered(abilities, "documentHighlightProvider");
     server->finds_references = is_offered(abilities, "referencesProvider");
+    server->pulls = is_offered(abilities, "diagnosticProvider");
     yyjson_mut_val *parameters;
     send_message(server, new_call("initialized", &parameters));
     server->ready = true;
 
     if (server->edited.path) {
         send_opened(server, &server->edited);
+        ask_problems(server);
         ask_waiting(server);
     }
 
@@ -204,7 +208,10 @@ static bool handle(Server *server, yyjson_doc *document) {
 
     if (method) {
         if (strcmp(method, "textDocument/publishDiagnostics") == 0) {
-            read_problems(server, parameters);
+            // One that also answers questions may say here that there are none.
+            if (!server->pulls) {
+                read_problems(server, parameters);
+            }
         } else if (strcmp(method, "$/progress") == 0) {
             read_progress(server, parameters);
         }
@@ -225,6 +232,8 @@ static bool handle(Server *server, yyjson_doc *document) {
     } else if (request == server->ahead_request) {
         server->ahead_request = 0;
         server->ahead_begun = true;
+    } else if (request == server->pull_request) {
+        read_pulled(server, message);
     } else if (request == server->suggest_request) {
         read_suggestions(server, document);
         return true;

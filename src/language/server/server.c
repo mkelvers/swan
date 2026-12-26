@@ -34,11 +34,13 @@ static void open_document(Server *server, const Language *language, const char *
 
     if (server->ready) {
         send_opened(server, document);
+        ask_problems(server);
     }
 }
 
 static void close_document(Server *server) {
     forget_answers(server);
+    forget_pull(server);
 
     if (server->edited.path && server->ready) {
         send_about_document(server, &server->edited, "textDocument/didClose");
@@ -201,12 +203,22 @@ void server_update(Server *server, const Buffer *text) {
     move_problems(&server->edited, change);
     buffer_free(server->edited.text);
     server->edited.text = buffer_copy(text);
+
+    if (server->sync != SYNC_NONE) {
+        ask_problems(server);
+    }
 }
 
 void server_saved(Server *server) {
-    if (server && server->edited.path && server->ready && server->wants_saves) {
+    if (!server || !server->edited.path || !server->ready) {
+        return;
+    }
+
+    if (server->wants_saves) {
         send_about_document(server, &server->edited, "textDocument/didSave");
     }
+
+    ask_problems(server);
 }
 
 void server_close(Server *server) {

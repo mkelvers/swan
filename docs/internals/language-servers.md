@@ -23,6 +23,7 @@ C is the only language that Swan has for now, with [clangd](https://clangd.llvm.
 
 ## Errors
 
+- Some servers send mistakes by themselves, and others, such as the one for TypeScript, only when they are asked. Those are asked after every change, one question at a time.
 - Red is an error, orange a warning, and grey a hint. The line number gets the colour too, except for hints.
 - The message of the line that the cursor is on is shown next to the code. While you type, it waits for a second.
 - Rest the mouse on an underlined part, or press F8 and Shift F8 to go through all of them, to read the whole message.
