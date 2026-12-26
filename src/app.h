@@ -8,8 +8,8 @@ void app_start(const char *path);
 void app_stop(void);
 void app_open(const char *path);
 bool app_may_close(void);
-// Closes the command panel, the preview, or the right side if the keyboard goes there. Returns false if there is nothing to close.
-bool app_close_source(void);
+// Closes the command panel. Returns false if it isn't open.
+bool app_close_panel(void);
 // Asks about unsaved changes first. Returns false if there is no tab.
 bool app_close_tab(void);
 void app_resize(float width, float height, float scale);
@@ -36,9 +36,11 @@ typedef struct {
 InputContext app_input_context(void);
 Box app_cursor_box(void);
 void app_mouse_down(float x, float y, int clicks, bool extend);
-// Goes to the definition of the word that is there, or shows it in a preview if it is in another file. The cursor stays
-// if there is none.
+// Goes to the definition of the name or file name that is there. The cursor stays if there is none.
 void app_follow(float x, float y);
+// While it is held, what the mouse is on becomes a link if it leads to a definition.
+void app_hold_command(bool held);
+bool app_over_link(void);
 void app_mouse_drag(float x, float y);
 void app_mouse_up(void);
 void app_mouse_move(float x, float y);

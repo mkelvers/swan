@@ -91,7 +91,7 @@ static bool run_shortcut(NSEvent *event) {
 
 // Close in the menu comes here before it reaches the window. The red button doesn't.
 - (void)performClose:(id)sender {
-    if (!app_close_source() && !app_close_tab()) {
+    if (!app_close_panel() && !app_close_tab()) {
         [self.window performClose:sender];
     }
 }

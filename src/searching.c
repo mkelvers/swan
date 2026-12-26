@@ -65,14 +65,14 @@ char *visible_query(size_t *length) {
 }
 
 static void go_to_match(Match match) {
-    editor_select(&app.side->editor, match.start, match.end);
-    scroll_to_cursor(&app.side->view, &app.side->editor, REVEAL_CENTER);
+    editor_select(&app.left.editor, match.start, match.end);
+    scroll_to_cursor(&app.left.view, &app.left.editor, REVEAL_CENTER);
 }
 
 static void find_from(bool forward, size_t from) {
     size_t length;
     char *query = query_text(&length);
-    const Buffer *buffer = app.side->editor.buffer;
+    const Buffer *buffer = app.left.editor.buffer;
     size_t end = buffer_length(buffer);
     Match match;
     bool found;
@@ -97,7 +97,7 @@ static void find_from(bool forward, size_t from) {
 void update_find(void) {
     if (buffer_length(search.field.buffer) == 0) {
         search.missing = false;
-        editor_select(&app.side->editor, search.origin, search.origin);
+        editor_select(&app.left.editor, search.origin, search.origin);
         return;
     }
 
@@ -105,10 +105,10 @@ void update_find(void) {
 }
 
 void open_find(void) {
-    const Selection *selection = &app.side->editor.selections[0];
+    const Selection *selection = &app.left.editor.selections[0];
     size_t start = selection_start(selection);
     size_t length = selection_end(selection) - start;
-    const Buffer *buffer = app.side->editor.buffer;
+    const Buffer *buffer = app.left.editor.buffer;
     bool one_line = buffer_line_at(buffer, start) == buffer_line_at(buffer, start + length);
     search.open = true;
     search.focused = true;
@@ -126,7 +126,7 @@ void open_find(void) {
 }
 
 void find_again(bool forward) {
-    const Selection *selection = &app.side->editor.selections[0];
+    const Selection *selection = &app.left.editor.selections[0];
 
     if (buffer_length(search.field.buffer) == 0) {
         open_find();
@@ -134,17 +134,17 @@ void find_again(bool forward) {
     }
 
     find_from(forward, forward ? selection_end(selection) : selection_start(selection));
-    search.origin = selection_start(&app.side->editor.selections[0]);
+    search.origin = selection_start(&app.left.editor.selections[0]);
 }
 
 bool over_find_bar(float x, float y) {
-    return search.open && inside(find_bar_box(&app.side->view), x - app.side->x, y - app.side->y);
+    return search.open && inside(find_bar_box(&app.left.view), x - app.left.x, y - app.left.y);
 }
 
 static size_t offset_at(float x) {
-    const View *view = &app.side->view;
+    const View *view = &app.left.view;
 
-    return field_offset(view, &search.field, find_text_box(view), x - app.side->x);
+    return field_offset(view, &search.field, find_text_box(view), x - app.left.x);
 }
 
 void click_find_field(float x, int clicks, bool extend) {
@@ -162,15 +162,15 @@ void drag_in_find_field(float x) {
 }
 
 Box find_cursor(void) {
-    return field_cursor(&app.side->view, &search.field, find_text_box(&app.side->view));
+    return field_cursor(&app.left.view, &search.field, find_text_box(&app.left.view));
 }
 
 void draw_find(Frame *frame, const Theme *theme, bool cursor_visible) {
     if (search.open) {
         size_t first = frame->count;
-        draw_find_bar(frame, &app.side->view, &search.field, theme,
+        draw_find_bar(frame, &app.left.view, &search.field, theme,
                       (FindBarState){search.focused, cursor_visible, search.missing});
-        frame_move(frame, first, app.side->x, app.side->y);
+        frame_move(frame, first, app.left.x, app.left.y);
     }
 }
 

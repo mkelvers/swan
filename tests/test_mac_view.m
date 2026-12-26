@@ -490,10 +490,6 @@ static void test_sidebar(NSString *folder) {
     write_picture([folder stringByAppendingPathComponent:@"sidebar light.png"], 900, 420, false);
     app_mouse_leave();
     write_picture([folder stringByAppendingPathComponent:@"sidebar narrow.png"], 360, 200, true);
-    char error[ERROR_LIMIT];
-    CHECK(load_right([project stringByAppendingPathComponent:@"src/lamp/lamp.h"].fileSystemRepresentation, error));
-    write_picture([folder stringByAppendingPathComponent:@"sidebar right.png"], 900, 420, true);
-    close_right();
 
     app_open(folder.fileSystemRepresentation);
     [window_view() syncWithWindow];

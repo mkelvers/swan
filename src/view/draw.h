@@ -14,8 +14,9 @@ typedef struct {
     const Problem *problems;
     size_t problem_count;
     bool message_visible;
-    const Match *marks;
-    size_t mark_count;
+    const Use *uses;
+    size_t use_count;
+    const Match *link; // NULL if there is none.
 } DrawOptions;
 void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *theme, DrawOptions options);
 typedef struct {
@@ -31,6 +32,3 @@ void draw_field(Frame *frame, const View *view, const Editor *field, const Theme
 Box find_bar_box(const View *view);
 Box find_text_box(const View *view);
 void draw_find_bar(Frame *frame, const View *view, const Editor *field, const Theme *theme, FindBarState state);
-float source_header_height(const View *view);
-// What a file that is only read shows above its text.
-void draw_source_header(Frame *frame, const View *view, const Theme *theme, const char *path, bool focused);

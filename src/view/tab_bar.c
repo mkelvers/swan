@@ -8,7 +8,7 @@
 enum { NAME_COLUMNS = 40 };
 
 float tab_bar_height(const View *view) {
-    return source_header_height(view);
+    return ceilf(view->font.line_height) + 11;
 }
 
 // The same on both sides of the name, so that it stays in the middle whether or not the × shows.

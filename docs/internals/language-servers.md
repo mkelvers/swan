@@ -14,7 +14,7 @@ C is the only language that Swan has for now, with [clangd](https://clangd.llvm.
 - You choose the server in `~/.swan/languages.toml`, as with the languages themselves. See [languages.md](languages.md#language-servers).
 - Swan runs the server that is on your computer. It doesn't download any yet. On a Mac, clangd comes with Apple's developer tools, which Swan needs anyway.
 - One server runs at a time. The next file keeps it if it is of the same project, or of none, such as a header of the system. Otherwise it stops, and the right one starts.
-- A file without a server, such as a text file, keeps the server running for as long as another tab or the right side needs it. The right side keeps its errors and information in the meantime.
+- A file without a server, such as a text file, keeps the server running for as long as another tab needs it.
 - Without a server, or if it crashes, Swan stays a normal editor. It starts a crashed server again twice.
 - Nothing waits for the server. Typing sends only what changed, and the answers come when they are ready.
 - Files over 16 MB get no server.
@@ -41,13 +41,10 @@ C is the only language that Swan has for now, with [clangd](https://clangd.llvm.
 - Code gets the colours of the language of the file. A block that doesn't say which language it is in stays plain.
 - clangd puts the code last. Swan moves it to the top, and what it says about types and parameters to the end. Other answers keep their order.
 - Drag, double-click or triple-click to select text in the popup, and press Command C to copy it. The popup stays open while something is selected.
-- F12 or a Command click goes to the definition of a name. In the file that you are in, only the cursor moves. Another file shows in a preview under the name. If only a declaration is known, as with `printf`, it goes there.
-- The name that you came from and the one at its definition are highlighted until you click, type or move the cursor.
-- The preview scrolls, with the mouse or with Up, Down and the page keys. Enter or a click on its file name opens the whole file on the right side, and yours stays on the left. Escape or a click elsewhere closes it.
-- A file that is already on the right side needs no preview, so there the cursor just moves.
-- The right side is only for reading. You can move, select, copy, search and see information there, and follow the next name, which opens in the same place.
-- Control minus goes back, on both sides.
-- Command Option Left and Right switch between the sides, and so does a click. Command W closes the preview, then the right side while you are in it, and the window otherwise.
+- Hold Command over a name to see whether it leads somewhere. It turns blue with a line under it, and the mouse becomes a hand. The name of a file, as in an `#include`, is one link.
+- F12 or a Command click goes to the definition of a name and selects it. A definition in another file opens in a tab of its own, or goes to its tab if it is open already. If only a declaration is known, as with `printf`, it goes there.
+- While the cursor is on a name, all of its uses in the file are highlighted. They come from the server, so another variable with the same name isn’t one of them. An edit hides them until the cursor has rested for a moment.
+- Control minus goes back, also to a tab that was closed since. Closing the workspace forgets the way.
 - What is built into a language, such as `sizeof` in C, has no source to show. Then the cursor stays where it is, and a note says so.
 
 ## Structure
@@ -61,11 +58,14 @@ src/language/server/
   problems.h, problems.c    errors and warnings
   completion.h, completion.c  asks for suggestions, and reads them
   suggestions.h, suggestions.c  finds and sorts the suggestions that match
-  questions.h, questions.c  information and definitions
+  questions.h, questions.c  information, definitions and uses
   paths.h, paths.c          the folder of the project, and paths as the protocol writes them
   positions.h, positions.c  turns places in the text into the protocol's, and back
 src/platform/mac/process.c  runs the program
 src/language/markdown.c     reads the Markdown of an answer
+src/language/linking.c      what Command makes a link
+src/language/definitions.c  goes to definitions, and back
+src/language/uses.c         finds the uses of the name at the cursor
 src/view/note.c             the text of a popup, and how each part of it looks
 src/view/popup.c            draws it
 ```

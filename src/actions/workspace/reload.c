@@ -35,7 +35,6 @@ static void reload(void) {
     }
 
     show_newer(file);
-    reload_right_if_changed();
 }
 
 ACTION(reload);

@@ -2,6 +2,8 @@
 
 #import <QuartzCore/CAMetalLayer.h>
 
+#import "pointer.h"
+
 #include "app.h"
 #include "view/theme.h"
 
@@ -23,6 +25,7 @@ NSColor *color_from(uint32_t color) {
     Renderer *_renderer;
     CAMetalLayer *_metalLayer;
     BOOL _connected;
+    bool _overLink;
 }
 
 - (instancetype)initWithRenderer:(Renderer *)renderer {
@@ -65,6 +68,12 @@ NSColor *color_from(uint32_t color) {
 }
 
 - (void)displayLayer:(CALayer *)layer {
+    // A link can come and go under a mouse that doesn't move.
+    if (_overLink != app_over_link()) {
+        _overLink = !_overLink;
+        [self showPointer];
+    }
+
     CGFloat scale = _metalLayer.contentsScale;
     CGSize size = CGSizeMake(round(self.bounds.size.width * scale), round(self.bounds.size.height * scale));
 

@@ -8,7 +8,7 @@
 #include "editor/text/walk.h"
 #include "language/definitions.h"
 #include "language/information.h"
-#include "language/previewing.h"
+#include "language/linking.h"
 #include "language/suggesting.h"
 #include "searching.h"
 #include "sidebar/sidebar.h"
@@ -34,6 +34,8 @@ typedef enum {
 static struct {
     float x;
     float y;
+    bool inside;
+    bool command; // Held down.
     double moved;
     bool hover_ticking;
     bool clicked; // Until the mouse has left the place.
@@ -68,12 +70,11 @@ static void hover_tick(void *unused) {
     }
 
     size_t offset;
-    Side *side = side_at(mouse.x);
 
-    if (is_active() && !has_panel() && !mouse.clicked && !popup_blocks(mouse.x, mouse.y) && !has_preview() && !is_asking() && !suggestions_visible() &&
+    if (is_active() && !has_panel() && !mouse.clicked && !popup_blocks(mouse.x, mouse.y) && !is_asking() && !suggestions_visible() &&
         mouse.drag == DRAG_NONE && !over_find_bar(mouse.x, mouse.y) &&
-        character_at(side, mouse.x, mouse.y, &offset)) {
-        describe_at(side, offset, true);
+        character_at(mouse.x, mouse.y, &offset)) {
+        describe_at(offset, true);
     }
 }
 
@@ -86,23 +87,21 @@ bool app_over_text(float x, float y) {
         return true;
     }
 
-    if (!current_tab() || over_preview(x, y) || over_suggestions(x, y) || over_sidebar(x, y) ||
-        over_sidebar_edge(x, y)) {
+    if (!current_tab() || over_suggestions(x, y) || over_sidebar(x, y) || over_sidebar_edge(x, y)) {
         return false;
     }
 
-    const Side *side = side_at(x);
+    const Side *side = &app.left;
 
     return over_find_bar(x, y) || (y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
 }
 
 bool app_over_edge(float x, float y) {
-    return over_sidebar_edge(x, y) && !has_panel() && !over_popup(x, y) && !over_preview(x, y) &&
-           !over_suggestions(x, y);
+    return over_sidebar_edge(x, y) && !has_panel() && !over_popup(x, y) && !over_suggestions(x, y);
 }
 
 static Match unit_at(size_t offset, int clicks) {
-    const Buffer *buffer = app.side->editor.buffer;
+    const Buffer *buffer = app.left.editor.buffer;
     Match unit = {offset, offset};
 
     if (clicks == 2) {
@@ -117,13 +116,13 @@ static Match unit_at(size_t offset, int clicks) {
 }
 
 static void drag_text(void) {
-    Match unit = unit_at(view_offset_at(&app.side->view, &app.side->editor, mouse.drag_x - app.side->x,
-                                      mouse.drag_y - app.side->y), mouse.clicks);
+    Match unit = unit_at(view_offset_at(&app.left.view, &app.left.editor, mouse.drag_x - app.left.x,
+                                      mouse.drag_y - app.left.y), mouse.clicks);
 
     if (unit.start < mouse.origin.start) {
-        editor_select(&app.side->editor, mouse.origin.end, unit.start);
+        editor_select(&app.left.editor, mouse.origin.end, unit.start);
     } else {
-        editor_select(&app.side->editor, mouse.origin.start, unit.end);
+        editor_select(&app.left.editor, mouse.origin.start, unit.end);
     }
 }
 
@@ -139,15 +138,15 @@ static void drag_tick(void *unused) {
         return;
     }
 
-    float y = mouse.drag_y - app.side->y;
-    float height = app.side->view.height;
+    float y = mouse.drag_y - app.left.y;
+    float height = app.left.view.height;
     float over = y < 0 ? y : y > height ? y - height : 0;
 
     if (mouse.drag != DRAG_TEXT || over == 0) {
         return;
     }
 
-    scroll_by(&app.side->view, &app.side->editor, 0, (double)over * 0.3);
+    scroll_by(&app.left.view, &app.left.editor, 0, (double)over * 0.3);
     drag_text();
     platform_redraw();
     mouse.drag_ticking = true;
@@ -202,15 +201,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 
     keep_quiet(x, y);
 
-    if (over_preview(x, y)) {
-        if (over_preview_header(x, y)) {
-            open_previewed();
-        }
-
-        return;
-    }
-
-    clear_marks();
+    leave_link();
     close_popup();
 
     if (over_suggestions(x, y)) {
@@ -241,15 +232,14 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
         return;
     }
 
-    focus_side(side_at(x));
-    float left = x - app.side->x;
-    float top = y - app.side->y;
+    float left = x - app.left.x;
+    float top = y - app.left.y;
 
     if (top < 0) {
         return;
     }
 
-    Box handle = scroll_handle(&app.side->view, &app.side->editor);
+    Box handle = scroll_handle(&app.left.view, &app.left.editor);
 
     if (handle.height > 0 && left >= handle.x) {
         mouse.drag = DRAG_SCROLLBAR;
@@ -261,14 +251,14 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
     leave_find_field();
     mouse.drag = DRAG_TEXT;
     mouse.clicks = clicks;
-    mouse.origin = unit_at(view_offset_at(&app.side->view, &app.side->editor, left, top), clicks);
+    mouse.origin = unit_at(view_offset_at(&app.left.view, &app.left.editor, left, top), clicks);
 
     if (extend) {
-        size_t anchor = app.side->editor.selections[0].anchor;
+        size_t anchor = app.left.editor.selections[0].anchor;
         mouse.origin = (Match){anchor, anchor};
         drag_text();
     } else {
-        editor_select(&app.side->editor, mouse.origin.start, mouse.origin.end);
+        editor_select(&app.left.editor, mouse.origin.start, mouse.origin.end);
     }
 
     refresh(app.left.editor.revision);
@@ -281,16 +271,18 @@ void app_follow(float x, float y) {
     }
 
     keep_quiet(x, y);
-    clear_marks();
-    focus_side(side_at(x));
     close_popup();
     close_suggestions();
     size_t offset;
+    Match place;
 
     // Servers take what is next to a name for the name itself.
-    if (character_at(app.side, x, y, &offset) && walk_is_word(app.side->editor.buffer, offset)) {
+    if (character_at(x, y, &offset) && link_around(offset, &place)) {
         leave_find_field();
-        define_at(offset, offset);
+
+        if (!follow_link(offset)) {
+            define_at(offset, offset);
+        }
     }
 }
 
@@ -303,7 +295,7 @@ void app_mouse_drag(float x, float y) {
     case DRAG_NONE:
         return;
     case DRAG_SCROLLBAR:
-        scroll_drag(&app.side->view, &app.side->editor, y - app.side->y - mouse.drag_offset);
+        scroll_drag(&app.left.view, &app.left.editor, y - app.left.y - mouse.drag_offset);
         break;
     case DRAG_PANEL:
         drag_in_panel_field(x);
@@ -325,7 +317,7 @@ void app_mouse_drag(float x, float y) {
     case DRAG_TEXT:
         drag_text();
 
-        if (!mouse.drag_ticking && (y < app.side->y || y > app.side->y + app.side->view.height)) {
+        if (!mouse.drag_ticking && (y < app.left.y || y > app.left.y + app.left.view.height)) {
             mouse.drag_ticking = true;
             platform_after(1.0 / 60, drag_tick, NULL);
         }
@@ -339,15 +331,41 @@ void app_mouse_up(void) {
     mouse.drag = DRAG_NONE;
 }
 
+static void update_link(void) {
+    float x = mouse.x;
+    float y = mouse.y;
+    size_t offset;
+    bool may_link = mouse.command && mouse.inside && mouse.drag == DRAG_NONE && !has_panel() && !over_popup(x, y);
+
+    if (may_link && app_over_text(x, y) && !over_find_bar(x, y) && character_at(x, y, &offset)) {
+        point_at_link(offset);
+    } else {
+        leave_link();
+    }
+}
+
+void app_hold_command(bool held) {
+    if (held != mouse.command) {
+        mouse.command = held;
+        update_link();
+    }
+}
+
+bool app_over_link(void) {
+    return visible_link();
+}
+
 void app_mouse_move(float x, float y) {
     mouse.x = x;
     mouse.y = y;
+    mouse.inside = true;
     mouse.moved = platform_time();
     float far = app.left.view.font.line_height;
     mouse.clicked &= fabsf(x - mouse.clicked_x) < far && fabsf(y - mouse.clicked_y) < far;
     move_over_tabs(x, y);
     move_over_sidebar(x, y);
     move_near_popup(x, y);
+    update_link();
     select_in_panel(x, y);
 
     if (!mouse.hover_ticking) {
@@ -357,6 +375,9 @@ void app_mouse_move(float x, float y) {
 }
 
 void app_mouse_leave(void) {
+    mouse.inside = false;
+    mouse.command = false;
+    leave_link();
     leave_tabs();
     leave_sidebar();
 }
@@ -369,17 +390,8 @@ static long scrolled_rows(float y) {
     return rows;
 }
 
-void restart_scrolling(void) {
-    mouse.rows_scrolled = 0;
-}
-
 void app_scroll(float x, float y) {
     if (has_panel()) {
-        return;
-    }
-
-    if (over_preview(mouse.x, mouse.y)) {
-        scroll_preview(x, scrolled_rows(y));
         return;
     }
 
@@ -406,8 +418,8 @@ void app_scroll(float x, float y) {
     }
 
     close_suggestions();
-    Side *side = side_at(mouse.x);
-    scroll_by(&side->view, &side->editor, (double)x, (double)y);
+    scroll_by(&app.left.view, &app.left.editor, (double)x, (double)y);
+    update_link();
     platform_redraw();
 }
 

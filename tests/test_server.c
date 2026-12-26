@@ -271,8 +271,17 @@ static void described(const char *text, bool markdown) {
     snprintf(heard, sizeof heard, "%s", text ? text : "nothing");
 }
 
-static void defined(const char *path, Position position) {
-    snprintf(heard, sizeof heard, "%s:%zu:%zu", path ? path : "nowhere", position.line, position.unit);
+static void defined(const char *path, Position start, Position end) {
+    snprintf(heard, sizeof heard, "%s:%zu:%zu-%zu:%zu", path ? path : "nowhere", start.line, start.unit, end.line, end.unit);
+}
+
+static void found_uses(const Use *uses, size_t count) {
+    snprintf(heard, sizeof heard, "%zu uses", count);
+
+    for (size_t i = 0; i < count; i++) {
+        size_t length = strlen(heard);
+        snprintf(heard + length, sizeof heard - length, " %zu-%zu", uses[i].start, uses[i].end);
+    }
 }
 
 static void check_description(Server *server, const char *result, const char *wanted) {
@@ -302,14 +311,30 @@ static void test_questions(void) {
     CHECK(!heard_markdown);
     check_description(server, "{\"contents\":\"\"}", "nothing");
     check_description(server, "null", "nothing");
-    static const char place[] = "{\"uri\":\"file:///my%20b.h\",\"range\":{\"start\":{\"line\":3,\"character\":4}}}";
+    static const char place[] = "{\"uri\":\"file:///my%20b.h\",\"range\":{\"start\":{\"line\":3,\"character\":4},"
+                                "\"end\":{\"line\":3,\"character\":9}}}";
     char list[256];
     snprintf(list, sizeof list, "[%s,{}]", place);
-    check_definition(server, place, "/my b.h:3:4");
-    check_definition(server, list, "/my b.h:3:4");
-    check_definition(server, "[]", "nowhere:0:0");
-    check_definition(server, "null", "nowhere:0:0");
-    check_definition(server, "{\"uri\":\"jar:x\"}", "nowhere:0:0");
+    check_definition(server, place, "/my b.h:3:4-3:9");
+    check_definition(server, list, "/my b.h:3:4-3:9");
+    check_definition(server, "[]", "nowhere:0:0-0:0");
+    check_definition(server, "null", "nowhere:0:0-0:0");
+    check_definition(server, "{\"uri\":\"jar:x\"}", "nowhere:0:0-0:0");
+
+    // A link has a question of its own.
+    CHECK(server_define(server, "/a.c", 0, defined) && server_find_link(server, "/a.c", 0, defined));
+    Sent sent = take_sent();
+    CHECK(sent.count == 2 && request_id(sent_at(&sent, 0)) != request_id(sent_at(&sent, 1)));
+
+    for (size_t i = 0; i < 2; i++) {
+        char answer[300];
+        snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":%s}", request_id(sent_at(&sent, i)), place);
+        heard[0] = 0;
+        say(answer);
+        CHECK(strcmp(heard, "/my b.h:3:4-3:9") == 0);
+    }
+
+    free_sent(&sent);
 
     // An answer about an older text is of no use.
     snprintf(heard, sizeof heard, "silence");
@@ -321,51 +346,36 @@ static void test_questions(void) {
     fake_reset();
 }
 
-static void test_second_file(void) {
-    Buffer *text = text_of("a;\n");
-    Buffer *shown = text_of("b;\n\nc;\n");
+static void test_uses(void) {
+    static const char method[] = "textDocument/documentHighlight";
+    static const char uses[] = "[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}},"
+                               "{\"range\":{\"start\":{\"line\":1,\"character\":2},\"end\":{\"line\":1,\"character\":3}}},"
+                               "{\"range\":{\"start\":{\"line\":1,\"character\":0},\"end\":{\"line\":0,\"character\":0}}},{},7]";
+    Buffer *text = text_of("a;\n  a;\n");
     Server *server = server_open(NULL, "/a.c", text);
-    server_show(server, "/b.h", shown);
-    begin_server("{\"textDocumentSync\":2,\"hoverProvider\":true}");
-    Sent sent = take_sent();
-    CHECK(sent.count == 3 && is_call(sent_at(&sent, 2), "textDocument/didOpen"));
-    CHECK(yyjson_equals_str(at(sent_at(&sent, 2), "params.textDocument.uri"), "file:///b.h"));
-    free_sent(&sent);
-
-    size_t count;
-    const SaidProblem problems[] = {{2, 0, 1, 1, "wrong"}, {0}};
-    say_problems("file:///b.h", 1, problems);
-    CHECK(server_problems(server, "/b.h", &count)[0].start == 4 && count == 1);
-    server_problems(server, "/a.c", &count);
-    CHECK(count == 0);
-    CHECK(server_describe(server, "/b.h", 4, described));
-    sent = take_sent();
-    CHECK(yyjson_equals_str(at(sent_at(&sent, 0), "params.textDocument.uri"), "file:///b.h"));
-    CHECK(yyjson_get_int(at(sent_at(&sent, 0), "params.position.line")) == 2);
-    free_sent(&sent);
-
-    // The same file is never open twice, whichever side goes to it.
-    server_show(server, "/a.c", text);
-    CHECK(!server_describe(server, "/b.h", 0, described));
-    server_show(server, "/b.h", shown);
-    server = server_open(server, "/b.h", shown);
-    sent = take_sent();
-    static const char *const calls[] = {"didClose", "didOpen", "didClose", "didClose", "didOpen"};
-    CHECK(sent.count == 5);
-
-    for (size_t i = 0; i < 5; i++) {
-        CHECK(strcmp(yyjson_get_str(at(sent_at(&sent, i), "method")) + sizeof "textDocument/" - 1, calls[i]) == 0);
-    }
-
-    free_sent(&sent);
-    // Another server's language isn't its business.
-    server_show(server, "/notes.txt", text);
-    server_show(server, NULL, NULL);
-    sent = take_sent();
-    CHECK(sent.count == 0);
+    CHECK(server_find_uses(server, "/a.c", 0, found_uses) && !server_find_uses(server, "/b.c", 0, found_uses));
+    begin_server("{\"textDocumentSync\":2,\"documentHighlightProvider\":{}}");
+    CHECK(say_result(method, uses) && strcmp(heard, "2 uses 0-1 5-6") == 0);
+    CHECK(server_find_uses(server, "/a.c", 0, found_uses) && say_result(method, "null") && strcmp(heard, "0 uses") == 0);
+    CHECK(server_find_uses(server, "/a.c", 0, found_uses));
+    change(server, text, 0, 1, "b");
+    CHECK(say_result(method, uses) && strcmp(heard, "0 uses") == 0);
     server_close(server);
+
+    // Nobody hears about it if the text has changed before the server is ready, or if it can't tell.
+    server = server_open(NULL, "/a.c", text);
+    CHECK(server_find_uses(server, "/a.c", 0, found_uses));
+    change(server, text, 0, 1, "a");
+    begin_server("{\"textDocumentSync\":2,\"documentHighlightProvider\":true}");
+    CHECK(!say_result(method, uses));
+    server_close(server);
+    server = server_open(NULL, "/a.c", text);
+    CHECK(server_find_uses(server, "/a.c", 0, found_uses));
+    begin_server("{\"textDocumentSync\":2}");
+    CHECK(!say_result(method, uses) && !server_find_uses(server, "/a.c", 0, found_uses));
+    server_close(server);
+    CHECK(!server_find_uses(NULL, "/a.c", 0, found_uses));
     buffer_free(text);
-    buffer_free(shown);
     fake_reset();
 }
 
@@ -397,13 +407,6 @@ static void test_resting(void) {
     Sent sent = take_sent();
     CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "initialized"));
     free_sent(&sent);
-
-    // A second file still works, and the first one may be the same afterwards.
-    server_show(server, "/one/a.c", text);
-    CHECK(server_shows(server) && server_describe(server, "/one/a.c", 0, described) && !server_triggers(server, '.'));
-    server_show(server, NULL, NULL);
-    CHECK(!server_shows(server) && !server_shows(NULL));
-    free_sent(&(Sent[]){take_sent()}[0]);
 
     server = server_open(server, "/one/a.c", text);
     sent = take_sent();
@@ -572,9 +575,9 @@ int main(int count, char **arguments) {
         test_suggestions();
         test_filter();
         test_questions();
-        test_second_file();
-        test_trouble();
-        test_resting();
+            test_trouble();
+        test_uses();
+    test_resting();
     }
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {

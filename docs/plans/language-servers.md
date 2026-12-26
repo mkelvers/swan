@@ -51,3 +51,5 @@ The protocol is stable, and servers announce what they can do, so new versions o
 - 2026-12-26: The code is in `src/language/server/`, split into more files, and the `justfile` pins yyjson.
 - 2026-12-26: A tab whose file has no server keeps the last server running while another tab needs it.
 - 2026-12-26: The right side keeps the server too, and reloading a file that has no server leaves it running.
+- 2026-12-26: Definitions in another file open in a tab. The preview and the right side are gone.
+- 2026-12-26: Command shows links before a click, and the uses of the name at the cursor are highlighted.

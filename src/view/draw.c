@@ -14,6 +14,7 @@ typedef struct {
     const Theme *theme;
     const Editor *editor;
     Syntax *syntax;
+    const Match *link;
     float left;
     float start;
     float end;
@@ -24,7 +25,7 @@ static float column_x(const Row *row, size_t column) {
 }
 
 static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
-                         Kind kind) {
+                         uint32_t color) {
     unsigned char byte = (unsigned char)cluster[0];
     char picture[3] = {'\xE2', '\x90', (char)(0x80 + byte)};
     size_t decoded;
@@ -45,7 +46,7 @@ static void draw_cluster(const Row *row, float y, size_t column, size_t columns,
     float width = (float)columns * font->cell_width;
     bool replaced = cluster == picture || (size == 3 && memcmp(cluster, "\xEF\xBF\xBD", 3) == 0);
     frame_character(row->frame, column_x(row, column), y, width, font->line_height,
-                    replaced ? row->theme->muted : row->theme->kinds[kind], cluster, size);
+                    replaced ? row->theme->muted : color, cluster, size);
 }
 
 static size_t draw_composition(const Row *row, float y, size_t column) {
@@ -55,7 +56,7 @@ static size_t draw_composition(const Row *row, float y, size_t column) {
     for (size_t i = 0; i < composition->length;) {
         size_t size = unicode_cluster(composition->text + i, composition->length - i);
         size_t columns = walk_columns(composition->text + i, size, column, row->editor->tab_width);
-        draw_cluster(row, y, column, columns, composition->text + i, size, KIND_TEXT);
+        draw_cluster(row, y, column, columns, composition->text + i, size, row->theme->kinds[KIND_TEXT]);
         column += columns;
         i += size;
     }
@@ -88,7 +89,9 @@ static size_t draw_text(const Row *row, size_t line, float y) {
         char cluster[CLUSTER_LIMIT];
         size_t size = walk_cluster(buffer, place.offset, cluster);
         size_t columns = walk_columns(cluster, size, place.column, row->editor->tab_width);
-        draw_cluster(row, y, place.column, columns, cluster, size, syntax_kind_at(row->syntax, place.offset));
+        bool linked = row->link && place.offset >= row->link->start && place.offset < row->link->end;
+        uint32_t color = linked ? row->theme->link : row->theme->kinds[syntax_kind_at(row->syntax, place.offset)];
+        draw_cluster(row, y, place.column, columns, cluster, size, color);
         place.offset += size;
         place.column += columns;
     }
@@ -114,6 +117,25 @@ static void draw_range(const Row *row, size_t line, float y, size_t start, size_
 
     if (right > x) {
         frame_rectangle(row->frame, x, y, right - x, row->view->font.line_height, color);
+    }
+}
+
+static void draw_link_line(const Row *row, size_t first, size_t last) {
+    const Buffer *buffer = row->editor->buffer;
+    size_t line = buffer_line_at(buffer, row->link->start);
+
+    if (line < first || line > last) {
+        return;
+    }
+
+    size_t from = walk_to_offset(buffer, line, row->link->start, row->editor->tab_width).column;
+    size_t to = walk_to_offset(buffer, line, row->link->end, row->editor->tab_width).column;
+    float left = fmaxf(column_x(row, from), row->start);
+    float right = fminf(column_x(row, to), row->end);
+
+    if (right > left) {
+        float y = view_line_top(row->view, line) + row->view->font.line_height - 2;
+        frame_rectangle(row->frame, left, y, right - left, 1, row->theme->link);
     }
 }
 
@@ -269,7 +291,7 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
     const Selection *selection = &editor->selections[0];
     float text_left = view_text_left(view, editor);
     float line_height = view->font.line_height;
-    Row row = {frame, view, theme, editor, options.syntax, text_left - (float)view->scroll_x, text_left, view->width};
+    Row row = {frame, view, theme, editor, options.syntax, options.link, text_left - (float)view->scroll_x, text_left, view->width};
 
     double top = fmax(0, view->scroll_y - (double)VIEW_TOP);
     size_t last_line = buffer_line_count(buffer) - 1;
@@ -285,16 +307,15 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         frame_rectangle(frame, 0, view_line_top(view, current), view->width, line_height, theme->current_line);
     }
 
-    draw_matches(&row, first, last, options);
-
-    for (size_t i = 0; i < options.mark_count; i++) {
-        Match mark = options.marks[i];
-        size_t line = buffer_line_at(buffer, mark.start);
+    for (size_t i = 0; i < options.use_count; i++) {
+        size_t line = buffer_line_at(buffer, options.uses[i].start);
 
         if (line >= first && line <= last) {
-            draw_range(&row, line, view_line_top(view, line), mark.start, mark.end, theme->selection);
+            draw_range(&row, line, view_line_top(view, line), options.uses[i].start, options.uses[i].end, theme->use);
         }
     }
+
+    draw_matches(&row, first, last, options);
 
     const Problem *message = options.message_visible && !selecting ? problem_on(buffer, current, options) : NULL;
 
@@ -317,6 +338,10 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
     }
 
     draw_problems(&row, first, last, options);
+
+    if (options.link) {
+        draw_link_line(&row, first, last);
+    }
 
     // Text scrolled sideways must not show under the line numbers.
     frame_rectangle(frame, 0, 0, text_left - 2, view->height, theme->background);
@@ -386,7 +411,7 @@ void draw_field(Frame *frame, const View *view, const Editor *field, const Theme
     View inner = field_view(view, field, text);
     const Selection *selection = &field->selections[0];
     float cell = view->font.cell_width;
-    Row row = {frame, &inner, theme, field, NULL, text.x - (float)inner.scroll_x, text.x, text.x + text.width};
+    Row row = {frame, &inner, theme, field, NULL, NULL, text.x - (float)inner.scroll_x, text.x, text.x + text.width};
 
     if (selection->anchor != selection->head) {
         draw_range(&row, 0, text.y, selection_start(selection), selection_end(selection), theme->selection);
@@ -435,22 +460,4 @@ void draw_find_bar(Frame *frame, const View *view, const Editor *field, const Th
         frame_character(frame, view_snap(view, (double)(label_left + (float)i * cell)), y, cell,
                         view->font.line_height, theme->danger, missing_label + i, 1);
     }
-}
-
-float source_header_height(const View *view) {
-    return ceilf(view->font.line_height) + 11;
-}
-
-void draw_source_header(Frame *frame, const View *view, const Theme *theme, const char *path, bool focused) {
-    const float across = 12;
-    const float y = 5;
-    float cell = view->font.cell_width;
-    float height = source_header_height(view);
-    float columns = (view->width - 2 * across) / cell;
-    size_t room = columns > 0 ? (size_t)columns : 0;
-    const char *slash = strrchr(path, '/');
-    const char *name = slash ? slash + 1 : path;
-    frame_rectangle(frame, 0, 0, view->width, height, theme->raised);
-    frame_rectangle(frame, 0, height - 1, view->width, 1, theme->border);
-    draw_words(frame, view, across, y, name, room, focused ? theme->text : theme->muted);
 }

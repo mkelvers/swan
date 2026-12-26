@@ -2,7 +2,6 @@
 
 #include "closing.h"
 #include "editor/text/allocate.h"
-#include "language/definitions.h"
 #include "opening.h"
 #include "recovering.h"
 #include "sidebar/sidebar.h"
@@ -87,7 +86,6 @@ static bool choose_path_for(uint64_t id) {
     }
 
     show_tab(tab);
-    forget_visits(true);
     free(app.left.path);
     app.left.path = path;
     open_language();

@@ -1,3 +1,4 @@
+#import "pointer.h"
 #import "text_input.h"
 
 #include "app.h"
@@ -34,10 +35,25 @@
 
 - (void)mouseMoved:(NSEvent *)event {
     NSPoint point = [self pointOf:event];
-    bool text = app_over_text((float)point.x, (float)point.y) && NSPointInRect(point, self.bounds);
+    app_hold_command(event.modifierFlags & NSEventModifierFlagCommand);
     app_mouse_move((float)point.x, (float)point.y);
+    [self showPointerAt:point];
+}
+
+- (void)flagsChanged:(NSEvent *)event {
+    app_hold_command(event.modifierFlags & NSEventModifierFlagCommand);
+    [super flagsChanged:event];
+}
+
+- (void)showPointer {
+    [self showPointerAt:[self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil]];
+}
+
+- (void)showPointerAt:(NSPoint)point {
+    bool text = app_over_text((float)point.x, (float)point.y) && NSPointInRect(point, self.bounds);
     bool edge = app_over_edge((float)point.x, (float)point.y) && NSPointInRect(point, self.bounds);
-    [edge ? NSCursor.resizeLeftRightCursor : text ? NSCursor.IBeamCursor : NSCursor.arrowCursor set];
+    NSCursor *plain = edge ? NSCursor.resizeLeftRightCursor : text ? NSCursor.IBeamCursor : NSCursor.arrowCursor;
+    [app_over_link() ? NSCursor.pointingHandCursor : plain set];
 }
 
 - (void)mouseExited:(NSEvent *)event {

@@ -121,7 +121,7 @@ static void toggle_folder(size_t index) {
     }
 }
 
-static void open_file(const char *path) {
+static void open_listed(const char *path) {
     // It may have changed since it was listed. A missing path would open as a new file, and a folder as a workspace.
     bool missing = !exists(platform_stamp(path)) && !tab_of(path);
 
@@ -149,7 +149,7 @@ void click_sidebar(float x, float y) {
     }
 
     char *path = duplicate(sidebar.tree.rows[index].path);
-    open_file(path);
+    open_listed(path);
     free(path);
 }
 
