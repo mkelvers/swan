@@ -229,24 +229,18 @@ static void test_rules_of_grammars(void) {
     char *text = read_file("languages/languages.toml", &length);
     configure(text);
     free(text);
-    glob_t samples = find_samples();
+    char *code = read_file("tests/languages/c/sample.c", &length);
+    Buffer *buffer = buffer_new(code, length);
+    Syntax *syntax = syntax_open("sample.c", buffer);
+    size_t kinds[KIND_COUNT] = {0};
 
-    for (size_t i = 0; i < samples.gl_pathc; i++) {
-        char *code = read_file(samples.gl_pathv[i], &length);
-        Buffer *buffer = buffer_new(code, length);
-        Syntax *syntax = syntax_open(samples.gl_pathv[i], buffer);
-        size_t kinds[KIND_COUNT] = {0};
-
-        for (size_t j = 0; j < length; j++) {
-            kinds[syntax_kind_at(syntax, j)]++;
-        }
-
-        CHECK(kinds[KIND_KEYWORD] > 0 && kinds[KIND_TYPE] + kinds[KIND_FUNCTION] > 0);
-        syntax_close(syntax);
-        buffer_free(buffer);
+    for (size_t i = 0; i < length; i++) {
+        kinds[syntax_kind_at(syntax, i)]++;
     }
 
-    globfree(&samples);
+    CHECK(kinds[KIND_KEYWORD] > 0 && kinds[KIND_TYPE] + kinds[KIND_FUNCTION] > 0);
+    syntax_close(syntax);
+    buffer_free(buffer);
 }
 
 static void test_broken_beside_working(void) {

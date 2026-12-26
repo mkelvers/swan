@@ -1,0 +1,8 @@
+{
+    "name": "swan",
+    "version": 1.5e3,
+    "private": true,
+    "nothing": null,
+    "list": [1, -2, "a \"b\"", {}, []],
+    "nested": { "empty": "", "escaped": "\u00e9\n" }
+}

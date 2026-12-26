@@ -1,0 +1,21 @@
+== colours
+name := "a" # it
+.... .. sss / //
+all flag='x': (build name)
+fff .....sss. .fffff .....
+    echo {{name}}
+    .... ........
+build a:
+fffff ..
+
+== inside a string or comment
+# it
+ ^^^^
+name := "a b" + ''
+         ^^^^    ^
+
+== pairs
+a := f(
+a := f()
+# it (
+# it (

@@ -6,6 +6,29 @@ roots = ["compile_commands.json", ".clangd"]
 server = "clangd"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-c", rev = "b780e47fc780ddc8da13afa35a3f4ed5c157823d" }
 
+[language.json]
+files = ["*.json"]
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-json", rev = "254c42a6476413b776221e03982ac8ae159eeb72" }
+
+[language.just]
+files = ["justfile", "Justfile", "JUSTFILE", "*.just"]
+line_comments = ["#"]
+grammar = { git = "https://github.com/casey/tree-sitter-just", rev = "5685543a6e64f66335e25518c9ae8ffa1dae3d01" }
+
+[language.svelte]
+files = ["*.svelte"]
+grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-svelte", rev = "ae5199db47757f785e43a14b332118a5474de1a2" }
+
+[language.svg]
+files = ["*.svg"]
+grammar = { git = "https://github.com/kjanat/svg", rev = "36d50f594e212092c5e01349c50747180466fd45", path = "grammars/tree-sitter-svg" }
+
+[language.typescript]
+files = ["*.ts", "*.mts", "*.cts"]
+line_comments = ["//"]
+code_in_strings = ["${"]
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-typescript", rev = "75b3874edb2dc714fb1fd77a32013d0f8699989f", path = "typescript" }
+
 [server.clangd]
 version = "23.1.0"
 run = ["clangd"]
