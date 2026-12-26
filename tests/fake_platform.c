@@ -170,6 +170,15 @@ void platform_title(const char *path, bool modified) {
     fake.modified = modified;
 }
 
+void platform_show_start(const char *folder) {
+    platform_title(folder, false);
+    fake.start_shown = true;
+}
+
+void platform_hide_start(void) {
+    fake.start_shown = false;
+}
+
 char *platform_paste(size_t *length) {
     if (fake.clipboard_length == 0) {
         return NULL;
@@ -195,7 +204,8 @@ static char *take_choice(void) {
     return path;
 }
 
-char *platform_choose_open(void) {
+char *platform_choose_open(const char *folder) {
+    snprintf(fake.chosen_in, sizeof fake.chosen_in, "%s", folder ? folder : "");
     return take_choice();
 }
 
@@ -241,6 +251,10 @@ FileStamp platform_stamp(const char *path) {
     }
 
     return file ? file->stamp : (FileStamp){0};
+}
+
+bool platform_is_folder(const char *path) {
+    return fake.folder && strcmp(fake.folder, path) == 0;
 }
 
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {

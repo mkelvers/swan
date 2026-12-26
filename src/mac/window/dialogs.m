@@ -2,8 +2,13 @@
 
 #include "platform.h"
 
-char *platform_choose_open(void) {
+char *platform_choose_open(const char *folder) {
     NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseDirectories = YES;
+
+    if (folder) {
+        panel.directoryURL = [NSURL fileURLWithFileSystemRepresentation:folder isDirectory:YES relativeToURL:nil];
+    }
 
     return [panel runModal] == NSModalResponseOK ? strdup(panel.URL.fileSystemRepresentation) : NULL;
 }

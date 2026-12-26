@@ -117,6 +117,7 @@ static void test_refuses(void) {
     FileStamp stamp;
     CHECK(!platform_read(folder, &bytes, &length, &stamp, error) && strstr(error, "folder"));
     CHECK(!platform_read(in_folder("nothing"), &bytes, &length, &stamp, error));
+    CHECK(platform_is_folder(folder) && !platform_is_folder(read_only) && !platform_is_folder(in_folder("nothing")));
 
     // Hitting a size limit halfway stands in for a disk that fills up.
     const char *full = in_folder("full");

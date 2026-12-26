@@ -1,6 +1,7 @@
 
 #include "examples.h"
 
+#import "mac/window/start_view.h"
 #import "mac/window/text_input.h"
 #import "mac/window/window.h"
 
@@ -297,6 +298,67 @@ static void test_window_draws(void) {
     method_setImplementation(method, (IMP)original);
 }
 
+static StartView *start_view(void) {
+    for (NSView *view in window_view().subviews) {
+        if ([view isKindOfClass:StartView.class]) {
+            return (StartView *)view;
+        }
+    }
+
+    return nil;
+}
+
+static bool panel_opened;
+
+static void close_panel(void *unused) {
+    NSOpenPanel *panel = (NSOpenPanel *)NSApp.modalWindow;
+    CHECK([panel isKindOfClass:NSOpenPanel.class] && panel.canChooseFiles && panel.canChooseDirectories);
+    panel_opened = true;
+    [panel cancel:nil];
+}
+
+static void test_start_view(NSString *folder) {
+    NSWindow *window = window_view().window;
+    StartView *start = start_view();
+    CHECK(start && window.titleVisibility == NSWindowTitleHidden);
+    CHECK([start.accessibilityLabel isEqualToString:@"Open"]);
+    CHECK(window.firstResponder == window_view());
+
+    // It stays in the middle, and fits in the smallest window.
+    NSSize sizes[] = {{900, 640}, {360, 172}, {900, 640}};
+
+    for (int i = 0; i < 3; i++) {
+        [window setContentSize:sizes[i]];
+        NSRect bounds = window_view().bounds;
+        CHECK(NSContainsRect(bounds, start.frame) && fabs(NSMidX(start.frame) - NSMidX(bounds)) <= 1);
+    }
+
+    // The wings lift under the mouse, and come down again.
+    bool still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    [window orderBack:nil];
+    [start mouseEntered:[NSEvent new]];
+    CHECK(still || [[start valueForKey:@"lift"] doubleValue] < 1);
+    wait_for(1);
+    CHECK([[start valueForKey:@"lift"] doubleValue] == 1 && ![start valueForKey:@"animation"]);
+    [start mouseExited:[NSEvent new]];
+    wait_for(1);
+    CHECK([[start valueForKey:@"lift"] doubleValue] == 0 && ![start valueForKey:@"animation"]);
+    [window orderOut:nil];
+
+    platform_after(0.5, close_panel, NULL);
+    [start performClick:nil];
+    CHECK(panel_opened && start_view());
+
+    app_open(folder.fileSystemRepresentation);
+    CHECK(start_view() && window.titleVisibility == NSWindowTitleVisible);
+    CHECK([window.title isEqualToString:folder.lastPathComponent]);
+    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"" action:@selector(runCommand:) keyEquivalent:@""];
+    item.tag = COMMAND_SAVE;
+    CHECK(![(id)window_view() validateMenuItem:item]);
+    item.tag = COMMAND_OPEN;
+    CHECK([(id)window_view() validateMenuItem:item]);
+}
+
 static void test_language_loads(void) {
     app_resize(760, 460, 2);
     app_set_dark(true);
@@ -333,9 +395,12 @@ int main(int count, char **arguments) {
         [NSApplication sharedApplication];
         window_open();
         renderer = [window_view() valueForKey:@"renderer"];
-        app_start(path.fileSystemRepresentation);
+        app_start(NULL);
         [window_view() syncWithWindow];
         app_set_active(true);
+        test_start_view(folder);
+        app_open(path.fileSystemRepresentation);
+        CHECK(!start_view());
         test_window_draws();
         test_language_loads();
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);

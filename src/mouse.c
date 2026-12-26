@@ -6,6 +6,7 @@
 #include "information.h"
 #include "previewing.h"
 #include "searching.h"
+#include "starting.h"
 #include "suggesting.h"
 #include "text/walk.h"
 #include "typing.h"
@@ -70,7 +71,7 @@ static void hover_tick(void *unused) {
 }
 
 bool app_over_text(float x, float y) {
-    if (over_preview(x, y) || over_popup(x, y) || over_suggestions(x, y)) {
+    if (is_starting() || over_preview(x, y) || over_popup(x, y) || over_suggestions(x, y)) {
         return false;
     }
 
@@ -124,7 +125,7 @@ static void drag_tick(void *unused) {
 }
 
 void app_mouse_down(float x, float y, int clicks, bool extend) {
-    if (over_popup(x, y)) {
+    if (is_starting() || over_popup(x, y)) {
         return;
     }
 

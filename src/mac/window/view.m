@@ -5,6 +5,20 @@
 #include "app.h"
 #include "view/theme.h"
 
+bool view_is_dark(NSView *view) {
+    NSAppearanceName name =
+        [view.effectiveAppearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
+
+    return [name isEqualToString:NSAppearanceNameDarkAqua];
+}
+
+NSColor *color_from(uint32_t color) {
+    return [NSColor colorWithSRGBRed:(CGFloat)(color >> 24) / 255
+                               green:(CGFloat)(color >> 16 & 0xFF) / 255
+                                blue:(CGFloat)(color >> 8 & 0xFF) / 255
+                               alpha:(CGFloat)(color & 0xFF) / 255];
+}
+
 @implementation EditorView {
     Renderer *_renderer;
     CAMetalLayer *_metalLayer;
@@ -78,14 +92,8 @@
     _connected = YES;
     CGFloat scale = self.window ? self.window.backingScaleFactor : 2;
     _metalLayer.contentsScale = scale;
-    NSAppearanceName name =
-        [self.effectiveAppearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
-    bool dark = [name isEqualToString:NSAppearanceNameDarkAqua];
-    uint32_t color = theme_for(dark)->background;
-    self.window.backgroundColor = [NSColor colorWithSRGBRed:(CGFloat)(color >> 24) / 255
-                                                      green:(CGFloat)(color >> 16 & 0xFF) / 255
-                                                       blue:(CGFloat)(color >> 8 & 0xFF) / 255
-                                                      alpha:1];
+    bool dark = view_is_dark(self);
+    self.window.backgroundColor = color_from(theme_for(dark)->background);
     app_set_dark(dark);
     app_resize((float)self.bounds.size.width, (float)self.bounds.size.height, (float)scale);
 }

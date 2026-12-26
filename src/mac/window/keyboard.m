@@ -85,6 +85,10 @@ static bool run_shortcut(NSEvent *event) {
     app_command((Command)item.tag);
 }
 
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    return item.action == @selector(performClose:) || app_allows((Command)item.tag);
+}
+
 // Close in the menu comes here before it reaches the window. The red button doesn't.
 - (void)performClose:(id)sender {
     if (!app_close_source()) {

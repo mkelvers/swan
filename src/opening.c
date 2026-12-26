@@ -7,6 +7,7 @@
 #include "information.h"
 #include "saving.h"
 #include "searching.h"
+#include "starting.h"
 #include "suggesting.h"
 #include "text/allocate.h"
 #include "view/scroll.h"
@@ -47,6 +48,7 @@ void language_installed(void) {
 }
 
 void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool byte_order_mark) {
+    leave_start();
     clear_marks();
     close_suggestions();
     editor_close(&app.left.editor);
@@ -74,6 +76,11 @@ void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool 
 
 void app_open(const char *path) {
     if (!may_discard(false)) {
+        return;
+    }
+
+    if (platform_is_folder(path)) {
+        show_start(path);
         return;
     }
 

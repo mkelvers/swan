@@ -1,5 +1,7 @@
 #import "window.h"
 
+#import "start_view.h"
+
 #include "app.h"
 
 @interface WindowDelegate : NSObject <NSWindowDelegate>
@@ -25,6 +27,7 @@ static NSWindow *window;
 static WindowDelegate *delegate;
 static EditorView *view;
 static Renderer *renderer;
+static StartView *start_view;
 
 void window_open(void) {
     renderer = [Renderer new];
@@ -64,6 +67,23 @@ void platform_title(const char *path, bool modified) {
     window.title = file ? file.lastPathComponent : @"Untitled";
     window.representedURL = file ? [NSURL fileURLWithPath:file] : nil;
     window.documentEdited = modified;
+}
+
+void platform_show_start(const char *folder) {
+    platform_title(folder, false);
+
+    if (!folder) {
+        window.title = @"Swan";
+        window.titleVisibility = NSWindowTitleHidden;
+    }
+
+    start_view = start_view ?: [[StartView alloc] initWithFrame:NSZeroRect];
+    [view addSubview:start_view];
+}
+
+void platform_hide_start(void) {
+    [start_view removeFromSuperview];
+    window.titleVisibility = NSWindowTitleVisible;
 }
 
 void platform_background(void (*work)(void *), void (*done)(void *), void *context) {
