@@ -1817,64 +1817,90 @@ static void test_stopping_server(void) {
     CHECK(fake.programs_stopped == 4 && !server_runs());
     stop();
 
-    // Reloading a file without one still starts it again for the others.
+    // Reloading a file without one leaves it alone.
     fake_file("/a.c", "a");
     fake_file("/n.txt", "n");
     start("/a.c");
     app_open("/n.txt");
     run_action("workspace: reload");
-    CHECK(fake.programs_stopped == 1);
     app_open("/a.c");
-    CHECK(fake.programs_started == 2 && server_runs());
+    CHECK(fake.programs_started == 1 && fake.programs_stopped == 0 && server_runs());
     run_action("workspace: reload");
-    CHECK(fake.programs_started == 3 && fake.programs_stopped == 2 && server_runs());
+    CHECK(fake.programs_started == 2 && fake.programs_stopped == 1 && server_runs());
 
     // A crash while another tab is current counts like any other.
     app_open("/n.txt");
-    CHECK(fake_program_end() && fake.programs_started == 4);
+    CHECK(fake_program_end() && fake.programs_started == 3);
     begin_server("{\"textDocumentSync\":1}");
     Sent sent = take_sent();
     CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "initialized"));
     free_sent(&sent);
     app_open("/a.c");
     check_told("file:///a.c", "a");
-    CHECK(fake_program_end() && fake.programs_started == 5);
-    CHECK(fake_program_end() && fake.programs_started == 5 && !server_runs());
+    CHECK(fake_program_end() && fake.programs_started == 4);
+    CHECK(fake_program_end() && fake.programs_started == 4 && !server_runs());
     app_open("/n.txt");
     CHECK(!server_runs());
     app_open("/a.c");
-    CHECK(fake.programs_started == 6 && server_runs());
+    CHECK(fake.programs_started == 5 && server_runs());
     stop();
 }
 
 static void test_right_side_across_tabs(void) {
+    static const char about[] = "{\"contents\":\"about it\"}";
+    const SaidProblem problems[] = {{0, 4, 7, 1, "it is wrong"}, {0}};
     fake_file("/a.c", "int one;\n");
     fake_file("/b.h", "int two;\n");
+    fake_file("/c.h", "int three;\n");
     fake_file("/n.txt", "words\n");
     start("/a.c");
+    begin_server("{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true}");
+    app_command(COMMAND_DEFINE);
+    open_definition("/b.h", 0, 4);
+
+    // The right side keeps the server while the left side has none.
+    app_open("/n.txt");
+    check_told("file:///b.h", "int two;\n");
+    CHECK(right_is_open() && shows("int two") && shows("words") && !on_right());
+    CHECK(app_key('i', MODIFIER_COMMAND) && shows("No information found."));
+    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && on_right());
+    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", about) && shows("about it"));
+    say_problems("file:///b.h", 2, problems);
+    CHECK(app_key(KEY_F8, 0) && cursor_offset() == 4 && shows("it is wrong"));
+    fake_file("/b.h", "int more;\n");
+    app_set_active(true);
+    check_told("file:///b.h", "int more;\n");
+    CHECK(app_key(KEY_F12, 0));
+    open_definition("/c.h", 0, 4);
+    check_told("file:///c.h", "int three;\n");
+
+    // It hears about that file again after a crash too.
+    CHECK(fake_program_end());
+    begin_server(extras);
+    check_told("file:///c.h", "int three;\n");
+    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", about) && shows("about it"));
+
+    // Closing it changes nothing for the other tab.
+    CHECK(app_close_source() && !right_is_open() && server_runs());
+    app_open("/a.c");
+    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", about) && fake.programs_stopped == 0);
+
+    // Once the right side is the only one that needs the server, it stops with it.
+    app_command(COMMAND_DEFINE);
+    open_definition("/b.h", 0, 4);
+    app_open("/a.c");
+    CHECK(app_close_tab() && strcmp(fake.title, "/n.txt") == 0 && right_is_open() && server_runs());
+    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_key('i', MODIFIER_COMMAND));
+    CHECK(say_result("textDocument/hover", about) && shows("about it"));
+    CHECK(app_close_source() && !server_runs() && fake.programs_stopped == 1);
+
+    // So does the last tab, which closes the right side.
+    app_open("/a.c");
     begin_server(extras);
     app_command(COMMAND_DEFINE);
     open_definition("/b.h", 0, 4);
-    app_open("/n.txt");
-    CHECK(right_is_open() && shows("int two") && shows("words"));
-    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && on_right());
-    CHECK(app_key('i', MODIFIER_COMMAND) && shows("No information found."));
-    fake_file("/b.h", "int more;\n");
-    app_set_active(true);
-    CHECK(shows("int more"));
-
-    // It has the server again once the left side does.
     app_open("/a.c");
-    CHECK(fake.programs_started == 1 && right_is_open());
-    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && on_right() && app_key('i', MODIFIER_COMMAND));
-    CHECK(say_result("textDocument/hover", "{\"contents\":\"about more\"}") && shows("about more"));
-
-    // Closing it meanwhile changes nothing for the left side.
-    app_open("/n.txt");
-    CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_close_source() && !right_is_open());
-    app_open("/a.c");
-    CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", "{\"contents\":\"one\"}"));
-    CHECK(fake.programs_started == 1 && fake.programs_stopped == 0);
+    CHECK(app_close_tab() && server_runs() && app_close_tab() && !right_is_open() && !server_runs());
     stop();
 }
 
@@ -2098,7 +2124,7 @@ static const char everything[] =
     "\"completionProvider\":{\"triggerCharacters\":[\".\"]}}";
 
 static void check_server_is_needed(void) {
-    bool needed = false;
+    bool needed = app.right.path;
 
     for (size_t i = 0; i < tab_count(); i++) {
         const char *path = side_of(tab_at(i))->path;

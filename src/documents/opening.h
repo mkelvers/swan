@@ -13,7 +13,7 @@ void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool 
 void open_language(void);
 // After another tab has come to the left.
 void show_language(void);
-// While the current tab has no server, the last one stays for as long as another tab needs it.
+// While the current tab has no server, the last one stays for as long as another tab or the right side needs it.
 void close_unneeded_server(void);
 void language_installed(void);
 void new_document(void);

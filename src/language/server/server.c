@@ -84,6 +84,10 @@ bool server_fits(const Server *server, const char *path, const Buffer *text) {
     return same;
 }
 
+static bool is_edited(const Server *server, const char *path) {
+    return server->edited.path && strcmp(server->edited.path, path) == 0;
+}
+
 Server *server_open(Server *previous, const char *path, const Buffer *text) {
     const Language *language = served_language(path, text);
 
@@ -92,7 +96,7 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
         return NULL;
     }
 
-    if (previous && previous->edited.path && strcmp(previous->edited.path, path) == 0) {
+    if (previous && is_edited(previous, path)) {
         server_update(previous, text);
         return previous;
     }
@@ -119,7 +123,7 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
 }
 
 void server_show(Server *server, const char *path, const Buffer *text) {
-    if (!server || !server->edited.path) {
+    if (!server) {
         return;
     }
 
@@ -127,9 +131,13 @@ void server_show(Server *server, const char *path, const Buffer *text) {
     const Language *language = path ? language_for(path) : NULL;
     bool same = language && language_server(language, 0) == language_server(server->language, 0);
 
-    if (same && strcmp(path, server->edited.path) != 0 && buffer_length(text) <= TEXT_LIMIT) {
+    if (same && !is_edited(server, path) && buffer_length(text) <= TEXT_LIMIT) {
         open_document(server, &server->shown, language, path, text);
     }
+}
+
+bool server_shows(const Server *server) {
+    return server && server->shown.path;
 }
 
 static bool splits_newline(const Buffer *text, size_t offset) {

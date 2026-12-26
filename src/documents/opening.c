@@ -53,7 +53,7 @@ static void open_syntax(void) {
 }
 
 void close_unneeded_server(void) {
-    if (server_exists(app.left.path, app.left.editor.buffer)) {
+    if (server_shows(app.server) || server_exists(app.left.path, app.left.editor.buffer)) {
         return;
     }
 
@@ -78,7 +78,6 @@ void show_language(void) {
         app.server = server_open(app.server, app.left.path, app.left.editor.buffer);
     } else {
         server_rest(app.server);
-        close_unneeded_server();
     }
 
     if (app.right.path && is_on_left(app.right.path)) {
@@ -86,6 +85,8 @@ void show_language(void) {
     } else if (app.right.path) {
         server_show(app.server, app.right.path, app.right.editor.buffer);
     }
+
+    close_unneeded_server();
 }
 
 void open_language(void) {

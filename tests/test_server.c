@@ -391,13 +391,19 @@ static void test_resting(void) {
                  "\"completionProvider\":{\"triggerCharacters\":[\".\"]}}");
     server_update(server, large);
     server_saved(server);
-    server_show(server, "/one/b.c", text);
     size_t count;
     CHECK(!server_problems(server, "/one/a.c", &count) && count == 0 && !server_triggers(server, '.'));
     CHECK(!server_describe(server, "/one/a.c", 0, described) && !server_describe(server, NULL, 0, described));
     Sent sent = take_sent();
     CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "initialized"));
     free_sent(&sent);
+
+    // A second file still works, and the first one may be the same afterwards.
+    server_show(server, "/one/a.c", text);
+    CHECK(server_shows(server) && server_describe(server, "/one/a.c", 0, described) && !server_triggers(server, '.'));
+    server_show(server, NULL, NULL);
+    CHECK(!server_shows(server) && !server_shows(NULL));
+    free_sent(&(Sent[]){take_sent()}[0]);
 
     server = server_open(server, "/one/a.c", text);
     sent = take_sent();
