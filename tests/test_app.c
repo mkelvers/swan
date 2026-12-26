@@ -125,14 +125,14 @@ static void test_panel(void) {
     CHECK(app_key('p', MODIFIER_COMMAND | MODIFIER_SHIFT));
     const Frame *frame = app_draw();
     DrawItem box = frame->items[0];
-    CHECK(shows("Execute") && shows("settings: open"));
+    CHECK(shows("Execute") && shows("settings: open") && shows("workspace: reload"));
     CHECK(box.color == theme_for(false)->raised);
     CHECK(box.x + box.width / 2 == 400 && box.y > 0 && box.y < 100);
 
     // It has the keyboard, also without a document.
     type("ab");
     CHECK(app_input_context().length == 2 && shows("ab") && !shows("Execute"));
-    CHECK(!shows("settings"));
+    CHECK(!shows("settings") && !shows("workspace"));
     CHECK(app_key(KEY_ENTER, 0) && app_input_context().length == 2);
     CHECK(app_cursor_box().y > box.y && app_cursor_box().y < box.y + box.height);
     CHECK(app_allows(COMMAND_SELECT_ALL) && !app_allows(COMMAND_SAVE));
@@ -140,7 +140,7 @@ static void test_panel(void) {
     app_command(COMMAND_COPY);
     CHECK(strcmp(fake.clipboard, "ab") == 0);
     type("SETT");
-    CHECK(shows("settings: open"));
+    CHECK(shows("settings: open") && !shows("workspace") && app_draw()->items[0].height < box.height);
 
     // Settings don't exist yet, so all that happens is that the panel closes.
     CHECK(app_key(KEY_ENTER, 0) && app_draw()->count == 0);
@@ -173,6 +173,84 @@ static void test_panel(void) {
     app_command(COMMAND_SAVE);
     fake_finish_work();
     CHECK(!fake.modified && app_input_context().length == 7);
+    stop();
+}
+
+static void test_reload(void) {
+    fake_file("/a.txt", "one\ntwo");
+    start("/a.txt");
+    fake_file("/a.txt", "new\ntext");
+
+    // The arrows select, and stop at both ends.
+    app_command(COMMAND_PANEL);
+    app_key(KEY_UP, 0);
+    app_key(KEY_DOWN, 0);
+    app_key(KEY_DOWN, 0);
+    CHECK(app_key(KEY_ENTER, 0));
+    CHECK(shows("new") && !shows("one") && !fake.modified && fake.questions == 0);
+
+    // A click runs the option that is there, which is the last one here.
+    fake_file("/a.txt", "newer");
+    app_command(COMMAND_PANEL);
+    DrawItem box = {0};
+    const Frame *frame = app_draw();
+
+    for (size_t i = 0; i < frame->count; i++) {
+        box = frame->items[i].width == 585 && frame->items[i].height > box.height ? frame->items[i] : box;
+    }
+
+    float bottom = box.y + box.height - 5;
+    CHECK(box.height > 0 && !app_over_text(400, bottom));
+    app_mouse_down(400, bottom, 1, false);
+    app_mouse_up();
+    CHECK(shows("newer"));
+
+    // Changes stay, unless they may go.
+    type("my ");
+    int answers[] = {CANCEL, DONT_SAVE};
+
+    for (int i = 0; i < 2; i++) {
+        app_command(COMMAND_PANEL);
+        type("workspace: reload");
+        fake_answer(answers[i]);
+        app_key(KEY_ENTER, 0);
+        CHECK(fake.modified == (i == 0) && shows("my newer") == (i == 0));
+    }
+
+    // They also stay if there is nothing to read.
+    type("my ");
+    platform_delete("/a.txt");
+    app_command(COMMAND_PANEL);
+    type("reload");
+    app_key(KEY_ENTER, 0);
+    CHECK(fake.modified && shows("my newer") && strstr(fake.last_question, "Couldn’t reload"));
+    stop();
+
+    // The server starts again too, and without a document nothing happens.
+    fake_file("/a.c", "int a;");
+    start("/a.c");
+    int started = fake.programs_started;
+    CHECK(started > 0);
+    app_command(COMMAND_PANEL);
+    type("reload");
+    app_key(KEY_ENTER, 0);
+    CHECK(fake.programs_started == started + 1 && fake.programs_stopped == 1);
+    stop();
+
+    start(NULL);
+    app_command(COMMAND_PANEL);
+    type("reload");
+    app_key(KEY_ENTER, 0);
+    CHECK(fake.start_shown && fake.questions == 0);
+
+    // A window with room for one option shows the selected one.
+    app_resize(400, 120, 2);
+    app_command(COMMAND_PANEL);
+    CHECK(shows("settings: open") && !shows("workspace: reload"));
+    app_key(KEY_DOWN, 0);
+    CHECK(!shows("settings: open") && shows("workspace: reload"));
+    app_resize(400, 600, 2);
+    CHECK(shows("settings: open") && shows("workspace: reload"));
     stop();
 }
 
@@ -553,6 +631,9 @@ static void fuzz(uint64_t seed) {
         bool asks = command == COMMAND_NEW || command == COMMAND_OPEN || command == COMMAND_SAVE ||
                     command == COMMAND_SAVE_AS;
 
+        // A click can reload the file, which asks about unsaved changes.
+        fake_answer(step % 2 ? DONT_SAVE : CANCEL);
+
         switch (random_number(&random) % 9) {
         case 0:
         case 1:
@@ -581,6 +662,7 @@ static void fuzz(uint64_t seed) {
             break;
         }
 
+        fake_forget_answers();
         const Frame *frame = app_draw();
         Box cursor = app_cursor_box();
         CHECK(isfinite(cursor.x) && isfinite(cursor.y));
@@ -1337,6 +1419,7 @@ int main(int count, char **arguments) {
     test_start_view();
     test_folder();
     test_panel();
+    test_reload();
     test_typing_during_save();
     test_failed_save_keeps_work();
     test_closing();
