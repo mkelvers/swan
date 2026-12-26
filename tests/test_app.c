@@ -552,7 +552,7 @@ static bool is_above(const char *name, const char *other) {
 }
 
 // The icon before a name.
-static bool has_icon(const char *name, Icon icon) {
+static bool has_icon(const char *name, const char *icon) {
     const Frame *frame = app_draw();
     Word word = listed(name);
 
@@ -560,57 +560,42 @@ static bool has_icon(const char *name, Icon icon) {
         const DrawItem *item = &frame->items[i];
 
         if (item->icon && item->y == word.y) {
-            return item->x + item->width <= word.x && item->color == word.color && item->icon == icon.font &&
-                   item->text_length == strlen(icon.character) &&
-                   memcmp(frame->text + item->text, icon.character, item->text_length) == 0;
+            return item->x + item->width <= word.x && item->color == word.color && item->text_length == strlen(icon) &&
+                   memcmp(frame->text + item->text, icon, item->text_length) == 0;
         }
     }
 
     return false;
 }
 
-static bool same_icon(const char *name, const char *other) {
-    Icon icon = file_icon(name);
-    Icon expected = file_icon(other);
-
-    return icon.font == expected.font && strcmp(icon.character, expected.character) == 0;
+static bool icon_is(const char *name, const char *icon) {
+    return strcmp(file_icon(name), icon) == 0;
 }
 
 static void test_file_icons(void) {
-    const Icon closed = {ICON_ARROW, ARROW_CLOSED};
-    const Icon open = {ICON_ARROW, ARROW_OPEN};
-    CHECK(same_icon("what", "") && same_icon("a.unheard-of", "") && same_icon(".", "") && same_icon("...", ""));
-    CHECK(same_icon("a.txt", "") && !same_icon("main.c", ""));
-    CHECK(same_icon("main.c", "MAIN.C") && same_icon("a.b.c", "main.c") && !same_icon("c", "main.c"));
-    CHECK(!same_icon("Main.hs", "") && !same_icon("Main.hs", "main.c") && same_icon("a.py", "b.PY"));
+    CHECK(icon_is("", "file") && icon_is("what", "file") && icon_is("a.unheard-of", "file") && icon_is(".", "file"));
+    CHECK(icon_is("...", "file") && icon_is("rs", "file") && icon_is("java.unheard-of", "file"));
+    CHECK(icon_is("main.c", "c") && icon_is("MAIN.C", "c") && icon_is("a.b.c", "c") && icon_is("main.h", "c"));
+    CHECK(icon_is("Main.hs", "haskell") && icon_is("a.erl", "erlang") && icon_is(".gitignore", "git") && icon_is("a.zip", "archive"));
 
     // The whole name counts for more than its ending, and a long ending for more than a short one.
-    CHECK(!same_icon("CMakeLists.txt", "a.txt") && same_icon("CMakeLists.txt", "a.cmake"));
-    CHECK(!same_icon("a.blade.php", "a.php") && !same_icon("tsconfig.json", "a.json"));
-
-    // Also in languages that few use, and in a test of any language.
-    static const char *const rare[] = {"a.erl", "a.nix", "a.el", "a.f90", "a.sv", "a.proto", "a.glsl", "a.lean", "a.gleam"};
-
-    for (size_t i = 0; i < sizeof rare / sizeof *rare; i++) {
-        CHECK(!same_icon(rare[i], ""));
-    }
-
-    CHECK(!same_icon("lamp_test.go", "lamp.go") && same_icon("lamp_test.go", "a-test.go"));
+    CHECK(icon_is("a.txt", "book") && icon_is("CMakeLists.txt", "settings"));
+    CHECK(icon_is("a.yml", "yaml") && icon_is(".gitlab-ci.yml", "gitlab") && icon_is("compose.yml", "docker"));
 
     // What comes after a known name doesn't hide it.
-    CHECK(same_icon("Dockerfile.dev", "Dockerfile") && same_icon("LICENSE-MIT", "LICENSE"));
-    CHECK(same_icon(".env.local", ".env") && same_icon("main.c.unheard-of", "main.c") && !same_icon("license.c", "LICENSE"));
+    CHECK(icon_is("Dockerfile.dev", "docker") && icon_is("LICENSE-MIT", "book") && icon_is(".env.local", "settings"));
+    CHECK(icon_is("main.c.unheard-of", "c") && icon_is("license.c", "c"));
 
     fake_file("/project/zoo/cat.hs", "");
     fake_file("/project/odd.thing", "");
     start("/project");
-    CHECK(has_icon("zoo", closed) && has_icon("odd.thing", file_icon("")));
+    CHECK(has_icon("zoo", "chevron_right") && has_icon("odd.thing", "file"));
     CHECK(listed("zoo").color == listed("odd.thing").color);
     float name = listed("zoo").x;
     click_name("zoo");
-    CHECK(has_icon("zoo", open) && has_icon("cat.hs", file_icon("a.hs")) && listed("zoo").x == name);
+    CHECK(has_icon("zoo", "chevron_down") && has_icon("cat.hs", "haskell") && listed("zoo").x == name);
     click(name - 10, listed("zoo").y + 1);
-    CHECK(has_icon("zoo", closed) && !is_listed("cat.hs"));
+    CHECK(has_icon("zoo", "chevron_right") && !is_listed("cat.hs"));
     stop();
 }
 

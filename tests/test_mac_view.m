@@ -9,7 +9,7 @@
 #include "sides.h"
 #include "view/draw.h"
 #include "platform/mac/window/characters.h"
-#include "view/file_icons_table.h"
+#include "view/file_icon_names.h"
 #include "view/file_list.h"
 #include "view/theme.h"
 
@@ -499,9 +499,9 @@ static void test_sidebar(NSString *folder) {
     [window_view() syncWithWindow];
 }
 
-static bool is_empty(Characters *characters, Icon icon) {
+static bool is_empty(Characters *characters, const char *icon) {
     Slot slot;
-    CHECK([characters findIcon:icon.character length:strlen(icon.character) font:icon.font cells:2 slot:&slot]);
+    CHECK([characters findIcon:icon length:strlen(icon) cells:2 slot:&slot]);
     unsigned char pixels[128 * 64];
     CHECK(slot.width <= 128 && characters.cellHeight <= 64);
     [characters.masks getBytes:pixels
@@ -518,23 +518,18 @@ static bool is_empty(Characters *characters, Icon icon) {
     return true;
 }
 
-static size_t check_icons(Characters *characters, NSString *project, const NamedIcon *icons, size_t count) {
+static void check_icons(Characters *characters, NSString *project, const NamedIcon *icons, size_t count) {
     NSMutableSet *drawn = [NSMutableSet new];
 
     for (size_t i = 0; i < count; i++) {
-        NSString *shape = [NSString stringWithFormat:@"%d %s", icons[i].icon.font, icons[i].icon.character];
-
-        if ([drawn containsObject:shape]) {
-            continue;
-        }
-
-        [drawn addObject:shape];
         CHECK(!is_empty(characters, icons[i].icon));
-        NSString *name = [icons == icon_endings ? @"a" : @"" stringByAppendingString:@(icons[i].name)];
-        CHECK([NSData.data writeToFile:[project stringByAppendingPathComponent:name] atomically:NO]);
-    }
 
-    return drawn.count;
+        if (![drawn containsObject:@(icons[i].icon)]) {
+            [drawn addObject:@(icons[i].icon)];
+            NSString *name = [icons == icon_endings ? @"a" : @"" stringByAppendingString:@(icons[i].name)];
+            CHECK([NSData.data writeToFile:[project stringByAppendingPathComponent:name] atomically:NO]);
+        }
+    }
 }
 
 static void test_file_icons(NSString *folder) {
@@ -546,12 +541,12 @@ static void test_file_icons(NSString *folder) {
     Characters *characters = [[Characters alloc] initWithDevice:renderer.device];
     [characters loadFont:13 scale:2];
     check_icons(characters, project, icon_names, sizeof icon_names / sizeof *icon_names);
-    CHECK(check_icons(characters, project, icon_endings, sizeof icon_endings / sizeof *icon_endings) > 500);
-    CHECK(!is_empty(characters, default_icon) && !is_empty(characters, (Icon){ICON_ARROW, ARROW_OPEN}));
-    CHECK(is_empty(characters, (Icon){ICON_FILE_ICONS, "\u4E00"}));
+    check_icons(characters, project, icon_endings, sizeof icon_endings / sizeof *icon_endings);
+    CHECK(!is_empty(characters, "file") && !is_empty(characters, "chevron_down"));
+    CHECK(!is_empty(characters, "chevron_right") && is_empty(characters, "unheard-of"));
     app_open(project.fileSystemRepresentation);
     [window_view() syncWithWindow];
-    write_picture([folder stringByAppendingPathComponent:@"icons.png"], 300, 8000, true);
+    write_picture([folder stringByAppendingPathComponent:@"icons.png"], 300, 2700, true);
 }
 
 static void test_language_loads(void) {

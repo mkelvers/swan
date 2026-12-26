@@ -1,5 +1,7 @@
 #import "characters.h"
 
+#import "view/file_icon_shapes.h"
+
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
 
@@ -14,63 +16,16 @@ typedef struct {
 
 enum { MASK_SIZE = 2048, COLOR_SIZE = 1024 };
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wc23-extensions"
-static const unsigned char file_icons[] = {
-#embed "../../../view/icons/file-icons.woff2"
-};
-static const unsigned char font_awesome[] = {
-#embed "../../../view/icons/fontawesome.woff2"
-};
-static const unsigned char devicons[] = {
-#embed "../../../view/icons/devopicons.woff2"
-};
-static const unsigned char mfizz[] = {
-#embed "../../../view/icons/mfixx.woff2"
-};
-static const unsigned char octicons[] = {
-#embed "../../../view/icons/octicons.woff2"
-};
-#pragma clang diagnostic pop
-static const struct {
-    const unsigned char *bytes;
-    size_t length;
-} icon_files[ICON_FONT_COUNT] = {
-    [ICON_FILE_ICONS] = {file_icons, sizeof file_icons},
-    [ICON_FONT_AWESOME] = {font_awesome, sizeof font_awesome},
-    [ICON_DEVICONS] = {devicons, sizeof devicons},
-    [ICON_MFIZZ] = {mfizz, sizeof mfizz},
-    [ICON_OCTICONS] = {octicons, sizeof octicons},
-};
+static NSImage *load_icon(const char *name, size_t length) {
+    for (size_t i = 0; i < sizeof icon_shapes / sizeof *icon_shapes; i++) {
+        if (strlen(icon_shapes[i].name) == length && memcmp(icon_shapes[i].name, name, length) == 0) {
+            const char *svg = icon_shapes[i].svg;
 
-static CGPathRef new_arrow(bool open) {
-    CGMutablePathRef line = CGPathCreateMutable();
-
-    if (open) {
-        CGPathMoveToPoint(line, NULL, 0, 4.5);
-        CGPathAddLineToPoint(line, NULL, 4.5, 0);
-        CGPathAddLineToPoint(line, NULL, 9, 4.5);
-    } else {
-        CGPathMoveToPoint(line, NULL, 0, 9);
-        CGPathAddLineToPoint(line, NULL, 4.5, 4.5);
-        CGPathAddLineToPoint(line, NULL, 0, 0);
+            return [[NSImage alloc] initWithData:[NSData dataWithBytes:svg length:strlen(svg)]];
+        }
     }
 
-    CGPathRef arrow = CGPathCreateCopyByStrokingPath(line, NULL, 1.5, kCGLineCapRound, kCGLineJoinRound, 10);
-    CGPathRelease(line);
-
-    return arrow;
-}
-
-static CGPathRef new_icon(CTFontRef font, NSString *text) {
-    UniChar units[2] = {0};
-    CGGlyph glyphs[2] = {0};
-    NSUInteger count = MIN(text.length, 2u);
-    [text getCharacters:units range:NSMakeRange(0, count)];
-
-    return CTFontGetGlyphsForCharacters(font, units, glyphs, (CFIndex)count)
-               ? CTFontCreatePathForGlyph(font, glyphs[0], NULL)
-               : NULL;
+    return nil;
 }
 
 static bool reserve(Atlas *atlas, uint32_t width, uint32_t height, Slot *slot) {
@@ -113,8 +68,7 @@ static bool has_color(CTLineRef line) {
     Atlas _colors;
     Slot _plain[2][128]; // The second ones are bold.
     NSMutableDictionary<NSData *, NSValue *> *_others[2];
-    CTFontRef _iconFonts[ICON_FONT_COUNT];
-    NSMutableDictionary<NSData *, NSValue *> *_icons[ICON_FONT_COUNT];
+    NSMutableDictionary<NSData *, NSValue *> *_icons;
 }
 
 - (instancetype)initWithDevice:(id<MTLDevice>)device {
@@ -126,12 +80,6 @@ static bool has_color(CTLineRef line) {
 
 - (void)dealloc {
     [self releaseFonts];
-
-    for (int i = 0; i < ICON_FONT_COUNT; i++) {
-        if (_iconFonts[i]) {
-            CFRelease(_iconFonts[i]);
-        }
-    }
 }
 
 - (void)releaseFonts {
@@ -170,11 +118,7 @@ static bool has_color(CTLineRef line) {
     memset(_plain, 0, sizeof _plain);
     _others[0] = [NSMutableDictionary new];
     _others[1] = [NSMutableDictionary new];
-
-    for (int i = 0; i < ICON_FONT_COUNT; i++) {
-        _icons[i] = [NSMutableDictionary new];
-    }
-
+    _icons = [NSMutableDictionary new];
     _masks = (Atlas){[self textureWithSize:MASK_SIZE format:MTLPixelFormatR8Unorm], MASK_SIZE, 0, 0};
     _colors = (Atlas){nil, COLOR_SIZE, 0, 0};
 }
@@ -298,40 +242,9 @@ static bool has_color(CTLineRef line) {
     return YES;
 }
 
-// Its shapes are drawn at any size, so one size will do.
-- (CTFontRef)iconFont:(IconFont)font {
-    if (!_iconFonts[font]) {
-        NSData *data = [NSData dataWithBytesNoCopy:(void *)icon_files[font].bytes
-                                            length:icon_files[font].length
-                                      freeWhenDone:NO];
-        CTFontDescriptorRef descriptor = CTFontManagerCreateFontDescriptorFromData((__bridge CFDataRef)data);
-        assert(descriptor);
-        _iconFonts[font] = CTFontCreateWithFontDescriptor(descriptor, 100, NULL);
-        CFRelease(descriptor);
-    }
-
-    return _iconFonts[font];
-}
-
-- (void)fill:(CGPathRef)path into:(CGContextRef)context width:(double)width height:(double)height scale:(double)scale {
-    CGRect box = CGPathGetPathBoundingBox(path);
-
-    if (scale == 0) {
-        scale = MIN(width / box.size.width, height / box.size.height);
-    }
-
-    CGContextTranslateCTM(context, (double)CGBitmapContextGetWidth(context) / 2,
-                          (double)CGBitmapContextGetHeight(context) / 2);
-    CGContextScaleCTM(context, scale, scale);
-    CGContextTranslateCTM(context, -CGRectGetMidX(box), -CGRectGetMidY(box));
-    CGContextSetGrayFillColor(context, 1, 1);
-    CGContextAddPath(context, path);
-    CGContextFillPath(context);
-}
-
-- (BOOL)findIcon:(const char *)text length:(size_t)length font:(IconFont)font cells:(uint32_t)cells slot:(Slot *)slot {
+- (BOOL)findIcon:(const char *)text length:(size_t)length cells:(uint32_t)cells slot:(Slot *)slot {
     NSData *key = [NSData dataWithBytes:text length:length];
-    NSValue *known = _icons[font][key];
+    NSValue *known = _icons[key];
 
     if (known) {
         [known getValue:slot size:sizeof *slot];
@@ -345,26 +258,37 @@ static bool has_color(CTLineRef line) {
         return NO;
     }
 
-    NSString *character = [[NSString alloc] initWithData:key encoding:NSUTF8StringEncoding];
-    CGPathRef path = font == ICON_ARROW ? new_arrow([character isEqualToString:@ARROW_OPEN])
-                                        : new_icon([self iconFont:font], character);
-    NSMutableData *pixels = [NSMutableData dataWithLength:(NSUInteger)width * _cellHeight];
-    CGContextRef context =
-        CGBitmapContextCreate(pixels.mutableBytes, width, _cellHeight, 8, width, NULL, (CGBitmapInfo)kCGImageAlphaOnly);
+    NSImage *image = load_icon(text, length);
+    size_t count = (size_t)width * _cellHeight;
+    NSMutableData *pixels = [NSMutableData dataWithLength:count * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, width, _cellHeight, 8, width * 4, space,
+                                                 (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
 
-    if (path && context && !CGPathIsEmpty(path)) {
-        // An arrow keeps its size when it turns.
-        double scale = font == ICON_ARROW ? _cellHeight / 20.0 : 0;
-        [self fill:path into:context width:cells * _cellWidth * 0.95 height:_cellHeight * 0.65 scale:scale];
+    if (image && context) {
+        // Zed draws these 16 points high beside text of about the size of Swan's.
+        double size = _cellHeight * 0.8;
+        NSRect box = NSMakeRect((width - size) / 2, (_cellHeight - size) / 2, size, size);
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:context flipped:NO];
+        [image drawInRect:box];
+        [NSGraphicsContext restoreGraphicsState];
+    }
+
+    // Only how much it covers counts, as the row gives it a color.
+    unsigned char *bytes = pixels.mutableBytes;
+
+    for (size_t i = 0; i < count; i++) {
+        bytes[i] = bytes[i * 4 + 3];
     }
 
     [_masks.texture replaceRegion:MTLRegionMake2D(slot->x, slot->y, width, _cellHeight)
                       mipmapLevel:0
-                        withBytes:pixels.bytes
+                        withBytes:bytes
                       bytesPerRow:width];
     CGContextRelease(context);
-    CGPathRelease(path);
-    _icons[font][key] = [NSValue value:slot withObjCType:@encode(Slot)];
+    CGColorSpaceRelease(space);
+    _icons[key] = [NSValue value:slot withObjCType:@encode(Slot)];
 
     return YES;
 }

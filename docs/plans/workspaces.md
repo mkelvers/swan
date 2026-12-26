@@ -49,3 +49,4 @@ Much of Swan is about one document, and that stays so: the current tab is on the
 - 2026-12-26: Rows have icons after all: an arrow for a folder, and an icon from Seti in one color for a file.
 - 2026-12-26: Folders and files have the same color, between that of the text and the muted one.
 - 2026-12-26: The icons are from File Icons instead of Seti, as it knows many more languages.
+- 2026-12-26: The icons are only those of Zed. Swan is under the GPL, version 3 or later, because of them.

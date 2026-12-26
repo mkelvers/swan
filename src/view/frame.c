@@ -38,13 +38,13 @@ void frame_character(Frame *frame, float x, float y, float width, float height, 
     }
 
     memcpy(frame->text + frame->text_length, text, length);
-    push(frame, (DrawItem){x, y, width, height, color, (uint32_t)frame->text_length, (uint32_t)length, false, ICON_NONE});
+    push(frame, (DrawItem){x, y, width, height, color, (uint32_t)frame->text_length, (uint32_t)length, false, false});
     frame->text_length += length;
 }
 
-void frame_icon(Frame *frame, float x, float y, float width, float height, uint32_t color, Icon icon) {
-    frame_character(frame, x, y, width, height, color, icon.character, strlen(icon.character));
-    frame->items[frame->count - 1].icon = (uint8_t)icon.font;
+void frame_icon(Frame *frame, float x, float y, float width, float height, uint32_t color, const char *icon) {
+    frame_character(frame, x, y, width, height, color, icon, strlen(icon));
+    frame->items[frame->count - 1].icon = true;
 }
 
 void frame_move(Frame *frame, size_t first, float x, float y) {

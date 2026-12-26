@@ -34,8 +34,7 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
     }
 
     uint32_t color = row.current || row.under_mouse ? theme->text : theme->file;
-    Icon arrow = {ICON_ARROW, row.open ? ARROW_OPEN : ARROW_CLOSED};
-    Icon icon = row.folder ? arrow : file_icon(row.name);
+    const char *icon = row.folder ? row.open ? "chevron_down" : "chevron_right" : file_icon(row.name);
     float x = across + indent * cell;
     float used = indent + NAME_COLUMN;
     frame_icon(frame, view_snap(view, (double)x), y + 2, ICON_COLUMNS * cell, view->font.line_height, color, icon);

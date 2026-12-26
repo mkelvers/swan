@@ -1,10 +1,7 @@
 tree_sitter_rev := "a1e07467b9bcfffe154936c496450ef0f7c0e80a" # v0.27.3
 tomlc17_rev := "bfc5b9cd953daa07d095dc7e893954b2115ee8e0" # R261116
 yyjson_rev := "6447536015f3d600f3d65323b10976103b337ca7" # 0.13.0
-file_icons_rev := "d2ead27a6e6fe5a1b65773ba090898affa40e6a0" # 2026-11-16
-# Its fonts for VS Code, which are more complete.
-file_icons_fonts_rev := "2cbaf95b609c2f08a50a32c18970c9b887086480"
-octicons_version := "4.4.0"
+zed_rev := "653d9b9fb1201edc55902db5996e190e260f720c" # 2026-12-25
 
 tree_sitter := "build/sources/tree-sitter-" + tree_sitter_rev
 tomlc17 := "build/sources/tomlc17-" + tomlc17_rev
@@ -44,7 +41,7 @@ app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platf
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
-    cp ICON-LICENSES.txt {{app}}/Contents/Resources/
+    cp LICENSE ICON-LICENSES.txt {{app}}/Contents/Resources/
     codesign --force --sign - {{app}}
 
 # Build Swan and open it
@@ -100,18 +97,21 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
     ../make_unicode_tables . > unicode_tables.h
     mv unicode_tables.h ../../src/editor/text/
 
-# Fetch the icons for files again, from https://github.com/file-icons/atom
+# Fetch the icons for files again, from https://github.com/zed-industries/zed
 file-icons: (compile "make_file_icons" memory_checks "tests/make_file_icons.c")
     #!/bin/sh
     set -eu
-    mkdir -p build/file-icons src/view/icons
+    zed=https://raw.githubusercontent.com/zed-industries/zed/{{zed_rev}}
+    rm -rf build/file-icons
+    mkdir -p build/file-icons
     cd build/file-icons
-    curl -fsS --remote-name-all https://raw.githubusercontent.com/file-icons/atom/{{file_icons_rev}}/{styles/icons.less,lib/icons/.icondb.js}
-    curl -fsS --remote-name-all https://raw.githubusercontent.com/file-icons/vscode/{{file_icons_fonts_rev}}/icons/{file-icons,fontawesome,devopicons,mfixx,octicons}.woff2
-    curl -fsSL --remote-name https://unpkg.com/octicons@{{octicons_version}}/build/font/octicons.css
-    ../make_file_icons icons.less octicons.css .icondb.js > file_icons_table.h
-    mv file_icons_table.h ../../src/view/
-    mv *.woff2 ../../src/view/icons/
+    curl -fsS --remote-name $zed/crates/theme/src/icon_theme.rs
+    { grep -o 'file_icons/[a-z_]*\.svg' icon_theme.rs; echo file_icons/archive.svg; echo file_icons/package.svg; } | sort -u |
+        sed "s|.*|url = \"$zed/assets/icons/&\"|" | curl -fsS --parallel --remote-name-all --config -
+    ../make_file_icons icon_theme.rs . names > names.h
+    ../make_file_icons icon_theme.rs . shapes > shapes.h
+    mv names.h ../../src/view/file_icon_names.h
+    mv shapes.h ../../src/view/file_icon_shapes.h
 
 [private]
 compile name flags +files:

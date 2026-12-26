@@ -117,7 +117,7 @@ static simd_float4 premultiplied(uint32_t color) {
         const char *text = frame->text + item->text;
         size_t length = item->text_length;
         Slot slot;
-        BOOL found = item->icon ? [_characters findIcon:text length:length font:item->icon cells:cells slot:&slot]
+        BOOL found = item->icon ? [_characters findIcon:text length:length cells:cells slot:&slot]
                                 : [_characters find:text length:length cells:cells bold:item->bold slot:&slot];
 
         if (!found) {
