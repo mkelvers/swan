@@ -6,7 +6,6 @@
 #include "documents/tabs.h"
 #include "editor/text/allocate.h"
 #include "tree.h"
-#include "view/draw.h"
 #include "view/file_list.h"
 #include "workspace.h"
 
@@ -39,9 +38,7 @@ float sidebar_space(void) {
 }
 
 static Box list_box(void) {
-    float top = source_header_height(&app.left.view);
-
-    return (Box){0, top, sidebar_space(), fmaxf(app.height - top, 0)};
+    return (Box){0, 0, sidebar_space(), app.height};
 }
 
 static void scroll_to(double scroll) {
@@ -253,9 +250,7 @@ static void draw_rows(Frame *frame, const Theme *theme, Box list) {
 }
 
 void draw_sidebar(Frame *frame, const Theme *theme) {
-    const char *folder = workspace_folder();
-
-    if (!folder) {
+    if (!workspace_folder()) {
         return;
     }
 
@@ -270,12 +265,6 @@ void draw_sidebar(Frame *frame, const Theme *theme) {
         float above = (float)sidebar.scroll * file_row_height(&app.left.view);
         draw_file_scroll(frame, &app.left.view, theme, list, above / content, list.height / content);
     }
-
-    // Rows that are scrolled half out of view go under it.
-    View header = app.left.view;
-    header.width = list.width;
-    draw_source_header(frame, &header, theme, *name_of(folder) ? name_of(folder) : folder, true);
-    frame_rectangle(frame, list.width - 1, 0, 1, list.y, theme->border);
 }
 
 void stop_sidebar(void) {

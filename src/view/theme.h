@@ -8,6 +8,7 @@
 typedef struct {
     uint32_t background;
     uint32_t raised;
+    uint32_t title_bar;
     uint32_t border;
     uint32_t text;
     uint32_t muted;

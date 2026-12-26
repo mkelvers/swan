@@ -8,13 +8,17 @@ static bool shown;
 void update_start(void) {
     bool needed = !current_tab() && !workspace_folder();
 
-    if (needed && !shown) {
-        platform_show_start();
-    } else if (!needed && shown) {
-        platform_hide_start();
+    if (needed == shown) {
+        return;
     }
 
     shown = needed;
+
+    if (needed) {
+        platform_show_start();
+    } else {
+        platform_hide_start();
+    }
 }
 
 bool is_starting(void) {
@@ -24,10 +28,11 @@ bool is_starting(void) {
 void update_title(void) {
     Tab *tab = current_tab();
 
-    if (tab) {
+    // The tab already has the name of the file.
+    if (workspace_folder()) {
+        platform_title(workspace_folder(), tab && is_modified(tab));
+    } else if (tab) {
         platform_title(app.left.path, is_modified(tab));
-    } else if (workspace_folder()) {
-        platform_title(workspace_folder(), false);
     }
 }
 

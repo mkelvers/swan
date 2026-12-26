@@ -16,8 +16,8 @@ void app_resize(float width, float height, float scale);
 void app_set_dark(bool dark);
 void app_set_active(bool active);
 const Frame *app_draw(void);
-// 0 while there is none.
-float app_sidebar_width(void);
+// Whether the start view shows.
+bool app_has_start(void);
 void app_command(Command command);
 // Only a few commands work while no file is open.
 bool app_allows(Command command);

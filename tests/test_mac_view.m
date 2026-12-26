@@ -297,13 +297,6 @@ static void test_window_draws(void) {
     platform_redraw();
     wait_for(0.3);
     CHECK(draws > 0);
-
-    // The sidebar goes on behind the title bar.
-    TitleStrip *strip = window_view().titleStrip;
-    CALayer *sidebar = strip.layer.sublayers[0];
-    CHECK(app.left.x > 0 && sidebar.frame.size.width == app.left.x);
-    CHECK(strip.bounds.size.height > 20 && sidebar.frame.size.height == strip.bounds.size.height);
-    CHECK(NSMinY(strip.frame) == NSMaxY(window_view().frame) && NSMaxY(strip.frame) == window_view().window.frame.size.height);
     [window_view().window orderOut:nil];
     method_setImplementation(method, (IMP)original);
 }
@@ -333,13 +326,13 @@ static void test_start_view(NSString *folder) {
     CHECK(start && window.titleVisibility == NSWindowTitleHidden);
     CHECK([start.accessibilityLabel isEqualToString:@"Open"]);
     CHECK(window.firstResponder == window_view());
+    CHECK([window.backgroundColor isEqual:color_from(theme_for(view_is_dark(window_view()))->background)]);
 
     // It stays in the middle, and fits in the smallest window.
-    NSSize sizes[] = {{900, 640}, {360, 200}, {900, 640}};
+    NSSize sizes[] = {{900, 640}, {360, 172}, {900, 640}};
 
     for (int i = 0; i < 3; i++) {
         [window setContentSize:sizes[i]];
-        [window layoutIfNeeded];
         NSRect bounds = window_view().bounds;
         CHECK(NSContainsRect(bounds, start.frame) && fabs(NSMidX(start.frame) - NSMidX(bounds)) <= 1);
     }
@@ -362,6 +355,7 @@ static void test_start_view(NSString *folder) {
 
     app_open(folder.fileSystemRepresentation);
     CHECK(!start_view() && window.titleVisibility == NSWindowTitleVisible);
+    CHECK([window.backgroundColor isEqual:color_from(theme_for(view_is_dark(window_view()))->title_bar)]);
     CHECK([window.title isEqualToString:folder.lastPathComponent]);
     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"" action:@selector(runCommand:) keyEquivalent:@""];
     item.tag = COMMAND_SAVE;
@@ -386,13 +380,17 @@ static void click(float x, float y) {
     [window_view() mouseUp:event];
 }
 
+static NSString *current_name(void) {
+    return @(app.left.path ?: "").lastPathComponent;
+}
+
 static void test_tab_clicks(NSString *folder) {
     NSWindow *window = window_view().window;
     [window_view() syncWithWindow];
     NSString *other = [folder stringByAppendingPathComponent:@"other.txt"];
     CHECK([@"text\n" writeToFile:other atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
     app_open(other.fileSystemRepresentation);
-    CHECK([window.title isEqualToString:@"other.txt"]);
+    CHECK([current_name() isEqualToString:@"other.txt"]);
 
     // The first tab is for sample.c. Its × is at its end, which is where the second one begins.
     float cell = [renderer loadFont:13 scale:2].cell_width;
@@ -400,11 +398,11 @@ static void test_tab_clicks(NSString *folder) {
     float left = app.left.x;
     CHECK(left > 0);
     click(left + width / 2, 15);
-    CHECK([window.title isEqualToString:@"sample.c"]);
+    CHECK([current_name() isEqualToString:@"sample.c"]);
     click(left + width + width / 2, 15);
-    CHECK([window.title isEqualToString:@"other.txt"]);
+    CHECK([current_name() isEqualToString:@"other.txt"]);
     click(left + width + ceilf(9 * cell) + 2 * (ceilf(cell) + 14) - 10, 15);
-    CHECK([window.title isEqualToString:@"sample.c"] && app_close_tab());
+    CHECK([current_name() isEqualToString:@"sample.c"] && app_close_tab());
     CHECK([window.title isEqualToString:folder.lastPathComponent]);
 }
 
@@ -423,7 +421,7 @@ static NSEvent *mouse_event(NSEventType type, float x, float y) {
 static float middle_of_row(int row) {
     float height = file_row_height(&app.left.view);
 
-    return app.left.y + FILE_LIST_PADDING + ((float)row + 0.5f) * height;
+    return FILE_LIST_PADDING + ((float)row + 0.5f) * height;
 }
 
 static void drag_back(float edge) {
@@ -456,23 +454,22 @@ static NSString *make_project(NSString *folder) {
 
 static void test_sidebar(NSString *folder) {
     NSString *project = make_project(folder);
-    NSWindow *window = window_view().window;
     app_open(project.fileSystemRepresentation);
     [window_view() syncWithWindow];
-    // The rows are docs, src and tests, and then the files. No tab has made the header yet.
-    float header = source_header_height(&app.left.view);
+    // The rows are docs, src and tests, and then the files.
     float row = file_row_height(&app.left.view);
-    click(30, header + FILE_LIST_PADDING + 1.5f * row);
+    click(30, FILE_LIST_PADDING + 1.5f * row);
     write_picture([folder stringByAppendingPathComponent:@"sidebar empty.png"], 900, 420, true);
     [window_view() syncWithWindow];
-    click(60, header + FILE_LIST_PADDING + 2.5f * row);
+    click(60, FILE_LIST_PADDING + 2.5f * row);
     // Now lamp.c, lamp.h and the long name are above main.c.
-    click(60, header + FILE_LIST_PADDING + 6.5f * row);
-    CHECK([window.title isEqualToString:@"main.c"] && app.left.y == header);
+    click(60, FILE_LIST_PADDING + 6.5f * row);
+    CHECK([current_name() isEqualToString:@"main.c"]);
+    CHECK([window_view().window.title isEqualToString:@"lighthouse"]);
     click(60, middle_of_row(3));
-    CHECK([window.title isEqualToString:@"lamp.c"]);
+    CHECK([current_name() isEqualToString:@"lamp.c"]);
     click(60, middle_of_row(6));
-    CHECK([window.title isEqualToString:@"main.c"]);
+    CHECK([current_name() isEqualToString:@"main.c"]);
 
     // The edge has a cursor of its own, and can be dragged.
     float edge = app.left.x;

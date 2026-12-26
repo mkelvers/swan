@@ -3,6 +3,7 @@
 static const Theme dark_theme = {
     .background = 0x0B0B0EFF,
     .raised = 0x17171CFF,
+    .title_bar = 0x26262DFF,
     .border = 0x34343DFF,
     .text = 0xF1F1F4FF,
     .muted = 0x91919BFF,
@@ -29,6 +30,7 @@ static const Theme dark_theme = {
 static const Theme light_theme = {
     .background = 0xFFFFFFFF,
     .raised = 0xF3F3F6FF,
+    .title_bar = 0xE2E2E8FF,
     .border = 0xD0D0D6FF,
     .text = 0x15151AFF,
     .muted = 0x676874FF,

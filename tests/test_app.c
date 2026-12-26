@@ -29,6 +29,11 @@ static void type(const char *text) {
 
 static bool shows(const char *wanted);
 
+// The title has the name of the workspace, so it doesn't say which file is current.
+static const char *current_path(void) {
+    return !current_tab() ? fake.title : app.left.path ? app.left.path : "";
+}
+
 static void test_open_edit_save(void) {
     fake_file("/a.txt", "hello");
     start("/a.txt");
@@ -88,7 +93,7 @@ static void test_workspace(void) {
     fake_choose("/project");
     CHECK(app_key(KEY_ENTER, 0));
     CHECK(strcmp(workspace_folder(), "/project") == 0);
-    CHECK(!fake.start_shown && strcmp(fake.title, "/project") == 0 && shows("project"));
+    CHECK(!fake.start_shown && strcmp(current_path(), "/project") == 0);
     type("lost");
     app_mouse_down(100, 5, 1, false);
     app_mouse_up();
@@ -97,7 +102,7 @@ static void test_workspace(void) {
     fake_choose("/project/a.txt");
     app_command(COMMAND_OPEN);
     CHECK(strcmp(fake.chosen_in, "/project") == 0);
-    CHECK(!fake.start_shown && strcmp(fake.title, "/project/a.txt") == 0);
+    CHECK(!fake.start_shown && strcmp(current_path(), "/project/a.txt") == 0);
 
     // A new file begins in it.
     app_command(COMMAND_NEW);
@@ -110,13 +115,13 @@ static void test_workspace(void) {
     // A file from elsewhere leaves it open, and a copy of that file belongs where it was.
     fake_file("/downloads/c.txt", "other");
     app_open("/downloads/c.txt");
-    CHECK(strcmp(fake.title, "/downloads/c.txt") == 0 && strcmp(workspace_folder(), "/project") == 0);
+    CHECK(strcmp(current_path(), "/downloads/c.txt") == 0 && strcmp(workspace_folder(), "/project") == 0);
     app_command(COMMAND_SAVE_AS);
     CHECK(strcmp(fake.chosen_in, "") == 0);
 
     // Closing the last file doesn't close it.
     CHECK(app_close_tab() && app_close_tab() && app_close_tab() && !app_close_tab());
-    CHECK(!fake.start_shown && strcmp(fake.title, "/project") == 0 && strcmp(workspace_folder(), "/project") == 0);
+    CHECK(!fake.start_shown && strcmp(current_path(), "/project") == 0 && strcmp(workspace_folder(), "/project") == 0);
 
     // Another folder takes its place, but unsaved work comes first.
     app_open("/downloads/c.txt");
@@ -128,8 +133,8 @@ static void test_workspace(void) {
     CHECK(fake.modified && strcmp(workspace_folder(), "/project") == 0);
     fake_answer(DONT_SAVE);
     app_open("/second/");
-    CHECK(!fake.start_shown && !fake.modified && shows("second") && !shows("project"));
-    CHECK(strcmp(workspace_folder(), "/second") == 0 && strcmp(fake.title, "/second") == 0);
+    CHECK(!fake.start_shown && !fake.modified && fake.lists > 0);
+    CHECK(strcmp(workspace_folder(), "/second") == 0 && strcmp(current_path(), "/second") == 0);
     CHECK(strcmp(fake_contents("/downloads/c.txt"), "other") == 0);
     stop();
     CHECK(!workspace_folder());
@@ -171,7 +176,7 @@ static void test_closing_workspace(void) {
     // Without a workspace there is nothing to close, not even the files.
     app_open("/project/a.txt");
     run_action("workspace: close");
-    CHECK(!fake.start_shown && strcmp(fake.title, "/project/a.txt") == 0);
+    CHECK(!fake.start_shown && strcmp(current_path(), "/project/a.txt") == 0);
 
     // The same workspace again closes the files too.
     app_open("/project");
@@ -209,10 +214,10 @@ static void test_tabs(void) {
 
     // Opening another file keeps the first one as it was, without a question.
     app_open("/b.txt");
-    CHECK(strcmp(fake.title, "/b.txt") == 0 && !fake.modified && fake.questions == 0 && app.left.view.scroll_y == 0);
+    CHECK(strcmp(current_path(), "/b.txt") == 0 && !fake.modified && fake.questions == 0 && app.left.view.scroll_y == 0);
     type("my ");
     app_open("/a.txt");
-    CHECK(strcmp(fake.title, "/a.txt") == 0 && fake.modified && cursor_offset() == cursor);
+    CHECK(strcmp(current_path(), "/a.txt") == 0 && fake.modified && cursor_offset() == cursor);
     CHECK(app.left.view.scroll_y == scrolled && tab_count() == 2);
     app_command(COMMAND_UNDO);
     CHECK(!fake.modified);
@@ -221,16 +226,16 @@ static void test_tabs(void) {
 
     // A new tab comes after the current one, and the keys go by place.
     app_open("/c.txt");
-    CHECK(app_key('3', MODIFIER_COMMAND) && strcmp(fake.title, "/b.txt") == 0 && holds("my bee"));
-    CHECK(app_key('1', MODIFIER_COMMAND) && strcmp(fake.title, "/a.txt") == 0);
-    CHECK(app_key('3', MODIFIER_COMMAND) && strcmp(fake.title, "/b.txt") == 0);
+    CHECK(app_key('3', MODIFIER_COMMAND) && strcmp(current_path(), "/b.txt") == 0 && holds("my bee"));
+    CHECK(app_key('1', MODIFIER_COMMAND) && strcmp(current_path(), "/a.txt") == 0);
+    CHECK(app_key('3', MODIFIER_COMMAND) && strcmp(current_path(), "/b.txt") == 0);
 
     // A place without a tab changes nothing.
-    CHECK(app_key('4', MODIFIER_COMMAND) && app_key('9', MODIFIER_COMMAND) && strcmp(fake.title, "/b.txt") == 0);
+    CHECK(app_key('4', MODIFIER_COMMAND) && app_key('9', MODIFIER_COMMAND) && strcmp(current_path(), "/b.txt") == 0);
 
     // It works from the field to find something too.
     app_command(COMMAND_FIND);
-    CHECK(app_key('2', MODIFIER_COMMAND) && strcmp(fake.title, "/c.txt") == 0);
+    CHECK(app_key('2', MODIFIER_COMMAND) && strcmp(current_path(), "/c.txt") == 0);
     app_command(COMMAND_CANCEL);
 
     // Text that is still being composed doesn't come along.
@@ -252,13 +257,13 @@ static void test_tabs(void) {
     CHECK(holds("ocean"));
 
     // Only the current one closes, and the next one takes its place.
-    CHECK(app_close_tab() && strcmp(fake.title, "/b.txt") == 0 && tab_count() == 2);
+    CHECK(app_close_tab() && strcmp(current_path(), "/b.txt") == 0 && tab_count() == 2);
     fake_answer(CANCEL);
     CHECK(app_close_tab() && tab_count() == 2);
     fake_answer(SAVE);
     CHECK(app_close_tab() && tab_count() == 2);
     fake_finish_work();
-    CHECK(tab_count() == 1 && strcmp(fake.title, "/a.txt") == 0 && strcmp(fake_contents("/b.txt"), "my bee") == 0);
+    CHECK(tab_count() == 1 && strcmp(current_path(), "/a.txt") == 0 && strcmp(fake_contents("/b.txt"), "my bee") == 0);
     fake_answer(DONT_SAVE);
     CHECK(app_close_tab() && fake.start_shown && tab_count() == 0);
     stop();
@@ -286,7 +291,7 @@ static void test_saving_all(void) {
     // So does not choosing where to save the new one. It is on screen by then.
     fake_answer(SAVE);
     app_open("/project");
-    CHECK(strcmp(fake.title, "") == 0);
+    CHECK(strcmp(current_path(), "") == 0);
     fake_finish_work();
     CHECK(tab_count() == 4 && fake.modified && !workspace_folder());
     CHECK(strcmp(fake_contents("/a.txt"), "my a") == 0 && strcmp(fake_contents("/b.txt"), "my b") == 0);
@@ -400,7 +405,7 @@ static void test_tab_bar(void) {
     float second = item_of("n", 0)->x;
     CHECK(item_of("f", 0)->color == theme_for(false)->muted && item_of("n", 0)->color == theme_for(false)->text);
     click(first, y);
-    CHECK(strcmp(fake.title, "/first.c") == 0 && item_of("f", 0)->color == theme_for(false)->text);
+    CHECK(strcmp(current_path(), "/first.c") == 0 && item_of("f", 0)->color == theme_for(false)->text);
 
     // The × shows only under the mouse, and moves nothing.
     app_mouse_leave();
@@ -420,10 +425,10 @@ static void test_tab_bar(void) {
     click(first, y);
     fake_answer(CANCEL);
     click(close, y);
-    CHECK(tab_count() == 2 && strstr(fake.last_question, "second.c") && strcmp(fake.title, "/first.c") == 0);
+    CHECK(tab_count() == 2 && strstr(fake.last_question, "second.c") && strcmp(current_path(), "/first.c") == 0);
     fake_answer(DONT_SAVE);
     click(close, y);
-    CHECK(tab_count() == 1 && strcmp(fake.title, "/first.c") == 0 && !is_drawn("×"));
+    CHECK(tab_count() == 1 && strcmp(current_path(), "/first.c") == 0 && !is_drawn("×"));
 
     // Clicking beside the tabs does nothing.
     click(700, y);
@@ -549,12 +554,12 @@ static void test_sidebar(void) {
 
     // Without a workspace it isn't there.
     start("/other/a.txt");
-    CHECK(app.left.x == 0 && !is_listed("other"));
+    CHECK(app.left.x == 0);
     app_open("/project");
     CHECK(app.left.x > 0 && !fake.start_shown && tab_count() == 0 && fake.lists == 1);
 
-    // The name comes first, then the folders and then the files, by name.
-    CHECK(is_above("project", "Bar") && is_above("Bar", "empty") && is_above("empty", "zoo") && is_above("zoo", ".env"));
+    // The folders come first and then the files, by name.
+    CHECK(!is_listed("project") && strcmp(fake.title, "/project") == 0 && is_above("Bar", "empty") && is_above("empty", "zoo") && is_above("zoo", ".env"));
     CHECK(is_above(".env", ".gitignore") && is_above(".gitignore", "A.txt") && is_above("A.txt", "b.txt"));
     CHECK(!is_listed("cat.txt") && !is_listed("HEAD"));
 
@@ -580,13 +585,13 @@ static void test_sidebar(void) {
     // A file opens in a tab of its own, or its tab comes back.
     CHECK(!is_highlighted("A.txt"));
     click_name("A.txt");
-    CHECK(strcmp(fake.title, "/project/A.txt") == 0 && is_highlighted("A.txt") && !is_highlighted("b.txt"));
+    CHECK(strcmp(current_path(), "/project/A.txt") == 0 && is_highlighted("A.txt") && !is_highlighted("b.txt"));
     click_name("b.txt");
     CHECK(tab_count() == 2 && is_highlighted("b.txt") && !is_highlighted("A.txt"));
     type("my ");
     click_name("A.txt");
     click_name("b.txt");
-    CHECK(tab_count() == 2 && fake.modified && holds("my bee") && fake.questions == 0);
+    CHECK(tab_count() == 2 && strcmp(fake.title, "/project") == 0 && fake.modified && holds("my bee") && fake.questions == 0);
 
     // Neither a file from elsewhere nor one in a closed folder has a row.
     app_open("/other/a.txt");
@@ -596,14 +601,13 @@ static void test_sidebar(void) {
     click_name("zoo");
     CHECK(is_highlighted("cat.txt"));
 
-    // Clicking its name or the empty space below does nothing.
-    click(30, 10);
+    // Clicking the empty space below does nothing.
     click(30, 590);
-    CHECK(tab_count() == 4 && strcmp(fake.title, "/project/zoo/cat.txt") == 0);
+    CHECK(tab_count() == 4 && strcmp(current_path(), "/project/zoo/cat.txt") == 0);
     CHECK(!app_over_text(30, 100) && app_over_text(app.left.x + 50, 100));
     app_command(COMMAND_PANEL);
     click(listed("A.txt").x, listed("A.txt").y + 1);
-    CHECK(strcmp(fake.title, "/project/zoo/cat.txt") == 0);
+    CHECK(strcmp(current_path(), "/project/zoo/cat.txt") == 0);
 
     // The same workspace again starts with a fresh list, and closing it takes the list away.
     fake_answer(DONT_SAVE);
@@ -663,7 +667,7 @@ static void test_sidebar_changes(void) {
     platform_delete("/project/a/new.txt");
     app_open("/project/c/three.txt");
     click_name("new.txt");
-    CHECK(strcmp(fake.title, "/project/a/new.txt") == 0 && holds("new"));
+    CHECK(strcmp(current_path(), "/project/a/new.txt") == 0 && holds("new"));
 
     // Folders that can't be read say so, and stay closed.
     int questions = fake.questions;
@@ -683,7 +687,7 @@ static void test_sidebar_changes(void) {
     // The same goes for the workspace itself.
     fake.unreadable = "/project";
     app_open("/project");
-    CHECK(fake.questions == questions + 3 && is_listed("project") && !is_listed("a"));
+    CHECK(fake.questions == questions + 3 && !is_listed("a"));
     fake.unreadable = NULL;
     app_set_active(true);
     CHECK(is_listed("a"));
@@ -701,7 +705,7 @@ static void test_sidebar_links(void) {
     app_set_active(true);
     CHECK(shows("looploopa.txtalso.txta.txtalso.txt"));
     click(listed("a.txt").x + 1, listed("a.txt").y + 1);
-    CHECK(strcmp(fake.title, "/project/loop/a.txt") == 0 && is_highlighted("a.txt"));
+    CHECK(strcmp(current_path(), "/project/loop/a.txt") == 0 && is_highlighted("a.txt"));
 
     // Two paths to one file are one tab.
     click_name("also.txt");
@@ -734,7 +738,7 @@ static void test_long_sidebar(void) {
     app_set_active(true);
     CHECK(listed("12.txt").y == y);
     click_name("12.txt");
-    CHECK(strcmp(fake.title, "/project/12.txt") == 0 && listed("12.txt").y == y && app.left.view.scroll_y == 0);
+    CHECK(strcmp(current_path(), "/project/12.txt") == 0 && listed("12.txt").y == y && app.left.view.scroll_y == 0);
     app_command(COMMAND_ZOOM_IN);
     CHECK(is_listed("12.txt") && !is_listed("00.txt") && listed("11.txt").y < 3 * row);
     app_command(COMMAND_ZOOM_RESET);
@@ -778,7 +782,7 @@ static void test_sidebar_width(void) {
     drag(before - 2, before + 98);
     CHECK(app.left.x == before + 100 && app.left.view.width == 800 - app.left.x);
     CHECK(!shows("…") && shows("a name of quite some length.c"));
-    click(30, listed("project").y + 30);
+    click(30, 15);
     CHECK(tab_count() == 1 && app_cursor_box().x > app.left.x && app.left.x == before + 100);
 
     // The text beside it doesn't select, and works as before.
@@ -871,7 +875,7 @@ static void test_beside_sidebar(void) {
 
     // What the sidebar opens leaves the right side when it was there.
     click_name("b.h");
-    CHECK(!app.right.path && strcmp(fake.title, "/project/b.h") == 0);
+    CHECK(!app.right.path && strcmp(current_path(), "/project/b.h") == 0);
 
     // The edge shows no cursor for text, and scrolling there moves only the list.
     app_mouse_move(30, 300);
@@ -886,13 +890,13 @@ static void test_beside_sidebar(void) {
         app_command(COMMAND_NEW);
     }
 
-    Tab *tab = current_tab();
     click(30, 10);
-    CHECK(current_tab() == tab);
+    CHECK(strcmp(current_path(), "/project/a.c") == 0);
+    app_command(COMMAND_NINTH_TAB);
     app_mouse_move(side + 100, 10);
     app_scroll(-100000, 0);
     click(side + 20, 10);
-    CHECK(strcmp(fake.title, "/project/a.c") == 0);
+    CHECK(strcmp(current_path(), "/project/a.c") == 0);
     stop();
 }
 
@@ -1118,7 +1122,7 @@ static void test_new_document(void) {
     fake_choose("/new.txt");
     app_command(COMMAND_SAVE);
     fake_finish_work();
-    CHECK(strcmp(fake_contents("/new.txt"), "text") == 0 && strcmp(fake.title, "/new.txt") == 0);
+    CHECK(strcmp(fake_contents("/new.txt"), "text") == 0 && strcmp(current_path(), "/new.txt") == 0);
 
     // Save As while another save runs still asks where to save.
     type("more ");
@@ -1126,7 +1130,7 @@ static void test_new_document(void) {
     fake_choose("/other.txt");
     app_command(COMMAND_SAVE_AS);
     fake_finish_work();
-    CHECK(fake_contents("/other.txt") && strcmp(fake.title, "/other.txt") == 0);
+    CHECK(fake_contents("/other.txt") && strcmp(current_path(), "/other.txt") == 0);
     stop();
 }
 
@@ -1150,7 +1154,7 @@ static void test_recovery(void) {
     fake.folder = "/project";
     start("/project");
     CHECK(strcmp(workspace_folder(), "/project") == 0);
-    CHECK(fake.modified && strcmp(fake.title, "/a.txt") == 0);
+    CHECK(fake.modified && strcmp(current_path(), "/a.txt") == 0);
     CHECK(fake_contents("/recovery/crashed"));
     type("more ");
     fake_wait(1.1);
@@ -1199,7 +1203,7 @@ static void test_recovering_tabs(void) {
     fake_answer(0);
     start("/c.txt");
     CHECK(fake.questions == questions + 1 && strcmp(fake.last_question, "Restore unsaved changes to 2 files?") == 0);
-    CHECK(strstr(fake.last_detail, "a.txt\nUntitled\n") && tab_count() == 3 && strcmp(fake.title, "/c.txt") == 0);
+    CHECK(strstr(fake.last_detail, "a.txt\nUntitled\n") && tab_count() == 3 && strcmp(current_path(), "/c.txt") == 0);
     app_open("/a.txt");
     CHECK(tab_count() == 3 && fake.modified && holds("my a"));
     fake_answer(DONT_SAVE);
@@ -1218,7 +1222,7 @@ static void test_encodings(void) {
 
     fake_file_bytes("/wide.txt", "\xFF\xFEh\0", 4);
     start("/wide.txt");
-    CHECK(strcmp(fake.title, "") == 0 && strstr(fake.last_question, "Couldn’t open"));
+    CHECK(strcmp(current_path(), "") == 0 && strstr(fake.last_question, "Couldn’t open"));
     stop();
 
     fake_file("/broken.txt", "a\xFF\xC3");
@@ -1840,7 +1844,7 @@ static void test_definition(void) {
     app_follow(x, y);
     open_definition("/b.h", 2, 4);
     // The file on the left stays as it is, without a question.
-    CHECK(strcmp(fake.title, "/a.c") == 0 && fake.modified && fake.programs_started == 1);
+    CHECK(strcmp(current_path(), "/a.c") == 0 && fake.modified && fake.programs_started == 1);
     CHECK(on_right() && cursor_offset() == 6 && shows("int two") && shows("//int one") && right_is_open());
 
     // Nothing changes it.
@@ -2274,7 +2278,7 @@ static void test_server_across_tabs(void) {
     app_open("/n.txt");
     CHECK(server_runs());
     fake_finish_work();
-    CHECK(tab_count() == 2 && strcmp(fake.title, "/n.txt") == 0 && fake.programs_stopped == 1 && !server_runs());
+    CHECK(tab_count() == 2 && strcmp(current_path(), "/n.txt") == 0 && fake.programs_stopped == 1 && !server_runs());
     app_open("/a.c");
     CHECK(fake.programs_started == 2 && app_close_tab() && fake.programs_stopped == 2 && tab_count() == 2);
     stop();
@@ -2332,11 +2336,11 @@ static void test_stopping_server(void) {
     CHECK(fake.programs_started == 2 && fake.programs_stopped == 1 && strcmp(fake.program_folder, "/two") == 0);
     app_open("/one/a.c");
     CHECK(fake.programs_started == 3 && fake.programs_stopped == 2 && strcmp(fake.program_folder, "/one") == 0);
-    CHECK(app_close_tab() && strcmp(fake.title, "/two/b.c") == 0 && fake.programs_started == 4);
+    CHECK(app_close_tab() && strcmp(current_path(), "/two/b.c") == 0 && fake.programs_started == 4);
     app_open("/n.txt");
     CHECK(server_runs());
     app_open("/two/b.c");
-    CHECK(fake.programs_started == 4 && app_close_tab() && strcmp(fake.title, "/n.txt") == 0);
+    CHECK(fake.programs_started == 4 && app_close_tab() && strcmp(current_path(), "/n.txt") == 0);
     CHECK(fake.programs_stopped == 4 && !server_runs());
     stop();
 
@@ -2412,7 +2416,7 @@ static void test_right_side_across_tabs(void) {
     app_command(COMMAND_DEFINE);
     open_definition("/b.h", 0, 4);
     app_open("/a.c");
-    CHECK(app_close_tab() && strcmp(fake.title, "/n.txt") == 0 && right_is_open() && server_runs());
+    CHECK(app_close_tab() && strcmp(current_path(), "/n.txt") == 0 && right_is_open() && server_runs());
     CHECK(app_key(KEY_RIGHT, MODIFIER_COMMAND | MODIFIER_OPTION) && app_key('i', MODIFIER_COMMAND));
     CHECK(say_result("textDocument/hover", about) && shows("about it"));
     CHECK(app_close_source() && !server_runs() && fake.programs_stopped == 1);

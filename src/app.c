@@ -61,8 +61,8 @@ void app_set_active(bool active) {
     platform_redraw();
 }
 
-float app_sidebar_width(void) {
-    return sidebar_space();
+bool app_has_start(void) {
+    return is_starting();
 }
 
 void app_start(const char *path) {

@@ -4,6 +4,7 @@
 #include "app.h"
 #include "blinking.h"
 #include "documents/choosing.h"
+#include "documents/starting.h"
 #include "documents/tabs.h"
 #include "language/definitions.h"
 #include "language/information.h"
@@ -80,6 +81,11 @@ const Frame *app_draw(void) {
         draw_document(theme);
     } else {
         draw_sidebar(&drawing.frame, theme);
+    }
+
+    // The line below the title bar.
+    if (!is_starting()) {
+        frame_rectangle(&drawing.frame, 0, 0, app.width, 1, theme->border);
     }
 
     draw_open_panel(&drawing.frame, theme, cursor_visible());

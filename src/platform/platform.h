@@ -33,7 +33,7 @@ typedef struct {
 } FontSize;
 FontSize platform_font(float points, float scale);
 void platform_redraw(void);
-// Of a file, or of the workspace while no file is open. NULL is a file without a name.
+// Of the workspace, or of the file if none is open. NULL is a file without a name.
 void platform_title(const char *path, bool modified);
 void platform_show_start(void);
 void platform_hide_start(void);

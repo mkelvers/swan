@@ -14,6 +14,8 @@ description: What is on screen when, and how workspaces, open files and closing 
 | none | some | the current file |
 | open | some | the sidebar and the current file |
 
+The title bar has the name of the workspace, or of the current file if none is open. It has a shade of its own, except above the start view.
+
 The start view is the first page. It shows only when there is nothing else to show, whether Swan has just started or everything was closed. `update_start` in `src/documents/starting.c` is the only place that decides this.
 
 ## Workspaces
@@ -43,8 +45,6 @@ Folders come first, then files, each by name without regard to case. The names o
 Clicking a file opens it with `app_open`, unless it is gone or became a folder since it was listed. The row of the current file is found by its path, or else by the file itself, as a link or another way to write an accent gives the same file another path.
 
 The list is read again after every save and when Swan becomes active. That reads the workspace and all open folders on the main thread. Opening a workspace starts a fresh list.
-
-It reaches the top of the window. What is behind the title bar isn't part of the view with the text, so `src/platform/mac/window/title_strip.m` draws that part.
 
 The width isn't stored on disk. A narrow window shows less of the sidebar, and `app.left.x` is where it ends. Everything that is drawn or clicked on the left side has to count from there.
 

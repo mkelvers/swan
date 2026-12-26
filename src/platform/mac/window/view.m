@@ -83,11 +83,16 @@ NSColor *color_from(uint32_t color) {
     }
 
     id<MTLCommandBuffer> commands = [_renderer.queue commandBuffer];
-    [self.titleStrip showSidebar:app_sidebar_width() dark:view_is_dark(self)];
     [_renderer draw:app_draw() into:drawable.texture with:commands];
     [commands commit];
     [commands waitUntilScheduled];
     [drawable present];
+}
+
+- (void)colorTitleBar {
+    const Theme *theme = theme_for(view_is_dark(self));
+    // The title bar is see-through. Above the start view it doesn't stand out.
+    self.window.backgroundColor = color_from(app_has_start() ? theme->background : theme->title_bar);
 }
 
 - (void)syncWithWindow {
@@ -95,7 +100,7 @@ NSColor *color_from(uint32_t color) {
     CGFloat scale = self.window ? self.window.backingScaleFactor : 2;
     _metalLayer.contentsScale = scale;
     bool dark = view_is_dark(self);
-    self.window.backgroundColor = color_from(theme_for(dark)->background);
+    [self colorTitleBar];
     app_set_dark(dark);
     app_resize((float)self.bounds.size.width, (float)self.bounds.size.height, (float)scale);
 }
