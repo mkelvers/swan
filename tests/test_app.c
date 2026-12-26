@@ -120,6 +120,23 @@ static bool shows(const char *wanted) {
     return found;
 }
 
+static const DrawItem *item_of(const char *letter, int skipped) {
+    const Frame *frame = app_draw();
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+        bool same = item->text_length == strlen(letter) && memcmp(frame->text + item->text, letter, item->text_length) == 0;
+
+        if (same && skipped-- == 0) {
+            return item;
+        }
+    }
+
+    CHECK(!"it isn't drawn");
+
+    return NULL;
+}
+
 static void test_panel(void) {
     start(NULL);
     CHECK(!app_key('p', MODIFIER_COMMAND) && app_draw()->count == 0);
@@ -850,7 +867,7 @@ static void test_information(void) {
     float height = app_cursor_box().height;
     app_mouse_move(x, y + 1.5f * height);
     fake_wait(1);
-    CHECK(shows("intone") && !app_over_text(x, y + 1.5f * height));
+    CHECK(shows("intone") && app_over_text(x, y + 1.5f * height));
     app_mouse_down(x, y + 1.5f * height, 1, false);
     app_mouse_up();
     CHECK(shows("intone") && cursor_offset() == 0);
@@ -866,8 +883,8 @@ static void test_information(void) {
     // A long one can be scrolled, but not past its end.
     app_mouse_move(x, y);
     fake_wait(0.5);
-    CHECK(say_result("textDocument/hover", "{\"contents\":\"first\\n2\\n3\\n4\\n5\\n6\\n7\\n8\\n9\\n10\\n11\\n12\\n13\\n14"
-                                           "\\n15\\n16\\n17\\nlast\"}"));
+    CHECK(say_result("textDocument/hover", "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"first\\n2\\n3\\n4\\n5\\n6\\n7\\n8\\n9\\n10\\n11\\n12\\n13\\n14"
+                                           "\\n15\\n16\\n17\\nlast\"}}"));
     CHECK(shows("first") && !shows("last"));
     app_mouse_move(x, y + 3 * height);
     app_scroll(0, 1000);
@@ -1179,8 +1196,8 @@ static void test_nowhere_to_go(void) {
     // Without a definition, only a note shows, and it is at the word.
     app_follow(x + 12 * cell, y);
     CHECK(say_result("textDocument/definition", "null") && shows("No definition found.") && cursor_offset() == 23);
-    app_mouse_move(x + 12 * cell, y + 1.5f * height);
-    CHECK(!app_over_text(x + 12 * cell, y + 1.5f * height) && app_over_text(x + 2 * cell, y + 1.5f * height));
+    const DrawItem *letter = item_of("N", 0);
+    CHECK(fabsf(letter->x - (x + 11.5f * cell)) < 1 && letter->y > y + height / 2 && letter->y < y + 2 * height);
 
     // Neither a sign, a space nor the end of a line is a word.
     static const int columns[] = {3, 8, 16, 40};
@@ -1284,6 +1301,214 @@ static void test_right_side(void) {
     CHECK(fake_program_end());
     begin_server(extras);
     CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", "{\"contents\":\"back\"}") && shows("back"));
+    stop();
+}
+
+// Shows an answer under the word at 9, 0 of /a.c, whose popup begins at the given place.
+static void open_answer(const char *result, float *left, float *top) {
+    float x;
+    float y;
+    point_at(9, 0, &x, &y);
+    app_mouse_move(x, y + 400);
+    app_key(KEY_ESCAPE, 0);
+    app_mouse_move(x, y);
+    fake_wait(0.5);
+    CHECK(say_result("textDocument/hover", result));
+    const Frame *frame = app_draw();
+    const DrawItem *box = NULL;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+        bool is_popup = item->text_length == 0 && item->color == theme_for(false)->raised && item->height > 20 &&
+                        item->width > 20 && item->width < 700;
+        box = is_popup ? item : box;
+    }
+
+    CHECK(box);
+    *left = box->x + 12;
+    *top = box->y + 8;
+}
+
+static bool copies(const char *wanted) {
+    app_command(COMMAND_COPY);
+    bool same = fake.clipboard_length == strlen(wanted) && memcmp(fake.clipboard, wanted, strlen(wanted)) == 0;
+
+    if (!same) {
+        fprintf(stderr, "%.*s\n--- should be\n%s\n", (int)fake.clipboard_length, fake.clipboard, wanted);
+    }
+
+    return same;
+}
+
+// The text of a popup is all that can be selected in it.
+static void check_answer(const char *markdown, const char *wanted) {
+    char result[2048];
+    float left;
+    float top;
+    snprintf(result, sizeof result, "{\"contents\":{\"kind\":\"markdown\",\"value\":\"%s\"}}", markdown);
+    open_answer(result, &left, &top);
+    app_mouse_down(left - 5, top + 2, 1, false);
+    app_mouse_drag(left + 700, top + 500);
+    fake_wait(2);
+    app_mouse_up();
+    CHECK(copies(wanted));
+}
+
+static const char function_answer[] =
+    "### function `Zone`  \\nprovided by `\\\"q.h\\\"`  \\n\\n---\\n→ `bool`  \\nParameters:  \\n- `const char * path`\\n"
+    "- `size_t offset (aka unsigned long)`\\n\\nSays \\\\*so\\\\* with `b`.  \\nTwice.\\n\\n---\\n"
+    "```cpp\\nbool Zone(const char *path,\\n\\n          size_t offset)\\n```";
+
+static void test_markdown(void) {
+    fake_file("/a.c", "int a = one;\n");
+    start("/a.c");
+    begin_server(extras);
+    check_answer(function_answer, "function Zone\nprovided by \"q.h\"\n\nbool Zone(const char *path,\n\n          size_t offset)\n\n"
+                                  "Says *so* with b.\nTwice.\n\n→ bool\nParameters:\n• const char * path\n"
+                                  "• size_t offset (aka unsigned long)");
+    check_answer("### macro `A`\\n\\n---\\n```cpp\\n#define A 1\\n```", "macro A\n\n#define A 1");
+    check_answer("### field `a`\\n\\n---\\nType: `int`  \\nSize: 4 bytes\\n\\nNote: this.\\n\\n---\\n```cpp\\nint a\\n```",
+                 "field a\n\nint a\n\nType: int\nSize: 4 bytes\n\nNote: this.");
+
+    // Without a heading everything keeps its place.
+    check_answer("```c\\nint a\\n```\\n---\\nOne\\ntwo.\\n\\n```\\nlast\\n```", "int a\n\nOne two.\n\nlast");
+    check_answer("1. a\\n2) b\\n   more\\n  * c\\n\\n# Big\\n**bold** 2 ** 3 __x__ a_b_c", "1. a\n2) b more\n  • c\n\nBig\nbold 2 ** 3 __x__ a_b_c");
+    check_answer("a &lt;b&gt; &copy; [l](u) `` x ` `` `open", "a <b> &copy; [l](u) x ` `open");
+    check_answer("|a|b|\\n|-|-|\\n|1|2|\\n\\n> said\\n> so", "|a|b|\n|-|-|\n|1|2|\n\n> said\n> so");
+    check_answer("text\\n\\n    one\\n\\n      two\\n\\n~~~\\nnever closed", "text\n\none\n\n  two\n\nnever closed");
+    check_answer("    code", "code");
+    check_answer("```c\\n```\\na", "a");
+
+    // Looks.
+    const Theme *theme = theme_for(false);
+    char result[2048];
+    float left;
+    float top;
+    snprintf(result, sizeof result, "{\"contents\":{\"kind\":\"markdown\",\"value\":\"%s\"}}", function_answer);
+    open_answer(result, &left, &top);
+    CHECK(item_of("Z", 0)->color == theme->text && !item_of("Z", 0)->bold);
+    CHECK(item_of("Z", 1)->color == theme->kinds[KIND_FUNCTION] && item_of("Z", 1)->y > item_of("Z", 0)->y);
+    CHECK(item_of("P", 0)->color == theme->muted && item_of("S", 0)->color == theme->text);
+    const DrawItem *first = item_of("f", 0);
+    CHECK(first->bold && first->y == top && first->x == left);
+    const Frame *frame = app_draw();
+    size_t boxes = 0;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+        boxes += item->text_length == 0 && item->color == theme->background && item->y >= top;
+    }
+
+    // The name, the file, the code and what is in the sentence.
+    CHECK(boxes == 4);
+
+    // The same text as plain text stays as it is.
+    open_answer("{\"contents\":{\"kind\":\"plaintext\",\"value\":\"# `a`\"}}", &left, &top);
+    CHECK(shows("#`a`"));
+    stop();
+}
+
+static void test_selecting_information(void) {
+    fake_file("/a.c", "int a = one;\n");
+    start("/a.c");
+    begin_server(extras);
+    float cell = 13 * 0.6f;
+    float height = app_cursor_box().height;
+    float left;
+    float top;
+    open_answer("{\"contents\":\"first word\\n\\nlast\"}", &left, &top);
+
+    // Without a selection, copying is about the document.
+    app_command(COMMAND_COPY);
+    CHECK(fake.clipboard_length == 13 && !shows("last"));
+
+    open_answer("{\"contents\":\"first word\\n\\nlast\"}", &left, &top);
+    app_mouse_down(left + 7 * cell, top + 3, 2, false);
+    app_mouse_up();
+    CHECK(copies("word") && shows("last") && cursor_offset() == 0);
+    app_mouse_down(left + 7 * cell, top + 3, 3, false);
+    app_mouse_up();
+    CHECK(copies("first word"));
+    app_mouse_down(left + 2 * cell, top + 3, 1, false);
+    app_mouse_drag(left + 3 * cell, top + 2.5f * height);
+    app_mouse_up();
+    CHECK(copies("rst word\n\nlas"));
+    app_mouse_down(left + 1 * cell, top + 2.5f * height, 1, false);
+    app_mouse_drag(left + 6 * cell, top + 3);
+    app_mouse_up();
+    CHECK(copies("word\n\nl"));
+    app_mouse_down(left, top + 3, 1, true);
+    app_mouse_up();
+    CHECK(copies("first word\n\nl"));
+
+    // It stays while something is selected, also when the mouse is elsewhere.
+    app_mouse_move(20, 500);
+    fake_wait(2);
+    CHECK(shows("last") && copies("first word\n\nl"));
+    app_follow(left + 7 * cell, top + 3);
+    app_mouse_up();
+    CHECK(shows("last") && cursor_offset() == 0);
+    app_mouse_move(20, 500);
+    fake_wait(2);
+    CHECK(!shows("last"));
+
+    // An answer that comes while the problem is selected leaves that selected.
+    const SaidProblem problems[] = {{0, 8, 11, 1, "unknown"}, {0}};
+    say_problems("file:///a.c", 1, problems);
+    float x;
+    float y;
+    point_at(9, 0, &x, &y);
+    app_mouse_move(x, y);
+    fake_wait(0.5);
+    app_mouse_down(left + 2 * cell, top + 3, 2, false);
+    app_mouse_up();
+    CHECK(copies("unknown") && say_result("textDocument/hover", "{\"contents\":\"more\"}") && shows("more"));
+    CHECK(copies("unknown") && app_key(KEY_ESCAPE, 0) && !shows("more"));
+    stop();
+}
+
+static void fuzz_markdown(uint64_t seed) {
+    static const char *const parts[] = {"\\n", "\\n", "\\n\\n", " ", "    ", "\\t", "```", "```c", "~~~", "`", "``", "**", "*", "#", "### ",
+                                        "- ", "1. ", "---", "\\\\", "&lt;", "&", "|", "> ", "→ ", "Type: ", "word", "int a", "(", "\\r\\n", "\xC3\xA6",
+                                        " (aka ", "long_long_long_long_long_long_long_long_long_word"};
+    uint64_t random = seed * 0x9E3779B97F4A7C15u + 11;
+    fake_file("/a.c", "int abc = one;\n");
+    start("/a.c");
+    app_resize(500, 300, 2);
+    begin_server(extras);
+
+    for (int round = 0; round < 15; round++) {
+        char markdown[2048] = "";
+        char result[2200];
+
+        for (unsigned count = 1 + random_number(&random) % 40; count > 0; count--) {
+            strcat(markdown, parts[random_number(&random) % (sizeof parts / sizeof *parts)]);
+        }
+
+        app_key(KEY_ESCAPE, 0);
+        app_command(COMMAND_DOCUMENT_START);
+        app_command(COMMAND_DESCRIBE);
+        snprintf(result, sizeof result, "{\"contents\":{\"kind\":\"markdown\",\"value\":\"%s\"}}", markdown);
+        CHECK(say_result("textDocument/hover", result));
+
+        for (int step = 0; step < 6; step++) {
+            float x = (float)(random_number(&random) % 500);
+            float y = (float)(random_number(&random) % 300);
+            app_mouse_move(x, y);
+            app_scroll(0, y - 150);
+
+            if (app_over_text(x, y) && y > 40) {
+                app_mouse_down(x, y, 1 + (int)(random_number(&random) % 3), random_number(&random) % 4 == 0);
+                app_mouse_drag(y, x);
+                fake_wait(0.2);
+                app_mouse_up();
+            }
+
+            app_command(COMMAND_COPY);
+            CHECK(app_draw()->count > 0);
+        }
+    }
+
     stop();
 }
 
@@ -1442,6 +1667,8 @@ int main(int count, char **arguments) {
     test_problems();
     test_suggestions();
     test_information();
+    test_markdown();
+    test_selecting_information();
     test_definition();
     test_same_file();
     test_right_side();
@@ -1452,6 +1679,7 @@ int main(int count, char **arguments) {
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);
         fuzz_server(seed);
+        fuzz_markdown(seed);
     }
 
     printf("app: passed, seeds %llu to %llu\n", (unsigned long long)first, (unsigned long long)(first + rounds - 1));

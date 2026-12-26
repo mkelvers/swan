@@ -76,6 +76,7 @@ For your own rules, write `~/.swan/queries/python/highlights.scm`. They replace 
 
 - `@keyword`, `@string`, `@comment`, `@number`, `@function`, `@type`, `@constant` and `@punctuation`
 - `@text` for normal text, also for code inside a string
+- `@code` for text that is code of the same language, but that the grammar doesn't look into
 - `@constant_if_uppercase` and `@type_if_capitalized`, which look at how a name is written
 
 The last rule that matches wins. Swan reads the rules when it starts.

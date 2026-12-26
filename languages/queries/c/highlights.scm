@@ -1,4 +1,4 @@
-; The names after @ are the kinds in syntax.c. When two rules match the same text, the later one wins.
+; The names after @ are the kinds in rules.c. When two rules match the same text, the later one wins.
 
 (identifier) @constant_if_uppercase
 
@@ -22,5 +22,9 @@
 (call_expression function: (field_expression field: (field_identifier) @function))
 (function_declarator declarator: (identifier) @function)
 (preproc_function_def name: (identifier) @function)
+
+; Tree-sitter reads what a macro stands for as plain text.
+(preproc_def value: (preproc_arg) @code)
+(preproc_function_def value: (preproc_arg) @code)
 
 (comment) @comment

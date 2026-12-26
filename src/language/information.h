@@ -19,6 +19,12 @@ bool over_popup(float x, float y);
 // Closes one that the mouse opened, a moment after the mouse has left it.
 void move_near_popup(float x, float y);
 void scroll_popup(long rows);
+void click_popup(float x, float y, int clicks, bool extend);
+void drag_in_popup(float x, float y);
+// -1 above it, 1 below it, and 0 beside it.
+int side_of_popup(float y);
+// Returns false if nothing in it is selected.
+bool copy_from_popup(void);
 void draw_open_popup(Frame *frame, const Theme *theme);
 void stop_informing(void);
 

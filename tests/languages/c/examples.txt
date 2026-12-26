@@ -2,9 +2,17 @@
 #include <a.h>
 kkkkkkkk sssss
 #define LIMIT 20
-kkkkkkk ccccc ..
+kkkkkkk ccccc nn
 #define ADD(a) a
 kkkkkkk fffp.p .
+#define LOG(a) go("x", MAX, a + 1) // it
+kkkkkkk fffp.p ffpsssp cccp . . np // //
+#define EACH(i) for (int i = 0; i < 3; i++) \
+kkkkkkk ffffp.p kkk pttt . . np . . np ...p .
+    return NULL;
+    kkkkkk ccccp
+#error it's "bad" 3
+kkkkkk .... ..... .
 typedef enum { RED, green } Color;
 kkkkkkk kkkk p cccp ..... p tttttp
 static const char *names[] = {"é", 'x'};
@@ -31,6 +39,8 @@ i(); // it's
       ^^^^^^^
 char c = '';
           ^
+#define A "a" b
+           ^^
 //
  ^^
 

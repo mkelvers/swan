@@ -125,7 +125,7 @@ static bool has_suggestions(void) {
 static char reply[4096];
 static bool replied;
 
-static void described(const char *description) {
+static void described(const char *description, bool markdown) {
     replied = true;
     snprintf(reply, sizeof reply, "%s", description ? description : "");
 }
@@ -164,7 +164,7 @@ static void test_clangd(void) {
     server_update(server, text);
     size_t one = (size_t)(strstr(last, "one +") - last);
     CHECK(server_describe(server, open_path, one, described) && wait_for(has_reply, 10));
-    CHECK(strstr(reply, "variable one") && strstr(reply, "int one"));
+    CHECK(strstr(reply, "variable `one`") && strstr(reply, "int one"));
     replied = false;
     CHECK(server_define(server, open_path, one, defined) && wait_for(has_reply, 10));
     CHECK(strstr(reply, "/swan.c:1:4"));

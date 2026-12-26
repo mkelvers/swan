@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -11,6 +12,7 @@ typedef struct {
     uint32_t color;
     uint32_t text;
     uint32_t text_length;
+    bool bold;
 } DrawItem;
 typedef struct {
     DrawItem *items;
@@ -28,5 +30,7 @@ void frame_rectangle(Frame *frame, float x, float y, float width, float height, 
 void frame_clip(Frame *frame, size_t first, float width, float height);
 // Moves everything from the first item on.
 void frame_move(Frame *frame, size_t first, float x, float y);
+// Makes every character from the first item on bold.
+void frame_bold(Frame *frame, size_t first);
 void frame_character(Frame *frame, float x, float y, float width, float height, uint32_t color, const char *text,
                      size_t length);

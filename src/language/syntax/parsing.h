@@ -53,6 +53,7 @@ struct Syntax {
     Job *job;
     const Language *language;
     TSQueryCursor *cursor;
+    TSParser *code_parser; // The other one may be busy in the background.
     Block blocks[BLOCK_LIMIT];
     size_t block_count;
     size_t latest_block;

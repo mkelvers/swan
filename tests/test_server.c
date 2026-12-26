@@ -264,7 +264,10 @@ static void test_suggestions(void) {
 
 static char heard[256];
 
-static void described(const char *text) {
+static bool heard_markdown;
+
+static void described(const char *text, bool markdown) {
+    heard_markdown = markdown;
     snprintf(heard, sizeof heard, "%s", text ? text : "nothing");
 }
 
@@ -292,7 +295,11 @@ static void test_questions(void) {
     begin_server("{\"textDocumentSync\":2,\"hoverProvider\":{},\"definitionProvider\":true}");
     check_description(server, "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"int a\"}}", "int a");
     check_description(server, "{\"contents\":\"int a\"}", "int a");
-    check_description(server, "{\"contents\":[{\"language\":\"c\",\"value\":\"int a\"},\"\",\"More.\"]}", "int a\n\nMore.");
+    check_description(server, "{\"contents\":[{\"language\":\"c\",\"value\":\"int a\"},\"\",\"More.\"]}", "```c\nint a\n```\n\nMore.");
+    check_description(server, "{\"contents\":{\"language\":\"c\",\"value\":\"a ``` b\"}}", "````c\na ``` b\n````");
+    CHECK(heard_markdown);
+    check_description(server, "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"`a`\"}}", "`a`");
+    CHECK(!heard_markdown);
     check_description(server, "{\"contents\":\"\"}", "nothing");
     check_description(server, "null", "nothing");
     static const char place[] = "{\"uri\":\"file:///my%20b.h\",\"range\":{\"start\":{\"line\":3,\"character\":4}}}";

@@ -17,6 +17,7 @@ static const char *const kind_names[] = {
     [KIND_PUNCTUATION] = "punctuation",
     [CONSTANT_IF_UPPERCASE] = "constant_if_uppercase",
     [TYPE_IF_CAPITALIZED] = "type_if_capitalized",
+    [CODE] = "code",
 };
 
 static bool supports(const TSLanguage *grammar) {
