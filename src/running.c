@@ -8,6 +8,7 @@
 #include "editor/text/walk.h"
 #include "language/definitions.h"
 #include "language/information.h"
+#include "language/linking.h"
 #include "language/suggesting.h"
 #include "searching.h"
 #include "typing.h"
@@ -136,7 +137,7 @@ static void run_command(Command command, bool extend) {
         return;
     }
 
-    clear_marks();
+    leave_link();
     bool popup = has_popup();
     close_popup();
 

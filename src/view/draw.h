@@ -14,8 +14,9 @@ typedef struct {
     const Problem *problems;
     size_t problem_count;
     bool message_visible;
-    const Match *marks;
-    size_t mark_count;
+    const Use *uses;
+    size_t use_count;
+    const Match *link; // NULL if there is none.
 } DrawOptions;
 void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *theme, DrawOptions options);
 typedef struct {

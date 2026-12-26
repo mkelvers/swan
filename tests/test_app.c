@@ -1366,10 +1366,13 @@ static bool server_runs(void) {
     return fake_program_write("", 0);
 }
 
+// The name there has three letters.
 static void answer_definition(const char *path, int line, int character) {
     char answer[256];
-    snprintf(answer, sizeof answer, "[{\"uri\":\"file://%s\",\"range\":{\"start\":{\"line\":%d,\"character\":%d}}}]", path,
-             line, character);
+    snprintf(answer, sizeof answer,
+             "[{\"uri\":\"file://%s\",\"range\":{\"start\":{\"line\":%d,\"character\":%d},"
+             "\"end\":{\"line\":%d,\"character\":%d}}}]",
+             path, line, character, line, character + 3);
     CHECK(say_result("textDocument/definition", answer));
 }
 
@@ -1396,7 +1399,7 @@ static void test_definition(void) {
     CHECK(app_key(KEY_F12, 0));
     answer_definition("/c.h", 0, 4);
     CHECK(strcmp(fake.title, "/c.h") == 0 && tab_count() == 3 && cursor_offset() == 4);
-    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/b.h") == 0 && cursor_offset() == 6);
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/b.h") == 0 && cursor_offset() == 9);
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/a.c") == 0 && fake.modified && cursor_offset() == 7);
     CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 7);
     type("y");
@@ -1411,9 +1414,9 @@ static void test_definition(void) {
     app_open("/b.h");
     CHECK(app_close_tab() && tab_count() == 2);
     app_open("/c.h");
-    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/b.h") == 0 && tab_count() == 3 && cursor_offset() == 6);
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/b.h") == 0 && tab_count() == 3 && cursor_offset() == 9);
     type("x");
-    CHECK(fake.modified && shows("int xtwo") && app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/a.c") == 0);
+    CHECK(fake.modified && shows("int twox") && app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/a.c") == 0);
 
     // What can't be opened says why.
     app_command(COMMAND_DEFINE);
@@ -1481,20 +1484,99 @@ static void test_definition_elsewhere(void) {
     stop();
 }
 
-static size_t highlights(void) {
+static size_t selected(void) {
+    InputContext context = app_input_context();
+
+    return context.selection_end - context.selection_start;
+}
+
+static size_t drawn_in(uint32_t color) {
     const Frame *frame = app_draw();
     size_t count = 0;
 
     for (size_t i = 0; i < frame->count; i++) {
-        count += frame->items[i].text_length == 0 && frame->items[i].color == theme_for(false)->selection;
+        count += frame->items[i].text_length == 0 && frame->items[i].color == color;
     }
 
     return count;
 }
 
-static void test_marks(void) {
+static const char uses_of_one[] = "[{\"range\":{\"start\":{\"line\":0,\"character\":4},\"end\":{\"line\":0,\"character\":7}}},"
+                                  "{\"range\":{\"start\":{\"line\":1,\"character\":10},\"end\":{\"line\":1,\"character\":13}},"
+                                  "\"kind\":3},{}]";
+
+static void test_uses(void) {
+    static const char method[] = "textDocument/documentHighlight";
+    uint32_t color = theme_for(false)->use;
     fake_file("/a.c", "int one;\nint two = one;\nint three = four;\n");
-    fake_file("/b.h", "\nint four;\nint five = four;\n");
+    fake_file("/b.h", "int one;\nint two = one;\n");
+    start("/a.c");
+    app_resize(800, 600, 2);
+    app_set_dark(false);
+    fake_wait(1);
+    CHECK(app_key(KEY_RIGHT, MODIFIER_OPTION) && app_key(KEY_RIGHT, 0));
+    fake_wait(1);
+
+    // What was asked while the server started comes once it is ready.
+    begin_server("{\"textDocumentSync\":2,\"definitionProvider\":true,\"documentHighlightProvider\":true}");
+    CHECK(drawn_in(color) == 0 && say_result(method, uses_of_one) && drawn_in(color) == 2 && selected() == 0);
+
+    // They stay while the cursor does, and go once it is on something else.
+    CHECK(app_key(KEY_RIGHT, 0) && app_key(KEY_RIGHT, 0) && app_key(KEY_RIGHT, 0) && drawn_in(color) == 2);
+    fake_wait(1);
+    CHECK(!say_result(method, uses_of_one));
+    CHECK(app_key(KEY_RIGHT, 0) && drawn_in(color) == 0);
+    fake_wait(1);
+    CHECK(!say_result(method, uses_of_one));
+
+    // Passing over a name doesn't ask.
+    CHECK(app_key(KEY_LEFT, 0));
+    fake_wait(0.05);
+    CHECK(app_key(KEY_DOWN, 0));
+    fake_wait(0.05);
+    CHECK(!say_result(method, uses_of_one));
+    fake_wait(0.05);
+    CHECK(app_key(KEY_UP, 0) && say_result(method, uses_of_one) && drawn_in(color) == 0);
+    fake_wait(0.1);
+    CHECK(say_result(method, uses_of_one) && drawn_in(color) == 2);
+
+    // Neither an edit nor another tab leaves them where the name no longer is.
+    type("x");
+    CHECK(drawn_in(color) == 0);
+    fake_wait(1);
+    CHECK(say_result(method, uses_of_one) && drawn_in(color) == 2 && app_key('z', MODIFIER_COMMAND) && drawn_in(color) == 0);
+
+    // A definition is selected and the uses in its file show, here or in another tab.
+    float x;
+    float y;
+    point_at(11, 1, &x, &y);
+    app_follow(x, y);
+    answer_definition("/a.c", 0, 4);
+    fake_wait(0.1);
+    CHECK(cursor_offset() == 4 && selected() == 3 && say_result(method, uses_of_one) && drawn_in(color) == 2);
+    app_mouse_up();
+    app_follow(x, y);
+    answer_definition("/b.h", 0, 4);
+    CHECK(strcmp(fake.title, "/b.h") == 0 && selected() == 3 && drawn_in(color) == 0);
+    fake_wait(0.1);
+    CHECK(say_result(method, uses_of_one) && drawn_in(color) == 2);
+    CHECK(app_key('a', MODIFIER_COMMAND) && drawn_in(color) == 0);
+    fake_wait(1);
+    CHECK(!say_result(method, uses_of_one));
+
+    // A whole definition instead of a name isn't selected.
+    app_command(COMMAND_DEFINE);
+    CHECK(say_result("textDocument/definition", "{\"uri\":\"file:///a.c\",\"range\":{\"start\":{\"line\":0,"
+                                                "\"character\":0},\"end\":{\"line\":2,\"character\":0}}}"));
+    CHECK(strcmp(fake.title, "/a.c") == 0 && cursor_offset() == 0 && selected() == 0);
+    stop();
+}
+
+static void test_link(void) {
+    static const char method[] = "textDocument/definition";
+    uint32_t color = theme_for(false)->link;
+    fake_file("/a.c", "#include \"folder/b.h\"\nint two = one + 1;\n");
+    fake_file("/folder/b.h", "int one;\n");
     start("/a.c");
     app_resize(800, 600, 2);
     app_set_dark(false);
@@ -1502,34 +1584,66 @@ static void test_marks(void) {
     float x;
     float y;
     float cell = 13 * 0.6f;
-    point_at(0, 0, &x, &y);
+    point_at(11, 1, &x, &y);
     float height = app_cursor_box().height;
 
-    // Both names are marked, also while scrolling, but not selected.
-    app_follow(x + 11 * cell, y + height);
-    answer_definition("/a.c", 0, 4);
-    InputContext context = app_input_context();
-    CHECK(highlights() == 2 && context.selection_start == context.selection_end);
-    app_mouse_up();
-    app_scroll(0, 5);
-    app_scroll(0, -5);
-    CHECK(highlights() == 2 && app_key(KEY_RIGHT, 0) && highlights() == 0);
-    app_follow(x + 11 * cell, y + height);
-    answer_definition("/a.c", 0, 4);
-    type("x");
-    CHECK(highlights() == 0 && app_key('z', MODIFIER_COMMAND));
-    app_follow(x + 11 * cell, y + height);
-    answer_definition("/a.c", 0, 4);
-    app_mouse_down(x, y, 1, false);
-    app_mouse_up();
-    CHECK(highlights() == 0);
+    // Only Command makes a link, also under a mouse that doesn't move, and only once it leads somewhere.
+    app_mouse_move(x, y);
+    CHECK(!say_result(method, "null"));
+    app_hold_command(true);
+    CHECK(!app_over_link() && drawn_in(color) == 0);
+    answer_definition("/folder/b.h", 0, 4);
+    CHECK(app_over_link() && drawn_in(color) == 1 && item_of("o", 2)->color == color && cursor_offset() == 0);
+    app_mouse_move(x + cell, y);
+    CHECK(app_over_link() && !say_result(method, "null"));
+    app_hold_command(false);
+    CHECK(!app_over_link() && drawn_in(color) == 0 && item_of("o", 2)->color != color);
 
-    // In another file only its definition is.
-    app_follow(x + 13 * cell, y + 2 * height);
-    answer_definition("/b.h", 1, 4);
-    CHECK(strcmp(fake.title, "/b.h") == 0 && highlights() == 1);
-    app_open("/a.c");
-    CHECK(highlights() == 0);
+    // It goes away with the mouse, and an answer that comes later changes nothing.
+    app_hold_command(true);
+    app_mouse_move(x + 3 * cell, y);
+    answer_definition("/folder/b.h", 0, 4);
+    CHECK(!app_over_link());
+    app_mouse_move(x, y);
+    CHECK(say_result(method, "null") && !app_over_link());
+    app_mouse_move(x - 5 * cell, y);
+    answer_definition("/a.c", 1, 4);
+    CHECK(app_over_link());
+    app_mouse_leave();
+    CHECK(!app_over_link());
+    app_mouse_move(x, y);
+    app_hold_command(true);
+    answer_definition("/folder/b.h", 0, 4);
+    CHECK(app_over_link() && app_key(KEY_DOWN, 0) && !app_over_link());
+    app_mouse_move(x, y);
+    answer_definition("/folder/b.h", 0, 4);
+    app_set_active(false);
+    CHECK(!app_over_link());
+    app_set_active(true);
+
+    // The name of a file is one link, and a click goes there without asking again.
+    app_mouse_move(x + 2 * cell, y - height);
+    app_hold_command(true);
+    answer_definition("/folder/b.h", 0, 4);
+    const DrawItem *slash = item_of("/", 0);
+    CHECK(app_over_link() && slash->color == color && item_of("\"", 0)->color != color && item_of("h", 0)->color == color);
+    app_follow(x + 2 * cell, y - height);
+    CHECK(strcmp(fake.title, "/folder/b.h") == 0 && cursor_offset() == 4 && selected() == 3 && !app_over_link());
+    CHECK(!say_result(method, "null"));
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/a.c") == 0);
+
+    // Going there with the keyboard isn't disturbed by the mouse.
+    app_mouse_move(x + 100 * cell, y);
+    app_command(COMMAND_DOWN);
+    app_command(COMMAND_DEFINE);
+    Sent sent = take_sent();
+    char answer[256];
+    snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":{\"uri\":\"file:///folder/b.h\"}}",
+             request_id(sent_at(&sent, sent.count - 1)));
+    free_sent(&sent);
+    app_mouse_move(x, y);
+    say(answer);
+    CHECK(strcmp(fake.title, "/folder/b.h") == 0);
     stop();
 }
 
@@ -1560,14 +1674,14 @@ static void test_nowhere_to_go(void) {
         CHECK(!shows("No definition found."));
     }
 
-    // The same goes for a name at its own definition, and for a keyword before it.
+    // A name at its own definition is selected, also from a keyword before it, and there is no way back from there.
     app_follow(x + 5 * cell, y);
     answer_definition("/a.c", 0, 4);
-    CHECK(shows("This is the definition.") && cursor_offset() == 23);
+    CHECK(cursor_offset() == 4 && selected() == 3);
     app_follow(x + 2 * cell, y + 2 * height);
     answer_definition("/a.c", 2, 11);
-    CHECK(shows("This is the definition.") && cursor_offset() == 23);
-    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 23);
+    CHECK(cursor_offset() == 35 && selected() == 3);
+    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 35);
 
     // Clicking brings no information, however often, until the mouse has been somewhere else.
     CHECK(app_key(KEY_ESCAPE, 0));
@@ -1966,6 +2080,7 @@ static void fuzz_markdown(uint64_t seed) {
         for (int step = 0; step < 6; step++) {
             float x = (float)(random_number(&random) % 500);
             float y = (float)(random_number(&random) % 300);
+            app_hold_command(random_number(&random) % 2);
             app_mouse_move(x, y);
             app_scroll(0, y - 150);
 
@@ -1992,7 +2107,7 @@ static void random_place(uint64_t *random, char *text, size_t size) {
 }
 
 static const char everything[] =
-    "{\"textDocumentSync\":2,\"hoverProvider\":true,\"definitionProvider\":true,"
+    "{\"textDocumentSync\":2,\"hoverProvider\":true,\"definitionProvider\":true,\"documentHighlightProvider\":true,"
     "\"completionProvider\":{\"triggerCharacters\":[\".\"]}}";
 
 static void check_server_is_needed(void) {
@@ -2047,6 +2162,7 @@ static void fuzz_server(uint64_t seed) {
             fake_forget_answers();
             break;
         case 7:
+            app_hold_command(random_number(&random) % 2);
             app_mouse_move(x, y);
             app_scroll(0, y - 150);
             break;
@@ -2107,7 +2223,13 @@ static void fuzz_server(uint64_t seed) {
                 break;
             }
             if (server_runs()) {
-                say_result(random_number(&random) % 2 ? "textDocument/hover" : "textDocument/definition", message);
+                if (random_number(&random) % 3 == 0) {
+                    char uses[256];
+                    snprintf(uses, sizeof uses, "[{%s}]", place);
+                    say_result("textDocument/documentHighlight", uses);
+                } else {
+                    say_result(random_number(&random) % 2 ? "textDocument/hover" : "textDocument/definition", message);
+                }
             }
             break;
         default: {
@@ -2194,7 +2316,8 @@ int main(int count, char **arguments) {
     test_server_across_tabs();
     test_stopping_server();
     test_nowhere_to_go();
-    test_marks();
+    test_uses();
+    test_link();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

@@ -29,6 +29,7 @@ static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
     yyjson_mut_arr_add_str(message, formats, "plaintext");
     yyjson_mut_val *definition = yyjson_mut_obj_add_obj(message, document, "definition");
     yyjson_mut_obj_add_bool(message, definition, "linkSupport", false);
+    yyjson_mut_obj_add_obj(message, document, "documentHighlight");
 }
 
 static void send_initialize(Server *server) {
@@ -81,8 +82,7 @@ static void forget_program(Server *server) {
 
     server->process = NULL;
     server->ready = false;
-    server->describe_request = 0;
-    server->define_request = 0;
+    forget_answers(server);
     inbox_clear(&server->inbox);
 }
 
@@ -135,12 +135,14 @@ static void initialized(Server *server, yyjson_val *result) {
     server->triggers[length] = 0;
     server->describes = is_offered(abilities, "hoverProvider");
     server->defines = is_offered(abilities, "definitionProvider");
+    server->finds_uses = is_offered(abilities, "documentHighlightProvider");
     yyjson_mut_val *parameters;
     send_message(server, new_call("initialized", &parameters));
     server->ready = true;
 
     if (server->edited.path) {
         send_opened(server, &server->edited);
+        ask_waiting(server);
     }
 }
 
@@ -206,8 +208,12 @@ static bool handle(Server *server, yyjson_doc *document) {
         return true;
     } else if (request == server->describe_request) {
         read_description(server, result);
-    } else if (request == server->define_request) {
-        read_definition(server, result);
+    } else if (request == server->define.request) {
+        read_definition(&server->define, result);
+    } else if (request == server->link.request) {
+        read_definition(&server->link, result);
+    } else if (request == server->uses_request) {
+        read_uses(server, result);
     }
 
     return false;

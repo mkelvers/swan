@@ -5,6 +5,7 @@
 #include "paths.h"
 #include "problems.h"
 #include "protocol.h"
+#include "questions.h"
 
 #include <string.h>
 
@@ -34,8 +35,7 @@ static void open_document(Server *server, const Language *language, const char *
 }
 
 static void close_document(Server *server) {
-    server->describe_request = 0;
-    server->define_request = 0;
+    forget_answers(server);
 
     if (server->edited.path && server->ready) {
         send_about_document(server, &server->edited, "textDocument/didClose");
@@ -145,8 +145,7 @@ void server_update(Server *server, const Buffer *text) {
     }
 
     server->edited.version++;
-    server->describe_request = 0;
-    server->define_request = 0;
+    forget_answers(server);
 
     if (server->ready && server->sync != SYNC_NONE) {
         send_changed(server, text, around_newlines(server->edited.text, text, change));

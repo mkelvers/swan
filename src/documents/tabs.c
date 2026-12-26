@@ -5,7 +5,9 @@
 #include "editor/text/allocate.h"
 #include "language/definitions.h"
 #include "language/information.h"
+#include "language/linking.h"
 #include "language/suggesting.h"
+#include "language/uses.h"
 #include "opening.h"
 #include "recovering.h"
 #include "searching.h"
@@ -81,7 +83,8 @@ static size_t index_of(const Tab *tab) {
 }
 
 static void leave_left(void) {
-    clear_marks();
+    leave_link();
+    clear_uses();
     close_suggestions();
     close_popup();
     app_mouse_up();
@@ -125,6 +128,7 @@ static void bring_back(size_t index) {
     place_sides();
     show_language();
     find_starts_at(selection_start(&app.left.editor.selections[0]));
+    update_uses();
     set_typing(false);
     update_title();
     restart_blink();

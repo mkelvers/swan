@@ -23,6 +23,11 @@ typedef struct {
     size_t problem_count;
 } Document;
 
+typedef struct {
+    int request; // 0 if no answer is expected.
+    DefinitionAnswer answered;
+} DefinitionQuestion;
+
 struct Server {
     const Language *language;
     char *root;
@@ -54,10 +59,15 @@ struct Server {
 
     bool describes;
     bool defines;
+    bool finds_uses;
     int describe_request;
-    int define_request;
+    DefinitionQuestion define;
+    DefinitionQuestion link;
+    int uses_request;
+    bool uses_waiting; // Until the server is ready.
+    size_t uses_offset;
     void (*described)(const char *text, bool markdown);
-    void (*defined)(const char *path, Position position);
+    void (*found_uses)(const Use *uses, size_t count);
 };
 
 void start_program(Server *server);

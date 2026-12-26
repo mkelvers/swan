@@ -1,12 +1,11 @@
 #pragma once
 
-#include "editor/find.h"
+#include "language/server/server.h"
 
-// Goes to the definition, in a tab of its own if it is in another file. Going back leads to from.
+// Selects the name at its definition, in a tab of its own if it is in another file. Going back leads to from.
 void define_at(size_t offset, size_t from);
+// For a definition that is known already.
+void go_to_definition(size_t offset, const char *path, Position start, Position end);
 void go_back(void);
 void forget_visits(void);
-// The name that was followed and its definition, as far as they are in the current tab.
-const Match *marks(size_t *count);
-void clear_marks(void);
 void stop_defining(void);

@@ -5,9 +5,10 @@
 #include "blinking.h"
 #include "documents/choosing.h"
 #include "documents/tabs.h"
-#include "language/definitions.h"
 #include "language/information.h"
+#include "language/linking.h"
 #include "language/suggesting.h"
+#include "language/uses.h"
 #include "searching.h"
 #include "view/draw.h"
 
@@ -32,7 +33,8 @@ static void draw_document(const Theme *theme) {
     options.cursor_visible = cursor_visible() && focused() == &side->editor;
     options.problems = server_problems(app.server, side->path, &options.problem_count);
     options.message_visible = !is_typing() && !has_popup() && !suggestions_visible();
-    options.marks = marks(&options.mark_count);
+    options.uses = visible_uses(&options.use_count);
+    options.link = visible_link();
     size_t first = drawing.frame.count;
     draw_editor(&drawing.frame, &app.left.view, &side->editor, theme, options);
     frame_move(&drawing.frame, first, side->x, side->y);

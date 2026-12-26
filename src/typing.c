@@ -9,9 +9,10 @@
 #include "editor/pairs.h"
 #include "editor/text/allocate.h"
 #include "editor/text/walk.h"
-#include "language/definitions.h"
 #include "language/information.h"
+#include "language/linking.h"
 #include "language/suggesting.h"
+#include "language/uses.h"
 #include "searching.h"
 #include "view/scroll.h"
 
@@ -33,6 +34,7 @@ void refresh(uint64_t revision_before) {
         }
     }
 
+    update_uses();
     restart_blink();
     platform_redraw();
 }
@@ -47,7 +49,7 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
         return;
     }
 
-    clear_marks();
+    leave_link();
     Editor *editor = focused();
     uint64_t before = app.left.editor.revision;
     uint64_t field_before = find_field()->revision;
@@ -93,7 +95,7 @@ void app_compose(const char *text, size_t length, size_t cursor) {
         return;
     }
 
-    clear_marks();
+    leave_link();
     uint64_t before = app.left.editor.revision;
     close_popup();
     close_suggestions();

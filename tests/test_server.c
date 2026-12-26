@@ -271,8 +271,17 @@ static void described(const char *text, bool markdown) {
     snprintf(heard, sizeof heard, "%s", text ? text : "nothing");
 }
 
-static void defined(const char *path, Position position) {
-    snprintf(heard, sizeof heard, "%s:%zu:%zu", path ? path : "nowhere", position.line, position.unit);
+static void defined(const char *path, Position start, Position end) {
+    snprintf(heard, sizeof heard, "%s:%zu:%zu-%zu:%zu", path ? path : "nowhere", start.line, start.unit, end.line, end.unit);
+}
+
+static void found_uses(const Use *uses, size_t count) {
+    snprintf(heard, sizeof heard, "%zu uses", count);
+
+    for (size_t i = 0; i < count; i++) {
+        size_t length = strlen(heard);
+        snprintf(heard + length, sizeof heard - length, " %zu-%zu", uses[i].start, uses[i].end);
+    }
 }
 
 static void check_description(Server *server, const char *result, const char *wanted) {
@@ -302,14 +311,30 @@ static void test_questions(void) {
     CHECK(!heard_markdown);
     check_description(server, "{\"contents\":\"\"}", "nothing");
     check_description(server, "null", "nothing");
-    static const char place[] = "{\"uri\":\"file:///my%20b.h\",\"range\":{\"start\":{\"line\":3,\"character\":4}}}";
+    static const char place[] = "{\"uri\":\"file:///my%20b.h\",\"range\":{\"start\":{\"line\":3,\"character\":4},"
+                                "\"end\":{\"line\":3,\"character\":9}}}";
     char list[256];
     snprintf(list, sizeof list, "[%s,{}]", place);
-    check_definition(server, place, "/my b.h:3:4");
-    check_definition(server, list, "/my b.h:3:4");
-    check_definition(server, "[]", "nowhere:0:0");
-    check_definition(server, "null", "nowhere:0:0");
-    check_definition(server, "{\"uri\":\"jar:x\"}", "nowhere:0:0");
+    check_definition(server, place, "/my b.h:3:4-3:9");
+    check_definition(server, list, "/my b.h:3:4-3:9");
+    check_definition(server, "[]", "nowhere:0:0-0:0");
+    check_definition(server, "null", "nowhere:0:0-0:0");
+    check_definition(server, "{\"uri\":\"jar:x\"}", "nowhere:0:0-0:0");
+
+    // A link has a question of its own.
+    CHECK(server_define(server, "/a.c", 0, defined) && server_find_link(server, "/a.c", 0, defined));
+    Sent sent = take_sent();
+    CHECK(sent.count == 2 && request_id(sent_at(&sent, 0)) != request_id(sent_at(&sent, 1)));
+
+    for (size_t i = 0; i < 2; i++) {
+        char answer[300];
+        snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":%s}", request_id(sent_at(&sent, i)), place);
+        heard[0] = 0;
+        say(answer);
+        CHECK(strcmp(heard, "/my b.h:3:4-3:9") == 0);
+    }
+
+    free_sent(&sent);
 
     // An answer about an older text is of no use.
     snprintf(heard, sizeof heard, "silence");
@@ -317,6 +342,39 @@ static void test_questions(void) {
     change(server, text, 0, 1, "b");
     CHECK(say_result("textDocument/definition", place) && strcmp(heard, "silence") == 0);
     server_close(server);
+    buffer_free(text);
+    fake_reset();
+}
+
+static void test_uses(void) {
+    static const char method[] = "textDocument/documentHighlight";
+    static const char uses[] = "[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}},"
+                               "{\"range\":{\"start\":{\"line\":1,\"character\":2},\"end\":{\"line\":1,\"character\":3}}},"
+                               "{\"range\":{\"start\":{\"line\":1,\"character\":0},\"end\":{\"line\":0,\"character\":0}}},{},7]";
+    Buffer *text = text_of("a;\n  a;\n");
+    Server *server = server_open(NULL, "/a.c", text);
+    CHECK(server_find_uses(server, "/a.c", 0, found_uses) && !server_find_uses(server, "/b.c", 0, found_uses));
+    begin_server("{\"textDocumentSync\":2,\"documentHighlightProvider\":{}}");
+    CHECK(say_result(method, uses) && strcmp(heard, "2 uses 0-1 5-6") == 0);
+    CHECK(server_find_uses(server, "/a.c", 0, found_uses) && say_result(method, "null") && strcmp(heard, "0 uses") == 0);
+    CHECK(server_find_uses(server, "/a.c", 0, found_uses));
+    change(server, text, 0, 1, "b");
+    CHECK(say_result(method, uses) && strcmp(heard, "0 uses") == 0);
+    server_close(server);
+
+    // Nobody hears about it if the text has changed before the server is ready, or if it can't tell.
+    server = server_open(NULL, "/a.c", text);
+    CHECK(server_find_uses(server, "/a.c", 0, found_uses));
+    change(server, text, 0, 1, "a");
+    begin_server("{\"textDocumentSync\":2,\"documentHighlightProvider\":true}");
+    CHECK(!say_result(method, uses));
+    server_close(server);
+    server = server_open(NULL, "/a.c", text);
+    CHECK(server_find_uses(server, "/a.c", 0, found_uses));
+    begin_server("{\"textDocumentSync\":2}");
+    CHECK(!say_result(method, uses) && !server_find_uses(server, "/a.c", 0, found_uses));
+    server_close(server);
+    CHECK(!server_find_uses(NULL, "/a.c", 0, found_uses));
     buffer_free(text);
     fake_reset();
 }
@@ -518,7 +576,8 @@ int main(int count, char **arguments) {
         test_filter();
         test_questions();
             test_trouble();
-        test_resting();
+        test_uses();
+    test_resting();
     }
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
