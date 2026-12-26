@@ -299,7 +299,7 @@ static bool has_color(CTLineRef line) {
                                                  (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
 
     if (image && context) {
-        double size = _cellHeight * 0.8;
+        double size = _cellHeight * 0.7;
         NSRect box = NSMakeRect((width - size) / 2, (_cellHeight - size) / 2, size, size);
         [NSGraphicsContext saveGraphicsState];
         NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:context flipped:NO];

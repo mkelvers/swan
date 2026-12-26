@@ -560,7 +560,10 @@ static bool has_icon(const char *name, const char *icon) {
         const DrawItem *item = &frame->items[i];
 
         if (item->icon && item->y == word.y) {
-            return item->x + item->width <= word.x && item->color == word.color && item->text_length == strlen(icon) &&
+            bool arrow = strncmp(icon, "arrow_", 6) == 0;
+            bool fainter = (item->color & 0xFF) < (word.color & 0xFF);
+            return item->x + item->width <= word.x && item->color >> 8 == word.color >> 8 && fainter != arrow &&
+                   item->text_length == strlen(icon) &&
                    memcmp(frame->text + item->text, icon, item->text_length) == 0;
         }
     }
@@ -578,6 +581,7 @@ static void test_file_icons(void) {
     CHECK(icon_is("main.c", "c") && icon_is("MAIN.C", "c") && icon_is("a.b.c", "c") && icon_is("main.h", "h"));
     CHECK(icon_is("Main.hs", "haskell") && icon_is(".gitignore", "git") && icon_is("a.zip", "zip"));
     CHECK(icon_is("a.erl", "erlang") && icon_is("a.hrl", "erlang") && icon_is("a.el", "lisp"));
+    CHECK(icon_is("a.service", "systemd") && icon_is("devcontainer.json", "container"));
 
     // The whole name counts for more than its ending, and a long ending for more than a short one.
     CHECK(icon_is("a.txt", "document") && icon_is("CMakeLists.txt", "cmake"));

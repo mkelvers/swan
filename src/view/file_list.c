@@ -9,6 +9,8 @@ enum { INDENT_COLUMNS = 2, ICON_COLUMNS = 2, NAME_COLUMN = 3, SHORTEST_NAME = 8 
 
 // The same as in the headers.
 static const float across = 12;
+// Solid shapes look bolder than the names beside them in the same color.
+static const uint32_t icon_opacity = 0x9E;
 
 float file_row_height(const View *view) {
     return ceilf(view->font.line_height) + 4;
@@ -35,9 +37,11 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
 
     uint32_t color = row.current || row.under_mouse ? theme->text : theme->file;
     const char *icon = row.folder ? row.open ? "arrow_down" : "arrow_right" : file_icon(row.name);
+    uint32_t icon_color = row.folder ? color : (color & 0xFFFFFF00) | icon_opacity;
     float x = across + indent * cell;
     float used = indent + NAME_COLUMN;
-    frame_icon(frame, view_snap(view, (double)x), y + 2, ICON_COLUMNS * cell, view->font.line_height, color, icon);
+    frame_icon(frame, view_snap(view, (double)x), y + 2, ICON_COLUMNS * cell, view->font.line_height, icon_color,
+               icon);
     draw_words(frame, view, across + used * cell, y + 2, row.name, room > used ? (size_t)(room - used) : 0, color);
 }
 

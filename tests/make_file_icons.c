@@ -21,13 +21,18 @@ static const struct {
     const char *icon;
     const char *names;
 } more[] = {
+    {"ahk2", ".ah2 .ahk2"},
+    {"bashly", "bashly.yaml bashly.yml"},
+    {"bashly-strings", "bashly-strings.yaml bashly-strings.yml"},
     {"console", ".bash_history .zsh_history"},
+    {"container", ".devcontainer.json devcontainer-lock.json devcontainer.json"},
     {"database", ".cypher .duckdb .surql"},
     {"dll", ".dylib"},
     {"document", ".numbers .org .pages"},
     {"erlang", ".app.src .escript .hrl .xrl .yrl rebar.config"},
     {"font", ".otc"},
     {"forth", ".forth"},
+    {"github-sponsors", "funding.yml"},
     {"image", ".j2k .jp2 .qoi"},
     {"javascript", ".jsm"},
     {"javascript-map", ".map"},
@@ -42,9 +47,12 @@ static const struct {
     {"prolog", ".prolog"},
     {"python", ".pyx"},
     {"r", ".rdata"},
+    {"rojo", ".project.json"},
+    {"salesforce", ".apex .trigger"},
     {"settings", ".kdl .xcconfig"},
     {"shader", ".metal"},
     {"solidity", ".vy"},
+    {"systemd", ".automount .mount .service .slice .socket .swap .target .timer"},
     {"xml", ".entitlements"},
     {"zip", ".ear .pkg .war"},
 };
@@ -180,7 +188,7 @@ static void print_shapes(yyjson_val *root, const char *folder, const Table *name
     }
 
     for (size_t i = 0; i < sizeof arrows / sizeof *arrows; i++) {
-        printf("    {\"%s\",\n     \"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='%s' fill='none' "
+        printf("    {\"%s\",\n     \"<svg xmlns='http://www.w3.org/2000/svg' viewBox='1 1 14 14'><path d='%s' fill='none' "
                "stroke='#fff' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>\"},\n",
                arrows[i].name, arrows[i].line);
     }

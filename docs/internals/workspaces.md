@@ -44,7 +44,7 @@ Folders come first, then files, each by name without regard to case. Folders and
 
 An arrow shows whether a folder is open. Files have an icon from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme). `file_icon` in `src/view/file_icons.c` finds it by the whole name, then by the longest ending, and then again without the last part of the name. A file that it doesn't know gets a blank page.
 
-Swan draws the icons without their colors. The main shade of an icon gets the color of the file's name, and its other shades are fainter. `remove_color` in `characters.m` does that.
+Swan draws the icons without their colors. The main shade of an icon gets the color of the file's name, and its other shades are fainter. `remove_color` in `characters.m` does that. `draw_file_row` then makes the whole icon fainter than the name, as solid shapes look bolder than text. Arrows are as strong as the names.
 
 The icons are part of the program. `just file-icons` fetches them and writes `file_icon_names.h` and `file_icon_shapes.h` again. To give more files one of the icons, add them to `more` in `tests/make_file_icons.c` and run it.
 
