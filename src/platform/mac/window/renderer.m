@@ -114,9 +114,14 @@ static simd_float4 premultiplied(uint32_t color) {
         }
 
         uint32_t cells = (uint32_t)MAX(1, lroundf(item->width * _scale / cell));
+        CharacterStyle style = item->icon ? STYLE_ICON : item->bold ? STYLE_BOLD : STYLE_PLAIN;
         Slot slot;
 
-        if (![_characters find:frame->text + item->text length:item->text_length cells:cells bold:item->bold slot:&slot]) {
+        if (![_characters find:frame->text + item->text
+                        length:item->text_length
+                         cells:cells
+                         style:style
+                          slot:&slot]) {
             quad->box = simd_make_float4(0, 0, 0, 0);
             complete = NO;
             continue;

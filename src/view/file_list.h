@@ -8,6 +8,7 @@ typedef struct {
     const char *name;
     size_t depth;
     bool folder;
+    bool open;
     bool current;
     bool under_mouse;
 } FileRow;

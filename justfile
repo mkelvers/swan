@@ -1,6 +1,7 @@
 tree_sitter_rev := "a1e07467b9bcfffe154936c496450ef0f7c0e80a" # v0.27.3
 tomlc17_rev := "bfc5b9cd953daa07d095dc7e893954b2115ee8e0" # R261116
 yyjson_rev := "6447536015f3d600f3d65323b10976103b337ca7" # 0.13.0
+seti_rev := "2d6c5e68b4ded73c92dac291845ee44e1182d511" # 2025-10-28
 
 tree_sitter := "build/sources/tree-sitter-" + tree_sitter_rev
 tomlc17 := "build/sources/tomlc17-" + tomlc17_rev
@@ -40,6 +41,7 @@ app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platf
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
+    cp SETI-LICENSE.txt {{app}}/Contents/Resources/
     codesign --force --sign - {{app}}
 
 # Build Swan and open it
@@ -94,6 +96,17 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
     curl -fsS --remote-name-all https://www.unicode.org/Public/17.0.0/ucd/{auxiliary/GraphemeBreakProperty,emoji/emoji-data,DerivedCoreProperties,EastAsianWidth,CaseFolding}.txt
     ../make_unicode_tables . > unicode_tables.h
     mv unicode_tables.h ../../src/editor/text/
+
+# Fetch the icons for files again, from https://github.com/jesseweed/seti-ui
+file-icons: (compile "make_file_icons" memory_checks "tests/make_file_icons.c")
+    #!/bin/sh
+    set -eu
+    mkdir -p build/seti
+    cd build/seti
+    curl -fsS --remote-name-all https://raw.githubusercontent.com/jesseweed/seti-ui/{{seti_rev}}/{LICENSE.md,styles/_fonts/seti.less,styles/_fonts/seti/seti.ttf,styles/components/icons/mapping.less}
+    ../make_file_icons seti.less mapping.less > file_icons_table.h
+    mv file_icons_table.h seti.ttf ../../src/view/
+    mv LICENSE.md ../../SETI-LICENSE.txt
 
 [private]
 compile name flags +files:

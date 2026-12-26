@@ -8,6 +8,8 @@
 #include "app.h"
 #include "sides.h"
 #include "view/draw.h"
+#include "view/file_icons.h"
+#include "view/file_icons_table.h"
 #include "view/file_list.h"
 #include "view/theme.h"
 
@@ -497,6 +499,40 @@ static void test_sidebar(NSString *folder) {
     [window_view() syncWithWindow];
 }
 
+// Every icon has to be in the font, or its files would show an empty box.
+static void test_file_icons(NSString *folder) {
+    NSData *data = [NSData dataWithContentsOfFile:@"src/view/seti.ttf"];
+    CTFontDescriptorRef descriptor = CTFontManagerCreateFontDescriptorFromData((__bridge CFDataRef)data);
+    CTFontRef font = CTFontCreateWithFontDescriptor(descriptor, 18, NULL);
+    NSMutableSet *drawn = [NSMutableSet new];
+    NSString *project = [folder stringByAppendingPathComponent:@"icons"];
+    CHECK([NSFileManager.defaultManager createDirectoryAtPath:project
+                                  withIntermediateDirectories:YES
+                                                   attributes:nil
+                                                        error:NULL]);
+
+    for (size_t i = 0; i < sizeof file_icons / sizeof *file_icons; i++) {
+        UniChar character = [@(file_icons[i].icon) characterAtIndex:0];
+        CGGlyph glyph;
+        CHECK(CTFontGetGlyphsForCharacters(font, &character, &glyph, 1));
+        CHECK(!CGRectIsEmpty(CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationDefault, &glyph, NULL, 1)));
+        CHECK(strcmp(file_icon(file_icons[i].name), file_icons[i].icon) == 0);
+
+        if (![drawn containsObject:@(character)]) {
+            NSString *name = [@"a" stringByAppendingString:@(file_icons[i].name)];
+            name = file_icons[i].name[0] == '.' ? name : @(file_icons[i].name);
+            [drawn addObject:@(character)];
+            CHECK([NSData.data writeToFile:[project stringByAppendingPathComponent:name] atomically:NO]);
+        }
+    }
+
+    CFRelease(font);
+    CFRelease(descriptor);
+    app_open(project.fileSystemRepresentation);
+    [window_view() syncWithWindow];
+    write_picture([folder stringByAppendingPathComponent:@"icons.png"], 300, 3600, true);
+}
+
 static void test_language_loads(void) {
     app_resize(760, 460, 2);
     app_set_dark(true);
@@ -542,6 +578,7 @@ int main(int count, char **arguments) {
         test_window_draws();
         test_language_loads();
         test_tab_clicks(folder);
+        test_file_icons(folder);
         test_sidebar(folder);
         app_open(path.fileSystemRepresentation);
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);

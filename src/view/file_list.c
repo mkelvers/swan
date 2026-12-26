@@ -1,10 +1,11 @@
 #include "file_list.h"
 
+#include "file_icons.h"
 #include "words.h"
 
 #include <math.h>
 
-enum { INDENT_COLUMNS = 2, SHORTEST_NAME = 8 };
+enum { INDENT_COLUMNS = 2, ICON_COLUMNS = 2, NAME_COLUMN = 3, SHORTEST_NAME = 8 };
 
 // The same as in the headers.
 static const float across = 12;
@@ -23,7 +24,7 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
     float height = file_row_height(view);
     float room = floorf((width - 2 * across) / cell);
     // Names that are very deep stay in sight.
-    float indent = fmaxf(0, fminf((float)(INDENT_COLUMNS * row.depth), room - SHORTEST_NAME));
+    float indent = fmaxf(0, fminf((float)(INDENT_COLUMNS * row.depth), room - NAME_COLUMN - SHORTEST_NAME));
 
     // It covers the line beside the list, so that the current file and its text are one surface.
     if (row.current) {
@@ -33,8 +34,12 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
     }
 
     bool bright = row.folder || row.current || row.under_mouse;
-    size_t limit = room > indent ? (size_t)(room - indent) : 0;
-    draw_words(frame, view, across + indent * cell, y + 2, row.name, limit, bright ? theme->text : theme->muted);
+    uint32_t color = bright ? theme->text : theme->muted;
+    const char *icon = row.folder ? row.open ? ICON_OPEN : ICON_CLOSED : file_icon(row.name);
+    float x = across + indent * cell;
+    float used = indent + NAME_COLUMN;
+    frame_icon(frame, view_snap(view, (double)x), y + 2, ICON_COLUMNS * cell, view->font.line_height, color, icon);
+    draw_words(frame, view, across + used * cell, y + 2, row.name, room > used ? (size_t)(room - used) : 0, color);
 }
 
 void draw_file_scroll(Frame *frame, const View *view, const Theme *theme, Box list, float above, float visible) {

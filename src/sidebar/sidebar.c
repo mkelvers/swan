@@ -244,7 +244,7 @@ static void draw_rows(Frame *frame, const Theme *theme, Box list) {
         }
 
         const TreeRow *row = &sidebar.tree.rows[i];
-        FileRow shown = {name_of(row->path), row->depth, row->folder, i == current, i == under};
+        FileRow shown = {name_of(row->path), row->depth, row->folder, row->open, i == current, i == under};
         draw_file_row(frame, view, theme, view_snap(view, top), list.width, shown);
     }
 }

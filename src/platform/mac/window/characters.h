@@ -8,6 +8,12 @@ enum {
     KIND_MASK,
     KIND_COLOR,
 };
+typedef enum {
+    STYLE_PLAIN,
+    STYLE_BOLD,
+    STYLE_ICON,
+    STYLE_COUNT,
+} CharacterStyle;
 // Where a character is in its texture.
 typedef struct {
     uint16_t x;
@@ -27,5 +33,9 @@ typedef struct {
 - (id<MTLTexture>)masks;
 - (id<MTLTexture>)colors;
 // Returns NO if the texture is full.
-- (BOOL)find:(const char *)text length:(size_t)length cells:(uint32_t)cells bold:(BOOL)bold slot:(Slot *)slot;
+- (BOOL)find:(const char *)text
+      length:(size_t)length
+       cells:(uint32_t)cells
+       style:(CharacterStyle)style
+        slot:(Slot *)slot;
 @end

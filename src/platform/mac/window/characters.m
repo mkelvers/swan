@@ -1,5 +1,7 @@
 #import "characters.h"
 
+#import "view/frame.h"
+
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
 
@@ -13,6 +15,13 @@ typedef struct {
 } Atlas;
 
 enum { MASK_SIZE = 2048, COLOR_SIZE = 1024 };
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+static const unsigned char icon_font[] = {
+#embed "../../../view/seti.ttf"
+};
+#pragma clang diagnostic pop
 
 static bool reserve(Atlas *atlas, uint32_t width, uint32_t height, Slot *slot) {
     if (atlas->x + width > atlas->size) {
@@ -45,32 +54,56 @@ static bool has_color(CTLineRef line) {
     return false;
 }
 
+// Points right for a closed folder and down for an open one.
+static void draw_arrow(CGContextRef context, double x, double y, double size, bool open) {
+    double along = size * 0.17;
+    double across = size * 0.34;
+    CGContextSetLineWidth(context, size * 0.115);
+    CGContextSetLineCap(context, kCGLineCapRound);
+    CGContextSetLineJoin(context, kCGLineJoinRound);
+
+    if (open) {
+        CGContextMoveToPoint(context, x - across, y + along);
+        CGContextAddLineToPoint(context, x, y - along);
+        CGContextAddLineToPoint(context, x + across, y + along);
+    } else {
+        CGContextMoveToPoint(context, x - along, y + across);
+        CGContextAddLineToPoint(context, x + along, y);
+        CGContextAddLineToPoint(context, x - along, y - across);
+    }
+
+    CGContextStrokePath(context);
+}
+
 @implementation Characters {
     id<MTLDevice> _device;
-    CTFontRef _font;
-    CTFontRef _boldFont;
+    CTFontRef _fonts[STYLE_COUNT];
+    CTFontDescriptorRef _icons;
     float _baseline;
     Atlas _masks;
     Atlas _colors;
-    Slot _plain[2][128]; // The second ones are bold.
-    NSMutableDictionary<NSData *, NSValue *> *_others[2];
+    Slot _plain[STYLE_COUNT][128];
+    NSMutableDictionary<NSData *, NSValue *> *_others[STYLE_COUNT];
 }
 
 - (instancetype)initWithDevice:(id<MTLDevice>)device {
     self = [super init];
     _device = device;
+    NSData *data = [NSData dataWithBytesNoCopy:(void *)icon_font length:sizeof icon_font freeWhenDone:NO];
+    _icons = CTFontManagerCreateFontDescriptorFromData((__bridge CFDataRef)data);
+    assert(_icons);
 
     return self;
 }
 
 - (void)dealloc {
     [self releaseFonts];
+    CFRelease(_icons);
 }
 
 - (void)releaseFonts {
-    if (_font) {
-        CFRelease(_font);
-        CFRelease(_boldFont);
+    for (int i = 0; i < STYLE_COUNT && _fonts[i]; i++) {
+        CFRelease(_fonts[i]);
     }
 }
 
@@ -79,17 +112,19 @@ static bool has_color(CTLineRef line) {
 
     // Working in pixels keeps every cell on whole ones, which keeps text sharp.
     NSFont *font = [NSFont monospacedSystemFontOfSize:(CGFloat)(points * scale) weight:NSFontWeightRegular];
-    _font = (CTFontRef)CFBridgingRetain(font);
+    _fonts[STYLE_PLAIN] = (CTFontRef)CFBridgingRetain(font);
     font = [NSFont monospacedSystemFontOfSize:(CGFloat)(points * scale) weight:NSFontWeightBold];
-    _boldFont = (CTFontRef)CFBridgingRetain(font);
+    _fonts[STYLE_BOLD] = (CTFontRef)CFBridgingRetain(font);
+    // The icons leave much of their box empty.
+    _fonts[STYLE_ICON] = CTFontCreateWithFontDescriptor(_icons, (CGFloat)(points * scale * 18 / 13), NULL);
 
     UniChar character = '0';
     CGGlyph glyph;
     CGSize advance;
-    CTFontGetGlyphsForCharacters(_font, &character, &glyph, 1);
-    CTFontGetAdvancesForGlyphs(_font, kCTFontOrientationHorizontal, &glyph, &advance, 1);
-    double ascent = CTFontGetAscent(_font);
-    double descent = CTFontGetDescent(_font);
+    CTFontGetGlyphsForCharacters(_fonts[STYLE_PLAIN], &character, &glyph, 1);
+    CTFontGetAdvancesForGlyphs(_fonts[STYLE_PLAIN], kCTFontOrientationHorizontal, &glyph, &advance, 1);
+    double ascent = CTFontGetAscent(_fonts[STYLE_PLAIN]);
+    double descent = CTFontGetDescent(_fonts[STYLE_PLAIN]);
     _cellWidth = (uint32_t)lround(advance.width);
     _cellHeight = (uint32_t)lroundf(roundf(points * 1.5f) * scale);
     _margin = (_cellWidth + 1) / 2;
@@ -101,8 +136,11 @@ static bool has_color(CTLineRef line) {
     // Frames still being drawn may use the old textures, so replace them rather
     // than write over them. The one for emoji is made when first needed.
     memset(_plain, 0, sizeof _plain);
-    _others[0] = [NSMutableDictionary new];
-    _others[1] = [NSMutableDictionary new];
+
+    for (int i = 0; i < STYLE_COUNT; i++) {
+        _others[i] = [NSMutableDictionary new];
+    }
+
     _masks = (Atlas){[self textureWithSize:MASK_SIZE format:MTLPixelFormatR8Unorm], MASK_SIZE, 0, 0};
     _colors = (Atlas){nil, COLOR_SIZE, 0, 0};
 }
@@ -136,15 +174,19 @@ static bool has_color(CTLineRef line) {
     return CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)string);
 }
 
-- (BOOL)rasterise:(const char *)bytes length:(size_t)length cells:(uint32_t)cells bold:(BOOL)bold into:(Slot *)slot {
-    CTFontRef font = bold ? _boldFont : _font;
+- (BOOL)rasterise:(const char *)bytes
+           length:(size_t)length
+            cells:(uint32_t)cells
+            style:(CharacterStyle)style
+             into:(Slot *)slot {
+    CTFontRef font = _fonts[style];
     NSString *text = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding] ?: @"\uFFFD";
     CTLineRef line = [self newLine:text font:font];
     double room = cells * _cellWidth;
     double advance = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
 
     // Characters from other fonts can be wider than their cells, so shrink those.
-    if (advance > room + 0.5) {
+    if (style != STYLE_ICON && advance > room + 0.5) {
         CTFontRef smaller = CTFontCreateCopyWithAttributes(font, CTFontGetSize(font) * room / advance, NULL, NULL);
         CFRelease(line);
         line = [self newLine:text font:smaller];
@@ -175,9 +217,23 @@ static bool has_color(CTLineRef line) {
     if (context) {
         CGContextSetShouldSmoothFonts(context, false);
         CGContextSetGrayFillColor(context, 1, 1);
+        CGContextSetGrayStrokeColor(context, 1, 1);
         double x = _margin + (length == 1 ? 0 : round((room - advance) / 2));
-        CGContextSetTextPosition(context, x, (CGFloat)_baseline);
-        CTLineDraw(line, context);
+        double y = (double)_baseline;
+        bool open = [text isEqualToString:@ICON_OPEN];
+
+        if (style == STYLE_ICON) {
+            y = round((_cellHeight - CTFontGetAscent(font) + CTFontGetDescent(font)) / 2);
+        }
+
+        if (style == STYLE_ICON && (open || [text isEqualToString:@ICON_CLOSED])) {
+            double size = CTFontGetSize(_fonts[STYLE_PLAIN]);
+            draw_arrow(context, _margin + room / 2, _cellHeight / 2.0, size, open);
+        } else {
+            CGContextSetTextPosition(context, x, y);
+            CTLineDraw(line, context);
+        }
+
         CGContextRelease(context);
         [atlas->texture replaceRegion:MTLRegionMake2D(slot->x, slot->y, width, _cellHeight)
                           mipmapLevel:0
@@ -194,11 +250,15 @@ static bool has_color(CTLineRef line) {
     return YES;
 }
 
-- (BOOL)find:(const char *)text length:(size_t)length cells:(uint32_t)cells bold:(BOOL)bold slot:(Slot *)slot {
+- (BOOL)find:(const char *)text
+      length:(size_t)length
+       cells:(uint32_t)cells
+       style:(CharacterStyle)style
+        slot:(Slot *)slot {
     if (length == 1 && (unsigned char)text[0] < 128) {
-        Slot *plain = &_plain[bold ? 1 : 0][(unsigned char)text[0]];
+        Slot *plain = &_plain[style][(unsigned char)text[0]];
 
-        if (!plain->ready && ![self rasterise:text length:1 cells:1 bold:bold into:plain]) {
+        if (!plain->ready && ![self rasterise:text length:1 cells:1 style:style into:plain]) {
             return NO;
         }
 
@@ -207,7 +267,7 @@ static bool has_color(CTLineRef line) {
     }
 
     NSData *key = [NSData dataWithBytesNoCopy:(void *)text length:length freeWhenDone:NO];
-    NSMutableDictionary<NSData *, NSValue *> *others = _others[bold ? 1 : 0];
+    NSMutableDictionary<NSData *, NSValue *> *others = _others[style];
     NSValue *known = others[key];
 
     if (known) {
@@ -217,7 +277,7 @@ static bool has_color(CTLineRef line) {
 
     *slot = (Slot){0};
 
-    if (![self rasterise:text length:length cells:cells bold:bold into:slot]) {
+    if (![self rasterise:text length:length cells:cells style:style into:slot]) {
         return NO;
     }
 

@@ -4,6 +4,7 @@
 #include "documents/tabs.h"
 #include "fake_server.h"
 #include "sides.h"
+#include "view/file_icons.h"
 #include "view/theme.h"
 #include "workspace.h"
 
@@ -362,7 +363,14 @@ static bool shows(const char *wanted) {
     char *text = calloc(frame->text_length + 1, 1);
     char letters[256];
     size_t length = 0;
-    memcpy(text, frame->text, frame->text_length);
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+
+        if (!item->icon) {
+            strncat(text, frame->text + item->text, item->text_length);
+        }
+    }
 
     // Spaces aren't drawn.
     for (; *wanted; wanted++) {
@@ -508,7 +516,7 @@ static Word listed(const char *name) {
         for (size_t j = i; j < frame->count && matched < length; j++) {
             const DrawItem *item = &frame->items[j];
 
-            if (item->text_length == 0 || item->y != first->y || item->x >= app.left.x ||
+            if (item->text_length == 0 || item->icon || item->y != first->y || item->x >= app.left.x ||
                 strncmp(name + matched, frame->text + item->text, item->text_length) != 0) {
                 break;
             }
@@ -516,7 +524,8 @@ static Word listed(const char *name) {
             matched += item->text_length;
         }
 
-        bool begins = i == 0 || frame->items[i - 1].y != first->y || frame->items[i - 1].text_length == 0;
+        bool begins = i == 0 || frame->items[i - 1].y != first->y || frame->items[i - 1].text_length == 0 ||
+                      frame->items[i - 1].icon;
         const DrawItem *next = &frame->items[i + length < frame->count ? i + length : i];
         bool ends = next->text_length == 0 || next->y != first->y;
 
@@ -540,6 +549,54 @@ static void click_name(const char *name) {
 
 static bool is_above(const char *name, const char *other) {
     return is_listed(name) && is_listed(other) && listed(name).y < listed(other).y;
+}
+
+// The icon before a name.
+static bool has_icon(const char *name, const char *icon) {
+    const Frame *frame = app_draw();
+    Word word = listed(name);
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+
+        if (item->icon && item->y == word.y) {
+            return item->x + item->width <= word.x && item->color == word.color && item->text_length == strlen(icon) &&
+                   memcmp(frame->text + item->text, icon, item->text_length) == 0;
+        }
+    }
+
+    return false;
+}
+
+static bool same_icon(const char *name, const char *other) {
+    return strcmp(file_icon(name), file_icon(other)) == 0;
+}
+
+static void test_file_icons(void) {
+    const char *unknown = file_icon("");
+    CHECK(same_icon("what", "") && same_icon("a.unheard-of", "") && same_icon(".", "") && same_icon("...", ""));
+    CHECK(same_icon("a.txt", "") && !same_icon("main.c", ""));
+    CHECK(same_icon("main.c", "MAIN.C") && same_icon("a.b.c", "main.c") && !same_icon("c", "main.c"));
+    CHECK(!same_icon("Main.hs", "") && !same_icon("Main.hs", "main.c") && same_icon("a.pyi", "a.py"));
+
+    // The whole name counts for more than its ending, and a long ending for more than a short one.
+    CHECK(!same_icon("CMakeLists.txt", "a.txt") && same_icon("CMakeLists.txt", "Makefile"));
+    CHECK(!same_icon("page.html.erb", "a.html") && !same_icon("tsconfig.json", "a.json"));
+
+    // What comes after a known name doesn't hide it.
+    CHECK(same_icon("Dockerfile.dev", "Dockerfile") && same_icon("LICENSE-MIT", "LICENSE"));
+    CHECK(same_icon(".env.local", ".env") && same_icon("main.c.orig", "main.c") && !same_icon("license.c", "LICENSE"));
+
+    fake_file("/project/zoo/cat.hs", "");
+    fake_file("/project/odd.thing", "");
+    start("/project");
+    CHECK(has_icon("zoo", ICON_CLOSED) && has_icon("odd.thing", unknown));
+    float name = listed("zoo").x;
+    click_name("zoo");
+    CHECK(has_icon("zoo", ICON_OPEN) && has_icon("cat.hs", file_icon("a.hs")) && listed("zoo").x == name);
+    click(name - 10, listed("zoo").y + 1);
+    CHECK(has_icon("zoo", ICON_CLOSED) && !is_listed("cat.hs"));
+    stop();
 }
 
 // The current file's row is as light as its text.
@@ -2910,6 +2967,7 @@ int main(int count, char **arguments) {
     test_closing_workspace();
     test_tabs();
     test_tab_bar();
+    test_file_icons();
     test_sidebar();
     test_sidebar_changes();
     test_sidebar_links();
