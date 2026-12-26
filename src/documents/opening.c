@@ -2,13 +2,14 @@
 
 #include "app.h"
 #include "blinking.h"
+#include "closing.h"
 #include "editor/text/allocate.h"
 #include "language/definitions.h"
 #include "language/information.h"
 #include "language/suggesting.h"
-#include "saving.h"
 #include "searching.h"
 #include "starting.h"
+#include "tabs.h"
 #include "view/scroll.h"
 
 #include <string.h>
@@ -18,13 +19,44 @@ void tell(const char *title, const char *detail) {
     platform_ask(title, detail, buttons, 1);
 }
 
+int ask_about(const char *title, const char *const *names, size_t count, const char *detail,
+              const char *const buttons[3]) {
+    enum { NAME_LIMIT = 10, REST = 40 };
+    size_t listed = count < 2 ? 0 : count < NAME_LIMIT ? count : NAME_LIMIT;
+    size_t size = strlen(detail) + REST;
+
+    for (size_t i = 0; i < listed; i++) {
+        size += strlen(names[i]) + 1;
+    }
+
+    char *text = allocate(size);
+    size_t length = 0;
+
+    for (size_t i = 0; i < listed; i++) {
+        length += (size_t)snprintf(text + length, size - length, "%s\n", names[i]);
+    }
+
+    if (listed > 0 && count > listed) {
+        length += (size_t)snprintf(text + length, size - length, "and %zu more\n", count - listed);
+    }
+
+    snprintf(text + length, size - length, "%s%s", listed > 0 ? "\n" : "", detail);
+    int answer = platform_ask(title, text, buttons, 3);
+    free(text);
+
+    return answer;
+}
+
 static void open_syntax(void) {
     syntax_close(app.left.syntax);
     app.left.syntax = syntax_open(app.left.path, app.left.editor.buffer);
 }
 
-void open_language(void) {
-    open_syntax();
+void show_language(void) {
+    if (!app.left.syntax) {
+        open_syntax();
+    }
+
     app.server = server_open(app.server, app.left.path, app.left.editor.buffer);
 
     if (app.right.path && is_on_left(app.right.path)) {
@@ -32,6 +64,11 @@ void open_language(void) {
     } else if (app.right.path) {
         server_show(app.server, app.right.path, app.right.editor.buffer);
     }
+}
+
+void open_language(void) {
+    open_syntax();
+    show_language();
 }
 
 void language_installed(void) {
@@ -47,7 +84,6 @@ void language_installed(void) {
 }
 
 void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool byte_order_mark) {
-    leave_start();
     clear_marks();
     close_suggestions();
     editor_close(&app.left.editor);
@@ -61,25 +97,31 @@ void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool 
     app.left.path = path;
     open_language();
     app.left.stamp = stamp;
-    set_saved(byte_order_mark);
+    Tab *tab = current_tab();
+    tab->byte_order_mark = byte_order_mark;
+    tab->saved = app.left.editor.revision;
     app.left.view.scroll_x = 0;
     app.left.view.scroll_y = 0;
     app.left.view.widest = 0;
     close_popup();
     set_typing(false);
     find_starts_at(0);
-    platform_title(app.left.path, false);
+    update_title();
     restart_blink();
     platform_redraw();
 }
 
 void app_open(const char *path) {
-    if (!may_discard(false)) {
+    if (platform_is_folder(path)) {
+        change_workspace(path);
         return;
     }
 
-    if (platform_is_folder(path)) {
-        show_start(path);
+    Tab *open = tab_of(path);
+
+    if (open) {
+        show_tab(open);
+        focus_side(&app.left);
         return;
     }
 
@@ -94,15 +136,13 @@ void app_open(const char *path) {
         return;
     }
 
-    focus_side(&app.left);
+    add_tab();
     set_document(file.bytes, file.length, duplicate(path), file.stamp, file.byte_order_mark);
 }
 
 void new_document(void) {
-    if (may_discard(false)) {
-        focus_side(&app.left);
-        set_document(NULL, 0, NULL, (FileStamp){0}, false);
-    }
+    add_tab();
+    set_document(NULL, 0, NULL, (FileStamp){0}, false);
 }
 
 void show_newer(LoadedFile file) {
@@ -116,7 +156,9 @@ void show_newer(LoadedFile file) {
 }
 
 void reload_if_changed(void) {
-    if (!app.left.path || is_saving() || is_modified()) {
+    Tab *tab = current_tab();
+
+    if (!app.left.path || tab->save || is_modified(tab)) {
         return;
     }
 

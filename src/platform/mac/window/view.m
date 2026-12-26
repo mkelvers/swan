@@ -31,7 +31,8 @@ NSColor *color_from(uint32_t color) {
     self.wantsLayer = YES;
     self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;
     [self registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
-    NSTrackingAreaOptions options = NSTrackingMouseMoved | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
+    NSTrackingAreaOptions options = NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited |
+                                    NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil]];
 
     return self;

@@ -3,6 +3,7 @@
 #include "actions/commanding.h"
 #include "app.h"
 #include "blinking.h"
+#include "documents/choosing.h"
 #include "documents/document.h"
 #include "editor/text/allocate.h"
 #include "language/definitions.h"
@@ -69,9 +70,10 @@ void focus_side(Side *side) {
 void place_sides(void) {
     bool open = app.right.path;
     app.left.view.width = open ? floorf(app.width / 2) : app.width;
-    app.left.view.height = app.height;
+    app.left.y = tab_bar_space();
+    app.left.view.height = fmaxf(app.height - app.left.y, 1);
     app.right.x = app.left.view.width + 1;
-    app.right.y = source_header_height(&app.right.view);
+    app.right.y = app.left.y + source_header_height(&app.right.view);
     app.right.view.width = fmaxf(app.width - app.right.x, 1);
     app.right.view.height = fmaxf(app.height - app.right.y, 1);
     scroll_by(&app.left.view, &app.left.editor, 0, 0);

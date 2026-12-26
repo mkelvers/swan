@@ -4,8 +4,8 @@
 #include "app.h"
 #include "blinking.h"
 #include "documents/recovering.h"
-#include "documents/saving.h"
 #include "documents/starting.h"
+#include "documents/tabs.h"
 #include "editor/pairs.h"
 #include "editor/text/allocate.h"
 #include "editor/text/walk.h"
@@ -22,13 +22,14 @@ void refresh(uint64_t revision_before) {
         set_typing(true);
         syntax_update(app.left.syntax, app.left.editor.buffer);
         server_update(app.server, app.left.editor.buffer);
-        platform_title(app.left.path, is_modified());
+        update_title();
         find_starts_at(selection_start(&app.left.editor.selections[0]));
+        Tab *tab = current_tab();
 
-        if (is_modified()) {
+        if (tab && is_modified(tab)) {
             schedule_recovery();
-        } else {
-            drop_recovery();
+        } else if (tab) {
+            drop_recovery(tab);
         }
     }
 
@@ -42,7 +43,7 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
         return;
     }
 
-    if (is_starting()) {
+    if (!current_tab()) {
         return;
     }
 
@@ -93,7 +94,7 @@ void app_compose(const char *text, size_t length, size_t cursor) {
         return;
     }
 
-    if (is_starting()) {
+    if (!current_tab()) {
         return;
     }
 

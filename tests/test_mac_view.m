@@ -350,13 +350,49 @@ static void test_start_view(NSString *folder) {
     CHECK(panel_opened && start_view());
 
     app_open(folder.fileSystemRepresentation);
-    CHECK(start_view() && window.titleVisibility == NSWindowTitleVisible);
+    CHECK(!start_view() && window.titleVisibility == NSWindowTitleVisible);
     CHECK([window.title isEqualToString:folder.lastPathComponent]);
     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"" action:@selector(runCommand:) keyEquivalent:@""];
     item.tag = COMMAND_SAVE;
     CHECK(![(id)window_view() validateMenuItem:item]);
     item.tag = COMMAND_OPEN;
     CHECK([(id)window_view() validateMenuItem:item]);
+}
+
+static void click(float x, float y) {
+    NSWindow *window = window_view().window;
+    NSEvent *event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+                                        location:[window_view() convertPoint:NSMakePoint(x, y) toView:nil]
+                                   modifierFlags:0
+                                       timestamp:0
+                                    windowNumber:window.windowNumber
+                                         context:nil
+                                     eventNumber:0
+                                      clickCount:1
+                                        pressure:1];
+    // The window isn't on screen, so it would ignore the event.
+    [window_view() mouseDown:event];
+    [window_view() mouseUp:event];
+}
+
+static void test_tab_clicks(NSString *folder) {
+    NSWindow *window = window_view().window;
+    [window_view() syncWithWindow];
+    NSString *other = [folder stringByAppendingPathComponent:@"other.txt"];
+    CHECK([@"text\n" writeToFile:other atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    app_open(other.fileSystemRepresentation);
+    CHECK([window.title isEqualToString:@"other.txt"]);
+
+    // The first tab is for sample.c. Its × is at its end, which is where the second one begins.
+    float cell = [renderer loadFont:13 scale:2].cell_width;
+    float width = ceilf(8 * cell) + 2 * (ceilf(cell) + 14);
+    click(width / 2, 15);
+    CHECK([window.title isEqualToString:@"sample.c"]);
+    click(width + width / 2, 15);
+    CHECK([window.title isEqualToString:@"other.txt"]);
+    click(width + ceilf(9 * cell) + 2 * (ceilf(cell) + 14) - 10, 15);
+    CHECK([window.title isEqualToString:@"sample.c"] && app_close_tab());
+    CHECK([window.title isEqualToString:folder.lastPathComponent]);
 }
 
 static void test_language_loads(void) {
@@ -403,8 +439,24 @@ int main(int count, char **arguments) {
         CHECK(!start_view());
         test_window_draws();
         test_language_loads();
+        test_tab_clicks(folder);
+        app_open(path.fileSystemRepresentation);
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);
         write_picture([folder stringByAppendingPathComponent:@"light.png"], 760, 460, false);
+
+        NSString *other = [folder stringByAppendingPathComponent:@"notes from the meeting.txt"];
+        CHECK([@"text\n" writeToFile:other atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+        app_open(other.fileSystemRepresentation);
+        app_command(COMMAND_NEW);
+        app_command(COMMAND_FIRST_TAB);
+        app_mouse_move(200, 15);
+        write_picture([folder stringByAppendingPathComponent:@"tabs dark.png"], 760, 260, true);
+        write_picture([folder stringByAppendingPathComponent:@"tabs light.png"], 760, 260, false);
+        write_picture([folder stringByAppendingPathComponent:@"tabs narrow.png"], 360, 200, true);
+        app_mouse_leave();
+        app_command(COMMAND_FIRST_TAB + 2);
+        app_close_tab();
+        app_close_tab();
 
         app_command(COMMAND_FIND);
         app_text("return", 6, NO_REPLACEMENT, NO_REPLACEMENT);

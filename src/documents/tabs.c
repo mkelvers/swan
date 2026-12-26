@@ -1,0 +1,237 @@
+#include "tabs.h"
+
+#include "app.h"
+#include "blinking.h"
+#include "editor/text/allocate.h"
+#include "language/definitions.h"
+#include "language/information.h"
+#include "language/suggesting.h"
+#include "opening.h"
+#include "recovering.h"
+#include "searching.h"
+#include "starting.h"
+
+#include <string.h>
+
+static struct {
+    Tab **list;
+    size_t count;
+    size_t current;
+    uint64_t last_id;
+} tabs;
+
+size_t tab_count(void) {
+    return tabs.count;
+}
+
+Tab *tab_at(size_t index) {
+    return tabs.list[index];
+}
+
+Tab *current_tab(void) {
+    return tabs.count > 0 ? tabs.list[tabs.current] : NULL;
+}
+
+Tab *tab_with(uint64_t id) {
+    for (size_t i = 0; i < tabs.count; i++) {
+        if (tabs.list[i]->id == id) {
+            return tabs.list[i];
+        }
+    }
+
+    return NULL;
+}
+
+Tab *tab_of(const char *path) {
+    FileStamp stamp = platform_stamp(path);
+
+    for (size_t i = 0; i < tabs.count; i++) {
+        const char *own = side_of(tabs.list[i])->path;
+
+        if (own && (strcmp(own, path) == 0 || (exists(stamp) && same_stamp(stamp, platform_stamp(own))))) {
+            return tabs.list[i];
+        }
+    }
+
+    return NULL;
+}
+
+Side *side_of(Tab *tab) {
+    return tab == current_tab() ? &app.left : &tab->side;
+}
+
+const char *display_name(Tab *tab) {
+    const char *path = side_of(tab)->path;
+
+    return path ? name_of(path) : "Untitled";
+}
+
+bool is_modified(Tab *tab) {
+    return side_of(tab)->editor.revision != tab->saved;
+}
+
+static size_t index_of(const Tab *tab) {
+    size_t index = 0;
+
+    while (tabs.list[index] != tab) {
+        index++;
+    }
+
+    return index;
+}
+
+static void leave_left(void) {
+    clear_marks();
+    close_suggestions();
+    close_popup();
+    focus_side(&app.left);
+    app_mouse_up();
+    editor_compose(&app.left.editor, "", 0, 0);
+    forget_visits(true);
+}
+
+static void clear_left(void) {
+    Side empty = {.view = app.left.view};
+    empty.view.scroll_x = 0;
+    empty.view.scroll_y = 0;
+    empty.view.widest = 0;
+    editor_open(&empty.editor, NULL, 0);
+    app.left = empty;
+}
+
+static void free_side(Side *side) {
+    syntax_close(side->syntax);
+    editor_close(&side->editor);
+    free(side->path);
+    *side = (Side){.view = side->view};
+}
+
+// The window and the size of its text may have changed since the tab was current.
+static void fit_view(View *view, const View *window) {
+    double line = view->scroll_y / (double)view->font.line_height;
+    bool same_font = view->font.line_height == window->font.line_height;
+    View fitted = *window;
+    fitted.scroll_x = same_font ? view->scroll_x : 0;
+    fitted.scroll_y = line * (double)window->font.line_height;
+    fitted.widest = same_font ? view->widest : 0;
+    *view = fitted;
+}
+
+static void bring_back(size_t index) {
+    View window = app.left.view;
+    tabs.current = index;
+    Tab *tab = tabs.list[index];
+    app.left = tab->side;
+    tab->side = (Side){0};
+    fit_view(&app.left.view, &window);
+    place_sides();
+    show_language();
+    find_starts_at(selection_start(&app.left.editor.selections[0]));
+    set_typing(false);
+    update_title();
+    restart_blink();
+    platform_redraw();
+    reload_if_changed();
+}
+
+static void show_nothing(void) {
+    server_close(app.server);
+    app.server = NULL;
+
+    if (app.right.path) {
+        close_right();
+    }
+
+    close_find();
+    place_sides();
+    set_typing(false);
+    update_start();
+    update_title();
+    platform_redraw();
+}
+
+void add_tab(void) {
+    leave_left();
+    size_t index = 0;
+
+    if (tabs.count > 0) {
+        current_tab()->side = app.left;
+        index = tabs.current + 1;
+    } else {
+        free_side(&app.left);
+    }
+
+    clear_left();
+    Tab *tab = allocate(sizeof *tab);
+    *tab = (Tab){.id = ++tabs.last_id, .saved = app.left.editor.revision};
+    tabs.list = reallocate(tabs.list, (tabs.count + 1) * sizeof(Tab *));
+    memmove(tabs.list + index + 1, tabs.list + index, (tabs.count - index) * sizeof(Tab *));
+    tabs.list[index] = tab;
+    tabs.count++;
+    tabs.current = index;
+    place_sides();
+    update_start();
+}
+
+void show_tab(Tab *tab) {
+    if (tab != current_tab()) {
+        leave_left();
+        current_tab()->side = app.left;
+        bring_back(index_of(tab));
+    }
+}
+
+void remove_tab(Tab *tab) {
+    size_t index = index_of(tab);
+    bool current = tab == current_tab();
+    forget_recovery(tab);
+
+    if (current) {
+        leave_left();
+        free_side(&app.left);
+    } else {
+        free_side(&tab->side);
+    }
+
+    free(tab);
+    tabs.count--;
+    memmove(tabs.list + index, tabs.list + index + 1, (tabs.count - index) * sizeof(Tab *));
+
+    if (!current) {
+        tabs.current -= index < tabs.current;
+    } else if (tabs.count > 0) {
+        bring_back(index < tabs.count ? index : tabs.count - 1);
+    } else {
+        tabs.current = 0;
+        clear_left();
+        show_nothing();
+    }
+}
+
+void remove_all_tabs(void) {
+    // The current one goes last, so that no other has to come back first.
+    while (tabs.count > 0) {
+        remove_tab(tabs.list[tabs.count > 1 && tabs.current == 0 ? 1 : 0]);
+    }
+
+    show_nothing();
+}
+
+void stop_tabs(void) {
+    for (size_t i = 0; i < tabs.count; i++) {
+        Tab *tab = tabs.list[i];
+
+        if (tab != current_tab()) {
+            free_side(&tab->side);
+        }
+
+        free(tab->recovery_path);
+    }
+
+    for (size_t i = 0; i < tabs.count; i++) {
+        free(tabs.list[i]);
+    }
+
+    free(tabs.list);
+    memset(&tabs, 0, sizeof tabs);
+}

@@ -1,0 +1,238 @@
+#include "closing.h"
+
+#include "app.h"
+#include "editor/text/allocate.h"
+#include "opening.h"
+#include "recovering.h"
+#include "saving.h"
+#include "starting.h"
+#include "tabs.h"
+#include "workspace.h"
+
+#include <string.h>
+
+typedef enum {
+    CLOSE_NOTHING,
+    CLOSE_TAB,
+    CLOSE_WORKSPACE,
+    CLOSE_WINDOW,
+} Closing;
+
+static struct {
+    Closing waiting; // For files to be saved.
+    uint64_t tab;    // The only one that it is about, or 0.
+    char *folder;    // The workspace that opens afterwards, or NULL.
+    bool asking;
+    bool failed;
+} closing;
+
+static void wait_for(Closing what, uint64_t tab, const char *folder) {
+    char *own = folder ? duplicate(folder) : NULL;
+    free(closing.folder);
+    closing.waiting = what;
+    closing.tab = tab;
+    closing.folder = own;
+}
+
+static bool is_about(const Tab *tab, uint64_t only) {
+    return only == 0 || tab->id == only;
+}
+
+static bool any_saving(uint64_t only) {
+    for (size_t i = 0; i < tab_count(); i++) {
+        if (tab_at(i)->save && is_about(tab_at(i), only)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static Tab *next_modified(uint64_t only, size_t *index) {
+    while (*index < tab_count()) {
+        Tab *tab = tab_at((*index)++);
+
+        if (is_about(tab, only) && is_modified(tab)) {
+            return tab;
+        }
+    }
+
+    return NULL;
+}
+
+static int ask(uint64_t only, size_t count) {
+    const char *const buttons[3] = {count == 1 ? "Save" : "Save All", "Don’t Save", "Cancel"};
+    const char **names = allocate(count * sizeof *names);
+    char title[ERROR_LIMIT];
+    size_t index = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        names[i] = display_name(next_modified(only, &index));
+    }
+
+    if (count == 1) {
+        snprintf(title, sizeof title, "Save changes to “%.150s”?", names[0]);
+    } else {
+        snprintf(title, sizeof title, "Save changes to %zu files?", count);
+    }
+
+    int answer = ask_about(title, names, count, "Your changes will be lost if you don’t save them.", buttons);
+    free(names);
+
+    return answer;
+}
+
+// Returns true if nothing would be lost, or if the answer was that it may be.
+static bool settle(uint64_t only, bool *saves) {
+    size_t count = 0;
+    size_t index = 0;
+
+    while (next_modified(only, &index)) {
+        count++;
+    }
+
+    int answer = count > 0 ? ask(only, count) : 1;
+    index = 0;
+
+    if (answer == 1) {
+        for (Tab *tab; (tab = next_modified(only, &index));) {
+            tab->saved = side_of(tab)->editor.revision;
+            drop_recovery(tab);
+        }
+
+        update_title();
+        return true;
+    }
+
+    *saves = answer == 0;
+    closing.failed = false;
+
+    for (Tab *tab; *saves && (tab = next_modified(only, &index));) {
+        *saves = save_tab(tab, false) && !closing.failed;
+    }
+
+    return false;
+}
+
+static bool may_close(Closing what, uint64_t only, const char *folder) {
+    // The system can ask for more while a question is open.
+    if (closing.asking) {
+        return false;
+    }
+
+    // While a save runs the text on disk isn't final, so wait for it.
+    if (any_saving(only)) {
+        wait_for(what, only, folder);
+        return false;
+    }
+
+    wait_for(CLOSE_NOTHING, 0, NULL);
+    bool saves = false;
+    closing.asking = true;
+    bool settled = settle(only, &saves);
+    closing.asking = false;
+
+    if (saves && what != CLOSE_NOTHING) {
+        wait_for(what, only, folder);
+
+        // Those with a dialog of their own may be done already.
+        if (!any_saving(only)) {
+            after_saving(true);
+        }
+    }
+
+    return settled;
+}
+
+static void close_now(Closing what, uint64_t only, const char *folder) {
+    Tab *tab = tab_with(only);
+
+    switch (what) {
+    case CLOSE_NOTHING:
+        return;
+    case CLOSE_TAB:
+        if (tab) {
+            remove_tab(tab);
+        }
+        return;
+    case CLOSE_WORKSPACE:
+        if (folder) {
+            open_workspace(folder);
+        } else {
+            stop_workspace();
+        }
+
+        remove_all_tabs();
+        return;
+    case CLOSE_WINDOW:
+        platform_quit();
+        return;
+    }
+}
+
+void after_saving(bool succeeded) {
+    if (!succeeded) {
+        closing.failed = true;
+        wait_for(CLOSE_NOTHING, 0, NULL);
+        return;
+    }
+
+    if (closing.waiting == CLOSE_NOTHING || closing.asking || any_saving(closing.tab)) {
+        return;
+    }
+
+    Closing what = closing.waiting;
+    uint64_t only = closing.tab;
+    char *folder = closing.folder;
+    closing.folder = NULL;
+
+    // More may have been typed while it was being saved.
+    if (may_close(what, only, folder)) {
+        close_now(what, only, folder);
+    }
+
+    free(folder);
+}
+
+void change_workspace(const char *folder) {
+    if (may_close(CLOSE_WORKSPACE, 0, folder)) {
+        close_now(CLOSE_WORKSPACE, 0, folder);
+    }
+}
+
+void close_workspace(void) {
+    if (workspace_folder() && may_close(CLOSE_WORKSPACE, 0, NULL)) {
+        close_now(CLOSE_WORKSPACE, 0, NULL);
+    }
+}
+
+bool may_discard(void) {
+    return may_close(CLOSE_NOTHING, current_tab()->id, NULL);
+}
+
+void close_tab(Tab *tab) {
+    uint64_t id = tab->id;
+
+    if (may_close(CLOSE_TAB, id, NULL)) {
+        close_now(CLOSE_TAB, id, NULL);
+    }
+}
+
+bool app_close_tab(void) {
+    Tab *tab = current_tab();
+
+    if (tab) {
+        close_tab(tab);
+    }
+
+    return tab;
+}
+
+bool app_may_close(void) {
+    return may_close(CLOSE_WINDOW, 0, NULL);
+}
+
+void stop_closing(void) {
+    free(closing.folder);
+    memset(&closing, 0, sizeof closing);
+}

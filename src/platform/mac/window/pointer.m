@@ -39,6 +39,10 @@
     [text ? NSCursor.IBeamCursor : NSCursor.arrowCursor set];
 }
 
+- (void)mouseExited:(NSEvent *)event {
+    app_mouse_leave();
+}
+
 - (void)scrollWheel:(NSEvent *)event {
     CGFloat x = event.scrollingDeltaX;
     CGFloat y = event.scrollingDeltaY;

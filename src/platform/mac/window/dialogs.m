@@ -2,19 +2,24 @@
 
 #include "platform/platform.h"
 
-char *platform_choose_open(const char *folder) {
-    NSOpenPanel *panel = [NSOpenPanel openPanel];
-    panel.canChooseDirectories = YES;
-
+// An open panel is a save panel too.
+static void begin_in(NSSavePanel *panel, const char *folder) {
     if (folder) {
         panel.directoryURL = [NSURL fileURLWithFileSystemRepresentation:folder isDirectory:YES relativeToURL:nil];
     }
+}
+
+char *platform_choose_open(const char *folder) {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseDirectories = YES;
+    begin_in(panel, folder);
 
     return [panel runModal] == NSModalResponseOK ? strdup(panel.URL.fileSystemRepresentation) : NULL;
 }
 
-char *platform_choose_save(const char *suggested) {
+char *platform_choose_save(const char *folder, const char *suggested) {
     NSSavePanel *panel = [NSSavePanel savePanel];
+    begin_in(panel, folder);
     panel.nameFieldStringValue = @(suggested);
 
     return [panel runModal] == NSModalResponseOK ? strdup(panel.URL.fileSystemRepresentation) : NULL;

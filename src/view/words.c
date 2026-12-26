@@ -5,6 +5,19 @@
 
 #include <string.h>
 
+size_t count_columns(const char *text, size_t limit) {
+    size_t length = strlen(text);
+    size_t column = 0;
+
+    for (size_t i = 0; i < length && column < limit;) {
+        size_t size = unicode_cluster(text + i, length - i);
+        column += walk_columns(text + i, size, column, 1);
+        i += size;
+    }
+
+    return column < limit ? column : limit;
+}
+
 size_t draw_words(Frame *frame, const View *view, float x, float y, const char *text, size_t limit, uint32_t color) {
     size_t length = strlen(text);
     size_t column = 0;

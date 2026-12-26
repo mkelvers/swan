@@ -3,6 +3,7 @@
 #include "documents/opening.h"
 #include "documents/saving.h"
 #include "documents/starting.h"
+#include "documents/tabs.h"
 #include "editor/keymap.h"
 #include "editor/text/walk.h"
 #include "language/definitions.h"
@@ -12,6 +13,7 @@
 #include "searching.h"
 #include "typing.h"
 #include "view/scroll.h"
+#include "workspace.h"
 
 #include <stdlib.h>
 
@@ -24,6 +26,16 @@ static size_t word_near_cursor(void) {
 }
 
 static bool run_app_command(Command command) {
+    if (command >= COMMAND_FIRST_TAB && command <= COMMAND_NINTH_TAB) {
+        size_t index = command - COMMAND_FIRST_TAB;
+
+        if (index < tab_count()) {
+            show_tab(tab_at(index));
+        }
+
+        return true;
+    }
+
     switch (command) {
     case COMMAND_SUGGEST:
         leave_find_field();
@@ -61,7 +73,7 @@ static bool run_app_command(Command command) {
         new_document();
         return true;
     case COMMAND_OPEN: {
-        char *path = platform_choose_open(open_folder());
+        char *path = platform_choose_open(workspace_folder());
 
         if (path) {
             app_open(path);
@@ -71,10 +83,10 @@ static bool run_app_command(Command command) {
         return true;
     }
     case COMMAND_SAVE:
-        save_document(false);
+        save_tab(current_tab(), false);
         return true;
     case COMMAND_SAVE_AS:
-        save_document(true);
+        save_tab(current_tab(), true);
         return true;
     case COMMAND_FIND:
         open_find();
@@ -113,7 +125,7 @@ static bool only_reads(Command command) {
 }
 
 bool app_allows(Command command) {
-    return !is_starting() || command == COMMAND_OPEN || command == COMMAND_NEW || command == COMMAND_PANEL ||
+    return current_tab() || command == COMMAND_OPEN || command == COMMAND_NEW || command == COMMAND_PANEL ||
            (has_panel() && command_edits(command));
 }
 

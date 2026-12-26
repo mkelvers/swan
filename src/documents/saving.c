@@ -1,162 +1,134 @@
 #include "saving.h"
 
-#include "app.h"
-#include "document.h"
+#include "closing.h"
+#include "editor/text/allocate.h"
 #include "language/definitions.h"
 #include "opening.h"
 #include "recovering.h"
-#include "sides.h"
+#include "starting.h"
+#include "workspace.h"
 
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
-static struct {
-    uint64_t revision;
-    bool byte_order_mark;
-    bool running;
-    bool again;
-    bool again_as;
-    bool then_quit;
-} saves;
+static Tab *tab_saved_by(const SaveJob *job) {
+    for (size_t i = 0; i < tab_count(); i++) {
+        if (tab_at(i)->save == job) {
+            return tab_at(i);
+        }
+    }
 
-bool is_modified(void) {
-    return app.left.editor.revision != saves.revision;
-}
-
-void set_saved(bool byte_order_mark) {
-    saves.byte_order_mark = byte_order_mark;
-    saves.revision = app.left.editor.revision;
-}
-
-void set_unsaved(void) {
-    saves.revision = 0;
-}
-
-bool has_byte_order_mark(void) {
-    return saves.byte_order_mark;
-}
-
-bool is_saving(void) {
-    return saves.running;
-}
-
-static const char *display_name(void) {
-    return app.left.path ? name_of(app.left.path) : "Untitled";
+    return NULL;
 }
 
 static void save_done(void *context) {
     SaveJob *job = context;
-    saves.running = false;
+    Tab *tab = tab_saved_by(job);
+    bool succeeded = job->succeeded;
 
-    if (job->succeeded) {
-        saves.revision = job->revision;
-        app.left.stamp = job->stamp;
-        server_saved(app.server);
-        platform_title(app.left.path, is_modified());
-
-        if (!is_modified()) {
-            drop_recovery();
-        }
-    } else {
-        char title[ERROR_LIMIT];
-        snprintf(title, sizeof title, "Couldn’t save “%s”", display_name());
-        tell(title, job->error);
-        saves.then_quit = false;
-        saves.again = false;
-        saves.again_as = false;
-    }
-
-    save_job_free(job);
-
-    if (saves.again) {
-        bool choose_path = saves.again_as;
-        saves.again = false;
-        saves.again_as = false;
-        save_document(choose_path);
-    } else if (saves.then_quit) {
-        saves.then_quit = false;
-        platform_quit();
-    }
-}
-
-void save_document(bool choose_path) {
-    if (saves.running) {
-        saves.again = true;
-        saves.again_as |= choose_path;
+    // A tab never closes while it is being saved, but Swan can stop.
+    if (!tab) {
+        save_job_free(job);
         return;
     }
 
-    if (!app.left.path || choose_path) {
-        char *path = platform_choose_save(app.left.path ? display_name() : "Untitled.txt");
+    bool again = tab->save_again && succeeded;
+    bool choose_path = tab->save_again_as;
+    tab->save = NULL;
+    tab->save_again = false;
+    tab->save_again_as = false;
 
-        if (!path) {
-            saves.then_quit = false;
-            return;
+    if (succeeded) {
+        tab->saved = job->revision;
+        side_of(tab)->stamp = job->stamp;
+
+        if (tab == current_tab()) {
+            server_saved(app.server);
+            update_title();
         }
 
-        // The save panel has already asked about replacing an existing file.
-        forget_visits(true);
-        free(app.left.path);
-        app.left.path = path;
-        open_language();
-        app.left.stamp = platform_stamp(path);
-    }
-
-    FileStamp now = platform_stamp(app.left.path);
-
-    if (exists(now) && !same_stamp(now, app.left.stamp)) {
-        static const char *const buttons[] = {"Overwrite", "Cancel"};
+        if (!is_modified(tab)) {
+            drop_recovery(tab);
+        }
+    } else {
         char title[ERROR_LIMIT];
-        snprintf(title, sizeof title, "“%s” changed on disk", display_name());
-
-        if (platform_ask(title, "Another program changed it. Saving replaces those changes.", buttons, 2) != 0) {
-            saves.then_quit = false;
-            return;
-        }
+        snprintf(title, sizeof title, "Couldn’t save “%.150s”", display_name(tab));
+        tell(title, job->error);
     }
 
-    saves.running = true;
-    SaveJob *job = save_job_new(app.left.path, app.left.editor.buffer, saves.byte_order_mark, app.left.editor.revision);
-    platform_background(save_job_run, save_done, job);
+    save_job_free(job);
+    after_saving(succeeded && (!again || save_tab(tab, choose_path)));
 }
 
-bool may_discard(bool quitting) {
-    // While a save runs the text on disk isn't final, so wait for it.
-    if (saves.running) {
-        saves.then_quit = quitting;
+// Returns false if no other path was chosen.
+static bool choose_path_for(uint64_t id) {
+    Tab *tab = tab_with(id);
+    show_tab(tab);
+    char *path = app.left.path ? platform_choose_save(NULL, display_name(tab))
+                               : platform_choose_save(workspace_folder(), "Untitled.txt");
+    tab = tab_with(id);
+
+    // Anything can happen while the dialog is open, such as another program opening a folder.
+    if (!path || !tab) {
+        free(path);
         return false;
     }
 
-    if (!is_modified()) {
-        return true;
-    }
+    Tab *other = tab_of(path);
 
-    static const char *const buttons[] = {"Save", "Don’t Save", "Cancel"};
-    char title[ERROR_LIMIT];
-    snprintf(title, sizeof title, "Save changes to “%s”?", display_name());
-    int answer = platform_ask(title, "Your changes will be lost if you don’t save them.", buttons, 3);
-
-    if (answer == 0) {
-        saves.then_quit = quitting;
-        save_document(false);
+    if (other && other != tab) {
+        char title[ERROR_LIMIT];
+        snprintf(title, sizeof title, "“%.150s” is open in another tab", name_of(path));
+        tell(title, "Close that tab first, or choose another name.");
+        free(path);
         return false;
     }
 
-    if (answer != 1) {
-        return false;
-    }
-
-    saves.revision = app.left.editor.revision;
-    drop_recovery();
+    show_tab(tab);
+    forget_visits(true);
+    free(app.left.path);
+    app.left.path = path;
+    open_language();
+    // The save panel has already asked about replacing an existing file.
+    app.left.stamp = platform_stamp(path);
 
     return true;
 }
 
-bool app_may_close(void) {
-    return may_discard(true);
+static bool may_overwrite(Tab *tab) {
+    const Side *side = side_of(tab);
+    FileStamp now = platform_stamp(side->path);
+
+    if (!exists(now) || same_stamp(now, side->stamp)) {
+        return true;
+    }
+
+    static const char *const buttons[] = {"Overwrite", "Cancel"};
+    char title[ERROR_LIMIT];
+    snprintf(title, sizeof title, "“%.150s” changed on disk", display_name(tab));
+
+    return platform_ask(title, "Another program changed it. Saving replaces those changes.", buttons, 2) == 0;
 }
 
-void stop_saving(void) {
-    memset(&saves, 0, sizeof saves);
+bool save_tab(Tab *tab, bool choose_path) {
+    if (tab->save) {
+        tab->save_again = true;
+        tab->save_again_as |= choose_path;
+        return true;
+    }
+
+    uint64_t id = tab->id;
+
+    if ((!side_of(tab)->path || choose_path) && !choose_path_for(id)) {
+        return false;
+    }
+
+    if (!may_overwrite(tab_with(id)) || !(tab = tab_with(id))) {
+        return false;
+    }
+
+    const Side *side = side_of(tab);
+    tab->save = save_job_new(side->path, side->editor.buffer, tab->byte_order_mark, side->editor.revision);
+    platform_background(save_job_run, save_done, tab->save);
+
+    return true;
 }

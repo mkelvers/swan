@@ -1,7 +1,7 @@
 #include "actions/action.h"
+#include "documents/closing.h"
 #include "documents/document.h"
 #include "documents/opening.h"
-#include "documents/saving.h"
 #include "sides.h"
 
 #include <stdio.h>
@@ -23,7 +23,7 @@ static void reload(void) {
         return;
     }
 
-    if (!may_discard(false)) {
+    if (!may_discard()) {
         free(file.bytes);
         return;
     }

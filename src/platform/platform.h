@@ -33,15 +33,16 @@ typedef struct {
 } FontSize;
 FontSize platform_font(float points, float scale);
 void platform_redraw(void);
+// Of a file, or of the workspace while no file is open. NULL is a file without a name.
 void platform_title(const char *path, bool modified);
-// The folder may be NULL. Otherwise the window has its name.
-void platform_show_start(const char *folder);
+void platform_show_start(void);
 void platform_hide_start(void);
 char *platform_paste(size_t *length);
 void platform_copy(const char *text, size_t length);
 // Chooses a file or a folder. It begins in the given folder, unless that is NULL.
 char *platform_choose_open(const char *folder);
-char *platform_choose_save(const char *suggested);
+// The folder may be NULL here too.
+char *platform_choose_save(const char *folder, const char *suggested);
 int platform_ask(const char *title, const char *detail, const char *const *buttons, int count);
 typedef struct {
     int64_t file;
@@ -59,7 +60,9 @@ typedef enum {
 bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length, const Buffer *text,
                     FileStamp *stamp, char error[ERROR_LIMIT]);
 void platform_delete(const char *path);
-const char *platform_recovery_path(void);
+// A path for one recovery file, which is this run's own. Returns NULL if there is no place for it.
+char *platform_recovery_new(void);
+// What an earlier run left behind, which is this run's own from then on. Returns NULL once there are no more.
 char *platform_recovery_orphan(void);
 // Each returns NULL if there is no such place.
 char *platform_config_folder(void);

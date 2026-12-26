@@ -207,7 +207,7 @@ static Box suggestions_box(void) {
 }
 
 bool over_suggestions(float x, float y) {
-    return suggestions_visible() && inside(suggestions_box(), x, y);
+    return suggestions_visible() && inside(suggestions_box(), x, y - app.left.y);
 }
 
 bool run_in_suggestions(Command command) {
@@ -241,7 +241,7 @@ bool run_in_suggestions(Command command) {
 }
 
 void click_suggestion(float y) {
-    suggest.list.selected = suggestion_at(&app.left.view, suggestions_box(), &suggest.list, y);
+    suggest.list.selected = suggestion_at(&app.left.view, suggestions_box(), &suggest.list, y - app.left.y);
     accept_suggestion();
 }
 
@@ -255,6 +255,8 @@ void draw_visible_suggestions(Frame *frame, const Theme *theme) {
         size_t count;
         bool incomplete;
         const Suggestion *suggestions = server_suggestions(app.server, &count, &incomplete);
+        size_t first = frame->count;
         draw_suggestions(frame, &app.left.view, theme, suggestions_box(), suggestions, &suggest.list);
+        frame_move(frame, first, 0, app.left.y);
     }
 }

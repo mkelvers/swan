@@ -2,10 +2,12 @@
 
 #include "actions/commanding.h"
 #include "blinking.h"
+#include "documents/choosing.h"
+#include "documents/closing.h"
 #include "documents/opening.h"
 #include "documents/recovering.h"
-#include "documents/saving.h"
 #include "documents/starting.h"
+#include "documents/tabs.h"
 #include "drawing.h"
 #include "language/definitions.h"
 #include "language/information.h"
@@ -15,6 +17,7 @@
 #include "mouse.h"
 #include "searching.h"
 #include "typing.h"
+#include "workspace.h"
 
 #include <stdlib.h>
 
@@ -48,6 +51,8 @@ void app_set_active(bool active) {
     if (active) {
         reload_if_changed();
         reload_right_if_changed();
+    } else {
+        app_mouse_leave();
     }
 
     restart_blink();
@@ -68,9 +73,18 @@ void app_start(const char *path) {
     start_searching();
     start_panel();
     place_sides();
-    show_start(NULL);
+    bool folder = path && platform_is_folder(path);
 
-    if (!restore_orphan() && path) {
+    // It comes before the tabs, as opening it later would close them.
+    if (folder) {
+        open_workspace(path);
+    }
+
+    update_start();
+    update_title();
+    restore_orphans();
+
+    if (path && !folder) {
         app_open(path);
     }
 
@@ -82,12 +96,15 @@ void app_stop(void) {
     server_close(app.server);
     stop_previewing();
     stop_starting();
+    stop_workspace();
     stop_searching();
     stop_panel();
     stop_defining();
     stop_informing();
     stop_recovering();
-    stop_saving();
+    stop_choosing();
+    stop_closing();
+    stop_tabs();
     stop_typing();
     stop_mouse();
     stop_drawing();
