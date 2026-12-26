@@ -43,8 +43,7 @@ static void draw_right(const Theme *theme, const char *query, size_t length) {
     draw_side(&app.right, theme, query, length);
     frame_move(&drawing.frame, first, app.right.x, app.right.y);
     first = drawing.frame.count;
-    draw_source_header(&drawing.frame, &app.right.view, theme, app.right.path, "read only",
-                       app.side == &app.right);
+    draw_source_header(&drawing.frame, &app.right.view, theme, app.right.path, app.side == &app.right);
     frame_move(&drawing.frame, first, app.right.x, 0);
     frame_rectangle(&drawing.frame, app.right.x - 1, 0, 1, app.height, theme->border);
 }
