@@ -156,8 +156,7 @@ static float column_x(const Popup *popup, size_t column) {
     return view_snap(popup->view, (double)(popup->box.x + across) + (double)column * cell);
 }
 
-static void draw_framed(const Popup *popup, Box box) {
-    frame_rectangle(popup->frame, box.x - 1, box.y - 1, box.width + 2, box.height + 2, popup->theme->border);
+static void draw_shade(const Popup *popup, Box box) {
     frame_rectangle(popup->frame, box.x, box.y, box.width, box.height, popup->theme->background);
 }
 
@@ -169,8 +168,8 @@ static void draw_block(const Popup *popup, const Layout *layout, size_t first, s
     bool ends = first + count == layout->count || !has_look(popup->note, layout->rows[first + count].start, LOOK_BLOCK);
     float top = begins ? above : 0;
     float bottom = ends ? above : 0;
-    draw_framed(popup, (Box){popup->box.x + across - beside, y - top, popup->box.width - 2 * (across - beside),
-                             (float)count * popup->view->font.line_height + top + bottom});
+    draw_shade(popup, (Box){popup->box.x + across - beside, y - top, popup->box.width - 2 * (across - beside),
+                            (float)count * popup->view->font.line_height + top + bottom});
 }
 
 static void draw_blocks(const Popup *popup, const Layout *layout, size_t top) {
@@ -227,8 +226,8 @@ static void draw_boxes(const Popup *popup, TextRow row, float y) {
 
     while (next_part(popup, row, LOOK_BOX, &offset, &column, &start, &columns)) {
         float left = column_x(popup, start);
-        draw_framed(popup, (Box){left - beside, y + 2, column_x(popup, start + columns) - left + 2 * beside,
-                                 popup->view->font.line_height - 4});
+        draw_shade(popup, (Box){left - beside, y + 2, column_x(popup, start + columns) - left + 2 * beside,
+                                popup->view->font.line_height - 4});
     }
 }
 
@@ -295,7 +294,6 @@ void draw_popup(Frame *frame, const View *view, const Theme *theme, Box anchor, 
     float line_height = view->font.line_height;
 
     if (layout.count > 0) {
-        frame_rectangle(frame, box.x - 1, box.y - 1, box.width + 2, box.height + 2, theme->border);
         frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->raised);
     }
 
