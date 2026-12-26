@@ -82,6 +82,10 @@ void platform_delete_folder(const char *path);
 bool platform_move(const char *from, const char *to);
 // Waits until the program is done, so call it in the background.
 bool platform_run(const char *const *arguments);
+// Whether platform_start would find it. It is a name to look for in the PATH, or a path.
+bool platform_has_program(const char *name);
+// The system and processor, as in languages.toml.
+const char *platform_name(void);
 typedef struct PlatformProcess PlatformProcess;
 // Returns NULL if the program can't start. Calls back on the main thread, and never after platform_stop.
 // Once it has called ended, the process is gone.

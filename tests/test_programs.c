@@ -1,9 +1,11 @@
 #include "examples.h"
 
+#include "language/server/download.h"
 #include "language/server/server.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <signal.h>
+#include <sys/wait.h>
 #include <sys/stat.h>
 
 void platform_redraw(void) {
@@ -265,8 +267,96 @@ static void test_clangd_project(void) {
     buffer_free(text);
 }
 
+static const char *download_error;
+
+static void downloaded(const ServerSource *source, const char *error) {
+    CHECK(strcmp(source->version, "1") == 0);
+    download_error = error;
+}
+
+static void shell(const char *command) {
+    CHECK(platform_run((const char *const[]){"sh", "-c", command, NULL}));
+}
+
+// Each language has a server of its own name that is wrong in one way.
+static void check_downloads(void) {
+    shell("set -e; cd \"$HOME\"; mkdir -p .swan made/bin; printf '#!/bin/sh\\necho works\\n' > made/bin/tool;"
+          "chmod +x made/bin/tool; tar -czf good.tar.gz made; (cd made && zip -qr ../good.zip .);"
+          "gzip -c made/bin/tool > alone.gz; cp made/bin/tool plain; echo broken > broken.tar.gz;"
+          "add() { [ $4 ] && sum=$4 || sum=$(shasum -a 256 $2 | cut -c 1-64);"
+          "printf '[language.%s]\\nfiles = [\"*.%s\"]\\nserver = \"%s\"\\ngrammar = { git = \"nowhere\" }\\n' $1 $1 $1;"
+          "printf '[server.%s]\\nversion = \"1\"\\nrun = [\"no-such-%s\"]\\n' $1 $1;"
+          "for system in mac-arm64 mac-x64; do printf '[server.%s.download.%s]\\nurl = \"file://%s\"\\n' $1 $system \"$HOME/$2\";"
+          "printf 'sha256 = \"%s\"\\n' $sum; [ -z $3 ] || printf 'program = \"%s\"\\n' $3; done; };"
+          "zeros=$(printf '%064d' 0);"
+          "{ add tar good.tar.gz made/bin/tool; add zip good.zip bin/tool; add gz alone.gz; add plain plain;"
+          "add changed good.zip bin/tool $zeros; add broken broken.tar.gz tool; add moved good.zip tool;"
+          "add gone good.zip bin/tool; add unchecked good.zip bin/tool 123; } > .swan/languages.toml;"
+          "sed -i '' '/language.gone/,/language.unchecked/s/good.zip/no-such-file.zip/' .swan/languages.toml;"
+          // As if Swan was stopped in the middle.
+          "mkdir -p 'Library/Application Support/Swan/Servers/tar-1/made'");
+
+    static const struct {
+        const char *file;
+        const char *error;
+    } cases[] = {
+        {"a.tar", NULL},
+        {"a.zip", NULL},
+        {"a.gz", NULL},
+        {"a.plain", NULL},
+        {"a.changed", "checksum"},
+        {"a.broken", "unpacked"},
+        {"a.moved", "isn’t where"},
+        {"a.gone", "download failed"},
+    };
+
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        const Language *language = language_for(cases[i].file);
+        ServerSource source;
+        CHECK(language && language_server_source(language, &source) && !server_program(language));
+        download_error = "no answer";
+        download_server(&source, downloaded);
+        char *program = server_program(language);
+
+        if (cases[i].error) {
+            CHECK(download_error && strstr(download_error, cases[i].error) && !program);
+            continue;
+        }
+
+        CHECK(!download_error && program);
+        heard = (Heard){0};
+        CHECK(platform_start((const char *const[]){program, NULL}, "/", hear, hear_end, &heard));
+        CHECK(wait_for(heard_end, 20) && strncmp(heard.text, "works\n", heard.length) == 0 && heard.length == 6);
+        free(program);
+    }
+
+    ServerSource source;
+    CHECK(!language_server_source(language_for("a.unchecked"), &source));
+    // Nothing is left of those that failed.
+    shell("cd \"$HOME/Library/Application Support/Swan/Servers\"; [ \"$(echo *)\" = 'gz-1 plain-1 tar-1 zip-1' ]");
+}
+
+// Swan reads languages.toml once, so this needs a Swan of its own.
+static void test_downloads(const char *folder) {
+    char home[PATH_MAX];
+    snprintf(home, sizeof home, "%s/downloads", folder);
+    CHECK(mkdir(home, 0700) == 0);
+    pid_t child = fork();
+    CHECK(child >= 0);
+
+    if (child == 0) {
+        CHECK(setenv("HOME", home, 1) == 0);
+        check_downloads();
+        _exit(0);
+    }
+
+    int result;
+    CHECK(waitpid(child, &result, 0) == child && result == 0);
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1);
+    test_downloads(arguments[1]);
     use_languages(arguments[1]);
     test_programs();
     test_clangd();

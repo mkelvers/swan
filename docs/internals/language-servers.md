@@ -12,7 +12,9 @@ C is the only language that Swan has for now, with [clangd](https://clangd.llvm.
 ## How it behaves
 
 - You choose the server in `~/.swan/languages.toml`, as with the languages themselves. See [languages.md](languages.md#language-servers).
-- Swan runs the server that is on your computer. It doesn't download any yet. On a Mac, clangd comes with Apple's developer tools, which Swan needs anyway.
+- Swan runs the server that is on your computer. On a Mac, clangd comes with Apple's developer tools, which Swan needs anyway.
+- If there is none, “language: install servers” in the command panel downloads it from where `languages.toml` says. Swan never downloads a server by itself, and shows nothing about it. The server starts once it is there, and a failure is only written to the terminal.
+- A download is checked against its checksum before it is unpacked, and moves into place last. One that was interrupted starts over.
 - One server runs at a time. The next file keeps it if it is of the same project, or of none, such as a header of the system. Otherwise it stops, and the right one starts.
 - A file without a server, such as a text file, keeps the server running for as long as another tab needs it.
 - Without a server, or if it crashes, Swan stays a normal editor. It starts a crashed server again twice.
@@ -56,6 +58,7 @@ src/language/server/
   server.h, server.c        what the rest of Swan uses, and which files are open
   connection.h, connection.c  starts the program, and handles its messages
   messages.h, messages.c    finds the messages in what the program writes
+  download.h, download.c    finds the program, or downloads it
   protocol.h, protocol.c    writes messages
   problems.h, problems.c    errors and warnings
   completion.h, completion.c  asks for suggestions, and reads them
@@ -67,6 +70,7 @@ src/language/server/
 src/platform/mac/process.c  runs the program
 src/language/markdown.c     reads the Markdown of an answer
 src/language/linking.c      what Command makes a link
+src/language/installing.c    installs what is missing, and starts it
 src/language/definitions.c  goes to definitions, and back
 src/language/references.c   the tab with the uses of a name in all files
 src/language/uses.c         finds the uses of the name at the cursor

@@ -64,7 +64,44 @@ server = "clangd"
 run = ["clangd"]
 ```
 
-`run` is the program and then its arguments. Swan looks for the program in your `PATH`, or you can give its full path. An app that is opened from the Finder only gets a short `PATH`: `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. Install the server yourself. The other settings in the `[server]` tables aren't used yet.
+`run` is the program and then its arguments. Swan looks for the program in your `PATH`, or you can give its full path. An app that is opened from the Finder only gets a short `PATH`: `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. 
+Swan can download a server that you don't have, if you say where it is:
+
+```toml
+[server.clangd]
+version = "23.1.0"
+run = ["clangd"]
+
+[server.clangd.download.mac-arm64]
+url = "https://github.com/clangd/clangd/releases/download/23.1.0/clangd-mac-23.1.0.zip"
+program = "clangd_23.1.0/bin/clangd"
+sha256 = "1082e6638223b785ca2daf0939f13afcd0bb95c84ee9a4bbaff4745365159253"
+```
+
+- `mac-arm64` is a Mac with Apple silicon, and `mac-x64` one with an Intel processor.
+- `program` is where the program is after unpacking. Leave it out if the download is only the program.
+- `sha256` is what `shasum -a 256` says about the download. Without it, or without a version, Swan doesn't download anything.
+- `.zip`, `.tar.gz`, `.tgz`, `.tar.xz` and `.gz` are unpacked. Anything else counts as the program itself.
+
+Then start Swan again, press Command Shift P and choose “language: install servers”. It downloads every server that is missing, which can take a while for a big one, and starts the one for the open file. Swan never does this by itself. It shows nothing meanwhile; if a server doesn't start, [see what went wrong](#if-something-is-missing).
+
+Servers that need Node, such as the one for JSON, can't be downloaded this way. Install those yourself, for example with Homebrew:
+
+```sh
+brew install vscode-langservers-extracted
+```
+
+```toml
+[language.json]
+server = "json"
+
+[server.json]
+run = ["/opt/homebrew/bin/vscode-json-language-server", "--stdio"]
+```
+
+They go in `~/Library/Application Support/Swan/Servers`. For a newer version, change `version`, `url` and `sha256`. The old one stays until you delete it.
+
+**Only add servers you trust.** They can do anything that you can. The checksum proves that you got the file you chose, and not that it is safe.
 
 For C, clangd needs to know how your project is compiled. Without a `compile_commands.json`, it guesses, and may report mistakes that aren't there. See [its guide](https://clangd.llvm.org/installation#project-setup).
 

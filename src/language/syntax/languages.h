@@ -20,6 +20,13 @@ typedef struct {
     const char *revision;
     const char *path;
 } GrammarSource;
+typedef struct {
+    const char *name;
+    const char *version;
+    const char *url;
+    const char *checksum;
+    const char *program; // Where it is inside the download.
+} ServerSource;
 #define PARSER_FILE "parser.so"
 #define RULES_FILE "highlights.scm"
 Language *languages_all(size_t *count);
@@ -29,6 +36,8 @@ bool language_source(const Language *language, GrammarSource *source);
 const char *language_setting(const Language *language, const char *name, int index);
 // The program that understands the language, and then its arguments. Returns NULL when there are no more.
 const char *language_server(const Language *language, int index);
+// Where to download it for this computer. Returns false unless everything about it is given.
+bool language_server_source(const Language *language, ServerSource *source);
 bool language_has(const Language *language, const char *name, const char *value);
 // Both return NULL and report the problem if it can't be done.
 const struct TSLanguage *language_load_grammar(const Language *language);

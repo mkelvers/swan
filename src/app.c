@@ -11,6 +11,7 @@
 #include "drawing.h"
 #include "language/definitions.h"
 #include "language/information.h"
+#include "language/installing.h"
 #include "language/linking.h"
 #include "language/suggesting.h"
 #include "language/syntax/install.h"
@@ -103,6 +104,7 @@ void app_stop(void) {
     stop_searching();
     stop_panel();
     stop_defining();
+    stop_installing();
     stop_linking();
     stop_uses();
     stop_informing();
