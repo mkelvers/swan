@@ -1,8 +1,8 @@
 #include "typing.h"
 
+#include "actions/commanding.h"
 #include "app.h"
 #include "blinking.h"
-#include "commanding.h"
 #include "documents/recovering.h"
 #include "documents/saving.h"
 #include "documents/starting.h"

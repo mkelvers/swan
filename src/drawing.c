@@ -1,8 +1,8 @@
 #include "drawing.h"
 
+#include "actions/commanding.h"
 #include "app.h"
 #include "blinking.h"
-#include "commanding.h"
 #include "documents/starting.h"
 #include "language/definitions.h"
 #include "language/information.h"

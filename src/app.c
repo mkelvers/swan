@@ -1,7 +1,7 @@
 #include "app.h"
 
+#include "actions/commanding.h"
 #include "blinking.h"
-#include "commanding.h"
 #include "documents/opening.h"
 #include "documents/recovering.h"
 #include "documents/saving.h"

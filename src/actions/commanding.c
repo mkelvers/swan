@@ -1,6 +1,6 @@
 #include "commanding.h"
 
-#include "actions/action.h"
+#include "action.h"
 #include "app.h"
 #include "blinking.h"
 #include "editor/find.h"

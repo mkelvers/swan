@@ -1,8 +1,8 @@
 #include "mouse.h"
 
+#include "actions/commanding.h"
 #include "app.h"
 #include "blinking.h"
-#include "commanding.h"
 #include "documents/starting.h"
 #include "editor/text/walk.h"
 #include "language/definitions.h"

@@ -1,5 +1,5 @@
+#include "actions/commanding.h"
 #include "app.h"
-#include "commanding.h"
 #include "documents/opening.h"
 #include "documents/saving.h"
 #include "documents/starting.h"

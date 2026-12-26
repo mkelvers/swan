@@ -1,8 +1,8 @@
 #include "sides.h"
 
+#include "actions/commanding.h"
 #include "app.h"
 #include "blinking.h"
-#include "commanding.h"
 #include "documents/document.h"
 #include "editor/text/allocate.h"
 #include "language/definitions.h"
