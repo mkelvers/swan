@@ -9,6 +9,7 @@
 #include "suggesting.h"
 #include "text/allocate.h"
 #include "view/draw.h"
+#include "view/panel.h"
 
 #include <stdlib.h>
 #include <string.h>
