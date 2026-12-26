@@ -5,14 +5,14 @@
 #include "commanding.h"
 #include "definitions.h"
 #include "editor/pairs.h"
+#include "editor/text/allocate.h"
+#include "editor/text/walk.h"
 #include "information.h"
 #include "recovering.h"
 #include "saving.h"
 #include "searching.h"
 #include "starting.h"
 #include "suggesting.h"
-#include "text/allocate.h"
-#include "text/walk.h"
 #include "view/scroll.h"
 
 static char *input_text;

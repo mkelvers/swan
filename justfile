@@ -20,7 +20,7 @@ thread_checks := "-g -O1 -fsanitize=thread"
 small := "-DPIECE_LIMIT=64"
 small_syntax := small + " -DSYNTAX_LIMIT=120000 -DBLOCK_BYTES=500"
 
-text := "src/text/*.c"
+text := "src/editor/text/*.c"
 syntax := text + " src/syntax/*.c"
 server := syntax + " src/server/*.c"
 editor := text + " src/editor/*.c"
@@ -85,7 +85,7 @@ check-windows: compile-libraries
     $zig -w {{yyjson_flags}} -c {{yyjson}}/src/yyjson.c -o build/windows/yyjson.o
     echo "windows: the core and its libraries compile"
 
-# Write src/text/unicode_tables.h again, from https://www.unicode.org/Public/17.0.0/ucd/
+# Write src/editor/text/unicode_tables.h again, from https://www.unicode.org/Public/17.0.0/ucd/
 unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables.c")
     #!/bin/sh
     set -eu
@@ -93,7 +93,7 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
     cd build/unicode
     curl -fsS --remote-name-all https://www.unicode.org/Public/17.0.0/ucd/{auxiliary/GraphemeBreakProperty,emoji/emoji-data,DerivedCoreProperties,EastAsianWidth,CaseFolding}.txt
     ../make_unicode_tables . > unicode_tables.h
-    mv unicode_tables.h ../../src/text/
+    mv unicode_tables.h ../../src/editor/text/
 
 [private]
 compile name flags +files:

@@ -4,12 +4,12 @@
 #include "blinking.h"
 #include "commanding.h"
 #include "definitions.h"
+#include "editor/text/allocate.h"
 #include "files/document.h"
 #include "information.h"
 #include "previewing.h"
 #include "searching.h"
 #include "suggesting.h"
-#include "text/allocate.h"
 #include "view/draw.h"
 #include "view/scroll.h"
 

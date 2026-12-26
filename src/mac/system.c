@@ -1,5 +1,5 @@
+#include "editor/text/allocate.h"
 #include "platform.h"
-#include "text/allocate.h"
 
 #include <dlfcn.h>
 #include <errno.h>

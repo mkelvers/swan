@@ -1,11 +1,11 @@
 #include "starting.h"
 
 #include "definitions.h"
+#include "editor/text/allocate.h"
 #include "opening.h"
 #include "previewing.h"
 #include "searching.h"
 #include "sides.h"
-#include "text/allocate.h"
 
 #include <string.h>
 

@@ -1,9 +1,9 @@
 #include "suggesting.h"
 
+#include "editor/text/allocate.h"
+#include "editor/text/walk.h"
 #include "information.h"
 #include "sides.h"
-#include "text/allocate.h"
-#include "text/walk.h"
 #include "view/scroll.h"
 #include "view/suggestion_list.h"
 

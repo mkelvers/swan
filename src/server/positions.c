@@ -1,7 +1,7 @@
 #include "positions.h"
 
-#include "text/allocate.h"
-#include "text/unicode.h"
+#include "editor/text/allocate.h"
+#include "editor/text/unicode.h"
 
 #include <string.h>
 

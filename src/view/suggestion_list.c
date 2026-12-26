@@ -1,7 +1,7 @@
 #include "suggestion_list.h"
 
-#include "text/unicode.h"
-#include "text/walk.h"
+#include "editor/text/unicode.h"
+#include "editor/text/walk.h"
 #include "words.h"
 
 #include <math.h>

@@ -1,7 +1,7 @@
 #import "text_input.h"
 
 #include "app.h"
-#include "text/unicode.h"
+#include "editor/text/unicode.h"
 
 static NSUInteger units_in(const char *text, size_t length) {
     NSUInteger units = 0;

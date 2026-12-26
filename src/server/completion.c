@@ -1,8 +1,8 @@
 #include "completion.h"
 
+#include "editor/text/allocate.h"
+#include "editor/text/walk.h"
 #include "protocol.h"
-#include "text/allocate.h"
-#include "text/walk.h"
 
 #include <string.h>
 

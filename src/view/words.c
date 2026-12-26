@@ -1,7 +1,7 @@
 #include "words.h"
 
-#include "text/unicode.h"
-#include "text/walk.h"
+#include "editor/text/unicode.h"
+#include "editor/text/walk.h"
 
 #include <string.h>
 

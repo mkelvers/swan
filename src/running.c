@@ -2,6 +2,7 @@
 #include "commanding.h"
 #include "definitions.h"
 #include "editor/keymap.h"
+#include "editor/text/walk.h"
 #include "information.h"
 #include "opening.h"
 #include "previewing.h"
@@ -9,7 +10,6 @@
 #include "searching.h"
 #include "starting.h"
 #include "suggesting.h"
-#include "text/walk.h"
 #include "typing.h"
 #include "view/scroll.h"
 

@@ -1,8 +1,8 @@
 #include "lines.h"
 
 #include "cursor.h"
+#include "editor/text/allocate.h"
 #include "pairs.h"
-#include "text/allocate.h"
 
 #include <string.h>
 

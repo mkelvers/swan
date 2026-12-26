@@ -1,10 +1,10 @@
 #include "information.h"
 
 #include "editor/find.h"
+#include "editor/text/allocate.h"
+#include "editor/text/walk.h"
 #include "previewing.h"
 #include "searching.h"
-#include "text/allocate.h"
-#include "text/walk.h"
 #include "view/popup.h"
 #include "view/scroll.h"
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "text/buffer.h"
+#include "editor/text/buffer.h"
 
 #include <stdint.h>
 

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "text/buffer.h"
-#include "text/undo.h"
+#include "editor/text/buffer.h"
+#include "editor/text/undo.h"
 
 typedef struct {
     size_t anchor;

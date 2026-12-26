@@ -1,10 +1,10 @@
 #include "server.h"
 
 #include "completion.h"
+#include "editor/text/allocate.h"
 #include "paths.h"
 #include "problems.h"
 #include "protocol.h"
-#include "text/allocate.h"
 
 #include <string.h>
 

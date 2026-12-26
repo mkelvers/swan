@@ -1,6 +1,6 @@
 #include "document.h"
 
-#include "text/allocate.h"
+#include "editor/text/allocate.h"
 
 #include <string.h>
 

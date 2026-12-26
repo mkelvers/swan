@@ -1,8 +1,8 @@
 #include "parsing.h"
 
 #include "coloring.h"
+#include "editor/text/allocate.h"
 #include "platform.h"
-#include "text/allocate.h"
 
 #include <math.h>
 

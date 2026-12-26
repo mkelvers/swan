@@ -1,8 +1,8 @@
 #include "install.h"
 
+#include "editor/text/allocate.h"
 #include "languages.h"
 #include "platform.h"
-#include "text/allocate.h"
 
 #include <string.h>
 

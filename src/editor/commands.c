@@ -2,8 +2,8 @@
 
 #include "clipboard.h"
 #include "cursor.h"
+#include "editor/text/walk.h"
 #include "lines.h"
-#include "text/walk.h"
 
 
 static void move(Editor *editor, Command command, bool extend, size_t page) {

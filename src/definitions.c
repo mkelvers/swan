@@ -1,11 +1,11 @@
 #include "definitions.h"
 
 #include "blinking.h"
+#include "editor/text/allocate.h"
+#include "editor/text/walk.h"
 #include "information.h"
 #include "previewing.h"
 #include "searching.h"
-#include "text/allocate.h"
-#include "text/walk.h"
 #include "view/scroll.h"
 
 #include <string.h>

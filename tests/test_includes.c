@@ -10,15 +10,15 @@ typedef struct {
 } Rule;
 
 static const Rule folders[] = {
-    {"src/text/", {"text/"}},
+    {"src/editor/text/", {"editor/text/"}},
     {"src/actions/action.", {"actions/action."}},
     // An action may use all of Swan.
     {"src/actions/", {""}},
-    {"src/editor/", {"text/", "editor/", "platform.h"}},
-    {"src/view/", {"text/", "editor/", "syntax/", "server/server.h", "server/suggestions.h", "view/", "platform.h"}},
-    {"src/files/", {"text/", "files/", "platform.h"}},
-    {"src/syntax/", {"text/", "syntax/", "platform.h"}},
-    {"src/server/", {"text/", "server/", "syntax/", "platform.h"}},
+    {"src/editor/", {"editor/", "platform.h"}},
+    {"src/view/", {"editor/", "syntax/", "server/server.h", "server/suggestions.h", "view/", "platform.h"}},
+    {"src/files/", {"editor/text/", "files/", "platform.h"}},
+    {"src/syntax/", {"editor/text/", "syntax/", "platform.h"}},
+    {"src/server/", {"editor/text/", "server/", "syntax/", "platform.h"}},
 };
 static const Rule libraries[] = {
     {"src/syntax/languages.c", {"tomlc17.h"}},
@@ -104,13 +104,13 @@ int main(int count, char **paths) {
     CHECK(count > 1);
     CHECK(may_include("src/view/a.c", "#include \"server/server.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"server/messages.h\""));
-    CHECK(!may_include("src/text/a.c", "#include \"platform.h\""));
-    CHECK(may_include("src/text/a.c", "#include \"walk.h\""));
+    CHECK(!may_include("src/editor/text/a.c", "#include \"platform.h\""));
+    CHECK(may_include("src/editor/text/a.c", "#include \"walk.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"sides.h\""));
     CHECK(!may_include("src/view/a.c", "#include \"app.h\""));
     CHECK(!may_include("src/actions/action.c", "#include \"opening.h\""));
     CHECK(may_include("src/actions/workspace/a.c", "#include \"opening.h\""));
-    CHECK(!may_include("src/unknown/a.c", "#include \"text/buffer.h\""));
+    CHECK(!may_include("src/unknown/a.c", "#include \"editor/text/buffer.h\""));
     CHECK(!may_include("src/app.c", "#include <unistd.h>"));
     CHECK(!may_include("src/app.c", "#include <yyjson.h>"));
     CHECK(may_include("src/server/server.c", "#include <yyjson.h>"));

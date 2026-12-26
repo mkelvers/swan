@@ -2,8 +2,8 @@
 
 #include "editor/commands.h"
 #include "editor/find.h"
+#include "editor/text/allocate.h"
 #include "sides.h"
-#include "text/allocate.h"
 #include "view/draw.h"
 #include "view/scroll.h"
 

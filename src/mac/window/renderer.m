@@ -2,7 +2,7 @@
 
 #import "characters.h"
 
-#include "text/allocate.h"
+#include "editor/text/allocate.h"
 
 #include <math.h>
 #include <simd/simd.h>

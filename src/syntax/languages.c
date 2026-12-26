@@ -1,7 +1,7 @@
 #include "languages.h"
 
+#include "editor/text/allocate.h"
 #include "platform.h"
-#include "text/allocate.h"
 
 #include <stdint.h>
 #include <string.h>

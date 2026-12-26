@@ -1,7 +1,7 @@
 #include "preview.h"
 
+#include "editor/text/walk.h"
 #include "scroll.h"
-#include "text/walk.h"
 
 #include <math.h>
 #include <string.h>

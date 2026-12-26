@@ -1,8 +1,8 @@
 #pragma once
 
+#include "editor/text/buffer.h"
 #include "positions.h"
 #include "suggestions.h"
-#include "text/buffer.h"
 
 typedef struct Server Server;
 typedef enum {

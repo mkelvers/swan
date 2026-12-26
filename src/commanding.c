@@ -4,10 +4,10 @@
 #include "app.h"
 #include "blinking.h"
 #include "editor/find.h"
+#include "editor/text/allocate.h"
 #include "information.h"
 #include "sides.h"
 #include "suggesting.h"
-#include "text/allocate.h"
 #include "view/draw.h"
 #include "view/panel.h"
 

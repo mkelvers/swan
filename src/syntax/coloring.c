@@ -1,7 +1,7 @@
 #include "coloring.h"
 
+#include "editor/text/allocate.h"
 #include "rules.h"
-#include "text/allocate.h"
 
 #include <string.h>
 

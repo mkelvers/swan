@@ -1,6 +1,6 @@
 #include "rules.h"
 
-#include "text/allocate.h"
+#include "editor/text/allocate.h"
 
 #include <string.h>
 #include <tree_sitter/api.h>

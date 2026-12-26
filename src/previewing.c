@@ -1,9 +1,9 @@
 #include "previewing.h"
 
 #include "definitions.h"
+#include "editor/text/allocate.h"
 #include "information.h"
 #include "mouse.h"
-#include "text/allocate.h"
 #include "view/preview.h"
 #include "view/scroll.h"
 

@@ -1,6 +1,6 @@
 #include "protocol.h"
 
-#include "text/allocate.h"
+#include "editor/text/allocate.h"
 
 yyjson_mut_doc *new_message(void) {
     yyjson_mut_doc *message = yyjson_mut_doc_new(NULL);

@@ -1,6 +1,6 @@
 #include "recovery.h"
 
-#include "text/allocate.h"
+#include "editor/text/allocate.h"
 
 #include <inttypes.h>
 #include <string.h>
