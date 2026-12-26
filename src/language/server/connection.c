@@ -57,29 +57,22 @@ static void ended(void *context);
 
 void start_program(Server *server) {
     const char *arguments[ARGUMENT_LIMIT + 1] = {0};
-    ServerCommand command;
-    bool found = server_command(server->language, &command);
-    int count = 0;
-    arguments[count++] = command.program;
 
-    if (command.script) {
-        arguments[count++] = command.script;
+    for (int i = 0; i < ARGUMENT_LIMIT && (arguments[i] = language_server(server->language, i)); i++) {
     }
 
-    for (int i = 1; count < ARGUMENT_LIMIT && (arguments[count] = language_server(server->language, i)); i++) {
-        count++;
-    }
-
+    const char *wanted = arguments[0];
+    char *program = server_program(server->language);
+    arguments[0] = program;
     server->starts++;
-    server->process = found ? platform_start(arguments, server->root, receive, ended, server) : NULL;
-    free_command(&command);
+    server->process = program ? platform_start(arguments, server->root, receive, ended, server) : NULL;
+    free(program);
 
     if (server->process) {
         send_initialize(server);
     } else {
         char problem[ERROR_LIMIT];
-        snprintf(problem, sizeof problem, "Couldn't start its language server, %s.",
-                 language_server(server->language, 0));
+        snprintf(problem, sizeof problem, "Couldn't start its language server, %s.", wanted);
         language_report(server->language, problem);
     }
 }

@@ -135,24 +135,6 @@ static bool is_checksum(const char *text) {
     return strlen(text) == 64 && strspn(text, "0123456789abcdefABCDEF") == 64;
 }
 
-// Returns NULL unless it is a package from npm itself in one exact version, such as "@scope/name@1.2.3". Anything else
-// that npm takes, such as a folder, a link or "latest", could be something new each time.
-static const char *package_version(const char *package) {
-    const char *at = strrchr(package, '@');
-    const char *slash = strchr(package, '/');
-    int parts[3];
-
-    if (!at || at == package || strspn(package, "abcdefghijklmnopqrstuvwxyz0123456789-_./@") < (size_t)(at - package) ||
-        strchr("-_./", *package) || (slash != NULL) != (*package == '@') || (slash && strchr(slash + 1, '/'))) {
-        return NULL;
-    }
-
-    bool exact = sscanf(at + 1, "%9d.%9d.%9d", &parts[0], &parts[1], &parts[2]) == 3;
-    size_t length = strspn(at + 1, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+.");
-
-    return exact && at[1] >= '0' && at[1] <= '9' && !at[1 + length] ? at + 1 : NULL;
-}
-
 bool language_server_source(const Language *language, ServerSource *source) {
     const char *name = text_in(*language->settings, "server");
 
@@ -162,22 +144,8 @@ bool language_server_source(const Language *language, ServerSource *source) {
 
     toml_datum_t server = toml_get(servers, name);
     toml_datum_t download = toml_get(toml_get(server, "download"), platform_name());
-    const char *package = text_in(server, "npm");
-
-    if (package) {
-        *source = (ServerSource){.name = name,
-                                 .version = package_version(package),
-                                 .package = package,
-                                 .program = language_server(language, 0)};
-
-        return source->version && source->program;
-    }
-
-    *source = (ServerSource){.name = name,
-                             .version = text_in(server, "version"),
-                             .url = text_in(download, "url"),
-                             .checksum = text_in(download, "sha256"),
-                             .program = text_in(download, "program")};
+    *source = (ServerSource){name, text_in(server, "version"), text_in(download, "url"), text_in(download, "sha256"),
+                             text_in(download, "program")};
     source->program = source->program ? source->program : name;
 
     return source->version && source->url && source->checksum && is_checksum(source->checksum);
