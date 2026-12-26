@@ -2562,7 +2562,7 @@ static void test_references_without_project(void) {
     free_sent(&sent);
     CHECK(app_close_tab() && strcmp(current_path(), "/w/src/a.c") == 0);
 
-    // What it has read already isn't read again, unless it or the headers have changed, also if the name is gone from it.
+    // What it has read already isn't read again, unless it or the headers have changed.
     look_for_one();
     fake_finish_work();
     CHECK(say_references(uses, uses, false) && current_references() && app_close_tab());
@@ -2571,9 +2571,20 @@ static void test_references_without_project(void) {
     look_for_one();
     fake_finish_work();
     sent = take_sent();
-    CHECK(was_told(&sent, "textDocument/didOpen", "/w/b.c") && was_told(&sent, "textDocument/didOpen", "/w/late.c"));
-    CHECK(was_told(&sent, "textDocument/didOpen", "/w/src/in/a.h") && !has_option(&sent, "/w/b.c", "-I/w/lib"));
+    CHECK(!was_told(&sent, "textDocument/didOpen", "/w/b.c") && !was_told(&sent, "textDocument/didOpen", "/w/late.c"));
+    CHECK(was_told(&sent, "textDocument/didOpen", "/w/src/in/a.h") && !has_option(&sent, "/w/src/in/a.h", "-I/w/lib"));
     free_sent(&sent);
+
+    // The server still knows of a use in a file that has lost it, and of one in a file that is gone.
+    static const SaidPlace lost[] = {{"/w/b.c", 2, 0, 3}, {"/w/late.c", 0, 11, 14}, {0}};
+    list_places(uses, lost);
+    say_problems("file:///w/src/in/a.h", 1, none);
+    CHECK(say_references(uses, uses, false) && !current_references());
+    fake_file("/w/b.c", "one;");
+    static const SaidPlace back[] = {{"/w/b.c", 0, 0, 3}, {0}};
+    list_places(uses, back);
+    look_for_one();
+    fake_finish_work();
 
     // A server that never says that it has read a file isn't waited for forever.
     CHECK(!say_references(uses, uses, false));
@@ -2601,6 +2612,82 @@ static void test_references_without_project(void) {
     }
 
     stop();
+}
+
+static void say_progress(const char *token, const char *kind) {
+    char message[256];
+    snprintf(message, sizeof message,
+             "{\"method\":\"$/progress\",\"params\":{\"token\":\"%s\",\"value\":{\"kind\":\"%s\"}}}", token, kind);
+    say(message);
+}
+
+// The server reads the project before anybody asks.
+static void test_reading_ahead(void) {
+    static const char token[] = "backgroundIndexProgress";
+    static const SaidPlace use[] = {{"/w/b.c", 0, 0, 3}, {0}};
+    static const SaidProblem none[] = {{0}};
+    char uses[PLACES_LIMIT];
+    list_places(uses, use);
+
+    for (int i = 0; i < 3; i++) {
+        bool early = i == 0;
+        bool changed = i == 1;
+        fake_file("/w/src/a.c", "int one;\nint one;\n");
+        fake_file("/w/b.c", "one;");
+        fake_file("/w/c.c", "one;");
+        start("/w");
+        app_open("/w/src/a.c");
+        app_resize(1000, 600, 2);
+        begin_server(finds_references);
+        fake_finish_work();
+        Sent sent = take_sent();
+        CHECK(has_option(&sent, "/w/b.c", "-xc") && has_option(&sent, "/w/c.c", "-xc"));
+        CHECK(!was_told(&sent, "textDocument/didOpen", "/w/b.c"));
+        yyjson_val *last = sent_at(&sent, sent.count - 1);
+        CHECK(is_call(last, "workspace/symbol"));
+        char answer[64];
+        snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":[]}", request_id(last));
+        free_sent(&sent);
+
+        // The end of earlier work says nothing about these files, and neither does that of other work.
+        say_progress(token, "end");
+
+        if (!early) {
+            say(answer);
+            say_progress("other", "end");
+            say_progress(token, "begin");
+            say_progress(token, "end");
+        }
+
+        if (changed) {
+            fake_file("/w/c.c", "one; one;");
+        }
+
+        look_for_one();
+        fake_finish_work();
+
+        // Without a file to read, it is asked right away.
+        if (early || changed) {
+            sent = take_sent();
+            CHECK(was_told(&sent, "textDocument/didOpen", "/w/b.c") == early);
+            CHECK(was_told(&sent, "textDocument/didOpen", "/w/c.c"));
+            free_sent(&sent);
+            say_problems("file:///w/b.c", 1, none);
+            CHECK(!say_references(uses, uses, false));
+            say_problems("file:///w/c.c", 1, none);
+        }
+
+        CHECK(say_references(uses, uses, false) && current_references() && shows("b.c"));
+
+        // It is told only once, until it has to start again.
+        CHECK(app_close_tab());
+        app_open("/w/b.c");
+        fake_finish_work();
+        sent = take_sent();
+        CHECK(!has_option(&sent, "/w/c.c", "-xc"));
+        free_sent(&sent);
+        stop();
+    }
 }
 
 static void test_nowhere_to_go(void) {
@@ -3293,6 +3380,7 @@ int main(int count, char **arguments) {
     test_references();
     test_no_references();
     test_references_without_project();
+    test_reading_ahead();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

@@ -35,6 +35,7 @@ typedef struct {
 typedef struct {
     char *path;
     FileStamp stamp;
+    bool outdated; // Its headers may be in other places since.
 } ReadFile;
 typedef struct {
     int private_request;
@@ -92,6 +93,11 @@ struct Server {
     ReferenceQuestion references;
     ReadFile *read; // What the server knows although it is closed.
     size_t read_count;
+    ReadFile *ahead; // What it reads before anybody asks.
+    size_t ahead_count;
+    bool reads_ahead;
+    int ahead_request; // 0 if no answer is expected.
+    bool ahead_begun;
     int uses_request;
     bool uses_waiting; // Until the server is ready.
     size_t uses_offset;

@@ -18,6 +18,12 @@ typedef struct {
 } Reference;
 // Private means that no other file can use the name.
 typedef void (*ReferenceAnswer)(const Reference *places, size_t count, bool private);
+typedef struct {
+    const char *path;
+    const char *text;
+    size_t length;
+    FileStamp stamp;
+} ServerFile;
 typedef void (*DefinitionAnswer)(const char *path, Position start, Position end);
 typedef enum {
     PROBLEM_ERROR = 1,
@@ -44,6 +50,8 @@ bool server_has_project(const Server *server);
 bool server_wants_headers(const Server *server);
 // Takes options for a C compiler, such as -I/folder.
 void server_use_headers(Server *server, const char *const *options, size_t count);
+// Has clangd read these files before anybody asks about them, once for as long as it runs. It needs no texts.
+void server_read_ahead(Server *server, const ServerFile *files, size_t count);
 // Whether server_open would keep this server for the file. False without a server.
 bool server_fits(const Server *server, const char *path, const Buffer *text);
 void server_update(Server *server, const Buffer *text);
@@ -71,12 +79,6 @@ bool server_find_uses(Server *server, const char *path, size_t offset,
 // Asks where the name at the offset is in every file that the server knows. They come in the order of their paths, and of
 // the text in each file.
 bool server_find_references(Server *server, const char *path, size_t offset, ReferenceAnswer answered);
-typedef struct {
-    const char *path;
-    const char *text;
-    size_t length;
-    FileStamp stamp;
-} ServerFile;
 // The same, after the server has read these files too. It reads each only once, until the file changes.
 bool server_search_references(Server *server, const char *path, size_t offset, const ServerFile *files, size_t count,
                               ReferenceAnswer answered);

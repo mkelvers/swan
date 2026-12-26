@@ -65,6 +65,7 @@ src/language/server/
   suggestions.h, suggestions.c  finds and sorts the suggestions that match
   questions.h, questions.c  information, definitions and uses
   references.h, references.c  the uses of a name in all files
+  ahead.h, ahead.c          has clangd read the project before anybody asks
   paths.h, paths.c          the folder of the project, and paths as the protocol writes them
   positions.h, positions.c  turns places in the text into the protocol's, and back
 src/platform/mac/process.c  runs the program
@@ -89,7 +90,9 @@ A server leads from a definition to its declaration and back, so the answer to w
 
 By itself, clangd knows only the open file, unless the project has a `compile_commands.json`. So without a project, `src/language/project.c` reads the C files of the workspace in the background, or of the repository if there is no workspace, and finds those with the name in them. The server opens these too, and knows exactly which places mean the same name. They are closed again after the answer.
 
-Reading a file is what takes time, so three things keep it rare. Names in comments and strings don't count. `textDocument/symbolInfo`, which only clangd has, tells when a name can't be used in another file, such as a local variable, and then Swan doesn't look any further. And clangd remembers what it has read after a file is closed, so a file is read again only if it has changed since.
+Reading a file is what takes time, so three things keep it rare. Names in comments and strings don't count. `textDocument/symbolInfo`, which only clangd has, tells when a name can't be used in another file, such as a local variable, and then Swan doesn't look any further. And clangd remembers what it has read after a file is closed, so a file is read again only if it has changed since. It still tells about names that are gone from a changed file, so Swan leaves those out of the answer.
+
+clangd also reads the project before anybody asks, which it calls its background index. It does this for every file that it gets a compile command for, so `server_read_ahead` sends them all once `project.c` has found the files. Until clangd says that it is done, or if it never does, Swan opens the files as described above. clangd keeps what it learned in its own cache folder, so the next start is faster. Above 2,000 files Swan doesn't ask for it, as 10,000 took 25 seconds and 1 GB of memory.
 
 Those files can only be understood with their headers. `project.c` finds the folder that every `#include` counts from, and `send_command` tells clangd. This also helps with definitions, information and mistakes, and happens as soon as a file is open. Compiler options that change the code, such as `-D`, still need a `compile_commands.json`.
 
