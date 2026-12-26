@@ -58,8 +58,47 @@ static const Language *served_language(const char *path, const Buffer *text) {
     return language && language_server(language, 0) && buffer_length(text) <= TEXT_LIMIT ? language : NULL;
 }
 
-const char *server_missing_project(const Server *server) {
-    return !server || server->in_project ? NULL : language_setting(server->language, "roots", 0);
+bool server_has_project(const Server *server) {
+    return server && server->in_project;
+}
+
+bool server_wants_headers(const Server *server) {
+    return server && !server->in_project && server->edited.path && strcmp(server->language->name, "c") == 0;
+}
+
+static void free_headers(Server *server) {
+    for (size_t i = 0; i < server->header_count; i++) {
+        free(server->headers[i]);
+    }
+
+    free(server->headers);
+    server->headers = NULL;
+    server->header_count = 0;
+}
+
+void server_use_headers(Server *server, const char *const *options, size_t count) {
+    bool same = server->knows_headers && count == server->header_count;
+
+    for (size_t i = 0; i < count && same; i++) {
+        same = strcmp(server->headers[i], options[i]) == 0;
+    }
+
+    if (same) {
+        return;
+    }
+
+    free_headers(server);
+    server->headers = allocate(count * sizeof *server->headers);
+    server->header_count = count;
+    server->knows_headers = true;
+
+    for (size_t i = 0; i < count; i++) {
+        server->headers[i] = duplicate(options[i]);
+    }
+
+    if (server->ready && server->edited.path) {
+        send_command(server, &server->edited);
+    }
 }
 
 bool server_exists(const char *path, const Buffer *text) {
@@ -188,6 +227,7 @@ void server_close(Server *server) {
     clear_suggestions(server);
     inbox_clear(&server->inbox);
     free(server->root);
+    free_headers(server);
 
     if (server->receiving) {
         server->closed = true;

@@ -403,10 +403,10 @@ static void test_references(void) {
     Buffer *text = text_of("a;\n");
     fake_file("/one/.clangd", "");
     Server *server = server_open(NULL, "/one/a.c", text);
-    CHECK(!server_missing_project(server) && !server_missing_project(NULL));
+    CHECK(server_has_project(server) && !server_wants_headers(server) && !server_wants_headers(NULL));
     server_close(server);
     server = server_open(NULL, "/a.c", text);
-    CHECK(strcmp(server_missing_project(server), "compile_commands.json") == 0);
+    CHECK(!server_has_project(server) && server_wants_headers(server));
     CHECK(!server_find_references(server, "/a.c", 0, found_references));
     begin_server(offers);
 

@@ -4,4 +4,6 @@
 
 // Does nothing if the answer is to another question.
 void read_references(Server *server, int request, yyjson_val *result);
+// The server tells what is wrong in a file once it has read it.
+void file_was_read(Server *server, const char *path);
 void forget_references(Server *server);

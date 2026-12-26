@@ -66,7 +66,7 @@ run = ["clangd"]
 
 `run` is the program and then its arguments. Swan looks for the program in your `PATH`, or you can give its full path. An app that is opened from the Finder only gets a short `PATH`: `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. Install the server yourself. The other settings in the `[server]` tables aren't used yet.
 
-For C, clangd needs to know how your project is compiled. Without a `compile_commands.json`, it guesses, and may report mistakes that aren't there. See [its guide](https://clangd.llvm.org/installation#project-setup).
+For C, Swan tells clangd where your headers are. If your project needs other compiler options, such as `-D`, clangd may report mistakes that aren't there without a `compile_commands.json`. See [its guide](https://clangd.llvm.org/installation#project-setup).
 
 ## Colours
 

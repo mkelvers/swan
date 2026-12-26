@@ -251,7 +251,7 @@ static void test_clangd_project(void) {
     snprintf(open_path, sizeof open_path, "%s/one.c", folder);
     Buffer *text = buffer_new(strdup(code), sizeof code - 1);
     server = server_open(NULL, open_path, text);
-    CHECK(!server_missing_project(server));
+    CHECK(server_has_project(server));
     size_t one = (size_t)(strstr(code, "one(") - code);
     replied = false;
 
@@ -265,11 +265,51 @@ static void test_clangd_project(void) {
     buffer_free(text);
 }
 
+// The same without anything that tells clangd which files there are.
+static void test_clangd_alone(void) {
+    static const char code[] = "#include \"in/one.h\"\nint one(void) { return 1; }\n";
+    static const char header[] = "#include <stdio.h>\nint one(void);\n";
+    static const char other[] = "#include <in/one.h>\n\nint two(void) { return one() + one(); }\n";
+    char folder[PATH_MAX];
+    CHECK(realpath(getenv("HOME"), folder) && strlen(folder) + sizeof "/alone/in/one.h" < sizeof folder);
+    strcat(folder, "/alone");
+    char inner[PATH_MAX];
+    char header_path[PATH_MAX];
+    char other_path[PATH_MAX];
+    char option[PATH_MAX];
+    snprintf(inner, sizeof inner, "%s/in", folder);
+    snprintf(header_path, sizeof header_path, "%s/in/one.h", folder);
+    snprintf(other_path, sizeof other_path, "%s/two.c", folder);
+    snprintf(open_path, sizeof open_path, "%s/one.c", folder);
+    snprintf(option, sizeof option, "-I%s", folder);
+    CHECK(mkdir(folder, 0700) == 0 && mkdir(inner, 0700) == 0);
+    write_text(inner, "one.h", header);
+    write_text(folder, "one.c", code);
+    write_text(folder, "two.c", other);
+    Buffer *text = buffer_new(strdup(code), sizeof code - 1);
+    server = server_open(NULL, open_path, text);
+    CHECK(server_wants_headers(server));
+    server_use_headers(server, (const char *const[]){option}, 1);
+    size_t one = (size_t)(strstr(code, "one(") - code);
+    const ServerFile files[] = {{header_path, header, sizeof header - 1}, {other_path, other, sizeof other - 1}};
+    replied = false;
+
+    // It only has to start first. Then the first answer is complete.
+    for (int i = 0; i < 100 && !server_search_references(server, open_path, one, files, 2, found_references); i++) {
+        wait_for(has_reply, 0.1);
+    }
+
+    CHECK(wait_for(has_reply, 20) && strcmp(reply, "one.h!:1 one.c!:1 two.c:2 two.c:2 ") == 0);
+    server_close(server);
+    buffer_free(text);
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1);
     use_languages(arguments[1]);
     test_programs();
     test_clangd();
     test_clangd_project();
+    test_clangd_alone();
     printf("programs: passed\n");
 }

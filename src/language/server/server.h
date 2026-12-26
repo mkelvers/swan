@@ -36,9 +36,12 @@ Server *server_open(Server *previous, const char *path, const Buffer *text);
 // Closes its file and keeps the program running, for a file that has no server.
 void server_rest(Server *server);
 bool server_exists(const char *path, const Buffer *text);
-// The name of a file that would tell the server which files belong together, or NULL if it has a project already. Without
-// one, it may know only the open file.
-const char *server_missing_project(const Server *server);
+// Whether something tells the server which files belong together. If not, it knows only the open file.
+bool server_has_project(const Server *server);
+// C without a project: the server can't know where an #include counts from.
+bool server_wants_headers(const Server *server);
+// Takes options for a C compiler, such as -I/folder.
+void server_use_headers(Server *server, const char *const *options, size_t count);
 // Whether server_open would keep this server for the file. False without a server.
 bool server_fits(const Server *server, const char *path, const Buffer *text);
 void server_update(Server *server, const Buffer *text);
@@ -66,5 +69,15 @@ bool server_find_uses(Server *server, const char *path, size_t offset,
 // Asks where the name at the offset is in every file that the server knows. They come in the order of their paths, and of
 // the text in each file.
 bool server_find_references(Server *server, const char *path, size_t offset, ReferenceAnswer answered);
+typedef struct {
+    const char *path;
+    const char *text;
+    size_t length;
+} ServerFile;
+// The same, after the server has read these files too. It forgets them again.
+bool server_search_references(Server *server, const char *path, size_t offset, const ServerFile *files, size_t count,
+                              ReferenceAnswer answered);
+// Asks without the files that the server still hasn't read, as some never say that they have.
+void server_stop_reading(Server *server);
 void server_saved(Server *server);
 void server_close(Server *server);

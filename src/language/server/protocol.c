@@ -70,7 +70,32 @@ int send_request(Server *server, yyjson_mut_doc *message) {
     return server->last_request;
 }
 
+void send_command(Server *server, const Document *about) {
+    yyjson_mut_val *parameters;
+    yyjson_mut_doc *message = new_call("workspace/didChangeConfiguration", &parameters);
+    yyjson_mut_val *settings = yyjson_mut_obj_add_obj(message, parameters, "settings");
+    yyjson_mut_val *commands = yyjson_mut_obj_add_obj(message, settings, "compilationDatabaseChanges");
+    yyjson_mut_val *command = yyjson_mut_obj_add_obj(message, commands, about->path);
+    yyjson_mut_obj_add_str(message, command, "workingDirectory", server->root);
+    yyjson_mut_val *words = yyjson_mut_obj_add_arr(message, command, "compilationCommand");
+    yyjson_mut_arr_add_str(message, words, "clang");
+    // Otherwise clangd takes headers for another language, whose names are never the same as those in C.
+    yyjson_mut_arr_add_str(message, words, "-xc");
+
+    for (size_t i = 0; i < server->header_count; i++) {
+        yyjson_mut_arr_add_str(message, words, server->headers[i]);
+    }
+
+    yyjson_mut_arr_add_str(message, words, "-c");
+    yyjson_mut_arr_add_str(message, words, about->path);
+    send_message(server, message);
+}
+
 void send_opened(Server *server, const Document *opened) {
+    if (server->knows_headers) {
+        send_command(server, opened);
+    }
+
     yyjson_mut_val *parameters;
     yyjson_mut_val *document;
     yyjson_mut_doc *message = new_document_call(opened, "textDocument/didOpen", &parameters, &document);

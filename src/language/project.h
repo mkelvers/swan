@@ -1,0 +1,15 @@
+#pragma once
+
+#include "documents/document.h"
+
+// The files that belong together, for when nothing tells the language server which ones do.
+typedef struct {
+    char *path;
+    LoadedFile file;
+} ProjectFile;
+// Finds the files that have the name in them, in the background. The one before is forgotten, and so never answered.
+void search_project(const char *name, void (*found)(const ProjectFile *files, size_t count));
+void forget_project_search(void);
+// Tells the server of the current file where the project keeps its headers, now or once they are found.
+void share_project(void);
+void stop_project(void);

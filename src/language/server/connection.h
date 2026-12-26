@@ -35,6 +35,10 @@ typedef struct {
 typedef struct {
     int requests[2]; // 0 if no answer is expected.
     ReferenceList found[2];
+    Document *files; // Open only until the answer comes.
+    size_t file_count;
+    size_t unread;
+    size_t offset;
     ReferenceAnswer answered;
 } ReferenceQuestion;
 
@@ -42,6 +46,9 @@ struct Server {
     const Language *language;
     char *root;
     bool in_project;
+    bool knows_headers;
+    char **headers; // The options that say where they are.
+    size_t header_count;
     Document edited;
 
     PlatformProcess *process; // NULL if it couldn't start or gave up.

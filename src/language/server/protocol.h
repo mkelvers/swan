@@ -10,6 +10,8 @@ void add_position(yyjson_mut_doc *message, yyjson_mut_val *object, const char *n
 // Both take the message. The second returns the number that the answer will have.
 void send_message(Server *server, yyjson_mut_doc *message);
 int send_request(Server *server, yyjson_mut_doc *message);
+// How to compile the file, which only clangd understands.
+void send_command(Server *server, const Document *about);
 void send_opened(Server *server, const Document *opened);
 void send_changed(Server *server, const Buffer *text, Change change);
 void send_about_document(Server *server, const Document *about, const char *method);

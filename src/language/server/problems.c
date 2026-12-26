@@ -3,6 +3,7 @@
 #include "editor/text/allocate.h"
 #include "paths.h"
 #include "protocol.h"
+#include "references.h"
 
 #include <string.h>
 
@@ -37,6 +38,7 @@ void read_problems(Server *server, yyjson_val *parameters) {
     char *path = path_in(yyjson_get_str(yyjson_obj_get(parameters, "uri")));
     Document *document = find_document(server, path);
     yyjson_val *version = yyjson_obj_get(parameters, "version");
+    file_was_read(server, path);
     free(path);
 
     // The places are those of an older text, and newer ones are on their way.
