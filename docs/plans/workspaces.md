@@ -47,3 +47,4 @@ Much of Swan is about one document, and that stays so: the current tab is on the
 - 2026-12-26: The name of the workspace is in the title bar, also while a file is open, and not in the sidebar.
 - 2026-12-26: Folders and files are told apart by the brightness of their names, as rows have no icons.
 - 2026-12-26: Rows have icons after all: an arrow for a folder, and an icon from Seti in one color for a file.
+- 2026-12-26: Folders and files have the same color, between that of the text and the muted one.

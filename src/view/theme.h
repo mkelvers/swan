@@ -12,6 +12,7 @@ typedef struct {
     uint32_t border;
     uint32_t text;
     uint32_t muted;
+    uint32_t file;
     uint32_t accent;
     uint32_t danger;
     uint32_t warning;

@@ -591,6 +591,7 @@ static void test_file_icons(void) {
     fake_file("/project/odd.thing", "");
     start("/project");
     CHECK(has_icon("zoo", ICON_CLOSED) && has_icon("odd.thing", unknown));
+    CHECK(listed("zoo").color == listed("odd.thing").color);
     float name = listed("zoo").x;
     click_name("zoo");
     CHECK(has_icon("zoo", ICON_OPEN) && has_icon("cat.hs", file_icon("a.hs")) && listed("zoo").x == name);

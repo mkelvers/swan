@@ -33,8 +33,7 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
         frame_rectangle(frame, 0, y, width - 1, height, (theme->border & 0xFFFFFF00) | 0x80);
     }
 
-    bool bright = row.folder || row.current || row.under_mouse;
-    uint32_t color = bright ? theme->text : theme->muted;
+    uint32_t color = row.current || row.under_mouse ? theme->text : theme->file;
     const char *icon = row.folder ? row.open ? ICON_OPEN : ICON_CLOSED : file_icon(row.name);
     float x = across + indent * cell;
     float used = indent + NAME_COLUMN;

@@ -40,7 +40,7 @@ One language server runs at a time, for the current tab. If that tab needs none,
 
 The sidebar shows the files of the workspace, left of the tab bar and the text. `src/sidebar/tree.c` has the list and `src/sidebar/sidebar.c` the rest, such as the mouse, scrolling and the width. `src/view/file_list.c` draws it.
 
-Folders come first, then files, each by name without regard to case. The names of folders are brighter than those of files. A folder is read when it is opened, and closing it forgets which folders in it were open. `is_hidden` in `tree.c` has the files that never show.
+Folders come first, then files, each by name without regard to case. Folders and files have the same color, and only the current file and the row under the mouse are brighter. A folder is read when it is opened, and closing it forgets which folders in it were open. `is_hidden` in `tree.c` has the files that never show.
 
 An arrow shows whether a folder is open. Files have an icon from [Seti](https://github.com/jesseweed/seti-ui), in the color of their name. `file_icon` in `src/view/file_icons.c` finds it by the whole name, then by the longest ending, and then again without the last part of the name. A file that it doesn't know gets lines of text.
 
