@@ -65,15 +65,19 @@ size_t preview_first_line(const View *view, const Buffer *text, size_t line) {
 void draw_preview(Frame *frame, Box box, View *view, const Editor *editor, const Theme *theme, const char *path,
                   DrawOptions options) {
     float header = box.height - view->height;
-    frame_rectangle(frame, box.x - 1, box.y - 1, box.width + 2, box.height + 2, theme->border);
-    frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->background);
+    // Its shade is all that sets it apart from the text behind it.
+    Theme raised = *theme;
+    raised.background = theme->raised;
+    raised.current_line = theme->background;
+    raised.border = theme->raised;
+    frame_rectangle(frame, box.x, box.y, box.width, box.height, raised.background);
     size_t first = frame->count;
-    draw_editor(frame, view, editor, theme, options);
+    draw_editor(frame, view, editor, &raised, options);
     frame_clip(frame, first, view->width, view->height);
     frame_move(frame, first, box.x, box.y + header);
     first = frame->count;
     const char *slash = strrchr(path, '/');
-    draw_source_header(frame, view, theme, slash ? slash + 1 : path, "", true);
+    draw_source_header(frame, view, &raised, slash ? slash + 1 : path, "", true);
     frame_clip(frame, first, box.width, header);
     frame_move(frame, first, box.x, box.y);
 }
