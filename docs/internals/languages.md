@@ -64,7 +64,30 @@ server = "clangd"
 run = ["clangd"]
 ```
 
-`run` is the program and then its arguments. Swan looks for the program in your `PATH`, or you can give its full path. An app that is opened from the Finder only gets a short `PATH`: `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. Install the server yourself. The other settings in the `[server]` tables aren't used yet.
+`run` is the program and then its arguments. Swan looks for the program in your `PATH`, or you can give its full path. An app that is opened from the Finder only gets a short `PATH`: `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. 
+Swan can download a server that you don't have, if you say where it is:
+
+```toml
+[server.clangd]
+version = "23.1.0"
+run = ["clangd"]
+
+[server.clangd.download.mac-arm64]
+url = "https://github.com/clangd/clangd/releases/download/23.1.0/clangd-mac-23.1.0.zip"
+program = "clangd_23.1.0/bin/clangd"
+sha256 = "1082e6638223b785ca2daf0939f13afcd0bb95c84ee9a4bbaff4745365159253"
+```
+
+- `mac-arm64` is a Mac with Apple silicon, and `mac-x64` one with an Intel processor.
+- `program` is where the program is after unpacking. Leave it out if the download is only the program.
+- `sha256` is what `shasum -a 256` says about the download. Without it, or without a version, Swan doesn't download anything.
+- `.zip`, `.tar.gz`, `.tgz`, `.tar.xz` and `.gz` are unpacked. Anything else counts as the program itself.
+
+Swan asks before it downloads one. After Not Now it doesn't ask about that server again, but “language: install servers” in the command panel still gets every server that is missing.
+
+They go in `~/Library/Application Support/Swan/Servers`. For a newer version, change `version`, `url` and `sha256`. The old one stays until you delete it.
+
+**Only add servers you trust.** They can do anything that you can. The checksum proves that you got the file you chose, and not that it is safe.
 
 For C, clangd needs to know how your project is compiled. Without a `compile_commands.json`, it guesses, and may report mistakes that aren't there. See [its guide](https://clangd.llvm.org/installation#project-setup).
 

@@ -431,6 +431,10 @@ bool platform_run(const char *const *arguments) {
     return false;
 }
 
+bool platform_has_program(const char *name) {
+    return !fake.programs_missing;
+}
+
 PlatformProcess *platform_start(const char *const *arguments, const char *folder,
                                 void (*output)(void *context, const char *bytes, size_t length),
                                 void (*ended)(void *context), void *context) {

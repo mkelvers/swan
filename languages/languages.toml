@@ -12,4 +12,5 @@ run = ["clangd"]
 
 [server.clangd.download.mac-arm64]
 url = "https://github.com/clangd/clangd/releases/download/23.1.0/clangd-mac-23.1.0.zip"
+program = "clangd_23.1.0/bin/clangd"
 sha256 = "1082e6638223b785ca2daf0939f13afcd0bb95c84ee9a4bbaff4745365159253"

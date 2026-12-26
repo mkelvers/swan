@@ -5,6 +5,7 @@
 #include "closing.h"
 #include "editor/text/allocate.h"
 #include "language/information.h"
+#include "language/installing.h"
 #include "language/linking.h"
 #include "language/suggesting.h"
 #include "language/uses.h"
@@ -88,6 +89,7 @@ void show_language(void) {
     }
 
     close_unneeded_server();
+    offer_server();
 }
 
 void open_language(void) {

@@ -3,8 +3,11 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <paths.h>
 #include <spawn.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -32,6 +35,33 @@ static char **environment_without_git(void) {
     kept[length] = NULL;
 
     return kept;
+}
+
+static bool can_run(const char *path) {
+    struct stat status;
+
+    return stat(path, &status) == 0 && S_ISREG(status.st_mode) && access(path, X_OK) == 0;
+}
+
+bool platform_has_program(const char *name) {
+    if (strchr(name, '/')) {
+        return can_run(name);
+    }
+
+    const char *folders = getenv("PATH");
+    char *copy = duplicate(folders ? folders : _PATH_DEFPATH);
+    char *rest = copy;
+    bool found = false;
+
+    for (char *folder; !found && (folder = strsep(&rest, ":"));) {
+        char path[PATH_MAX];
+        int length = snprintf(path, sizeof path, "%s/%s", *folder ? folder : ".", name);
+        found = length < (int)sizeof path && can_run(path);
+    }
+
+    free(copy);
+
+    return found;
 }
 
 bool platform_run(const char *const *arguments) {

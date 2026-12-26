@@ -61,6 +61,49 @@ static void test_missing_language(void) {
     CHECK(unlink(path) == 0 && rmdir(home) == 0);
 }
 
+static void install_servers(void) {
+    app_command(COMMAND_PANEL);
+    type("install servers");
+    CHECK(shows("language: install servers") && app_key(KEY_ENTER, 0));
+}
+
+// The programs that download are missing here too, so every download fails.
+static void test_missing_server(void) {
+    enum { DOWNLOAD, NOT_NOW };
+    fake.programs_missing = true;
+    fake_file("/a.c", "int a;");
+    fake_file("/b.c", "int b;");
+    start("/a.c");
+    // It asks once the file is open, and only once until Swan starts again.
+    CHECK(fake.questions == 0);
+    fake_answer(DOWNLOAD);
+    fake_wait(0);
+    CHECK(fake.questions == 2 && strstr(fake.last_question, "Couldn’t install “clangd”"));
+    app_open("/b.c");
+    fake_wait(1);
+    CHECK(fake.questions == 2);
+    app_stop();
+
+    start("/a.c");
+    fake_answer(NOT_NOW);
+    fake_wait(0);
+    CHECK(fake.questions == 3 && strcmp(fake.last_question, "Download clangd 23.1.0?") == 0);
+    CHECK(strstr(fake.last_detail, "from github.com."));
+    app_stop();
+
+    // It is never asked again, but the command still works.
+    start("/a.c");
+    fake_wait(1);
+    CHECK(fake.questions == 3);
+    install_servers();
+    fake_finish_work();
+    CHECK(fake.questions == 4 && strstr(fake.last_detail, "clangd 23.1.0: The download failed."));
+    fake.programs_missing = false;
+    install_servers();
+    CHECK(fake.questions == 5 && strstr(fake.last_detail, "Every server"));
+    stop();
+}
+
 static void test_open_edit_save(void) {
     fake_file("/a.txt", "hello");
     start("/a.txt");
@@ -1072,6 +1115,7 @@ static void test_reload(void) {
     app_key(KEY_UP, 0);
     app_key(KEY_DOWN, 0);
     app_key(KEY_DOWN, 0);
+    app_key(KEY_DOWN, 0);
     CHECK(app_key(KEY_ENTER, 0));
     CHECK(shows("new") && !shows("one") && !fake.modified && fake.questions == 0);
 
@@ -1132,9 +1176,9 @@ static void test_reload(void) {
     // A window with room for one option shows the selected one.
     app_resize(400, 120, 2);
     app_command(COMMAND_PANEL);
-    CHECK(shows("settings: open") && !shows("workspace: close"));
+    CHECK(shows("language: install servers") && !shows("settings: open"));
     app_key(KEY_DOWN, 0);
-    CHECK(!shows("settings: open") && shows("workspace: close"));
+    CHECK(!shows("language: install servers") && shows("settings: open"));
     app_resize(400, 600, 2);
     CHECK(shows("settings: open") && shows("workspace: reload"));
     stop();
@@ -3075,6 +3119,7 @@ int main(int count, char **arguments) {
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
     test_missing_language();
     use_languages("build/home");
+    test_missing_server();
     test_open_edit_save();
     test_start_view();
     test_workspace();

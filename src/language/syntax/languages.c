@@ -131,6 +131,26 @@ const char *language_server(const Language *language, int index) {
     return name ? text_at(toml_get(toml_get(servers, name), "run"), index) : NULL;
 }
 
+static bool is_checksum(const char *text) {
+    return strlen(text) == 64 && strspn(text, "0123456789abcdefABCDEF") == 64;
+}
+
+bool language_server_source(const Language *language, ServerSource *source) {
+    const char *name = text_in(*language->settings, "server");
+
+    if (!name) {
+        return false;
+    }
+
+    toml_datum_t server = toml_get(servers, name);
+    toml_datum_t download = toml_get(toml_get(server, "download"), platform_name());
+    *source = (ServerSource){name, text_in(server, "version"), text_in(download, "url"), text_in(download, "sha256"),
+                             text_in(download, "program")};
+    source->program = source->program ? source->program : name;
+
+    return source->version && source->url && source->checksum && is_checksum(source->checksum);
+}
+
 bool language_has(const Language *language, const char *name, const char *value) {
     const char *found;
 
