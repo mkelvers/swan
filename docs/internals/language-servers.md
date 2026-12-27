@@ -100,7 +100,7 @@ Those files can only be understood with their headers. `project.c` finds the fol
 
 The command also says whether a file is C or Objective-C, which the name of a header doesn't tell. `project.c` decides that from the text while it reads the files, and `opening.c` for the open one. If an edit changes it, Swan closes the file in the server and opens it again. [languages.md](languages.md#language-servers) has the rules.
 
-The scan resolves folder links and visits each target once. It keeps the first path it saw so the server gets paths from the workspace. A link back to a parent therefore stops the scan at that link. The sidebar can still open it.
+The scan resolves links and skips targets outside the project root. It visits each folder target once. It keeps the first path it saw so the server gets paths from the workspace. A link back to a parent therefore stops the scan at that link. The sidebar can still open links, including those pointing outside the workspace. A folder of headers that only a scan through such an outside link would find isn't given to clangd, so an `#include` that needs it stays unresolved without a `compile_commands.json`.
 
 It reads up to 20,000 files, skips those over 4 MB and what begins with a dot, and shows the server no more than 300 with the name. With a `compile_commands.json`, clangd reads the project itself, and right after the first start some uses can be missing.
 

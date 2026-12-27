@@ -61,7 +61,8 @@ bool platform_is_folder(const char *path) {
 }
 
 static FolderEntry entry_of(DIR *folder, const struct dirent *found) {
-    FolderEntry entry = {duplicate(found->d_name), found->d_type == DT_DIR, (int64_t)found->d_ino};
+    FolderEntry entry = {duplicate(found->d_name), found->d_type == DT_DIR, (int64_t)found->d_ino,
+                         found->d_type == DT_LNK};
     struct stat status;
 
     // Asking about every file would make a large folder slow. A link that leads nowhere stays as it is.

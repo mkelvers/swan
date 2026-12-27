@@ -1058,7 +1058,7 @@ static void test_sidebar_changes(void) {
 static void test_sidebar_links(void) {
     fake_file("/project/a.txt", "a");
     fake_link("/project/also.txt", "/project/a.txt");
-    fake.loop = "/project/loop";
+    fake_folder_link("/project/loop", "/project");
     start("/project");
 
     // A link back to the workspace can be opened again and again.
@@ -1071,6 +1071,153 @@ static void test_sidebar_links(void) {
     // Two paths to one file are one tab.
     click_name("also.txt");
     CHECK(tab_count() == 1);
+    stop();
+}
+
+static bool is_grey(const char *name) {
+    return listed(name).color == theme_for(false)->muted;
+}
+
+static void test_ignored(void) {
+    fake_file("/project/out/a.o", "");
+    fake_file("/project/out/deep/b.o", "");
+    fake_file("/project/main.c", "int main;\n");
+    fake_file("/project/.gitignore", "/out\n");
+    fake.ignored = "./out";
+    start("/project");
+
+    // The list doesn't wait for Git.
+    CHECK(is_listed("out") && !is_grey("out") && fake.filters == 0);
+    fake_finish_work();
+    CHECK(is_grey("out") && is_listed("main.c") && !is_grey("main.c") && has_icon("out", "arrow_right"));
+
+    // What is in an ignored folder is grey from the start.
+    click_name("out");
+    CHECK(is_grey("a.o") && is_grey("deep"));
+
+    // It stays grey under the mouse and as the current file, which can be opened as usual.
+    click_name("a.o");
+    CHECK(strcmp(current_path(), "/project/out/a.o") == 0 && is_highlighted("a.o") && is_grey("a.o"));
+    fake_finish_work();
+    CHECK(is_grey("a.o") && is_grey("deep") && !is_grey("main.c"));
+
+    // Coming back keeps the colors until Git has answered.
+    fake.ignored = "./main.c";
+    app_set_active(true);
+    CHECK(is_grey("out") && !is_grey("main.c"));
+    fake_finish_work();
+    CHECK(!is_grey("out") && !is_grey("a.o") && is_grey("main.c"));
+
+    // An answer about other rows is left out, and Git is asked again.
+    fake.ignored = "./out";
+    app_set_active(true);
+    click_name("out");
+    fake_finish_work();
+    CHECK(is_grey("out") && !is_grey("main.c") && !is_listed("a.o"));
+
+    // The same goes for another workspace, and for none.
+    app_set_active(true);
+    fake_file("/other/out/a.o", "");
+    fake_answer(DONT_SAVE);
+    app_open("/other");
+    CHECK(!is_grey("out"));
+    fake_finish_work();
+    CHECK(is_grey("out"));
+    app_set_active(true);
+    run_action("workspace: close");
+    fake_finish_work();
+    CHECK(app.left.x == 0);
+
+    // Without Git nothing is grey.
+    fake.programs_missing = true;
+    app_open("/project");
+    int filters = fake.filters;
+    fake_finish_work();
+    CHECK(is_listed("out") && !is_grey("out") && fake.filters == filters);
+    stop();
+}
+
+static void test_saving_ignore_rules(void) {
+    fake_file("/project/out.o", "");
+    fake_file("/project/.gitignore", "");
+    start("/project");
+    click_name(".gitignore");
+    fake_finish_work();
+    CHECK(!is_grey("out.o"));
+    type("*.o");
+    fake.ignored = "./out.o";
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(is_grey("out.o"));
+    stop();
+}
+
+static void test_watching(void) {
+    fake_file("/project/a/b/deep.txt", "");
+    fake_file("/project/a/one.txt", "");
+    fake_file("/project/out.o", "");
+    start("/project/a/one.txt");
+    CHECK(!fake.watched[0]);
+    app_open("/project");
+    CHECK(strcmp(fake.watched, "/project") == 0);
+    fake_wait(5);
+
+    // Also while another window is in front.
+    app_set_active(false);
+    fake_file("/project/new.txt", "");
+    fake.ignored = "./out.o";
+    CHECK(!is_listed("new.txt"));
+    fake_change("/project");
+    fake_wait(0.01);
+    CHECK(is_listed("new.txt") && is_grey("out.o") && !is_grey("new.txt"));
+
+    // Many changes in a row are read together, and the last one isn't missed.
+    int lists = fake.lists;
+
+    for (int i = 0; i < 200; i++) {
+        fake_change("/project");
+        fake_wait(0.01);
+    }
+
+    CHECK(fake.lists - lists >= 1 && fake.lists - lists <= 3);
+    fake_file("/project/last.txt", "");
+    fake_change("/project");
+    fake_wait(1.1);
+    CHECK(is_listed("last.txt"));
+
+    // Nothing is read for a folder that isn't open, nor for what Git does for itself.
+    fake_wait(5);
+    lists = fake.lists;
+    int filters = fake.filters;
+    fake_change("/project/a");
+    fake_change("/project/a/b");
+    fake_change("/project/.git");
+    fake_change("/project/.git/objects/00");
+    fake_change("/project/a/.git/info");
+    fake_wait(5);
+    CHECK(fake.lists == lists && fake.filters == filters);
+    fake_change("/project/.git/info");
+    fake_wait(1);
+    CHECK(fake.lists == lists + 1 && fake.filters > filters);
+
+    click_name("a");
+    fake_file("/project/a/two.txt", "");
+    fake_change("/project/a");
+    fake_wait(1);
+    CHECK(is_listed("two.txt"));
+
+    // A refresh that was planned for a workspace that is gone does no harm.
+    fake_change("/project");
+    run_action("workspace: close");
+    CHECK(!fake.watched[0]);
+    fake_wait(1);
+    CHECK(app.left.x == 0 && !is_listed("a"));
+    app_open("/project");
+    fake_file("/project/again.txt", "");
+    fake_change("/project");
+    fake_wait(1);
+    CHECK(is_listed("again.txt"));
+    fake_change("/project");
     stop();
 }
 
@@ -1879,7 +2026,8 @@ static void fuzz_sidebar(uint64_t seed) {
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 11;
     fake_file(paths[0], "c");
     fake_file(paths[2], "int f;\n");
-    fake.loop = "/w/a/loop";
+    fake_folder_link("/w/a/loop", "/w/a");
+    fake.ignored = "./a";
     fake.folder = "/w";
     start("/w");
 
@@ -1895,6 +2043,7 @@ static void fuzz_sidebar(uint64_t seed) {
             break;
         case 1:
             platform_delete(path);
+            fake_change(random_number(&random) % 2 ? "/w" : "/w/a/b");
             break;
         case 2:
             fake.unreadable = random_number(&random) % 2 ? "/w/a/b" : NULL;
@@ -2838,6 +2987,64 @@ static void say_progress(const char *token, const char *kind) {
     say(message);
 }
 
+static void test_index_links(void) {
+    fake_file("/w/a.c", "int one;");
+    fake_file("/workspace/escape.c", "int two;");
+    fake_link("/w/inside.c", "/w/a.c");
+    fake_link("/w/outside.c", "/workspace/escape.c");
+    start("/w");
+    app_open("/w/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/w/inside.c", "-xc"));
+    CHECK(!has_option(&sent, "/w/outside.c", "-xc"));
+    free_sent(&sent);
+    app_open("/w/outside.c");
+    CHECK(strcmp(current_path(), "/w/outside.c") == 0);
+    stop();
+}
+
+// Opening something by hand works wherever its link leads.
+static void test_index_folder_links(void) {
+    fake_file("/w/a.c", "#include <far.h>\nint one;");
+    fake_file("/workspace/escape.c", "int two;");
+    fake_file("/workspace/deep/far.h", "int far;");
+    fake_folder_link("/w/outside", "/workspace");
+    start("/w");
+    app_open("/w/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/w/a.c", "-xc") && !has_option(&sent, "/w/a.c", "-I/w/outside/deep"));
+    CHECK(!has_option(&sent, "/w/outside/escape.c", "-xc") && !has_option(&sent, "/w/outside/deep/far.h", "-xc"));
+    free_sent(&sent);
+    click_name("outside");
+    click_name("escape.c");
+    CHECK(strcmp(current_path(), "/w/outside/escape.c") == 0 && holds("int two;"));
+    app_open("/w/outside/deep/far.h");
+    CHECK(strcmp(current_path(), "/w/outside/deep/far.h") == 0 && holds("int far;"));
+    stop();
+}
+
+static void test_index_linked_root(void) {
+    fake_file("/real/a.c", "#include <near.h>\nint one;");
+    fake_file("/real/src/b.c", "int two;");
+    fake_file("/real/include/near.h", "int near;");
+    fake_file("/far/c.c", "int three;");
+    fake_folder_link("/link", "/real");
+    fake_folder_link("/real/outside", "/far");
+    start("/link");
+    app_open("/link/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/link/a.c", "-I/link/include") && has_option(&sent, "/link/src/b.c", "-xc"));
+    CHECK(!has_option(&sent, "/real/src/b.c", "-xc") && !has_option(&sent, "/link/outside/c.c", "-xc"));
+    free_sent(&sent);
+    stop();
+}
+
 // The server reads the project before anybody asks.
 static void test_reading_ahead(void) {
     static const char token[] = "backgroundIndexProgress";
@@ -2849,7 +3056,7 @@ static void test_reading_ahead(void) {
     for (int i = 0; i < 3; i++) {
         bool early = i == 0;
         bool changed = i == 1;
-        fake.loop = "/w/src/loop";
+        fake_folder_link("/w/src/loop", "/w/src");
         fake_file("/w/src/a.c", "int one;\nint one;\n");
         fake_file("/w/b.c", "one;");
         fake_file("/w/c.c", "one;");
@@ -3635,6 +3842,9 @@ int main(int count, char **arguments) {
     test_sidebar();
     test_sidebar_changes();
     test_sidebar_links();
+    test_ignored();
+    test_saving_ignore_rules();
+    test_watching();
     test_long_sidebar();
     test_sidebar_width();
     test_beside_sidebar();
@@ -3673,6 +3883,9 @@ int main(int count, char **arguments) {
     test_references();
     test_no_references();
     test_references_without_project();
+    test_index_links();
+    test_index_folder_links();
+    test_index_linked_root();
     test_reading_ahead();
     test_headers();
 
