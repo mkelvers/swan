@@ -79,7 +79,7 @@ test-all: compile-libraries compile-tests install-languages file-icons recipes
             echo "build/server $seed 25"
         done
         echo build/includes $(find src -name '*.[ch]' -not -path 'src/platform/mac/*')
-        echo build/grammars $(find src -name '*.[ch]' -not -path 'src/platform/mac/*.h') tests/*.[ch] tests/languages/*/sample.*
+        echo build/grammars $(find src -name '*.[ch]') tests/*.[ch] tests/languages/*/sample.*
         echo "build/languages_test $(mktemp -d -t swan-languages)"
         echo "build/programs $(mktemp -d -t swan-programs)"
         echo "build/ignored $(mktemp -d -t swan-ignored)"

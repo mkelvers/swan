@@ -107,23 +107,23 @@ static const toml_datum_t *find(const toml_datum_t *table, const char *name) {
     return NULL;
 }
 
-static bool is_added(const char *name) {
+static Language *language_named(const char *name) {
     for (size_t i = 0; i < language_count; i++) {
         if (strcmp(languages[i].name, name) == 0) {
-            return true;
+            return &languages[i];
         }
     }
 
-    return false;
+    return NULL;
 }
 
 static void add_listed(const char *data, toml_datum_t name) {
     toml_datum_t known = toml_get(recipes, "language");
     const toml_datum_t *settings = name.type == TOML_STRING ? find(&known, name.u.s) : NULL;
 
-    if (settings && !is_added(name.u.s)) {
+    if (settings && !language_named(name.u.s)) {
         add_language(data, name.u.s, settings, true);
-    } else if (!settings && !(name.type == TOML_STRING && is_added(name.u.s))) {
+    } else if (!settings && !(name.type == TOML_STRING && language_named(name.u.s))) {
         char problem[ERROR_LIMIT];
         snprintf(problem, sizeof problem, "Swan doesn't know the language “%.100s”.",
                  name.type == TOML_STRING ? name.u.s : "");
@@ -295,7 +295,10 @@ Language *language_for(const char *path) {
 
         for (int j = 0; (pattern = language_setting(&all[i], "files", j)); j++) {
             if (matches(pattern, slash ? slash + 1 : path)) {
-                return &all[i];
+                // Nearly all C is also Objective-C, but not the other way around.
+                Language *objc = strcmp(all[i].name, "c") == 0 && matches("*.h", path) ? language_named("objc") : NULL;
+
+                return objc ? objc : &all[i];
             }
         }
     }

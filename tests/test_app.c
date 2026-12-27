@@ -2237,6 +2237,20 @@ static void test_suggestions(void) {
     stop();
 }
 
+// The first Objective-C in a header must not change what the open list is for.
+static void test_suggestions_in_header(void) {
+    static const char items[] = "[{\"label\":\"classes\"}]";
+    fake_file("/a.h", "int a;\n");
+    start("/a.h");
+    begin_server(suggesting);
+    app_command(COMMAND_DOCUMENT_END);
+    type("@clas");
+    CHECK(say_suggestions(items) && shows("classes"));
+    type("s");
+    CHECK(shows("classes") && app_key(KEY_ENTER, 0) && holds("int a;\n@classes"));
+    stop();
+}
+
 static const char extras[] = "{\"textDocumentSync\":2,\"hoverProvider\":true,\"definitionProvider\":true}";
 
 static void point_at(float column, float line, float *x, float *y) {
@@ -3116,66 +3130,24 @@ static void test_reading_ahead(void) {
     }
 }
 
-// A header is in the language that its text is in, for the colours and the server alike.
+// With Objective-C in the list, every header is in it, for the colours and the server alike.
 static void test_headers(void) {
-    static const char view[] = "#import <AppKit/AppKit.h>\n@interface View : NSView\n@end\n";
     fake_file("/w/a.c", "#include \"plain.h\"\n");
-    fake_file("/w/b.m", "#import \"window.h\"\n");
-    fake_file("/w/plain.h", "#import \"types.h\"\n// @interface\nint plain;\n");
-    fake_file("/w/types.h", "typedef int Id;\n");
-    fake_file("/w/view.h", view);
-    fake_file("/w/window.h", "#import \"view.h\"\nView *window_view(void);\n");
-    fake_file("/w/new.h", "");
+    fake_file("/w/plain.h", "int plain;\n");
+    fake_file("/w/view.h", "#import <AppKit/AppKit.h>\n@interface View : NSView\n@end\n");
     start("/w");
     app_open("/w/a.c");
     begin_server(finds_references);
     fake_finish_work();
     Sent sent = take_sent();
-    CHECK(has_option(&sent, "/w/plain.h", "-xc") && has_option(&sent, "/w/types.h", "-xc"));
-    CHECK(has_option(&sent, "/w/new.h", "-xc") && has_option(&sent, "/w/b.m", "-xobjective-c"));
+    CHECK(has_option(&sent, "/w/a.c", "-xc") && has_option(&sent, "/w/plain.h", "-xobjective-c"));
     CHECK(has_option(&sent, "/w/view.h", "-xobjective-c") && has_option(&sent, "/w/view.h", "-fobjc-arc"));
-    CHECK(has_option(&sent, "/w/window.h", "-xobjective-c"));
     free_sent(&sent);
 
-    const Theme *theme = theme_for(false);
     app_open("/w/view.h");
-    CHECK(color_of('@') == theme->kinds[KIND_KEYWORD]);
+    CHECK(color_of('@') == theme_for(false)->kinds[KIND_KEYWORD]);
     sent = take_sent();
     CHECK(has_option(&sent, "/w/view.h", "-xobjective-c") && was_told(&sent, "textDocument/didOpen", "/w/view.h"));
-    free_sent(&sent);
-
-    // Typing changes it as soon as there is some Objective-C, and undoing that changes it back.
-    app_open("/w/new.h");
-    type("@interfac");
-    sent = take_sent();
-    CHECK(has_option(&sent, "/w/new.h", "-xc") && !has_option(&sent, "/w/new.h", "-xobjective-c"));
-    free_sent(&sent);
-    type("e");
-    CHECK(color_of('@') == theme->kinds[KIND_KEYWORD]);
-    sent = take_sent();
-    CHECK(was_told(&sent, "textDocument/didClose", "/w/new.h") && has_option(&sent, "/w/new.h", "-xobjective-c"));
-    CHECK(was_told(&sent, "textDocument/didOpen", "/w/new.h"));
-    free_sent(&sent);
-    type(" New");
-    sent = take_sent();
-    CHECK(was_told(&sent, "textDocument/didChange", "/w/new.h") && !was_told(&sent, "textDocument/didOpen", "/w/new.h"));
-    free_sent(&sent);
-    app_command(COMMAND_SELECT_ALL);
-    type("#import \"window.h");
-    sent = take_sent();
-    CHECK(has_option(&sent, "/w/new.h", "-xc"));
-    free_sent(&sent);
-    type("\"");
-    sent = take_sent();
-    CHECK(has_option(&sent, "/w/new.h", "-xobjective-c"));
-    free_sent(&sent);
-
-    // What it imports can change meanwhile, which counts when it is shown again.
-    fake_file("/w/window.h", "int window;\n");
-    app_open("/w/a.c");
-    app_open("/w/new.h");
-    sent = take_sent();
-    CHECK(has_option(&sent, "/w/new.h", "-xc") && !has_option(&sent, "/w/new.h", "-xobjective-c"));
     free_sent(&sent);
     stop();
 }
@@ -3868,6 +3840,7 @@ int main(int count, char **arguments) {
     test_idle();
     test_problems();
     test_suggestions();
+    test_suggestions_in_header();
     test_information();
     test_information_nearby();
     test_markdown();

@@ -1,6 +1,5 @@
 #include "examples.h"
 
-#include "language/syntax/headers.h"
 #include "language/syntax/install.h"
 #include "language/syntax/languages.h"
 #include "language/syntax/syntax.h"
@@ -275,8 +274,7 @@ static void test_listed(void) {
     CHECK(language_for("a.own") && !language_for("a.json") && !language_for("a.svelte"));
     const Language *c = language_for("a.c");
     // Without Objective-C in the list, no header is in it.
-    static const char header[] = "@interface A\n@end\n";
-    CHECK(language_in_bytes("a.h", header, sizeof header - 1) == c);
+    CHECK(language_for("a.h") == c);
     CHECK(strcmp(language_server(c), "clangd") == 0 && strcmp(language_server_program(c), "my-clangd") == 0);
     CHECK(strcmp(language_server_argument(c, 0), "--fast") == 0 && !language_server_argument(c, 1));
 }

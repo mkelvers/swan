@@ -1,7 +1,6 @@
 #include "examples.h"
 
 #include "language/syntax/syntax.c"
-#include "language/syntax/headers.h"
 
 #include <pthread.h>
 
@@ -207,57 +206,14 @@ static void replace_all(Buffer *text, const char *with, size_t length) {
 }
 
 static void test_languages(void) {
-    CHECK(language_for("a.c") && language_for("/some/folder/a.b.h") == language_for("a.c"));
+    CHECK(language_for("a.c") && language_for("/some/folder/a.b.h") == language_for("a.m"));
+    CHECK(language_for("a.m") != language_for("a.c"));
     CHECK(!language_for("a.txt") && !language_for("c") && !language_for("a.cc") && !language_for("a.c/b"));
     Buffer *text = buffer_new(NULL, 0);
     CHECK(!syntax_open(language_for("a.txt"), text) && !syntax_open(NULL, text) && syntax_may_pair(NULL, 0, '('));
     syntax_update(NULL, text);
     syntax_close(NULL);
     buffer_free(text);
-}
-
-static void test_headers(void) {
-    static const struct {
-        const char *text;
-        bool objc;
-    } cases[] = {
-        {"", false},
-        {"int one(void);\n#include <stdio.h>\n#import <CoreFoundation/CoreFoundation.h>\n#import \"no-such.h\"", false},
-        {"// @interface\n/* @end\n@class A; */\n#define A \"@\\\"@protocol\" '@' '\\'' \"@class\"", false},
-        {"#ifdef __ASSEMBLER__\n.type one, @function\nbl two@PLT @ class\n#endif", false},
-        {"#error Don't use @interface here\n/* #import <AppKit/AppKit.h> */", false},
-        {"@interfaces @class_ @end_of @", false},
-        {"#define CELL <Foundation/Foundation.h>\n#important <Foundation/Foundation.h>\n#import <Foundation", false},
-        {"@interface A", true},
-        {"/**/@class A;", true},
-        {"// '\n@import Foundation;", true},
-        {"/* it's */ @protocol A", true},
-        {"#define NAME @\"name\"", true},
-        {"#ifdef __OBJC__\n@class A;\n#else\ntypedef struct A A;\n#endif", true},
-        {"  # import <AppKit/AppKit.h>\nvoid build(void);", true},
-        {"#include <Foundation/NSString.h>", true},
-    };
-    const Language *objc = language_for("a.m");
-    const Language *c = language_for("a.c");
-    CHECK(objc && c && objc != c);
-
-    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
-        const char *text = cases[i].text;
-        size_t length = strlen(text);
-        Buffer *buffer = buffer_new(strdup(text), length);
-        const Language *wanted = cases[i].objc ? objc : c;
-
-        if (language_in_bytes("/folder/a.h", text, length) != wanted) {
-            fprintf(stderr, "should %sbe Objective-C:\n%s\n", cases[i].objc ? "" : "not ", text);
-            CHECK(!"wrong language");
-        }
-
-        CHECK(language_in("a.h", buffer, NULL).language == wanted);
-        // Everything else goes by its name.
-        CHECK(language_in("a.c", buffer, NULL).language == c && language_in("a.m", buffer, NULL).language == objc);
-        CHECK(!language_in("a.txt", buffer, NULL).language && !language_in(NULL, buffer, NULL).language);
-        buffer_free(buffer);
-    }
 }
 
 static Buffer *join_code(const Example *examples, size_t count) {
@@ -558,7 +514,6 @@ int main(int count, char **arguments) {
     main_thread = pthread_self();
     use_languages("build/home");
     test_languages();
-    test_headers();
     test_split_characters();
 
     for_each_language("colours", test_kinds);

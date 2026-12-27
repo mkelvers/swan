@@ -4,7 +4,7 @@
 #include "language/server/releases.h"
 #include "language/server/server.h"
 #include "language/server/trial.h"
-#include "language/syntax/headers.h"
+#include "language/syntax/languages.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <signal.h>
@@ -397,11 +397,11 @@ static void open_header(const char *folder, const char *name) {
     size_t length;
     char *bytes = read_file(open_path, &length);
     Buffer *text = buffer_new(bytes, length);
-    server = server_open(server, language_in(open_path, text, NULL).language, open_path, text);
+    server = server_open(server, language_for(open_path), open_path, text);
     buffer_free(text);
 }
 
-// Its name says nothing, so clangd has to hear from Swan which headers are Objective-C.
+// clangd can't tell what a header is in, so it has to hear that from Swan. What is only C has no mistakes either.
 static void test_clangd_headers(void) {
     static const char view[] = "#import <Foundation/Foundation.h>\n@interface View : NSObject\n"
                                "@property(weak) id parent;\n@end\nint shared(void);\n";
@@ -411,7 +411,7 @@ static void test_clangd_headers(void) {
         {"window.h", "#import \"view.h\"\nView *window_view(void);\n"},
         {"menus.h", "#import <Foundation/Foundation.h>\nvoid build_menus(void);\n"},
         {"both.h", "#ifdef __OBJC__\n@class NSString;\n#else\ntypedef struct NSString NSString;\n#endif\nint of(NSString *a);\n"},
-        {"plain.h", "#import \"types.h\"\n#ifdef __OBJC__\n#error \"This is C.\"\n#endif\nNumber one(void);\n"},
+        {"plain.h", "#include \"types.h\"\nstruct user { int id; };\nNumber find(struct user *self, int in);\n"},
         {"types.h", "typedef int Number;\n"},
     };
     char folder[PATH_MAX];
@@ -451,7 +451,7 @@ static void test_clangd_headers(void) {
     snprintf(header_path, sizeof header_path, "%s/view.h", folder);
     open_header(folder, "use.m");
     const ServerFile files[] = {{header_path, view, sizeof view - 1, platform_stamp(header_path),
-                                 language_in_bytes(header_path, view, sizeof view - 1)}};
+                                 language_for(header_path)}};
     size_t shared = (size_t)(strstr(use, "shared") - use);
     replied = false;
     CHECK(server_search_references(server, open_path, shared, files, 1, found_references));
