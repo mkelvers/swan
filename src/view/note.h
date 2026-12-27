@@ -24,7 +24,7 @@ typedef struct {
     size_t code_count;
 } Note;
 void note_add(Note *note, const char *text, size_t length, unsigned look);
-// Also gives it the colours of the language that the path is of.
-void note_add_code(Note *note, const char *text, size_t length, unsigned look, const char *path);
+// Also gives it the colours of the language, unless that is NULL.
+void note_add_code(Note *note, const char *text, size_t length, unsigned look, Language *language);
 Kind note_kind_at(const Note *note, size_t offset);
 void note_free(Note *note);

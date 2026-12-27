@@ -414,7 +414,7 @@ void prepare_references(DrawOptions *options) {
         Source *source = &list->sources[list->targets[i].source];
 
         if (!source->colored) {
-            source->syntax = syntax_open(source->path, source->text);
+            source->syntax = syntax_open(language_in(source->path, source->text, NULL).language, source->text);
             source->colored = true;
         }
 

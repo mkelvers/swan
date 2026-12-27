@@ -219,7 +219,7 @@ void file_was_read(Server *server, const char *path) {
             file->version = 0;
             forget_read(server, path);
             server->read = reallocate(server->read, (server->read_count + 1) * sizeof *server->read);
-            server->read[server->read_count++] = (ReadFile){duplicate(path), question->stamps[i], false};
+            server->read[server->read_count++] = (ReadFile){duplicate(path), file->language, question->stamps[i], false};
 
             if (--question->unread == 0) {
                 ask_both(server);
@@ -292,16 +292,16 @@ void read_references(Server *server, int request, yyjson_val *result) {
     free_places(&list);
 }
 
-// Takes the text.
-static void open_file(Server *server, const char *path, char *text, size_t length, FileStamp stamp) {
+static void open_file(Server *server, const ServerFile *found) {
     ReferenceQuestion *question = &server->references;
-    forget_read(server, path);
+    forget_read(server, found->path);
     question->files = reallocate(question->files, (question->file_count + 1) * sizeof *question->files);
     question->stamps = reallocate(question->stamps, (question->file_count + 1) * sizeof *question->stamps);
-    question->stamps[question->file_count] = stamp;
+    question->stamps[question->file_count] = found->stamp;
     Document *file = &question->files[question->file_count++];
-    *file = (Document){.language = server->edited.language, .path = duplicate(path), .uri = uri_for(path),
-                       .text = buffer_new(text, length), .version = 1};
+    char *text = memcpy(allocate(found->length), found->text, found->length);
+    *file = (Document){.language = found->language, .path = duplicate(found->path), .uri = uri_for(found->path),
+                       .text = buffer_new(text, found->length), .version = 1};
     send_opened(server, file);
 }
 
@@ -328,8 +328,7 @@ bool server_search_references(Server *server, const char *path, size_t offset, c
         const ReadFile *read = find_read(server, files[i].path);
 
         if (strcmp(files[i].path, path) != 0 && !(read && !read->outdated && same(read->stamp, files[i].stamp))) {
-            char *text = memcpy(allocate(files[i].length), files[i].text, files[i].length);
-            open_file(server, files[i].path, text, files[i].length, files[i].stamp);
+            open_file(server, &files[i]);
         }
     }
 

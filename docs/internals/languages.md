@@ -91,7 +91,17 @@ When Swan starts, it looks for newer servers if it hasn't for a day. To look rig
 
 **Only add servers you trust.** They can do anything that you can, and so can their next versions. The checksum proves that the download is complete, and not that it is safe.
 
-`objc` is Objective-C, for `.m` files. Headers count as C, and Objective-C++ (`.mm`) isn't included.
+`objc` is Objective-C, for `.m` files and the headers that need it. Objective-C++ (`.mm`) isn't included.
+
+C and Objective-C share the ending `.h`, so with both in your list the text of a header decides. It is Objective-C if at least one of these is outside comments and strings:
+
+- a word such as `@interface`, `@class` or `@protocol`, or something like `@"text"`
+- an `#import` or `#include` of an Apple framework that only works in Objective-C, such as `<AppKit/AppKit.h>`
+- an `#import "view.h"`, where that header is Objective-C by these rules. Swan looks for it from the folder of the header that imports it, and reads no more than 16 of them.
+
+Everything else is C, also with `#import`. A header for both languages, with Objective-C inside `#ifdef __OBJC__`, counts as Objective-C, because it has to work there too. The colours and clangd use the same answer. It changes as soon as the text does, so the first `@interface` in a new header makes it Objective-C, and undoing that makes it C again. Swan looks at the first 256 KB, and looks into what is imported again when the imports change or the header is shown again.
+
+Swan can't tell if the only sign is a header in another folder that is imported by its name alone, or a framework that isn't in the list in `src/language/syntax/headers.c`. Such a header stays C. With a `compile_commands.json` or `.clangd`, Swan only decides the colours. clangd then guesses the language of a header from the file with the most similar name, and can be wrong in a project that has both.
 
 For C and Objective-C, Swan tells clangd where your headers are, and that Objective-C uses automatic reference counting. If your project needs other compiler options, such as `-D`, clangd may report mistakes that aren't there without a `compile_commands.json`. See [its guide](https://clangd.llvm.org/installation#project-setup).
 

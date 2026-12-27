@@ -7,6 +7,18 @@
 
 #include <unistd.h>
 
+static Server *open_server(Server *previous, const char *path, const Buffer *text) {
+    return server_open(previous, language_for(path), path, text);
+}
+
+static bool exists(const char *path, const Buffer *text) {
+    return server_exists(language_for(path), path, text);
+}
+
+static bool fits(const Server *server, const char *path, const Buffer *text) {
+    return server_fits(server, language_for(path), path, text);
+}
+
 static Buffer *text_of(const char *text) {
     char *copy = strdup(text);
 
@@ -88,7 +100,7 @@ static void test_positions(void) {
 
 static void test_conversation(void) {
     Buffer *text = text_of("int a;\n");
-    Server *server = server_open(NULL, "/work/my code/a.c", text);
+    Server *server = open_server(NULL, "/work/my code/a.c", text);
     CHECK(strcmp(fake.program, "clangd") == 0 && strcmp(fake.program_folder, "/work/my code") == 0);
     // What is typed before the server is ready is part of the text that it gets.
     buffer_replace(text, 0, 3, "char", 4);
@@ -129,21 +141,21 @@ static void test_conversation(void) {
     free_sent(&sent);
 
     // A file next to it keeps the program, and so does one without a project. One of another project gets a new one.
-    server = server_open(server, "/work/my code/b.c", text);
+    server = open_server(server, "/work/my code/b.c", text);
     CHECK(fake.programs_started == 1);
     sent = take_sent();
     CHECK(sent.count == 2 && is_call(sent_at(&sent, 0), "textDocument/didClose"));
     CHECK(yyjson_equals_str(at(sent_at(&sent, 1), "params.textDocument.uri"), "file:///work/my%20code/b.c"));
     free_sent(&sent);
-    server = server_open(server, "/system/stdio.h", text);
+    server = open_server(server, "/system/stdio.h", text);
     CHECK(fake.programs_started == 1);
     fake_file("/other/.clangd", "");
-    server = server_open(server, "/other/src/c.c", text);
+    server = open_server(server, "/other/src/c.c", text);
     CHECK(strcmp(fake.program_folder, "/other") == 0);
     CHECK(fake.programs_started == 2 && fake.programs_stopped == 1);
-    server = server_open(server, "/elsewhere/notes.txt", text);
+    server = open_server(server, "/elsewhere/notes.txt", text);
     CHECK(!server && fake.programs_stopped == 2);
-    CHECK(!server_open(NULL, NULL, text));
+    CHECK(!server_open(NULL, NULL, NULL, text));
     buffer_free(text);
     fake_reset();
 }
@@ -187,7 +199,7 @@ static size_t problem_count(Server *server) {
 // Some servers only tell problems when they are asked.
 static void test_pulled_problems(void) {
     Buffer *text = text_of("int a;\n");
-    Server *server = server_open(NULL, "/a b.c", text);
+    Server *server = open_server(NULL, "/a b.c", text);
     begin_server("{\"textDocumentSync\":2,\"diagnosticProvider\":{\"interFileDependencies\":true}}");
     CHECK(say_result("textDocument/diagnostic", PULLED("first")));
     check_problem(server, 0, 4, 5, "first");
@@ -242,7 +254,7 @@ static void test_pulled_problems(void) {
 
 static void test_problems(void) {
     Buffer *text = text_of("int \xF0\x9F\x98\x80 = one;\nint b = two;\n");
-    Server *server = server_open(NULL, "/a b.c", text);
+    Server *server = open_server(NULL, "/a b.c", text);
     begin_server("{\"textDocumentSync\":2}");
     size_t count;
     server_problems(server, "/a b.c", &count);
@@ -290,7 +302,7 @@ static void answered(void) {
 
 static void test_suggestions(void) {
     Buffer *text = text_of("a = pr;\n");
-    Server *server = server_open(NULL, "/a.c", text);
+    Server *server = open_server(NULL, "/a.c", text);
     CHECK(!server_suggest(server, 6, 0, answered));
     begin_server("{\"textDocumentSync\":2,\"completionProvider\":{\"triggerCharacters\":[\".\",\">\"]}}");
     CHECK(server_triggers(server, '.') && !server_triggers(server, 'a') && !server_triggers(server, 0));
@@ -375,11 +387,11 @@ static void check_definition(Server *server, const char *result, const char *wan
 
 static void test_questions(void) {
     Buffer *text = text_of("a;\n");
-    Server *server = server_open(NULL, "/a.c", text);
+    Server *server = open_server(NULL, "/a.c", text);
     begin_server("{\"textDocumentSync\":2,\"hoverProvider\":true}");
     CHECK(!server_define(server, "/a.c", 0, defined));
     server_close(server);
-    server = server_open(NULL, "/a.c", text);
+    server = open_server(NULL, "/a.c", text);
     begin_server("{\"textDocumentSync\":2,\"hoverProvider\":{},\"definitionProvider\":true}");
     check_description(server, "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"int a\"}}", "int a");
     check_description(server, "{\"contents\":\"int a\"}", "int a");
@@ -431,7 +443,7 @@ static void test_uses(void) {
                                "{\"range\":{\"start\":{\"line\":1,\"character\":2},\"end\":{\"line\":1,\"character\":3}}},"
                                "{\"range\":{\"start\":{\"line\":1,\"character\":0},\"end\":{\"line\":0,\"character\":0}}},{},7]";
     Buffer *text = text_of("a;\n  a;\n");
-    Server *server = server_open(NULL, "/a.c", text);
+    Server *server = open_server(NULL, "/a.c", text);
     CHECK(server_find_uses(server, "/a.c", 0, found_uses) && !server_find_uses(server, "/b.c", 0, found_uses));
     begin_server("{\"textDocumentSync\":2,\"documentHighlightProvider\":{}}");
     CHECK(say_result(method, uses) && strcmp(heard, "2 uses 0-1 5-6") == 0);
@@ -442,13 +454,13 @@ static void test_uses(void) {
     server_close(server);
 
     // Nobody hears about it if the text has changed before the server is ready, or if it can't tell.
-    server = server_open(NULL, "/a.c", text);
+    server = open_server(NULL, "/a.c", text);
     CHECK(server_find_uses(server, "/a.c", 0, found_uses));
     change(server, text, 0, 1, "a");
     begin_server("{\"textDocumentSync\":2,\"documentHighlightProvider\":true}");
     CHECK(!say_result(method, uses));
     server_close(server);
-    server = server_open(NULL, "/a.c", text);
+    server = open_server(NULL, "/a.c", text);
     CHECK(server_find_uses(server, "/a.c", 0, found_uses));
     begin_server("{\"textDocumentSync\":2}");
     CHECK(!say_result(method, uses) && !server_find_uses(server, "/a.c", 0, found_uses));
@@ -481,10 +493,10 @@ static void test_references(void) {
     static const char expected[] = "5: /a b.c:3:0 /a.h!:1:4 /b.c!:9:1 /b.c:9:7 /b.c:10:2";
     Buffer *text = text_of("a;\n");
     fake_file("/one/.clangd", "");
-    Server *server = server_open(NULL, "/one/a.c", text);
+    Server *server = open_server(NULL, "/one/a.c", text);
     CHECK(server_has_project(server) && !server_wants_headers(server) && !server_wants_headers(NULL));
     server_close(server);
-    server = server_open(NULL, "/a.c", text);
+    server = open_server(NULL, "/a.c", text);
     CHECK(!server_has_project(server) && server_wants_headers(server));
     CHECK(!server_find_references(server, "/a.c", 0, found_references));
     begin_server(offers);
@@ -529,7 +541,7 @@ static void test_references(void) {
     CHECK(server_find_references(server, "/a.c", 0, found_references) && say_result("textDocument/references", uses));
     CHECK(*heard == 0);
     server_close(server);
-    server = server_open(NULL, "/a.c", text);
+    server = open_server(NULL, "/a.c", text);
     begin_server("{\"textDocumentSync\":2}");
     CHECK(!server_find_references(server, "/a.c", 0, found_references));
     server_close(server);
@@ -546,12 +558,12 @@ static void test_resting(void) {
     Buffer *text = text_of("a.");
     fake_file("/one/.clangd", "");
     fake_file("/two/.clangd", "");
-    Server *server = server_open(NULL, "/one/a.c", text);
-    CHECK(server_exists("/a.c", text) && !server_exists("/a.c", large));
-    CHECK(!server_exists("/notes.txt", text) && !server_exists(NULL, text));
-    CHECK(server_fits(server, "/one/b.c", text) && server_fits(server, "/system/stdio.h", text));
-    CHECK(!server_fits(server, "/two/b.c", text) && !server_fits(server, "/one/b.c", large));
-    CHECK(!server_fits(server, "/one/notes.txt", text) && !server_fits(NULL, "/one/b.c", text));
+    Server *server = open_server(NULL, "/one/a.c", text);
+    CHECK(exists("/a.c", text) && !exists("/a.c", large));
+    CHECK(!exists("/notes.txt", text) && !server_exists(NULL, NULL, text));
+    CHECK(fits(server, "/one/b.c", text) && fits(server, "/system/stdio.h", text));
+    CHECK(!fits(server, "/two/b.c", text) && !fits(server, "/one/b.c", large));
+    CHECK(!fits(server, "/one/notes.txt", text) && !fits(NULL, "/one/b.c", text));
 
     // Resting before the server is ready leaves it without a file.
     server_rest(server);
@@ -567,7 +579,7 @@ static void test_resting(void) {
     CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "initialized"));
     free_sent(&sent);
 
-    server = server_open(server, "/one/a.c", text);
+    server = open_server(server, "/one/a.c", text);
     sent = take_sent();
     CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "textDocument/didOpen") && server_triggers(server, '.'));
     CHECK(fake.programs_started == 1);
@@ -628,7 +640,7 @@ static void test_filter(void) {
 static void test_trouble(void) {
     Buffer *text = text_of("x");
     fake.programs_missing = true;
-    Server *server = server_open(NULL, "/a.c", text);
+    Server *server = open_server(NULL, "/a.c", text);
     CHECK(server);
     buffer_replace(text, 0, 0, "y", 1);
     server_update(server, text);
@@ -636,7 +648,7 @@ static void test_trouble(void) {
     fake.programs_missing = false;
 
     // The next file tries again.
-    server = server_open(server, "/b.c", text);
+    server = open_server(server, "/b.c", text);
     CHECK(fake.programs_started == 1 && strcmp(fake.program_folder, "/") == 0);
     begin_server("{\"textDocumentSync\":1}");
     CHECK(fake_program_end() && fake.programs_started == 2);
@@ -651,10 +663,10 @@ static void test_trouble(void) {
     server_update(server, text);
     server_close(server);
 
-    server = server_open(NULL, "/a.c", text);
+    server = open_server(NULL, "/a.c", text);
     CHECK(fake_program_write("Not a message\r\n\r\n", 17) == false);
     server_close(server);
-    server = server_open(NULL, "/a.c", text);
+    server = open_server(NULL, "/a.c", text);
     say("{\"id\":1,\"error\":{\"code\":1,\"message\":\"no\"}}");
     size_t length;
     CHECK(!fake_program_read(&length));
@@ -686,7 +698,7 @@ static void test_edits(uint64_t seed) {
     uint64_t random = seed * 7919 + 1;
     Buffer *text = text_of("one\ntwo\n");
     Buffer *copy = text_of("one\ntwo\n");
-    Server *server = server_open(NULL, "/a.c", text);
+    Server *server = open_server(NULL, "/a.c", text);
     begin_server(seed % 4 ? "{\"textDocumentSync\":2}" : "{\"textDocumentSync\":1}");
     Sent sent = take_sent();
     free_sent(&sent);

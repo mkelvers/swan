@@ -1,11 +1,13 @@
 #pragma once
 
 #include "documents/document.h"
+#include "language/syntax/languages.h"
 
 // The files that belong together, for when nothing tells the language server which ones do.
 typedef struct {
     char *path;
     LoadedFile file;
+    const Language *language;
 } ProjectFile;
 // Finds the files that have the name in them, in the background. The one before is forgotten, and so never answered.
 void search_project(const char *name, void (*found)(const ProjectFile *files, size_t count));

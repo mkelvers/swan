@@ -1,5 +1,6 @@
 #include "examples.h"
 
+#include "language/syntax/headers.h"
 #include "language/syntax/install.h"
 #include "language/syntax/languages.h"
 #include "language/syntax/syntax.h"
@@ -73,7 +74,7 @@ static void add(const char *name) {
 
 static Kind first_kind(const char *path) {
     Buffer *text = buffer_new(memcpy(malloc(9), "return 1;", 9), 9);
-    Syntax *syntax = syntax_open(path, text);
+    Syntax *syntax = syntax_open(language_for(path), text);
     Kind kind = syntax_kind_at(syntax, 0);
     CHECK(syntax || syntax_may_pair(syntax, 0, '('));
     syntax_close(syntax);
@@ -133,7 +134,7 @@ static void test_works(void) {
 static bool may_pair(const char *code, char open) {
     size_t length = strlen(code);
     Buffer *text = buffer_new(memcpy(malloc(length), code, length), length);
-    Syntax *syntax = syntax_open("a.test", text);
+    Syntax *syntax = syntax_open(language_for("a.test"), text);
     bool may = syntax_may_pair(syntax, length, open);
     syntax_close(syntax);
     buffer_free(text);
@@ -251,7 +252,7 @@ static void test_rules_of_grammars(void) {
     free(text);
     char *code = read_file("tests/languages/c/sample.c", &length);
     Buffer *buffer = buffer_new(code, length);
-    Syntax *syntax = syntax_open("sample.c", buffer);
+    Syntax *syntax = syntax_open(language_for("sample.c"), buffer);
     size_t kinds[KIND_COUNT] = {0};
 
     for (size_t i = 0; i < length; i++) {
@@ -273,6 +274,9 @@ static void test_listed(void) {
     CHECK(count == 2 && first_kind("a.c") == KIND_KEYWORD);
     CHECK(language_for("a.own") && !language_for("a.json") && !language_for("a.svelte"));
     const Language *c = language_for("a.c");
+    // Without Objective-C in the list, no header is in it.
+    static const char header[] = "@interface A\n@end\n";
+    CHECK(language_in_bytes("a.h", header, sizeof header - 1) == c);
     CHECK(strcmp(language_server(c), "clangd") == 0 && strcmp(language_server_program(c), "my-clangd") == 0);
     CHECK(strcmp(language_server_argument(c, 0), "--fast") == 0 && !language_server_argument(c, 1));
 }
