@@ -595,6 +595,109 @@ static void test_sidebar(NSString *folder) {
     [window_view() syncWithWindow];
 }
 
+static void change(NSString *folder, const char *script) {
+    CHECK(platform_run((const char *const[]){"sh", "-c", script, "sh", folder.fileSystemRepresentation, NULL}));
+}
+
+static NSPasteboard *own_clipboard;
+
+static NSPasteboard *give_own_clipboard(id self, SEL selector) {
+    return own_clipboard;
+}
+
+static void test_file_clipboard(NSString *folder) {
+    // What the user has copied stays as it is.
+    own_clipboard = [NSPasteboard pasteboardWithUniqueName];
+    Method general = class_getClassMethod(NSPasteboard.class, @selector(generalPasteboard));
+    IMP before = method_setImplementation(general, (IMP)give_own_clipboard);
+    NSString *file = [folder stringByAppendingPathComponent:@"ærø 漢字 #1?.txt"];
+    CHECK([@"text" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    size_t count;
+    bool cut;
+    CHECK(!platform_has_files() && !platform_paste_files(&count, &cut));
+    const char *paths[] = {file.fileSystemRepresentation, folder.fileSystemRepresentation};
+    platform_copy_files(paths, 2, true);
+    CHECK(platform_has_files());
+    char **pasted = platform_paste_files(&count, &cut);
+    CHECK(pasted && count == 2 && cut && strcmp(pasted[0], paths[0]) == 0 && strcmp(pasted[1], paths[1]) == 0);
+    free(pasted[0]);
+    free(pasted[1]);
+    free(pasted);
+
+    // Files from another program are never cut.
+    [own_clipboard clearContents];
+    [own_clipboard writeObjects:@[ [NSURL fileURLWithPath:file] ]];
+    pasted = platform_paste_files(&count, &cut);
+    CHECK(pasted && count == 1 && !cut);
+    free(pasted[0]);
+    free(pasted);
+    platform_copy("text", 4);
+    CHECK(!platform_has_files());
+    platform_copy_files(NULL, 0, false);
+    CHECK(!platform_has_files() && !platform_paste_files(&count, &cut));
+    method_setImplementation(general, before);
+    [own_clipboard releaseGlobally];
+
+    // It comes back out of the trash, so that nothing is left there.
+    char *where;
+    char error[ERROR_LIMIT];
+    CHECK(platform_trash(file.fileSystemRepresentation, &where, error));
+    CHECK(![NSFileManager.defaultManager fileExistsAtPath:file] && platform_stamp(where).size == 4);
+    CHECK(platform_rename(where, file.fileSystemRepresentation, error));
+    free(where);
+    CHECK([NSFileManager.defaultManager removeItemAtPath:file error:NULL]);
+    CHECK(!platform_trash(file.fileSystemRepresentation, &where, error) && *error);
+    change(file, "mkdir \"$1\" && touch \"$1/inside\"");
+    CHECK(platform_trash(file.fileSystemRepresentation, &where, error) && platform_is_folder(where));
+    CHECK(platform_rename(where, file.fileSystemRepresentation, error));
+    free(where);
+    CHECK([NSFileManager.defaultManager fileExistsAtPath:[file stringByAppendingPathComponent:@"inside"]]);
+}
+
+static void right_click(float x, float y) {
+    [window_view() rightMouseDown:mouse_event(NSEventTypeRightMouseDown, x, y)];
+}
+
+static void test_changing_files(NSString *folder) {
+    NSString *project = [folder stringByAppendingPathComponent:@"changing"];
+    change(project, "mkdir -p \"$1/docs\" \"$1/src\" && cd \"$1\" && touch src/app.c src/app.h README.md Makefile");
+    app_open(project.fileSystemRepresentation);
+    app_resize(700, 420, 2); // Another size later would close the menu.
+    click(30, middle_of_row(1));
+    right_click(60, middle_of_row(1));
+    [window_view() keyDown:key(@"\uF701", 125, 0)];
+    write_picture([folder stringByAppendingPathComponent:@"menu dark.png"], 700, 420, true);
+    write_picture([folder stringByAppendingPathComponent:@"menu light.png"], 700, 420, false);
+    [window_view() keyDown:key(@"\r", 36, 0)];
+    app_text("hello.c", 7, NO_REPLACEMENT, NO_REPLACEMENT);
+    write_picture([folder stringByAppendingPathComponent:@"name dark.png"], 700, 420, true);
+    app_command(COMMAND_SELECT_ALL);
+    app_text("app.c", 5, NO_REPLACEMENT, NO_REPLACEMENT);
+    write_picture([folder stringByAppendingPathComponent:@"name taken dark.png"], 700, 420, true);
+    write_picture([folder stringByAppendingPathComponent:@"name taken light.png"], 700, 420, false);
+    app_command(COMMAND_SELECT_ALL);
+    app_text("hello.c", 7, NO_REPLACEMENT, NO_REPLACEMENT);
+    [window_view() syncWithWindow];
+    [window_view() keyDown:key(@"\r", 36, 0)];
+    CHECK([current_name() isEqualToString:@"hello.c"]);
+    CHECK([NSFileManager.defaultManager fileExistsAtPath:[project stringByAppendingPathComponent:@"src/hello.c"]]);
+
+    // Command adds to what is selected, and all of it is dragged.
+    app_follow(60, middle_of_row(2));
+    app_follow(60, middle_of_row(3));
+    [window_view() mouseDown:mouse_event(NSEventTypeLeftMouseDown, 60, middle_of_row(2))];
+    [window_view() mouseDragged:mouse_event(NSEventTypeLeftMouseDragged, 80, middle_of_row(0))];
+    write_picture([folder stringByAppendingPathComponent:@"files dragged dark.png"], 700, 420, true);
+    write_picture([folder stringByAppendingPathComponent:@"files dragged light.png"], 700, 420, false);
+    [window_view() syncWithWindow];
+    [window_view() mouseUp:mouse_event(NSEventTypeLeftMouseUp, 80, middle_of_row(0))];
+    CHECK([NSFileManager.defaultManager fileExistsAtPath:[project stringByAppendingPathComponent:@"docs/app.c"]]);
+    [window_view() keyDown:key(@"z", 6, NSEventModifierFlagCommand)];
+    CHECK([NSFileManager.defaultManager fileExistsAtPath:[project stringByAppendingPathComponent:@"src/app.c"]]);
+    app_open(folder.fileSystemRepresentation);
+    [window_view() syncWithWindow];
+}
+
 static bool lists_soon(const char *name, bool grey) {
     for (int i = 0; i < 100; i++) {
         const Frame *frame = app_draw();
@@ -619,10 +722,6 @@ static bool lists_soon(const char *name, bool grey) {
     }
 
     return false;
-}
-
-static void change(NSString *folder, const char *script) {
-    CHECK(platform_run((const char *const[]){"sh", "-c", script, "sh", folder.fileSystemRepresentation, NULL}));
 }
 
 // The changes come from another program, and Swan doesn't become active in between.
@@ -768,6 +867,8 @@ int main(int count, char **arguments) {
         test_file_icons(folder);
         test_sidebar(folder);
         test_watching(folder);
+        test_file_clipboard(folder);
+        test_changing_files(folder);
         app_open(path.fileSystemRepresentation);
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);
         write_picture([folder stringByAppendingPathComponent:@"light.png"], 760, 460, false);
