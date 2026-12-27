@@ -266,6 +266,21 @@ size_t buffer_line_start(const Buffer *buffer, size_t line) {
         }
 
         const char *cursor = node->text;
+        size_t remaining = node->length;
+
+        // Counting a block at once is cheaper than finding hundreds of newlines one by one.
+        while (line > 32) {
+            size_t half = remaining / 2;
+            size_t lines = count_newlines(cursor, half);
+
+            if (lines < line) {
+                line -= lines;
+                cursor += half;
+                remaining -= half;
+            } else {
+                remaining = half;
+            }
+        }
 
         for (; line > 0; line--) {
             cursor = memchr(cursor, '\n', (size_t)(node->text + node->length - cursor));
@@ -283,7 +298,7 @@ size_t buffer_line_end(const Buffer *buffer, size_t line) {
 
     size_t end = buffer_line_start(buffer, line + 1) - 1;
     char previous;
-    bool carriage_return = end > buffer_line_start(buffer, line) && buffer_read(buffer, end - 1, 1, &previous) &&
+    bool carriage_return = end > 0 && buffer_read(buffer, end - 1, 1, &previous) &&
                            previous == '\r';
 
     return carriage_return ? end - 1 : end;

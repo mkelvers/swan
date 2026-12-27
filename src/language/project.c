@@ -7,7 +7,6 @@
 
 #include <string.h>
 
-// A folder can hold anything, such as a link to itself.
 enum { PATH_LIMIT = 20000, SIZE_LIMIT = 4 * 1024 * 1024, FOUND_LIMIT = 300, AHEAD_LIMIT = 2000 };
 
 typedef struct {
@@ -122,10 +121,46 @@ static bool is_c(const char *path) {
     return language && strcmp(language->name, "c") == 0;
 }
 
+static bool first_visit(Strings *visited, const char *path) {
+    char *target = platform_resolve(path);
+
+    if (!target) {
+        return false;
+    }
+
+    size_t low = 0;
+    size_t high = visited->count;
+
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+        int order = strcmp(target, visited->items[middle]);
+
+        if (order == 0) {
+            free(target);
+            return false;
+        }
+
+        if (order < 0) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+
+    size_t moved = visited->count - low;
+    add(visited, target);
+    memmove(visited->items + low + 1, visited->items + low, moved * sizeof(char *));
+    visited->items[low] = target;
+    return true;
+}
+
 static void list_files(Search *search) {
+    Strings visited = {0};
     Strings folders = {0};
     char error[ERROR_LIMIT];
-    add(&folders, duplicate(search->folder));
+    if (first_visit(&visited, search->folder)) {
+        add(&folders, duplicate(search->folder));
+    }
 
     for (size_t i = 0; i < folders.count; i++) {
         FolderEntry *entries;
@@ -139,7 +174,7 @@ static void list_files(Search *search) {
             char *path = path_join(folders.items[i], entries[j].name);
             bool wanted = *entries[j].name != '.';
 
-            if (wanted && entries[j].folder && search->deep && folders.count < PATH_LIMIT) {
+            if (wanted && entries[j].folder && search->deep && folders.count < PATH_LIMIT && first_visit(&visited, path)) {
                 add(&folders, path);
             } else if (wanted && !entries[j].folder && search->paths.count < PATH_LIMIT && is_c(path)) {
                 add(&search->paths, path);
@@ -153,6 +188,7 @@ static void list_files(Search *search) {
         free(entries);
     }
 
+    free_strings(&visited);
     free_strings(&folders);
     qsort(search->paths.items, search->paths.count, sizeof(char *), by_name);
 }

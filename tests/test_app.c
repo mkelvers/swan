@@ -2811,6 +2811,7 @@ static void test_reading_ahead(void) {
     for (int i = 0; i < 3; i++) {
         bool early = i == 0;
         bool changed = i == 1;
+        fake.loop = "/w/src/loop";
         fake_file("/w/src/a.c", "int one;\nint one;\n");
         fake_file("/w/b.c", "one;");
         fake_file("/w/c.c", "one;");
@@ -2821,6 +2822,7 @@ static void test_reading_ahead(void) {
         fake_finish_work();
         Sent sent = take_sent();
         CHECK(has_option(&sent, "/w/b.c", "-xc") && has_option(&sent, "/w/c.c", "-xc"));
+        CHECK(!has_option(&sent, "/w/src/loop/a.c", "-xc"));
         CHECK(!was_told(&sent, "textDocument/didOpen", "/w/b.c"));
         yyjson_val *last = sent_at(&sent, sent.count - 1);
         CHECK(is_call(last, "workspace/symbol"));
