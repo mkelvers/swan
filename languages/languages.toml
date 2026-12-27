@@ -21,6 +21,12 @@ roots = ["package.json"]
 server = "css"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-css", rev = "dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f" }
 
+[language.fish]
+files = ["*.fish"]
+line_comments = ["#"]
+server = "fish"
+grammar = { git = "https://github.com/ram02z/tree-sitter-fish", rev = "b7f1d682941e0c62dfcd6bf9ef481638351bab16" }
+
 [language.go]
 files = ["*.go"]
 line_comments = ["//"]
@@ -129,12 +135,6 @@ server = "yaml"
 # Later ones lose the colours below a line that is still being typed. See pull request 51 there.
 grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-yaml", rev = "7708026449bed86239b1cd5bce6e3c34dbca6415" }
 
-[language.zsh]
-files = ["*.zsh", "*.zsh-theme", ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout"]
-line_comments = ["#"]
-server = "shell-lsp"
-grammar = { git = "https://github.com/georgeharker/tree-sitter-zsh", rev = "77eee01fa3226133e7ae49c2297de558ebb75df0" }
-
 [server.bash]
 arguments = ["start"]
 needs = ["shellcheck"]
@@ -160,6 +160,15 @@ snippets = true
 [server.css.download]
 extension = "vscode/css-language-features"
 program = "extension/server/dist/node/cssServerMain.js"
+node = true
+
+[server.fish]
+arguments = ["start"]
+
+[server.fish.download]
+github = "ndonfris/fish-lsp"
+file = "fish-lsp.standalone"
+program = "fish-lsp.js"
 node = true
 
 [server.gopls.download]
@@ -203,15 +212,6 @@ program = "rust-analyzer-aarch64-apple-darwin"
 github = "rust-lang/rust-analyzer"
 file = "rust-analyzer-x86_64-apple-darwin.gz"
 program = "rust-analyzer-x86_64-apple-darwin"
-
-[server.shell-lsp.download.mac-arm64]
-github = "stubbedev/shell-lsp"
-file = "shell-lsp-v{version}-darwin-arm64"
-program = "shell-lsp"
-
-[server.shell-lsp.download.mac-x64]
-go = "github.com/stubbedev/shell-lsp"
-program = "shell-lsp"
 
 [server.shellcheck.download.mac-arm64]
 github = "koalaman/shellcheck"

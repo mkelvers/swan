@@ -9,14 +9,14 @@ Name the languages that you want in `~/.swan/languages.toml`, and start Swan:
 
 ```toml
 languages = [
-    "bash", "c", "css", "go", "html", "javascript", "json", "just", "markdown", "objc",
-    "python", "rust", "svelte", "svg", "toml", "tsx", "typescript", "yaml", "zsh",
+    "bash", "c", "css", "fish", "go", "html", "javascript", "json", "just", "markdown",
+    "objc", "python", "rust", "svelte", "svg", "toml", "tsx", "typescript", "yaml",
 ]
 ```
 
 That is the whole list of what Swan knows. It gets the colours and the language server of each one by itself and keeps the servers up to date. Without the file, Swan is a plain text editor.
 
-`javascript` is also for `.jsx`. `bash` is for `sh` too. `zsh` is a language of its own, because the server for Bash takes its syntax for mistakes. The code in Svelte files gets its colours from `typescript` and `css`.
+`javascript` is also for `.jsx`. `bash` is for `sh` too, but not for zsh, whose own syntax its server takes for mistakes. The code in Svelte files gets its colours from `typescript` and `css`.
 
 This needs `git` and a C compiler. On a Mac, `xcode-select --install` gives you both.
 

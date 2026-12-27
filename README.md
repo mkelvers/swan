@@ -14,19 +14,6 @@ just run
 
 This builds `build/Swan.app` and opens it. Move it to your Applications folder to keep it.
 
-## Add languages
-
-Name the ones you want in `~/.swan/languages.toml`, and start Swan again:
-
-```toml
-languages = [
-    "bash", "c", "css", "go", "html", "javascript", "json", "just", "markdown", "objc",
-    "python", "rust", "svelte", "svg", "toml", "tsx", "typescript", "yaml", "zsh",
-]
-```
-
-Swan installs the colours and the language server of each one. You can also [add a language that it doesn't know](docs/internals/languages.md#add-one-that-swan-doesnt-know).
-
 ## Work on Swan
 
 Turn on the Git hook once in your clone. It runs the tests before every push.

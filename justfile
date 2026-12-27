@@ -96,7 +96,7 @@ check-servers: guard
 
 [private]
 test-servers: install-languages (compile "check_servers" memory_checks server mac_files "tests/check_servers.c" libraries "-framework CoreFoundation")
-    printf '%s\n' a.c a.css a.go a.html a.js a.json a.jsx a.md a.py a.rs a.sh a.svelte a.svg a.toml a.ts a.tsx a.yaml a.zsh lone.rs | xargs -P 6 -I{} sh -c \
+    printf '%s\n' a.c a.css a.fish a.go a.html a.js a.json a.jsx a.md a.py a.rs a.sh a.svelte a.svg a.toml a.ts a.tsx a.yaml lone.rs | xargs -P 6 -I{} sh -c \
         'build/check_servers $(mktemp -d -t swan-servers) {} || { echo "FAILED: {}"; exit 255; }'
 
 # Measure speed and memory, which opens real windows for a moment

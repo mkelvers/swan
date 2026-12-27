@@ -1,0 +1,29 @@
+== colours
+set -gx A "b $C $(date +%Y)" (count 'd') # f
+fff ... . ss pc ppffff ...ps pfffff sssp / /
+if test $a[1] = 2; and not true; f; else; g; end
+kk ffff pcpnp . np kkk kkk ffffp fp kkkkp fp kkk
+for f in *.txt; rm $f 2>/dev/null; continue; end
+kkk c kk .....p ff pc ...........p kkkkkkkkp kkk
+function stop --argument-names i; return 1; end
+kkkkkkkk ffff ................ .p kkkkkk np kkk
+while true; break; end &
+kkkkk ffffp kkkkkp kkk .
+
+== inside a string or comment
+echo "a b" 'c' "d $(e "f") g" (h 'i')
+      ^^^^  ^^  ^^^    ^^ ^^^     ^^
+echo ''
+      ^
+# it's
+ ^^^^^^
+
+== pairs
+a "(
+a "("
+a (b
+a (b)
+# (
+# (
+a '(
+a '('
