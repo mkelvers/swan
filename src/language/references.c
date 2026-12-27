@@ -19,7 +19,8 @@ typedef struct {
     char *path;
     Buffer *text; // NULL if it couldn't be read.
     Syntax *syntax;
-    bool colored; // Only files that were in sight are.
+    const Language *language;
+    bool checked; // Only files that were in sight are.
 } Source;
 
 typedef struct {
@@ -399,6 +400,26 @@ bool move_in_references(Command command) {
     return true;
 }
 
+void recheck_references(void) {
+    for (size_t i = 0; i < tab_count(); i++) {
+        References *list = tab_at(i)->references;
+
+        for (size_t j = 0; list && j < list->source_count; j++) {
+            list->sources[j].checked = false;
+        }
+    }
+}
+
+static void check_language(Source *source) {
+    Language *language = language_in(source->path, source->text, NULL).language;
+    source->checked = true;
+
+    if (!source->syntax || language != source->language) {
+        source->syntax = syntax_replace(source->syntax, language, source->text);
+        source->language = language;
+    }
+}
+
 void prepare_references(DrawOptions *options) {
     References *list = current_references();
     const View *view = &app.left.view;
@@ -413,9 +434,8 @@ void prepare_references(DrawOptions *options) {
 
         Source *source = &list->sources[list->targets[i].source];
 
-        if (!source->colored) {
-            source->syntax = syntax_open(language_in(source->path, source->text, NULL).language, source->text);
-            source->colored = true;
+        if (!source->checked) {
+            check_language(source);
         }
 
         list->lines[i].syntax = source->syntax;

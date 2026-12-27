@@ -54,6 +54,10 @@ bool has_popup(void) {
     return popup.note.length > 0;
 }
 
+void recolor_popup(void) {
+    note_change_language(&popup.note, app.left.written.language);
+}
+
 bool is_asking(void) {
     return popup.asking;
 }

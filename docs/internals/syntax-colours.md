@@ -27,6 +27,8 @@ This follows Zed's approach:
 4. **Only the part near the screen is coloured.** The whole file is parsed, but Swan looks up colours in blocks of 50 lines and remembers them.
 5. **Very long lines are handled separately.** If a block of 50 lines holds more than 8 KB, Swan looks up 4 KB at a time instead of the whole block. Zed does this from 64 KB, but in Swan that made typing in a 30 KB line about 4 ms slower.
 
+If the language of a file changes, as that of a header can, the old colours stay until the new ones are ready.
+
 Where this is in Zed: [the 1 ms try and the background parse](https://github.com/zed-industries/zed/blob/51241d4560e98778bbf56a645655652b45993e96/crates/language/src/buffer.rs#L1868), [the 50-line blocks and 64 KB cap](https://github.com/zed-industries/zed/blob/51241d4560e98778bbf56a645655652b45993e96/crates/language/src/buffer.rs#L159-L160).
 
 ## File sizes

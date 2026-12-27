@@ -127,6 +127,8 @@ static void job_done(void *context) {
     bool finished = job->result;
 
     if (finished) {
+        syntax_close(syntax->before);
+        syntax->before = NULL;
         delete_tree(syntax->tree);
         syntax->tree = job->result;
         job->result = NULL;
@@ -144,6 +146,8 @@ static void job_done(void *context) {
 
 void start_parsing(Syntax *syntax) {
     if (buffer_length(syntax->text) > SYNTAX_LIMIT) {
+        syntax_close(syntax->before);
+        syntax->before = NULL;
         delete_tree(syntax->tree);
         syntax->tree = NULL;
         forget_blocks(syntax);

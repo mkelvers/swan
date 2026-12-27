@@ -55,9 +55,16 @@ int ask_about(const char *title, const char *const *names, size_t count, const c
     return answer;
 }
 
-static void open_syntax(void) {
-    syntax_close(app.left.syntax);
-    app.left.syntax = syntax_open(app.left.written.language, app.left.editor.buffer);
+// Returns false if it was in that language already.
+static bool write_in(Side *side, FileLanguage written) {
+    bool same = written.language == side->written.language;
+    side->written = written;
+
+    if (!side->syntax || !same) {
+        side->syntax = syntax_replace(side->syntax, written.language, side->editor.buffer);
+    }
+
+    return !same;
 }
 
 void close_unneeded_server(void) {
@@ -78,11 +85,8 @@ void close_unneeded_server(void) {
 }
 
 static void use_language(FileLanguage written) {
-    bool same = written.language == app.left.written.language;
-    app.left.written = written;
-
-    if (!app.left.syntax || !same) {
-        open_syntax();
+    if (write_in(&app.left, written)) {
+        recolor_popup();
     }
 
     if (server_exists(app.left.written.language, app.left.path, app.left.editor.buffer)) {
@@ -121,15 +125,28 @@ void update_language(void) {
 void frameworks_known(void) {
     if (app.left.path) {
         show_language();
-        platform_redraw();
     }
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        Side *side = side_of(tab_at(i));
+
+        if (side != &app.left && side->path) {
+            write_in(side, language_in(side->path, side->editor.buffer, NULL));
+        }
+    }
+
+    recheck_references();
+    close_unneeded_server();
+    platform_redraw();
 }
 
 void language_installed(void) {
     if (!app.left.syntax) {
-        open_syntax();
-        platform_redraw();
+        write_in(&app.left, app.left.written);
     }
+
+    recheck_references();
+    platform_redraw();
 }
 
 void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool byte_order_mark) {

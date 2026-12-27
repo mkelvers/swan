@@ -11,6 +11,8 @@ void open_note_at(size_t offset, const char *note);
 void go_to_problem(bool forward);
 void close_popup(void);
 bool has_popup(void);
+// After the language of the file has changed. The popup stays as it is, and only its code gets other colours.
+void recolor_popup(void);
 // The server hasn't answered yet.
 bool is_asking(void);
 bool over_popup(float x, float y);

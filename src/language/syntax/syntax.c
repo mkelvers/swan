@@ -21,11 +21,42 @@ Syntax *syntax_open(Language *language, const Buffer *text) {
     return syntax;
 }
 
+static void follow_text(Syntax *syntax, const Buffer *text) {
+    if (syntax->tree) {
+        move_tree(syntax->tree, syntax->text, text);
+    }
+
+    buffer_free(syntax->text);
+    syntax->text = buffer_copy(text);
+    forget_blocks(syntax);
+}
+
+Syntax *syntax_replace(Syntax *old, Language *language, const Buffer *text) {
+    Syntax *syntax = syntax_open(language, text);
+    Syntax *shown = old;
+
+    if (old && !old->tree) {
+        shown = old->before;
+        old->before = NULL;
+        syntax_close(old);
+    }
+
+    if (shown && syntax && syntax->job) {
+        follow_text(shown, text);
+        syntax->before = shown;
+    } else {
+        syntax_close(shown);
+    }
+
+    return syntax;
+}
+
 void syntax_close(Syntax *syntax) {
     if (!syntax) {
         return;
     }
 
+    syntax_close(syntax->before);
     stop_parsing(syntax);
     delete_tree(syntax->tree);
     buffer_free(syntax->text);
@@ -41,13 +72,11 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
         return;
     }
 
-    if (syntax->tree) {
-        move_tree(syntax->tree, syntax->text, text);
-    }
+    follow_text(syntax, text);
 
-    buffer_free(syntax->text);
-    syntax->text = buffer_copy(text);
-    forget_blocks(syntax);
+    if (syntax->before) {
+        follow_text(syntax->before, text);
+    }
 
     if (!syntax->job) {
         start_parsing(syntax);
@@ -73,6 +102,8 @@ static bool begins_line_comment(const Syntax *syntax, size_t offset) {
 }
 
 static bool in_string_or_comment(Syntax *syntax, size_t offset) {
+    syntax = syntax->before ? syntax->before : syntax;
+
     if (!syntax->tree || offset == 0 || offset > buffer_length(syntax->text)) {
         return false;
     }

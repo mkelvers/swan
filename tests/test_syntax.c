@@ -492,6 +492,41 @@ static void test_redraws_when_ready(void) {
     seconds_per_look = 0;
 }
 
+// In another language, the old colours stay until the new ones are there, also while the text changes.
+static void test_replacing(void) {
+    static const char code[] = "int a = 1; // it's\nvoid *p = nil;\n";
+    size_t nil = (size_t)(strstr(code, "nil") - code);
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, code, sizeof code - 1);
+    Syntax *syntax = syntax_open(language_for("a.c"), text);
+    check_tree(syntax, text);
+    seconds_per_look = 1;
+    syntax = syntax_replace(syntax, language_for("a.m"), text);
+    CHECK(syntax->job && syntax_kind_at(syntax, 0) == KIND_TYPE && syntax_kind_at(syntax, nil) == KIND_TEXT);
+    CHECK(!syntax_may_pair(syntax, nil - 14, '(') && syntax_may_pair(syntax, nil, '('));
+    buffer_replace(text, 0, 0, "\n", 1);
+    syntax_update(syntax, text);
+    CHECK(syntax->job && syntax_kind_at(syntax, 0) == KIND_TEXT && syntax_kind_at(syntax, 1) == KIND_TYPE);
+
+    // It changes back and forth before any of them is ready.
+    syntax = syntax_replace(syntax, language_for("a.c"), text);
+    buffer_replace(text, 0, 0, "\n", 1);
+    syntax = syntax_replace(syntax, language_for("a.m"), text);
+    CHECK(syntax->job && syntax_kind_at(syntax, 1) == KIND_TEXT && syntax_kind_at(syntax, 2) == KIND_TYPE);
+    seconds_per_look = 0;
+    finish_work();
+    CHECK(!syntax->before && syntax_kind_at(syntax, nil + 2) == KIND_CONSTANT);
+    check_tree(syntax, text);
+
+    // Without a language there are no colours, and closing it halfway leaves nothing behind.
+    seconds_per_look = 1;
+    CHECK(!syntax_replace(syntax_open(language_for("a.c"), text), NULL, text));
+    syntax_close(syntax_replace(syntax, language_for("a.c"), text));
+    finish_work();
+    seconds_per_look = 0;
+    buffer_free(text);
+}
+
 static void test_split_characters(void) {
     // Written backwards, one byte at a time, so that every byte is a piece of its own.
     static const char code[] = "int 漢字é = 1;";
@@ -662,6 +697,7 @@ int main(int count, char **arguments) {
         test_too_big();
         test_close_while_parsing();
         test_redraws_when_ready();
+        test_replacing();
         test_huge_comment();
     }
 

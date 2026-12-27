@@ -90,6 +90,8 @@ src/view/popup.c            draws it
 
 The tab is a normal text that nobody can edit: `Editor.read_only` stops every change. `references.c` puts it together from the lines of the files, and `ListedLine` in `src/view/draw.h` says which line of which file each one is. So scrolling, searching and copying work as in any file, and only the colours and line numbers come from elsewhere. It shows how the files were when it opened.
 
+Only files in sight get colours. Whether a header is Objective-C can become known later, and then `recheck_references` makes the list ask again for each file when it is drawn. The text stays as it is, so the selection and the scroll place do too.
+
 A server leads from a definition to its declaration and back, so the answer to where something is defined doesn't tell whether it was asked there. Swan asks for the references twice, with and without declarations. What only the first answer has is a declaration.
 
 By itself, clangd knows only the open file, unless the project has a `compile_commands.json`. So without a project, `src/language/project.c` reads the C files of the workspace in the background, or of the repository if there is no workspace, and finds those with the name in them. The server opens these too, and knows exactly which places mean the same name. They are closed again after the answer.

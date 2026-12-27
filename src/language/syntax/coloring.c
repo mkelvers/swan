@@ -180,6 +180,8 @@ static Block new_block(Syntax *syntax, size_t offset) {
 }
 
 Kind syntax_kind_at(Syntax *syntax, size_t offset) {
+    syntax = syntax && syntax->before ? syntax->before : syntax;
+
     if (!syntax || !syntax->tree || offset >= buffer_length(syntax->text)) {
         return KIND_TEXT;
     }

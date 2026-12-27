@@ -3211,6 +3211,113 @@ static void test_frameworks(void) {
     stop();
 }
 
+// How often the word is on the screen in this color.
+static size_t colored(const char *word, uint32_t color) {
+    const Frame *frame = app_draw();
+    size_t length = strlen(word);
+    size_t count = 0;
+
+    for (size_t i = 0; i + length <= frame->count; i++) {
+        size_t same = 0;
+
+        while (same < length && frame->items[i + same].text_length == 1 && frame->items[i + same].color == color &&
+               frame->text[frame->items[i + same].text] == word[same]) {
+            same++;
+        }
+
+        count += same == length;
+    }
+
+    return count;
+}
+
+// It is only known in the background which framework needs Objective-C, so what is shown by then has to change its colors.
+static void test_header_colors(void) {
+    static const char *const names[] = {"One", "Two", "Six"};
+    static const SaidPlace said[] = {{"/w/c.h", 2, 5, 8}, {"/w/one.h", 2, 5, 8}, {"/w/two.h", 2, 5, 8}, {0}};
+    static const SaidPlace here[] = {{"/w/a.c", 0, 4, 7}, {0}};
+    char uses[PLACES_LIMIT];
+    char own[PLACES_LIMIT];
+    char path[64];
+    list_places(uses, said);
+    list_places(own, here);
+
+    for (size_t i = 0; i < 3; i++) {
+        snprintf(path, sizeof path, "/sdk/%s.framework/Headers/%s.h", names[i], names[i]);
+        fake_file(path, "@class Need;\n");
+    }
+
+    fake_file("/sdk/C.framework/Headers/C.h", "void c(void);\n");
+    fake_file("/w/.clangd", "");
+    fake_file("/w/a.c", "int one;\n");
+    fake_file("/w/c.h", "#import <C/C.h>\n\nvoid one(int a);\nvoid *p = nil;\n");
+    fake_file("/w/one.h", "#import <One/One.h>\n\nvoid one(int a);\nvoid *p = nil;\n");
+    fake_file("/w/two.h", "#import <Two/Two.h>\n\nvoid one(int a);\nvoid *p = nil;\n");
+    fake_file("/w/six.h", "#import <Six/Six.h>\n\nvoid *p = nil;\n");
+    start("/w");
+    app_open("/w/a.c");
+    app_resize(1000, 200, 2);
+    app_set_dark(false);
+    begin_server("{\"textDocumentSync\":2,\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true}");
+    uint32_t plain = theme_for(false)->kinds[KIND_TEXT];
+    uint32_t constant = theme_for(false)->kinds[KIND_CONSTANT];
+    fake_finish_work();
+    app_command(COMMAND_DOCUMENT_START);
+    app_command(COMMAND_LINE_END);
+    app_command(COMMAND_LEFT);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/w/a.c", 0, 4);
+    CHECK(say_references(list_places(own, here), uses, false) && current_references());
+
+    // A list with some of them out of sight. Each reads another framework, and only one is read at a time.
+    CHECK(app_key(KEY_DOWN, 0));
+    app_scroll(0, 30);
+    double scrolled = app.left.view.scroll_y;
+    size_t cursor = cursor_offset();
+    CHECK(scrolled > 0 && colored("nil", plain) >= 1 && colored("nil", constant) == 0);
+    app_resize(1000, 600, 2);
+    CHECK(app.left.view.scroll_y <= scrolled && colored("nil", plain) == 3 && colored("nil", constant) == 0);
+    scrolled = app.left.view.scroll_y;
+
+    for (int i = 0; i < 3; i++) {
+        fake_finish_work();
+        app_draw();
+    }
+
+    CHECK(colored("nil", plain) == 1 && colored("nil", constant) == 2);
+    CHECK(app.left.view.scroll_y == scrolled && cursor_offset() == cursor && current_references());
+
+    // A tab that isn't in front.
+    app_open("/w/six.h");
+    CHECK(colored("nil", plain) == 1);
+    Tab *six = current_tab();
+    app_open("/w/a.c");
+    fake_finish_work();
+    CHECK(strcmp(side_of(six)->written.language->name, "objc") == 0);
+    show_tab(six);
+    CHECK(colored("nil", constant) == 1 && app_close_tab());
+    stop();
+}
+
+// A popup that is open meanwhile shows code of the header, so it changes with it.
+static void test_header_popup(void) {
+    fake_file("/sdk/Pop.framework/Headers/Pop.h", "@class Pop;\n");
+    fake_file("/pop.h", "#import <Pop/Pop.h>\nint two;\n");
+    start("/pop.h");
+    begin_server(extras);
+    app_set_dark(false);
+    uint32_t constant = theme_for(false)->kinds[KIND_CONSTANT];
+    app_command(COMMAND_DOCUMENT_END);
+    app_command(COMMAND_LEFT);
+    app_command(COMMAND_LEFT);
+    CHECK(app_key('i', MODIFIER_COMMAND));
+    CHECK(say_result("textDocument/hover", "{\"contents\":{\"kind\":\"markdown\",\"value\":\"```c\\nint a = nil;\\n```\"}}"));
+    CHECK(has_popup() && shows("nil") && colored("nil", constant) == 0);
+    fake_finish_work();
+    CHECK(has_popup() && colored("nil", constant) == 1);
+    stop();
+}
+
 static void test_nowhere_to_go(void) {
     fake_file("/a.c", "int one = sizeof(int);\n\nstatic int two;\n");
     start("/a.c");
@@ -3920,6 +4027,8 @@ int main(int count, char **arguments) {
     test_reading_ahead();
     test_headers();
     test_frameworks();
+    test_header_colors();
+    test_header_popup();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

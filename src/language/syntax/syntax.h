@@ -18,6 +18,8 @@ typedef enum {
 typedef struct Syntax Syntax;
 // Returns NULL without a language, or if it doesn't work.
 Syntax *syntax_open(Language *language, const Buffer *text);
+// Takes the old one, which can be NULL. Its colours stay until the new ones are ready, so nothing flickers.
+Syntax *syntax_replace(Syntax *old, Language *language, const Buffer *text);
 void syntax_close(Syntax *syntax);
 void syntax_update(Syntax *syntax, const Buffer *text);
 Kind syntax_kind_at(Syntax *syntax, size_t offset);

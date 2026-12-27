@@ -17,4 +17,6 @@ void click_reference(float x, float y);
 void select_reference_at(float x, float y);
 // Goes to the next place for a command that goes a line up or down. Returns false for all others.
 bool move_in_references(Command command);
+// More is known about what headers import, or about the languages, so every list looks again when it is drawn.
+void recheck_references(void);
 void prepare_references(DrawOptions *options);

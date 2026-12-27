@@ -18,14 +18,19 @@ void note_add(Note *note, const char *text, size_t length, unsigned look) {
     }
 }
 
+static Buffer *copy_code(const char *text, size_t length) {
+    char *bytes = allocate(length);
+    memcpy(bytes, text, length);
+
+    return buffer_new(bytes, length);
+}
+
 void note_add_code(Note *note, const char *text, size_t length, unsigned look, Language *language) {
     if (length == 0) {
         return;
     }
 
-    char *bytes = allocate(length);
-    memcpy(bytes, text, length);
-    Buffer *buffer = buffer_new(bytes, length);
+    Buffer *buffer = copy_code(text, length);
     Syntax *syntax = syntax_open(language, buffer);
     buffer_free(buffer);
 
@@ -35,6 +40,15 @@ void note_add_code(Note *note, const char *text, size_t length, unsigned look, L
     }
 
     note_add(note, text, length, look);
+}
+
+void note_change_language(Note *note, Language *language) {
+    for (size_t i = 0; i < note->code_count; i++) {
+        NoteCode *code = &note->codes[i];
+        Buffer *buffer = copy_code(note->text + code->start, code->end - code->start);
+        code->syntax = syntax_replace(code->syntax, language, buffer);
+        buffer_free(buffer);
+    }
 }
 
 Kind note_kind_at(const Note *note, size_t offset) {

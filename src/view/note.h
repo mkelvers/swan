@@ -26,5 +26,7 @@ typedef struct {
 void note_add(Note *note, const char *text, size_t length, unsigned look);
 // Also gives it the colours of the language, unless that is NULL.
 void note_add_code(Note *note, const char *text, size_t length, unsigned look, Language *language);
+// The code in it is in another language now.
+void note_change_language(Note *note, Language *language);
 Kind note_kind_at(const Note *note, size_t offset);
 void note_free(Note *note);
