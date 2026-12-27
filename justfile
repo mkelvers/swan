@@ -112,7 +112,7 @@ check-windows: compile-libraries
     mkdir -p build/windows
     zig="zig cc -target x86_64-windows-gnu -std=c17"
     printf '%s\n' {{core}} | xargs -P {{num_cpus()}} -I{} sh -c \
-        "$zig -Wall -Wextra -Isrc {{library_headers}} -c \$1 -o build/windows/\$(echo \$1 | tr / _).o" _ {}
+        "$zig -Wall -Wextra -Wno-unused-parameter -Isrc {{library_headers}} -c \$1 -o build/windows/\$(echo \$1 | tr / _).o" _ {}
     $zig -w {{tree_sitter_flags}} -c {{tree_sitter}}/lib/src/lib.c -o build/windows/tree-sitter.o
     $zig -w -c {{tomlc17}}/src/tomlc17.c -o build/windows/tomlc17.o
     $zig -w {{yyjson_flags}} -c {{yyjson}}/src/yyjson.c -o build/windows/yyjson.o

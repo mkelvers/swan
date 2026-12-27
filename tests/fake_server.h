@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fake_platform.h"
+#include "test.h"
 
 #include <yyjson.h>
 
