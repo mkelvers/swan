@@ -1,0 +1,29 @@
+== colours
+<!DOCTYPE html><!-- a -->
+ppkkkkkkk kkkkp//// / ///
+<p class="a b" id=c hidden>d &amp; e</p><br/>
+pt kkkkkpss ss kkps kkkkkkp. ccccc .pptppttpp
+<style>.a:hover { color: #fff; }</style>
+ptttttppfpkkkkk p .....p pcccp ppptttttp
+<script>const a = "b"; // c</script>
+pttttttpkkkkk . . sssp // /ppttttttp
+<script src="a.js"></script>
+ptttttt kkkpsssssspppttttttp
+
+== inside a string or comment
+<p class="a b" id="">it's</p><!-- c -->
+          ^^^^     ^          ^^^^^^^^^
+<style>a { b: "c"; } /* d */</style>
+               ^^     ^^^^^^
+<script>f("a", `b${c}`); /* d */</script>
+           ^^   ^^   ^    ^^^^^^
+
+== pairs
+<p class="(
+<p class="("
+<p>it's (
+<p>it's ()
+<script>// (
+<script>// (
+<script>`${(
+<script>`${()}`

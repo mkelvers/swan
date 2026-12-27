@@ -106,16 +106,28 @@ static void suggested(void) {
     answered = true;
 }
 
-// The server finds it by the line at the top of the settings.
+static void write_file(const char *name, const char *text) {
+    char place[PATH_MAX];
+    snprintf(place, sizeof place, "%s/%s", getenv("HOME"), name);
+    FILE *file = fopen(place, "w");
+    CHECK(file && fputs(text, file) >= 0 && fclose(file) == 0);
+}
+
+// The servers find it by the line at the top of the file.
 static void copy_schema(void) {
     size_t length;
     char *text = read_file("src/settings.schema.json", &length);
-    char place[PATH_MAX];
-    snprintf(place, sizeof place, "%s/%s", getenv("HOME"), "settings.schema.json");
-    FILE *file = fopen(place, "w");
-    CHECK(file && fwrite(text, 1, length, file) == length && fclose(file) == 0);
+    write_file("settings.schema.json", text);
     free(text);
 }
+
+typedef struct {
+    const char *name;
+    const char *code;
+    const char *typed; // With a | where the cursor is. NULL if suggestions aren't checked.
+    const char *label;
+    const char *inserted;
+} Sample;
 
 static bool suggests(size_t offset, const char *label, const char *inserted) {
     answered = false;
@@ -162,23 +174,50 @@ static bool knows_settings(Buffer *text) {
     return marks && names && suggests(start + strlen("theme = \""), "\"dark\"", "\"dark\"");
 }
 
-static bool check(const char *name, const char *code) {
-    snprintf(path, sizeof path, "%s/%s", getenv("HOME"), name);
-    FILE *file = fopen(path, "w");
-    CHECK(file && fputs(code, file) >= 0 && fclose(file) == 0);
+static bool suggests_in(Buffer *text, const Sample *sample) {
+    char code[256];
+    size_t offset = strcspn(sample->typed, "|");
+    snprintf(code, sizeof code, "%.*s%s", (int)offset, sample->typed, sample->typed + offset + 1);
+    replace_text(text, code);
+
+    // Some servers are still reading the project.
+    for (double end = platform_time() + 30; platform_time() < end;) {
+        if (suggests(offset, sample->label, sample->inserted)) {
+            return true;
+        }
+
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.5, false);
+    }
+
+    return false;
+}
+
+static bool get_needs(const Language *language) {
+    ServerSource need;
+
+    for (int i = 0; language_server_need(language, i, &need); i++) {
+        if (!get(&need, NULL)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static bool check(const Sample *sample) {
+    const char *code = sample->code;
+    snprintf(path, sizeof path, "%s/%s", getenv("HOME"), sample->name);
+    write_file(sample->name, code);
     const Language *language = language_for(path);
     ServerSource source;
     CHECK(language && language_server_source(language, &source));
     bool settings = strcmp(language->name, "toml") == 0;
-
-    if (settings) {
-        copy_schema();
-    }
+    copy_schema();
 
     ServerSource node = node_source();
     version[0] = 0;
 
-    if ((source.needs_node && !get(&node, NULL)) || !get(&source, language)) {
+    if ((source.needs_node && !get(&node, NULL)) || !get_needs(language) || !get(&source, language)) {
         printf("%s: its server can't be installed\n", language->name);
         return false;
     }
@@ -200,6 +239,11 @@ static bool check(const char *name, const char *code) {
         found = false;
     }
 
+    if (found && sample->typed && !suggests_in(text, sample)) {
+        printf("%s: it doesn't suggest %s\n", language->name, sample->label);
+        found = false;
+    }
+
     server_close(server);
     buffer_free(text);
 
@@ -207,19 +251,40 @@ static bool check(const char *name, const char *code) {
 }
 
 int main(int count, char **arguments) {
-    static const char *const mistakes[][2] = {
-        {"a.json", "{\"a\": tru}\n"},
-        {"a.svelte", "<script lang=\"ts\">\n    const a: number = \"x\";\n</script>\n\n{#if a}\n    <p>{a}</p>\n{/if}\n"},
-        {"a.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><circel r=\"5\"/></svg>\n"},
-        {"a.toml", SCHEMA_LINE "theme = \"drak\"\n"},
-        {"a.ts", "const a: number = \"x\";\nexport { a };\n"},
+    static const Sample samples[] = {
+        {"a.css", "p { color: }\n", "p { align-c| }\n", "align-content", "align-content: ;"},
+        {"a.go", "package main\n\nfunc main() { var a int = \"x\" }\n",
+         "package main\n\nimport \"os\"\n\nfunc main() { os.Getw| }\n", "Getwd", "Getwd"},
+        {"a.html", "<style>p { color }</style>\n", "<div cla|></div>\n", "class", "class=\"\""},
+        {"a.js", "const a = ;\n", "const box = { size: 1 };\nbox.si|\n", "size", "size"},
+        {"a.json", "{\"a\": tru}\n", NULL, NULL, NULL},
+        {"a.jsx", "const a = <p>;\n", "const box = { size: 1 };\nconst a = <p>{box.si|}</p>;\n", "size", "size"},
+        {"a.md", "[a][nothing]\n", "# One\n\n## Two\n\n[a](#tw|)\n", "Two", "two"},
+        {"a.py", "a: int = \"x\"\n", "import os\nos.getcw|\n", "getcwd", "getcwd"},
+        {"a.rs", "fn main() {\n    let a: i32 = \"x\";\n}\n",
+         "struct Box { size: i32 }\nfn main() {\n    let b = Box { size: 1 };\n    b.si|\n}\n", "size", "size"},
+        {"a.sh", "#!/bin/bash\ncp $1 b\n", "#!/bin/bash\ngreet() { :; }\ngre|\n", "greet", "greet"},
+        {"a.svelte", "<script lang=\"ts\">\n    const a: number = \"x\";\n</script>\n\n{#if a}\n    <p>{a}</p>\n{/if}\n", NULL, NULL, NULL},
+        {"a.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><circel r=\"5\"/></svg>\n", NULL, NULL, NULL},
+        {"a.toml", SCHEMA_LINE "theme = \"drak\"\n", NULL, NULL, NULL},
+        {"a.ts", "const a: number = \"x\";\nexport { a };\n", NULL, NULL, NULL},
+        {"a.tsx", "export const a: number = \"x\";\n", "const box = { size: 1 };\nexport const a = <p>{box.si|}</p>;\n",
+         "size", "size"},
+        {"a.yaml", "a: [1\n", "# yaml-language-server: $schema=./settings.schema.json\nfont_s|\n", "font_size",
+         "font_size: 13"},
     };
     CHECK(count > 2);
+    // Rust finds its tools by the home folder, which is about to be another one.
+    char rustup[PATH_MAX];
+    snprintf(rustup, sizeof rustup, "%s/.rustup", getenv("HOME"));
+    CHECK(setenv("RUSTUP_HOME", rustup, 0) == 0);
     use_languages(arguments[1]);
+    write_file("go.mod", "module a\n\ngo 1.21\n");
+    write_file("Cargo.toml", "[package]\nname = \"a\"\nedition = \"2021\"\n\n[[bin]]\nname = \"a\"\npath = \"a.rs\"\n");
 
-    for (size_t i = 0; i < sizeof mistakes / sizeof *mistakes; i++) {
-        if (strcmp(mistakes[i][0], arguments[2]) == 0) {
-            CHECK(check(mistakes[i][0], mistakes[i][1]));
+    for (size_t i = 0; i < sizeof samples / sizeof *samples; i++) {
+        if (strcmp(samples[i].name, arguments[2]) == 0) {
+            CHECK(check(&samples[i]));
             return 0;
         }
     }

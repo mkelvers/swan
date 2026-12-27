@@ -1,0 +1,39 @@
+%YAML 1.2
+---
+# Written to use many parts of YAML.
+name: Build
+"quoted key": 'it''s "quoted"'
+on:
+  push:
+    branches: [main, "release/*"]
+  pull_request: {types: [opened], draft: false}
+empty:
+nothing: ~
+count: 12
+ratio: -1.5e+3
+hex: 0xFF
+date: 2026-12-27
+url: https://example.com/a#b
+unicode: "漢字 \u00e9"
+defaults: &defaults
+  retries: 3
+  shell: !!str bash
+jobs:
+  test:
+    <<: *defaults
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: |
+          echo "a: b" # not a comment
+          make test
+      - run: >-
+          folded text
+          goes on
+    ? complex key
+    : its value
+...
+---
+- second document
+- - nested
+  - list

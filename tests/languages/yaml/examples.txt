@@ -1,0 +1,37 @@
+== colours
+name: it is # a
+....p ss ss / /
+"b": 'c'
+...p sss
+on: { push: [main, 1.5], x: true }
+..p p ....p pssssp nnnpp .p cccc p
+d: &d !!str e
+.p ff ttttt s
+g:
+.p
+  - <<: *d
+  p ..p ff
+  - |
+  p s
+    h "i"
+    s sss
+  - 12
+  p nn
+  - ~
+  p c
+
+== inside a string or comment
+a: "b c" # it's
+    ^^^^  ^^^^^^
+d: ''
+    ^
+e: ""
+    ^
+
+== pairs
+a: [
+a: []
+a: "(
+a: "("
+# (
+# (

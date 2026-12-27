@@ -50,7 +50,10 @@ static inline glob_t find_samples(void) {
     glob_t queries;
     glob_t samples;
     CHECK(glob("languages/queries/*", 0, NULL, &queries) == 0);
-    CHECK(glob("tests/languages/*/sample.*", 0, NULL, &samples) == 0 && samples.gl_pathc == queries.gl_pathc);
+    CHECK(glob("tests/languages/*/sample.*", 0, NULL, &samples) == 0);
+
+    // No file is only markdown_inline, so the examples for Markdown have it.
+    CHECK(samples.gl_pathc + 1 == queries.gl_pathc);
     globfree(&queries);
 
     return samples;

@@ -8,10 +8,15 @@ description: How to add a language, and what each setting does.
 Name the languages that you want in `~/.swan/languages.toml`, and start Swan:
 
 ```toml
-languages = ["c", "json", "just", "objc", "svelte", "svg", "toml", "typescript"]
+languages = [
+    "bash", "c", "css", "go", "html", "javascript", "json", "just", "markdown", "objc",
+    "python", "rust", "svelte", "svg", "toml", "tsx", "typescript", "yaml",
+]
 ```
 
 That is the whole list of what Swan knows. It gets the colours and the language server of each one by itself and keeps the servers up to date. Without the file, Swan is a plain text editor.
+
+`javascript` is also for `.jsx`. `bash` is for `sh` too, but not for zsh, whose own syntax its server takes for mistakes.
 
 This needs `git` and a C compiler. On a Mac, `xcode-select --install` gives you both.
 
@@ -22,10 +27,10 @@ Languages and servers go in `~/Library/Application Support/Swan`, so later start
 Describe it in the same file, below the list:
 
 ```toml
-[language.python]
-files = ["*.py"]
+[language.ruby]
+files = ["*.rb"]
 line_comments = ["#"]
-grammar = { git = "https://github.com/tree-sitter/tree-sitter-python", rev = "v0.25.0" }
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-ruby", rev = "v0.23.1" }
 ```
 
 An entry with the name of a language or server that Swan knows takes the place of Swan's. [`languages/languages.toml`](../../languages/languages.toml) has all of those, as examples.
@@ -34,17 +39,19 @@ An entry with the name of a language or server that Swan knows takes the place o
 
 ## Settings
 
-The name, `python` above, has to be the grammar's own: the one in `tree_sitter_python` in its `src/parser.c`. Swan doesn't check what you write. If something is wrong, the file opens as plain text.
+The name, `ruby` above, has to be the grammar's own: the one in `tree_sitter_ruby` in its `src/parser.c`. Swan doesn't check what you write. If something is wrong, the file opens as plain text.
 
 | Setting | Meaning |
 |---|---|
-| `files` | Endings such as `"*.py"`, or whole names such as `"Makefile"`. The first language that matches wins. |
+| `files` | Endings such as `"*.rb"`, or whole names such as `"Makefile"`. The first language that matches wins. |
 | `grammar` | `git` is where it is. `rev` is a commit, tag or branch, and a full commit hash is the safest. `path` is the folder in it, if it has more than one grammar. |
 | `line_comments` | What starts a comment that ends with the line. Quotes and brackets don't get a partner there. |
 | `unpaired` | Characters that never get a partner, such as `'` in Rust. |
 | `empty_strings` | Empty quotes that the grammar takes for a mistake, such as `''` in C. |
 | `code_in_strings` | What begins code inside a string, such as `${` in JavaScript. |
 | `server` | The name of its language server. |
+| `id` | What the server calls the language, such as `typescriptreact` for `tsx`. Without it, that is its name. |
+| `needs` | Other languages that this one can't do without, such as `markdown_inline` for `markdown`. Swan adds them by itself. |
 | `roots` | Files that mark the top folder of a project, such as `"go.mod"`. The nearest one above the open file wins. Without any, it is the file's own folder. |
 
 ## Language servers
@@ -59,7 +66,7 @@ server = "clangd"
 run = ["clangd"]
 ```
 
-`run` is the program and its arguments. Use a full path if the program isn't in `/usr/bin`, `/bin`, `/usr/sbin` or `/sbin`, because apps opened from the Finder don't get your shell's `PATH`.
+`run` is the program and its arguments. Apps opened from the Finder don't get your shell's `PATH`, so Swan asks your shell for it when it starts. Servers wait for the answer, for five seconds at most.
 
 Swan can also download the server and keep it up to date. It does that if `run` is missing or its program isn't installed:
 
@@ -80,6 +87,7 @@ Set one source:
 | `github` | The latest release of a repository. Also set `file` to the name of the file in it. |
 | `npm` | The latest version of one package. Swan doesn't install its dependencies. |
 | `extension` | The latest version of a VS Code extension from [open-vsx.org](https://open-vsx.org). |
+| `go` | The latest version of a Go package, which Go builds on your computer. Swan doesn't install Go. |
 | `url` | A fixed file. Also set `version` and `sha256` in `[server.<name>]`. |
 
 Then say how to run it:
@@ -89,6 +97,14 @@ Then say how to run it:
 | `program` | Path of the program inside the archive. Leave it out if the download is the program itself. |
 | `node` | `true` if it runs on Node. Swan downloads its own copy of Node. |
 | `arguments` | Goes in `[server.<name>]`, and is used when there is no `run`. |
+
+These go in `[server.<name>]` too:
+
+| Setting | Meaning |
+|---|---|
+| `needs` | Other entries in `[server]` that this one runs, such as `shellcheck`. Swan downloads them first. |
+| `options` | What the server is told when it starts, as `initializationOptions`. `{folder}` becomes the folder of its download, and `{shellcheck}` the program of that need. An option is left out if its program is missing. |
+| `snippets` | `true` if the server only makes suggestions for editors with snippets. Swan puts the cursor in the first open place, and doesn't move through the others. |
 
 `{version}` in `file` and `program` becomes the version. If Apple silicon and Intel need different downloads, use `[server.<name>.download.mac-arm64]` and `[server.<name>.download.mac-x64]`.
 
@@ -102,6 +118,10 @@ Both use `.h`. If `objc` is in your list, every header is Objective-C. Otherwise
 
 Swan finds your include paths by itself. If your project needs other compiler flags, such as `-D`, add a [`compile_commands.json`](https://clangd.llvm.org/installation#project-setup). clangd then also decides the language of each header.
 
+## Go and Rust
+
+Their servers use your own tools, so install Go or Rust first. rust-analyzer only finds mistakes in a project with a `Cargo.toml`.
+
 ## Colours
 
 Swan has its own colour rules for the languages it knows, and uses the grammar's rules for the rest. To replace them, write `~/.swan/queries/<language>/highlights.scm` with [Tree-sitter queries](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html) and restart Swan.
@@ -111,7 +131,11 @@ Use these captures:
 - `@keyword`, `@string`, `@comment`, `@number`, `@function`, `@type`, `@constant` and `@punctuation`
 - `@text` for normal text, also for code inside a string
 - `@code` for text that Swan should parse again as the same language, such as the body of a `#define`
+- `@code.<name>` for text in another language, such as `@code.css` for what is in `<style>`
+- `@language` for text that names the language of the `@code` in the same rule, such as the word after ``` in Markdown
 - `@constant_if_uppercase` and `@type_if_capitalized`, which depend on how the name is written
+
+Code in another language only gets colours if that language is in your list.
 
 The last match wins. Swan supports `#eq?`, `#any-of?` and their opposites when they compare with a text, and skips rules with any other predicate, such as `#match?`. That is why some grammars' own rules give few colours.
 
@@ -120,7 +144,7 @@ The last match wins. Swan supports `#eq?`, `#any-of?` and their opposites when t
 A red dot in the corner of the window means that something failed. Rest the mouse on it to read the error. To see all errors, start Swan from a terminal:
 
 ```sh
-/Applications/Swan.app/Contents/MacOS/Swan file.py
+/Applications/Swan.app/Contents/MacOS/Swan file.c
 ```
 
 ## Add a language to this repository

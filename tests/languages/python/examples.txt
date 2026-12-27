@@ -1,0 +1,33 @@
+== colours
+from os import path as p, Path  # a
+kkkk .. kkkkkk .... kk .p tttt  / /
+@cache
+kfffff
+async def go(self, x: int = 1, *rest) -> list[str]:
+kkkkk kkk ffpkkkkp .p ttt . np .....p .. ttttptttpp
+    """It's a text."""
+    sssssss s ssssssss
+    if x is not None and MAX_2 < 0x1F: return f"a {x + 'b':.2f} c"
+    kk . kk kkk cccc kkk ccccc . nnnnp kkkkkk sss p. . sssp...p ss
+    self.run(Shape(b=True), key=lambda y: y ** 1.5)
+    kkkkpfffptttttp..ccccpp ....kkkkkk .p . .. nnnp
+class Shape(Base): pass
+kkkkk tttttpttttpp kkkk
+
+== inside a string or comment
+f("a" 'b', f"c{d("e")}f", '')
+   ^^  ^^   ^^^   ^^  ^^   ^
+"""a "b" c"""
+ ^^^^^^^^^^^^
+# it's
+ ^^^^^^
+
+== pairs
+f("(
+f("(")
+# (
+# (
+'a' (
+'a' ()
+"""a"""
+"""a"""

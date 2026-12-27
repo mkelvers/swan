@@ -279,6 +279,16 @@ static void test_listed(void) {
     CHECK(strcmp(language_server_argument(c, 0), "--fast") == 0 && !language_server_argument(c, 1));
 }
 
+// Markdown can't be read without the one for its lines, which no file is.
+static void test_needed(void) {
+    link_folder("build/languages", home, "Library/Application Support/Swan/Languages");
+    configure("languages = [\"markdown\"]\n");
+    size_t count;
+    const Language *all = languages_all(&count);
+    CHECK(count == 2 && language_called("markdown_inline") && !language_called("c"));
+    CHECK(strcmp(all[0].name, "markdown") == 0 && strcmp(language_for("a.md")->name, "markdown") == 0);
+}
+
 static void test_unknown_language(void) {
     configure("languages = [\"klingon\"]\n");
     check_plain();
@@ -453,6 +463,7 @@ int main(int count, char **arguments) {
         {test_rules_of_others, NULL},
         {test_rules_of_grammars, NULL},
         {test_listed, NULL},
+        {test_needed, NULL},
         {test_unknown_language, "doesn't know the language “klingon”"},
         {test_broken_beside_working, "tree_sitter_other"},
         {test_install, "another version of Tree-sitter"},

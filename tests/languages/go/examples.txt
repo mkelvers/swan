@@ -1,0 +1,31 @@
+== colours
+package main // a
+kkkkkkk .... // /
+import f "fmt"
+kkkkkk . sssss
+type Shape[T any] struct { fmt.Stringer; name string `json:"a"` }
+kkkk tttttp. tttp kkkkkk p ...pttttttttp .... tttttt ssssssssss p
+func (s *Shape[T]) Go(x ...int) (map[string]bool, error) {
+kkkk p. .tttttptpp ffp. ...tttp pkkkpttttttpttttp tttttp p
+    if x == nil || len(x) > 0x1F { return nil, s.err }
+    kk . .. ccc .. fffp.p . nnnn p kkkkkk cccp .p... p
+    for i := range x { go f.Print(i, 'a', "b\n", 1.5, true) }
+    kkk . .. kkkkk . p kk .pfffffp.p sssp sssssp nnnp ccccp p
+}
+p
+
+== inside a string or comment
+var a = f("a b", 'c', `d "e"`) /* f */
+           ^^^^   ^^   ^^^^^^   ^^^^^^
+var b = ""
+         ^
+// it's
+ ^^^^^^^
+
+== pairs
+`(
+`(`
+f('(
+f('(')
+// (
+// (

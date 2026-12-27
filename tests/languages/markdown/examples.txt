@@ -1,0 +1,50 @@
+== colours
+# A *b* `c`
+p k ptp psp
+
+
+It isn't **b** or _c_, see [d](e.md "f") and `g`.
+.. ..... pptpp .. ptp. ... pfppssss sssp ... psp.
+- [x] h
+p ppp .
+1. i
+pp .
+
+
+> j
+p .
+> ```py
+p ppptt
+> def k(): # l
+p kkk fppp / /
+> ```
+p ppp
+
+
+```js
+ppptt
+const a = `b${1}`; // c
+kkkkk s s ssppnpsp // /
+```
+ppp
+<p class="a">b</p>
+pt kkkkkpsssp.pptp
+
+== inside a string or comment
+It isn't `a b` [c](d) (e)
+          ^^^^
+
+
+```js
+
+f("a"); // it's
+   ^^    ^^^^^^^
+```
+
+== pairs
+```js
+```js
+it's (
+it's ()
+`a` (
+`a` ()

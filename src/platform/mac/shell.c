@@ -79,7 +79,7 @@ void platform_find_programs(void (*found)(void)) {
         return;
     }
 
-    // Many people change their PATH only for shells that they type in. Each shell prints it in its own way, but env doesn't.
+    // Many people set their PATH only for shells that they type in. Shells print it in different ways, unlike env.
     const char *const arguments[] = {program, "-ilc", "/usr/bin/env", NULL};
     shell.found = found;
     shell.process = platform_start(arguments, "/", hear, ended, NULL);
