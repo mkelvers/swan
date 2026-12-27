@@ -26,9 +26,17 @@ A tab can also show the uses of a name instead of a file. `current_references` r
 
 The sidebar has to match the disk without reading a whole project. It reads only the workspace folder and the folders you have open in it. It reads them again when they change on disk, after a save, and when Swan becomes active.
 
-Swan asks `git check-ignore` which files to grey out, instead of reading `.gitignore` itself. That runs in the background, so rows keep their colour until the answer comes. Symlinked folders and nested repositories are asked about separately, because Git rejects the whole list if one path is outside its repository.
+### Colours from Git
 
-The watcher doesn't see everything. Changes behind a symlink, in your global ignore file, or in which files Git tracks only show after a save or when Swan becomes active.
+You open Swan to see what changed, often while another program is still changing it. So each file has the colour of what happened to it since the last commit, and a folder has the colour of what is in it, even while it is closed. Staging makes no difference.
+
+`src/sidebar/tracking.c` asks `git status` for that, and `git check-ignore` which files to grey out. Both run in the background, so rows keep their colour until the answer comes. Symlinked folders and nested repositories are asked about separately, because Git rejects the whole list if one path is outside its repository.
+
+A repository can name programs in its own settings that `git status` then runs. Swan turns those off, as opening a folder must never run anything in it. If one can't be turned off, the files get no colours. It doesn't look inside submodules from outside for the same reason. Programs from your own settings, such as Git LFS, do run.
+
+Swan asks again after any change in the workspace, except in an ignored folder. A commit only changes Git's own folder, which can be somewhere else, as in a worktree. Swan watches that one too. It waits longer between questions if Git is slow to answer.
+
+The watcher doesn't see everything. Changes behind a symlink or in your global ignore file only show after a save or when Swan becomes active.
 
 ### Changing files
 

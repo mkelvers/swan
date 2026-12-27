@@ -66,6 +66,9 @@ FileStamp platform_stamp(const char *path);
 bool platform_is_folder(const char *path);
 // An owned path with links resolved, or NULL if it cannot be resolved.
 char *platform_resolve(const char *path);
+// An owned copy in which an accent is part of its letter, as Git writes paths. The disk can have it as a character of
+// its own.
+char *platform_compose(const char *path);
 typedef struct {
     char *name;
     bool folder; // A link to one is one too.

@@ -528,23 +528,47 @@ static NSString *make_project(NSString *folder) {
         CHECK([text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
     }
 
-    CHECK(platform_run((const char *const[]){"git", "init", "--quiet", project.fileSystemRepresentation, NULL}));
+    const char *path = project.fileSystemRepresentation;
+    CHECK(platform_run((const char *const[]){"git", "init", "--quiet", path, NULL}));
+    CHECK(platform_run((const char *const[]){"git", "-C", path, "add", "--all", NULL}));
+    CHECK(platform_run((const char *const[]){"git", "-C", path, "-c", "user.name=test", "-c",
+                                             "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit",
+                                             "--quiet", "--message=test", NULL}));
+
+    // An agent has been here since.
+    CHECK([@"#include \"lamp/lamp.h\"\n\nint main(void) {\n    light(4);\n    return 0;\n}\n"
+          writeToFile:[project stringByAppendingPathComponent:@"src/main.c"]
+           atomically:YES
+             encoding:NSUTF8StringEncoding
+                error:NULL]);
+    CHECK([@"" writeToFile:[project stringByAppendingPathComponent:@"src/new.c"]
+                atomically:YES
+                  encoding:NSUTF8StringEncoding
+                     error:NULL]);
 
     return project;
 }
 
-static bool has_grey_row(void) {
+static bool has_row_in(uint32_t color) {
     const Frame *frame = app_draw();
 
     for (size_t i = 0; i < frame->count; i++) {
         const DrawItem *item = &frame->items[i];
 
-        if (item->text_length > 0 && item->x < app.left.x && item->color == theme_for(false)->muted) {
+        if (item->text_length > 0 && item->x < app.left.x && item->color == color) {
             return true;
         }
     }
 
     return false;
+}
+
+static void wait_for_row_in(uint32_t color) {
+    for (int i = 0; i < 100 && !has_row_in(color); i++) {
+        wait_for(0.05);
+    }
+
+    CHECK(has_row_in(color));
 }
 
 static void test_sidebar(NSString *folder) {
@@ -553,11 +577,7 @@ static void test_sidebar(NSString *folder) {
     [window_view() syncWithWindow];
     app_set_dark(false);
 
-    for (int i = 0; i < 100 && !has_grey_row(); i++) {
-        wait_for(0.05);
-    }
-
-    CHECK(has_grey_row());
+    wait_for_row_in(theme_for(false)->muted);
     // The rows are docs, src, tests and zig-out, and then the files.
     float row = file_row_height(&app.left.view);
     click(30, FILE_LIST_PADDING + 1.5f * row);
@@ -586,6 +606,8 @@ static void test_sidebar(NSString *folder) {
     drag_back(edge);
 
     app_mouse_move(60, middle_of_row(4));
+    app_set_dark(false);
+    wait_for_row_in(theme_for(false)->added);
     write_picture([folder stringByAppendingPathComponent:@"sidebar dark.png"], 900, 420, true);
     write_picture([folder stringByAppendingPathComponent:@"sidebar light.png"], 900, 420, false);
     app_mouse_leave();
@@ -698,10 +720,9 @@ static void test_changing_files(NSString *folder) {
     [window_view() syncWithWindow];
 }
 
-static bool lists_soon(const char *name, bool grey) {
+static bool lists_soon(const char *name, uint32_t color) {
     for (int i = 0; i < 100; i++) {
         const Frame *frame = app_draw();
-        uint32_t color = grey ? theme_for(false)->muted : theme_for(false)->file;
         size_t length = strlen(name);
 
         for (size_t j = 0; j + length <= frame->count; j++) {
@@ -738,21 +759,21 @@ static void test_watching(NSString *folder) {
         app_set_dark(false);
         app_mouse_leave();
         change(project, "rm -f \"$1/.gitignore\" \"$1/second\" \"$1/sub/third\"");
-        CHECK(lists_soon("first", false));
+        CHECK(lists_soon("first", theme_for(false)->added));
         wait_for(0.5);
         change(project, "touch \"$1/second\"");
-        CHECK(lists_soon("second", false));
+        CHECK(lists_soon("second", theme_for(false)->added));
         change(project, "echo second > \"$1/.gitignore\"");
-        CHECK(lists_soon("second", true));
+        CHECK(lists_soon("second", theme_for(false)->muted));
         click(30, middle_of_row(0));
         app_mouse_leave();
         change(project, "touch \"$1/sub/third\"");
-        CHECK(lists_soon("third", false));
+        CHECK(lists_soon("third", theme_for(false)->added));
     }
 
     // The workspace goes away and comes back.
     change(project, "rm -rf \"$1\" && sleep 0.3 && mkdir \"$1\" && touch \"$1/fourth\"");
-    CHECK(lists_soon("fourth", false));
+    CHECK(lists_soon("fourth", theme_for(false)->file));
     app_open(folder.fileSystemRepresentation);
     [window_view() syncWithWindow];
 }

@@ -5,16 +5,10 @@
 
 #include <string.h>
 
-// In the order of strcmp.
+// The rows of another tree, in the order of their paths.
 typedef struct {
-    char **paths;
+    const TreeRow **rows;
     size_t count;
-} Paths;
-// What is known about the rows from before.
-typedef struct {
-    Paths open;
-    Paths ignored;
-    Paths selected;
 } Known;
 
 // The ones that Zed hides.
@@ -64,19 +58,27 @@ static int by_name(const void *a, const void *b) {
 }
 
 static int by_path(const void *a, const void *b) {
-    return strcmp(*(char *const *)a, *(char *const *)b);
+    return strcmp((*(const TreeRow *const *)a)->path, (*(const TreeRow *const *)b)->path);
 }
 
-static void add_path(Paths *paths, char *path) {
-    paths->paths[paths->count++] = path;
+static Known know(const Tree *tree) {
+    Known known = {allocate(tree->count * sizeof *known.rows), tree->count};
+
+    for (size_t i = 0; i < tree->count; i++) {
+        known.rows[i] = &tree->rows[i];
+    }
+
+    qsort(known.rows, known.count, sizeof *known.rows, by_path);
+
+    return known;
 }
 
-static void sort_paths(Paths *paths) {
-    qsort(paths->paths, paths->count, sizeof(char *), by_path);
-}
+static const TreeRow *known_row(Known known, char *path) {
+    const TreeRow *wanted = &(TreeRow){.path = path};
+    const TreeRow *const *found =
+        known.count > 0 ? bsearch(&wanted, known.rows, known.count, sizeof *known.rows, by_path) : NULL;
 
-static bool has_path(Paths paths, const char *path) {
-    return paths.count > 0 && bsearch(&path, paths.paths, paths.count, sizeof(char *), by_path);
+    return found ? *found : NULL;
 }
 
 static char *join(const char *folder, const char *name) {
@@ -115,16 +117,18 @@ static bool add_contents(Tree *tree, const char *folder, size_t depth, Known kno
         if (!is_hidden(entry.name)) {
             char *path = join(folder, entry.name);
             size_t index = tree->count;
+            const TreeRow *before = known_row(known, path);
             make_room(tree, 1);
             tree->rows[tree->count++] = (TreeRow){.path = path,
                                                     .depth = depth,
                                                     .folder = entry.folder,
                                                     .file = entry.file,
                                                     .apart = entry.link,
-                                                    .ignored = has_path(known.ignored, path),
-                                                    .selected = has_path(known.selected, path)};
+                                                    .ignored = before && before->ignored,
+                                                    .state = before ? before->state : GIT_SAME,
+                                                    .selected = before && before->selected};
 
-            if (entry.folder && has_path(known.open, path)) {
+            if (entry.folder && before && before->open) {
                 char ignored[ERROR_LIMIT];
                 bool inner = false;
                 bool opened = add_contents(tree, path, depth + 1, known, &inner, ignored);
@@ -193,34 +197,28 @@ void tree_close(Tree *tree, size_t index) {
 
 void tree_refresh(Tree *tree, const char *folder) {
     Tree now = {0};
-    size_t size = tree->count * sizeof(char *);
-    Known known = {{allocate(size), 0}, {allocate(size), 0}, {allocate(size), 0}};
+    Known known = know(tree);
     bool repository;
     char ignored[ERROR_LIMIT];
+    add_contents(&now, folder, 0, known, &repository, ignored);
+    free(known.rows);
+    tree_free(tree);
+    *tree = now;
+}
+
+void tree_learn(Tree *tree, const Tree *answer) {
+    Known known = know(answer);
 
     for (size_t i = 0; i < tree->count; i++) {
-        if (tree->rows[i].open) {
-            add_path(&known.open, tree->rows[i].path);
-        }
+        const TreeRow *row = known_row(known, tree->rows[i].path);
 
-        if (tree->rows[i].ignored) {
-            add_path(&known.ignored, tree->rows[i].path);
-        }
-
-        if (tree->rows[i].selected) {
-            add_path(&known.selected, tree->rows[i].path);
+        if (row) {
+            tree->rows[i].ignored = row->ignored;
+            tree->rows[i].state = row->state;
         }
     }
 
-    sort_paths(&known.open);
-    sort_paths(&known.ignored);
-    sort_paths(&known.selected);
-    add_contents(&now, folder, 0, known, &repository, ignored);
-    free(known.open.paths);
-    free(known.ignored.paths);
-    free(known.selected.paths);
-    tree_free(tree);
-    *tree = now;
+    free(known.rows);
 }
 
 void tree_move(Tree *tree, const char *from, const char *to) {

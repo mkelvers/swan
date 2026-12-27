@@ -54,6 +54,21 @@ void draw_name_row(Frame *frame, const View *view, const Theme *theme, float y, 
     draw_field(frame, view, field, &own, name_text_box(view, y, width, row.depth), "", cursor_visible);
 }
 
+static uint32_t name_color(const Theme *theme, GitState state, uint32_t color) {
+    switch (state) {
+    case GIT_SAME:
+        return color;
+    case GIT_NEW:
+        return theme->added;
+    case GIT_CHANGED:
+        return theme->changed;
+    case GIT_CONFLICT:
+        return theme->danger;
+    }
+
+    return color;
+}
+
 void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, float width, FileRow row) {
     float height = file_row_height(view);
     float room = columns_across(view, width);
@@ -73,5 +88,5 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
     float used = indent_of(view, width, row.depth) + NAME_COLUMN;
     draw_row_icon(frame, view, y, width, row, color);
     draw_words(frame, view, FILE_LIST_SIDE + used * view->font.cell_width, y + 2, row.name,
-               room > used ? (size_t)(room - used) : 0, color);
+               room > used ? (size_t)(room - used) : 0, name_color(theme, row.state, color));
 }

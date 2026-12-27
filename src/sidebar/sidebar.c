@@ -9,11 +9,12 @@
 #include "documents/tabs.h"
 #include "editor/text/allocate.h"
 #include "dragging.h"
-#include "ignored.h"
+#include "git/git.h"
 #include "language/information.h"
 #include "language/suggesting.h"
 #include "menu.h"
 #include "naming.h"
+#include "tracking.h"
 #include "tree.h"
 #include "view/draw.h"
 #include "view/file_list.h"
@@ -44,49 +45,106 @@ static struct {
     char *cursor;
     char *anchor;
     PlatformWatch *watch;
+    // Where Git keeps what is staged and which commit is the last one, if that is outside the workspace.
+    PlatformWatch *git_watch;
+    char *git_folder;
     bool refresh_planned;
     double refreshed;
+    bool question_planned;
 } sidebar;
 
-// Only one question at a time. Its answer is of no use once the rows have changed.
+// Only one question at a time.
 static struct {
     Tree tree;
     char *folder;
+    char *git_folder;
     bool running;
     bool outdated;
+    double asked;
+    double answered;
 } question;
 
 static void find_in_background(void *context) {
-    find_ignored(&question.tree, question.folder);
+    const char *const arguments[] = {"rev-parse", "--absolute-git-dir", NULL};
+    question.git_folder = platform_has_program("git") ? git_line(question.folder, arguments) : NULL;
+    track_rows(&question.tree, question.folder);
 }
 
-static void ask_what_is_ignored(void);
+static void plan_question(double pause);
 
-static void show_ignored(void *context) {
+static void git_folder_changed(void *context, const char *path) {
+    if (strcmp(path, sidebar.git_folder) == 0) {
+        plan_question(REFRESH_SECONDS);
+    }
+}
+
+static void stop_git_watch(void) {
+    platform_unwatch(sidebar.git_watch);
+    free(sidebar.git_folder);
+    sidebar.git_watch = NULL;
+    sidebar.git_folder = NULL;
+}
+
+static void watch_git_folder(const char *folder) {
+    if (folder && sidebar.git_folder && strcmp(folder, sidebar.git_folder) == 0) {
+        return;
+    }
+
+    stop_git_watch();
+
+    if (folder && !rest_of_path(workspace_folder(), folder)) {
+        sidebar.git_folder = duplicate(folder);
+        sidebar.git_watch = platform_watch(folder, git_folder_changed, NULL);
+    }
+}
+
+static void show_answer(void *context) {
     question.running = false;
+    question.answered = platform_time();
+    tree_learn(&sidebar.tree, &question.tree);
 
-    for (size_t i = 0; !question.outdated && i < question.tree.count; i++) {
-        sidebar.tree.rows[i].ignored = question.tree.rows[i].ignored;
+    if (workspace_folder() && strcmp(workspace_folder(), question.folder) == 0) {
+        watch_git_folder(question.git_folder);
     }
 
     tree_free(&question.tree);
     free(question.folder);
+    free(question.git_folder);
 
     if (question.outdated) {
-        ask_what_is_ignored();
-    } else {
-        platform_redraw();
+        plan_question(0);
     }
+
+    platform_redraw();
 }
 
-static void ask_what_is_ignored(void) {
+static void ask_git(void) {
     question.outdated = question.running;
 
     if (!question.running && sidebar.tree.count > 0) {
         question.running = true;
+        question.asked = platform_time();
         question.tree = tree_copy(&sidebar.tree);
         question.folder = duplicate(workspace_folder());
-        platform_background(find_in_background, show_ignored, NULL);
+        platform_background(find_in_background, show_answer, NULL);
+    }
+}
+
+static void ask_as_planned(void *context) {
+    sidebar.question_planned = false;
+    ask_git();
+}
+
+// At least so long after the last answer. Git can take long in a large project, and shouldn't be busy all the time.
+static void plan_question(double pause) {
+    double wait = question.running ? 0 : question.answered - platform_time();
+    wait += question.running ? 0 : fmax(pause, 2 * (question.answered - question.asked));
+
+    if (wait <= 0) {
+        ask_git();
+    } else if (!sidebar.question_planned) {
+        sidebar.question_planned = true;
+        platform_after(wait, ask_as_planned, NULL);
     }
 }
 
@@ -156,7 +214,7 @@ static void rows_changed(void) {
     }
 
     check_name();
-    ask_what_is_ignored();
+    plan_question(0);
     platform_redraw();
 }
 
@@ -178,6 +236,23 @@ static bool shows_contents(const char *folder, size_t length) {
     return false;
 }
 
+// Whether Git may have another answer after a change in a folder whose contents don't show.
+static bool may_change_colors(const char *path) {
+    // Of what Git does for itself, only what is directly in its folder counts.
+    if (strstr(path, "/.git/")) {
+        return false;
+    }
+
+    // Building a project can change files there all the time.
+    for (size_t i = 0; i < sidebar.tree.count; i++) {
+        if (sidebar.tree.rows[i].ignored && rest_of_path(sidebar.tree.rows[i].path, path)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 static void refresh_as_planned(void *context) {
     sidebar.refresh_planned = false;
     sidebar.refreshed = platform_time();
@@ -194,7 +269,11 @@ static void folder_changed(void *context, const char *path) {
         length -= rules_length;
     }
 
-    if (!sidebar.refresh_planned && shows_contents(path, length)) {
+    if (!shows_contents(path, length)) {
+        if (may_change_colors(path)) {
+            plan_question(REFRESH_SECONDS);
+        }
+    } else if (!sidebar.refresh_planned) {
         double wait = sidebar.refreshed + REFRESH_SECONDS - platform_time();
         sidebar.refresh_planned = true;
         platform_after(fmax(0, fmin(wait, REFRESH_SECONDS)), refresh_as_planned, NULL);
@@ -211,6 +290,7 @@ void restart_sidebar(void) {
     sidebar.scroll = 0;
     bool readable = true;
     platform_unwatch(sidebar.watch);
+    stop_git_watch();
     // It starts before the list is read, so that no change is missed.
     sidebar.watch = folder ? platform_watch(folder, folder_changed, NULL) : NULL;
 
@@ -889,7 +969,8 @@ static void draw_rows(Frame *frame, const Theme *theme, Box list) {
                          .current = index == current,
                          .under_mouse = index == under,
                          .selected = row->selected,
-                         .ignored = row->ignored};
+                         .ignored = row->ignored,
+                         .state = row->state};
         draw_file_row(frame, view, theme, view_snap(view, top), list.width, shown);
     }
 }
@@ -908,6 +989,7 @@ void draw_sidebar(Frame *frame, const Theme *theme) {
 
 void stop_sidebar(void) {
     platform_unwatch(sidebar.watch);
+    stop_git_watch();
     tree_free(&sidebar.tree);
     free(sidebar.found_for);
     free(sidebar.cursor);
