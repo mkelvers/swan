@@ -5,6 +5,7 @@
 #include "documents/opening.h"
 #include "documents/tabs.h"
 #include "editor/text/allocate.h"
+#include "ignored.h"
 #include "tree.h"
 #include "view/file_list.h"
 #include "workspace.h"
@@ -29,6 +30,48 @@ static struct {
     size_t found;
 } sidebar;
 
+// Only one question at a time. Its answer is of no use once the rows have changed.
+static struct {
+    Tree tree;
+    char *folder;
+    bool running;
+    bool outdated;
+} question;
+
+static void find_in_background(void *context) {
+    find_ignored(&question.tree, question.folder);
+}
+
+static void ask_what_is_ignored(void);
+
+static void show_ignored(void *context) {
+    question.running = false;
+
+    for (size_t i = 0; !question.outdated && i < question.tree.count; i++) {
+        sidebar.tree.rows[i].ignored = question.tree.rows[i].ignored;
+    }
+
+    tree_free(&question.tree);
+    free(question.folder);
+
+    if (question.outdated) {
+        ask_what_is_ignored();
+    } else {
+        platform_redraw();
+    }
+}
+
+static void ask_what_is_ignored(void) {
+    question.outdated = question.running;
+
+    if (!question.running && sidebar.tree.count > 0) {
+        question.running = true;
+        question.tree = tree_copy(&sidebar.tree);
+        question.folder = duplicate(workspace_folder());
+        platform_background(find_in_background, show_ignored, NULL);
+    }
+}
+
 static float fit_width(float width) {
     return fminf(fmaxf(NARROWEST, fminf(width, app.width - ROOM_FOR_TEXT)), app.width);
 }
@@ -49,6 +92,7 @@ static void scroll_to(double scroll) {
 static void rows_changed(void) {
     free(sidebar.found_for);
     sidebar.found_for = NULL;
+    ask_what_is_ignored();
     platform_redraw();
 }
 
@@ -244,7 +288,13 @@ static void draw_rows(Frame *frame, const Theme *theme, Box list) {
         }
 
         const TreeRow *row = &sidebar.tree.rows[i];
-        FileRow shown = {name_of(row->path), row->depth, row->folder, row->open, i == current, i == under};
+        FileRow shown = {.name = name_of(row->path),
+                         .depth = row->depth,
+                         .folder = row->folder,
+                         .open = row->open,
+                         .current = i == current,
+                         .under_mouse = i == under,
+                         .ignored = row->ignored};
         draw_file_row(frame, view, theme, view_snap(view, top), list.width, shown);
     }
 }
@@ -271,4 +321,5 @@ void stop_sidebar(void) {
     tree_free(&sidebar.tree);
     free(sidebar.found_for);
     memset(&sidebar, 0, sizeof sidebar);
+    question.outdated = question.running;
 }

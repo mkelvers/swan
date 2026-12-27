@@ -82,6 +82,7 @@ test-all: compile-libraries compile-tests install-languages file-icons recipes
         echo build/grammars $(find src -name '*.[ch]' -not -path 'src/platform/mac/*.h') tests/*.[ch] tests/languages/*/sample.*
         echo "build/languages_test $(mktemp -d -t swan-languages)"
         echo "build/programs $(mktemp -d -t swan-programs)"
+        echo "build/ignored $(mktemp -d -t swan-ignored)"
         echo "build/mac_files $(mktemp -d -t swan-files)"
         echo "build/mac_view tests/data/sample.c $(mktemp -d -t swan-view)"
     } | xargs -P 3 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
@@ -145,6 +146,7 @@ compile-tests: \
     (compile "server" memory_checks small server fake_platform "tests/test_server.c" libraries) \
     (compile "programs" memory_checks server mac_files "tests/test_programs.c" libraries "-framework CoreFoundation") \
     (compile "mac_files" memory_checks text mac_files "tests/test_mac_files.c") \
+    (compile "ignored" memory_checks text mac_files "src/sidebar/tree.c src/sidebar/ignored.c tests/test_ignored.c") \
     (compile "mac_view" memory_checks "-fobjc-arc" core mac_view "tests/test_mac_view.m" libraries frameworks "-framework Carbon")
 
 # The tests use the languages that Swan itself installs from languages/languages.toml.

@@ -34,6 +34,8 @@ typedef struct {
     const char *unreadable; // A folder that can't be listed.
     const char *loop; // A link to the folder that it is in.
     int lists; // How many folders were read.
+    const char *ignored; // What Git ignores in the workspace, such as ./out.
+    int filters; // How often platform_filter was used.
     bool start_shown;
     char chosen_in[256];
     bool programs_missing;

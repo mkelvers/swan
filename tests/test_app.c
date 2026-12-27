@@ -1074,6 +1074,84 @@ static void test_sidebar_links(void) {
     stop();
 }
 
+static bool is_grey(const char *name) {
+    return listed(name).color == theme_for(false)->muted;
+}
+
+static void test_ignored(void) {
+    fake_file("/project/out/a.o", "");
+    fake_file("/project/out/deep/b.o", "");
+    fake_file("/project/main.c", "int main;\n");
+    fake_file("/project/.gitignore", "/out\n");
+    fake.ignored = "./out";
+    start("/project");
+
+    // The list doesn't wait for Git.
+    CHECK(is_listed("out") && !is_grey("out") && fake.filters == 0);
+    fake_finish_work();
+    CHECK(is_grey("out") && is_listed("main.c") && !is_grey("main.c") && has_icon("out", "arrow_right"));
+
+    // What is in an ignored folder is grey from the start.
+    click_name("out");
+    CHECK(is_grey("a.o") && is_grey("deep"));
+
+    // It stays grey under the mouse and as the current file, which can be opened as usual.
+    click_name("a.o");
+    CHECK(strcmp(current_path(), "/project/out/a.o") == 0 && is_highlighted("a.o") && is_grey("a.o"));
+    fake_finish_work();
+    CHECK(is_grey("a.o") && is_grey("deep") && !is_grey("main.c"));
+
+    // Coming back keeps the colors until Git has answered.
+    fake.ignored = "./main.c";
+    app_set_active(true);
+    CHECK(is_grey("out") && !is_grey("main.c"));
+    fake_finish_work();
+    CHECK(!is_grey("out") && !is_grey("a.o") && is_grey("main.c"));
+
+    // An answer about other rows is left out, and Git is asked again.
+    fake.ignored = "./out";
+    app_set_active(true);
+    click_name("out");
+    fake_finish_work();
+    CHECK(is_grey("out") && !is_grey("main.c") && !is_listed("a.o"));
+
+    // The same goes for another workspace, and for none.
+    app_set_active(true);
+    fake_file("/other/out/a.o", "");
+    fake_answer(DONT_SAVE);
+    app_open("/other");
+    CHECK(!is_grey("out"));
+    fake_finish_work();
+    CHECK(is_grey("out"));
+    app_set_active(true);
+    run_action("workspace: close");
+    fake_finish_work();
+    CHECK(app.left.x == 0);
+
+    // Without Git nothing is grey.
+    fake.programs_missing = true;
+    app_open("/project");
+    int filters = fake.filters;
+    fake_finish_work();
+    CHECK(is_listed("out") && !is_grey("out") && fake.filters == filters);
+    stop();
+}
+
+static void test_saving_ignore_rules(void) {
+    fake_file("/project/out.o", "");
+    fake_file("/project/.gitignore", "");
+    start("/project");
+    click_name(".gitignore");
+    fake_finish_work();
+    CHECK(!is_grey("out.o"));
+    type("*.o");
+    fake.ignored = "./out.o";
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(is_grey("out.o"));
+    stop();
+}
+
 static void test_long_sidebar(void) {
     char path[128];
 
@@ -1880,6 +1958,7 @@ static void fuzz_sidebar(uint64_t seed) {
     fake_file(paths[0], "c");
     fake_file(paths[2], "int f;\n");
     fake.loop = "/w/a/loop";
+    fake.ignored = "./a";
     fake.folder = "/w";
     start("/w");
 
@@ -3569,6 +3648,8 @@ int main(int count, char **arguments) {
     test_sidebar();
     test_sidebar_changes();
     test_sidebar_links();
+    test_ignored();
+    test_saving_ignore_rules();
     test_long_sidebar();
     test_sidebar_width();
     test_beside_sidebar();

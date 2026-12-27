@@ -315,7 +315,7 @@ static void add_entry(FolderEntry *entries, size_t *count, const char *name, siz
         }
     }
 
-    entries[(*count)++] = (FolderEntry){strndup(name, length), folder, file};
+    entries[(*count)++] = (FolderEntry){strndup(name, length), folder, file, false};
 }
 
 bool platform_list(const char *path, FolderEntry **entries, size_t *count, char error[ERROR_LIMIT]) {
@@ -465,6 +465,26 @@ bool platform_run(const char *const *arguments) {
     fake.runs++;
 
     return false;
+}
+
+// Git, with one thing to ignore.
+int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
+                    size_t *output_length) {
+    CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
+    fake.filters++;
+    *output = calloc(length + 1, 1);
+    *output_length = 0;
+
+    for (const char *path = input; path < input + length; path += strlen(path) + 1) {
+        size_t matched = fake.ignored ? strlen(fake.ignored) : 0;
+
+        if (matched > 0 && strncmp(path, fake.ignored, matched) == 0 && (path[matched] == '/' || !path[matched])) {
+            strcpy(*output + *output_length, path);
+            *output_length += strlen(path) + 1;
+        }
+    }
+
+    return *output_length > 0 ? 0 : 1;
 }
 
 bool platform_has_program(const char *name) {
