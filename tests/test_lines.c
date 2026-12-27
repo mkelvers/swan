@@ -69,6 +69,20 @@ static void test_examples(void) {
     check("x\ny\nx\ny\n", "y\nx\ny\ny\n", "0+0-1 2+1-0");
 }
 
+static void test_following(void) {
+    static const char old[] = "a\nb\nc\nd\ne\n";
+    static const char text[] = "new\na\nb\nC\ne\n";
+    size_t count;
+    LineChange *changes = lines_compare(old, strlen(old), text, strlen(text), &count);
+    static const size_t expected[] = {1, 2, 3, 3, 4, 5};
+
+    for (size_t i = 0; i < 6; i++) {
+        CHECK(lines_follow(changes, count, i) == expected[i]);
+    }
+
+    free(changes);
+}
+
 static size_t random_text(uint64_t *random, char *text, int letters, size_t limit) {
     size_t lines = random_number(random) % (limit + 1);
     size_t length = 0;
@@ -131,6 +145,7 @@ int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 1000;
     test_examples();
+    test_following();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         check_random(seed);

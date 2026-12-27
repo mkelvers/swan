@@ -2509,6 +2509,84 @@ static void test_changed_on_disk(void) {
     stop();
 }
 
+static size_t selected(void) {
+    InputContext context = app_input_context();
+
+    return context.selection_end - context.selection_start;
+}
+
+static size_t cursor_line(void) {
+    return buffer_line_at(app.left.editor.buffer, app.left.editor.selections[0].head);
+}
+
+// Another program changes the file while Swan is open beside it.
+static void test_live_file(void) {
+    enum { LINES = 200 };
+    char text[LINES * 10] = "";
+    char longer[LINES * 10 + 100];
+    size_t length = 0;
+
+    for (int i = 0; i < LINES; i++) {
+        length += (size_t)snprintf(text + length, sizeof text - length, "line %d\n", i);
+    }
+
+    fake_file("/project/src/a.txt", text);
+    fake_file("/project/src/b.txt", "b");
+    start("/project");
+    app_open("/project/src/a.txt");
+    app_set_active(false);
+    editor_select(&app.left.editor, buffer_line_start(app.left.editor.buffer, 100), buffer_line_start(app.left.editor.buffer, 100) + 4);
+    app.left.view.scroll_y = 90 * (double)app.left.view.font.line_height;
+
+    // The same lines stay in the window, and the same words selected, in a folder that isn't open in the sidebar.
+    snprintf(longer, sizeof longer, "new\nnew\nnew\n%.*send\n", (int)length - 9, text);
+    fake_file("/project/src/a.txt", longer);
+    fake_change("/project/src");
+    CHECK(cursor_line() == 103 && selected() == 4 && !fake.modified);
+    CHECK(fabs(app.left.view.scroll_y - 93 * (double)app.left.view.font.line_height) < 1);
+
+    // Undo brings the old text back, as a change that can be saved.
+    app_command(COMMAND_UNDO);
+    CHECK(fake.modified && buffer_length(app.left.editor.buffer) == length);
+    fake_file("/project/src/a.txt", "other");
+    fake_change("/project/src");
+    CHECK(buffer_length(app.left.editor.buffer) == length && fake.modified);
+    app_command(COMMAND_REDO);
+    CHECK(!fake.modified);
+
+    // The cursor's line is gone.
+    fake_change("/project/src");
+    CHECK(buffer_length(app.left.editor.buffer) == 5 && cursor_offset() == 0 && app.left.view.scroll_y <= 0);
+
+    // Nothing happens to a text that is the same, nor to what an input method is still writing.
+    uint64_t revision = app.left.editor.revision;
+    fake_file("/project/src/a.txt", "other");
+    fake_change("/project/src");
+    CHECK(app.left.editor.revision == revision);
+    app_compose("x", 1, 1);
+    fake_file("/project/src/a.txt", "another");
+    fake_change("/project/src");
+    CHECK(app.left.editor.revision == revision);
+    app_compose("", 0, 0);
+    fake_change("/project/src");
+    CHECK(shows("another"));
+
+    // A tab that isn't in sight has the new text when it comes back.
+    app_open("/project/src/b.txt");
+    fake_file("/project/src/a.txt", "latest");
+    fake_change("/project/src");
+    CHECK(shows("b") && !shows("latest"));
+    app_open("/project/src/a.txt");
+    CHECK(shows("latest"));
+
+    // A file that is gone stays open.
+    platform_delete("/project/src/a.txt");
+    fake_change("/project/src");
+    CHECK(shows("latest"));
+    fake_answer(DONT_SAVE);
+    stop();
+}
+
 static void test_new_document(void) {
     start(NULL);
     app_command(COMMAND_NEW);
@@ -3920,12 +3998,6 @@ static void test_definition_elsewhere(void) {
     stop();
 }
 
-static size_t selected(void) {
-    InputContext context = app_input_context();
-
-    return context.selection_end - context.selection_start;
-}
-
 static size_t drawn_in(uint32_t color) {
     const Frame *frame = app_draw();
     size_t count = 0;
@@ -5274,6 +5346,7 @@ int main(int count, char **arguments) {
     test_failed_save_keeps_work();
     test_closing();
     test_changed_on_disk();
+    test_live_file();
     test_new_document();
     test_recovery();
     test_recovering_tabs();

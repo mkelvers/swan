@@ -22,6 +22,12 @@ Most of Swan works on one document, `app.left`. The current tab's text, view and
 
 A tab can also show the uses of a name instead of a file. `current_references` returns them, and `app.left.path` is then `NULL`.
 
+### Changes by other programs
+
+An open file shows what another program writes to it right away, if you have no unsaved changes in it. Swan makes that an edit of its text instead of opening the file again. So the colours don't flicker, undo can bring the old text back, and what you were looking at stays in place. Only the current tab does this. The others look at their files when they come back.
+
+This follows the watcher of the workspace. A file outside it is only looked at when Swan becomes active.
+
 ## Sidebar
 
 The sidebar has to match the disk without reading a whole project. It reads only the workspace folder and the folders you have open in it. It reads them again when they change on disk, after a save, and when Swan becomes active.
