@@ -638,6 +638,14 @@ static void test_line_marks(NSString *folder) {
     app_mouse_leave();
     write_picture([folder stringByAppendingPathComponent:@"marks light.png"], 700, 420, false);
     write_picture([folder stringByAppendingPathComponent:@"marks dark.png"], 700, 420, true);
+    float bar = app.left.y + view_line_top(&app.left.view, 3) + 2;
+    app_mouse_down(app.left.x + 2, bar, 1, false);
+    app_mouse_up();
+    app_draw();
+    app_mouse_leave();
+    CHECK(app.left.view.gap_rows == 2);
+    write_picture([folder stringByAppendingPathComponent:@"old lines light.png"], 700, 420, false);
+    write_picture([folder stringByAppendingPathComponent:@"old lines dark.png"], 700, 420, true);
     change(project, "cd \"$1\" && printf 'int main(void) {\\n    return 0; // new\\n}\\n' > new.c");
     show_changes(SINCE_COMMIT);
     wait_for(1);

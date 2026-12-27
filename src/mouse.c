@@ -4,6 +4,7 @@
 #include "app.h"
 #include "blinking.h"
 #include "documents/choosing.h"
+#include "documents/old_lines.h"
 #include "documents/tabs.h"
 #include "editor/text/walk.h"
 #include "language/definitions.h"
@@ -79,11 +80,16 @@ static void hover_tick(void *unused) {
 
     size_t offset;
 
-    if (is_active() && !has_panel() && !has_menu() && !current_listing() && !mouse.clicked && !popup_blocks(mouse.x, mouse.y) && !is_asking() && !suggestions_visible() &&
+    if (is_active() && !has_panel() && !has_menu() && !current_listing() && !mouse.clicked && !over_restore(mouse.x, mouse.y) && !popup_blocks(mouse.x, mouse.y) && !is_asking() && !suggestions_visible() &&
         mouse.drag == DRAG_NONE && !over_notice(mouse.x, mouse.y) && !over_find_bar(mouse.x, mouse.y) &&
         character_at(mouse.x, mouse.y, &offset)) {
         describe_at(offset, true);
     }
+}
+
+// The bars beside changed lines are right at the edge of the sidebar.
+static bool over_edge(float x, float y) {
+    return over_sidebar_edge(x, y) && !over_change(x, y);
 }
 
 bool app_over_text(float x, float y) {
@@ -103,17 +109,17 @@ bool app_over_text(float x, float y) {
         return false;
     }
 
-    if (!current_tab() || over_suggestions(x, y) || over_sidebar(x, y) || over_sidebar_edge(x, y)) {
+    if (!current_tab() || over_suggestions(x, y) || over_sidebar(x, y) || over_edge(x, y)) {
         return false;
     }
 
     const Side *side = &app.left;
 
-    return over_find_bar(x, y) || (!current_listing() && y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
+    return over_find_bar(x, y) || (!current_listing() && !over_change(x, y) && !over_restore(x, y) && y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
 }
 
 bool app_over_edge(float x, float y) {
-    return over_sidebar_edge(x, y) && !has_panel() && !has_menu() && !over_popup(x, y) && !over_suggestions(x, y);
+    return over_edge(x, y) && !has_panel() && !has_menu() && !over_popup(x, y) && !over_suggestions(x, y);
 }
 
 static Match unit_at(size_t offset, int clicks) {
@@ -187,7 +193,7 @@ static void drag_tick(void *unused) {
 }
 
 static bool press_beside_text(float x, float y, bool extend) {
-    if (over_sidebar_edge(x, y)) {
+    if (over_edge(x, y)) {
         mouse.drag = DRAG_SIDEBAR;
         mouse.drag_offset = x - sidebar_space();
         return true;
@@ -323,6 +329,20 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
         return;
     }
 
+    if (over_restore(x, y)) {
+        click_restore();
+        return;
+    }
+
+    if (over_change(x, y)) {
+        // The second click of two would undo the first.
+        if (clicks == 1) {
+            click_change(x, y);
+        }
+
+        return;
+    }
+
     mouse.drag = DRAG_TEXT;
     mouse.clicks = clicks;
     mouse.revision = app.left.editor.revision;
@@ -363,7 +383,7 @@ void app_follow(float x, float y) {
         return;
     }
 
-    if (over_sidebar(x, y) && !over_sidebar_edge(x, y) && !has_panel()) {
+    if (over_sidebar(x, y) && !over_edge(x, y) && !has_panel()) {
         keep_quiet(x, y);
         toggle_in_sidebar(x, y);
         return;
@@ -504,8 +524,23 @@ void app_hold_command(bool held) {
     }
 }
 
+static bool over_document(void) {
+    float x = mouse.x;
+    float y = mouse.y;
+
+    return mouse.inside && mouse.drag == DRAG_NONE && !has_panel() && !has_menu() && !over_popup(x, y) &&
+           !over_suggestions(x, y) && !over_notice(x, y) && !over_find_bar(x, y) && !over_sidebar(x, y) &&
+           !over_edge(x, y);
+}
+
 bool app_over_link(void) {
-    return visible_link();
+    bool button = over_change(mouse.x, mouse.y) || over_restore(mouse.x, mouse.y);
+
+    return visible_link() || (button && over_document());
+}
+
+static void update_restore(void) {
+    point_at_restore(over_restore(mouse.x, mouse.y) && over_document());
 }
 
 // While something is searched for, the match stays selected.
@@ -531,6 +566,7 @@ void app_mouse_move(float x, float y) {
     move_over_notice(x, y);
     move_near_popup(x, y);
     update_link();
+    update_restore();
     point_in_listing();
     select_in_panel(x, y);
     select_in_menu(x, y);
@@ -544,6 +580,7 @@ void app_mouse_move(float x, float y) {
 void app_mouse_leave(void) {
     mouse.inside = false;
     mouse.command = false;
+    point_at_restore(false);
     leave_link();
     leave_tabs();
     leave_sidebar();
@@ -588,6 +625,7 @@ void app_scroll(float x, float y) {
     close_suggestions();
     scroll_by(&app.left.view, &app.left.editor, (double)x, (double)y);
     update_link();
+    update_restore();
     point_in_listing();
     platform_redraw();
 }

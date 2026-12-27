@@ -3,7 +3,7 @@
 #include <math.h>
 
 static double limit_y(const View *view, const Editor *editor) {
-    return (double)(buffer_line_count(editor->buffer) - 1) * (double)view->font.line_height;
+    return (double)(buffer_line_count(editor->buffer) - 1 + view->gap_rows) * (double)view->font.line_height;
 }
 
 static double clamp(double value, double limit) {
@@ -64,7 +64,7 @@ double scroll_map(const View *view, const Editor *editor, size_t line) {
     double limit = limit_y(view, editor);
     double travel = (double)(view->height - scroll_handle(view, editor).height);
 
-    return limit > 0 ? (double)line * (double)view->font.line_height / limit * travel : 0;
+    return limit > 0 ? (double)view_row(view, line) * (double)view->font.line_height / limit * travel : 0;
 }
 
 void scroll_drag(View *view, const Editor *editor, float y) {

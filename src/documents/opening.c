@@ -247,7 +247,7 @@ void show_newer(LoadedFile file) {
         close_suggestions();
         close_popup();
         double line_height = (double)view->font.line_height;
-        size_t old_top = (size_t)(view->scroll_y / line_height);
+        size_t old_top = view_line_in(view, (size_t)(view->scroll_y / line_height));
         size_t top = old_top;
         size_t old_cursor = buffer_line_at(editor->buffer, editor->selections[0].head);
         size_t cursor = old_cursor;

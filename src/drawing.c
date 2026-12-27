@@ -5,7 +5,7 @@
 #include "blinking.h"
 #include "documents/changes.h"
 #include "documents/choosing.h"
-#include "documents/marking.h"
+#include "documents/old_lines.h"
 #include "documents/starting.h"
 #include "documents/tabs.h"
 #include "language/information.h"
@@ -42,7 +42,7 @@ static void draw_document(const Theme *theme) {
     options.message_visible = !is_typing() && !has_popup() && !suggestions_visible();
     options.uses = visible_uses(&options.use_count);
     options.link = visible_link();
-    options.changes = visible_marks(&options.change_count);
+    prepare_changes(&options);
 
     if (current_listing()) {
         prepare_listing(&options);

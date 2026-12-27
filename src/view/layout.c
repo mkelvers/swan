@@ -23,7 +23,20 @@ float view_text_left(const View *view, const Editor *editor) {
 }
 
 float view_line_top(const View *view, size_t line) {
-    return view_snap(view, (double)VIEW_TOP + (double)line * (double)view->font.line_height - view->scroll_y);
+    return view_snap(view, (double)VIEW_TOP + (double)view_row(view, line) * (double)view->font.line_height -
+                               view->scroll_y);
+}
+
+size_t view_row(const View *view, size_t line) {
+    return line >= view->gap_line ? line + view->gap_rows : line;
+}
+
+size_t view_line_in(const View *view, size_t row) {
+    if (row < view->gap_line) {
+        return row;
+    }
+
+    return row < view->gap_line + view->gap_rows ? view->gap_line : row - view->gap_rows;
 }
 
 size_t view_page(const View *view) {
@@ -41,13 +54,14 @@ size_t view_offset_at(const View *view, const Editor *editor, float x, float y) 
         return 0;
     }
 
-    size_t line = (size_t)(top / (double)view->font.line_height);
+    size_t row = (size_t)(top / (double)view->font.line_height);
+    size_t line = view_line_in(view, row);
 
     if (line > last) {
         return buffer_length(editor->buffer);
     }
 
-    if (left <= 0) {
+    if (left <= 0 || row != view_row(view, line)) {
         return buffer_line_start(editor->buffer, line);
     }
 
@@ -74,9 +88,10 @@ bool view_character_at(const View *view, const Editor *editor, float x, float y,
         return false;
     }
 
-    size_t line = (size_t)(top / (double)view->font.line_height);
+    size_t row = (size_t)(top / (double)view->font.line_height);
+    size_t line = view_line_in(view, row);
 
-    if (line >= buffer_line_count(editor->buffer)) {
+    if (line >= buffer_line_count(editor->buffer) || row != view_row(view, line)) {
         return false;
     }
 

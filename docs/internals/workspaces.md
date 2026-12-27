@@ -50,6 +50,12 @@ The bars beside the line numbers show what changed in the current file, before y
 
 The comparison first pairs the lines that both texts have exactly once, and only looks for the fewest changes between those. That is fast for long files, and keeps a new function in one piece. A file that the last commit doesn't have gets no bars, as every line would have one. Neither does one above 16 MB.
 
+A click on a bar shows the old lines above the new ones. They aren't part of the text, so the cursor, searching and saving know nothing about them. Instead, the view has a gap of some rows above a line. Anything that turns a line into a place in the window, or back, has to go through `src/view/layout.c`, which skips the gap.
+
+The open change follows the text by its lines in the old version, because typing doesn't move those. After a commit it goes by the new ones instead. If the change is gone, it closes. It belongs to its tab, so it is still open when you come back to the tab, and closes with it.
+
+“Restore” beside the open change puts its old lines back, and “git: restore” does it for every change that the selection touches. Swan compares the texts again first, as the bars can be a few keys behind and the wrong lines would be replaced. It is an edit like any other, so undo brings the changes back.
+
 ### The list of changes
 
 An agent can change many files at once, and commit them before you look. So “git: show changes” lists all changes since the last commit, and “git: compare to main” those since the branch left the main one, whether they are committed or not. The main branch is the one that `origin` says it is, or else one called `main` or `master`.

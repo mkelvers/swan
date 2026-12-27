@@ -10,10 +10,8 @@
 #define SIZE_LIMIT ((size_t)16 * 1024 * 1024)
 
 typedef struct {
-    char *text;
-    size_t length;
-    bool known; // Whether Git was asked.
-    bool there;
+    Buffer *text; // NULL if there is none.
+    bool known;   // Whether it is what Git says now.
 } Committed;
 
 static struct {
@@ -23,6 +21,8 @@ static struct {
     bool outdated;
     LineChange *list;
     size_t count;
+    uint64_t version;
+    bool ready;
 } marks;
 
 // Only one at a time. It has what it works with to itself.
@@ -40,42 +40,61 @@ static void forget_list(void) {
     free(marks.list);
     marks.list = NULL;
     marks.count = 0;
+    marks.version++;
 }
 
 static void forget_committed(Committed *committed) {
-    free(committed->text);
+    buffer_free(committed->text);
     *committed = (Committed){0};
 }
 
-static void find_marks(void *context) {
-    size_t length = buffer_length(job.text);
+static Buffer *read_committed(const char *path) {
+    char *text;
+    size_t length;
+
+    if (!committed_text(path, &text, &length)) {
+        return NULL;
+    }
 
     if (length > SIZE_LIMIT) {
+        free(text);
+        return NULL;
+    }
+
+    if (length >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0) {
+        length -= 3;
+        memmove(text, text + 3, length);
+    }
+
+    return buffer_new(text, length);
+}
+
+static LineChange *compare(const Buffer *old, const Buffer *now, size_t *count) {
+    size_t old_length = buffer_length(old);
+    size_t length = buffer_length(now);
+    char *old_text = allocate(old_length);
+    char *text = allocate(length);
+    buffer_read(old, 0, old_length, old_text);
+    buffer_read(now, 0, length, text);
+    LineChange *list = lines_compare(old_text, old_length, text, length, count);
+    free(old_text);
+    free(text);
+
+    return list;
+}
+
+static void find_marks(void *context) {
+    if (buffer_length(job.text) > SIZE_LIMIT) {
         return;
     }
 
     if (!job.committed.known) {
-        job.committed.there = committed_text(job.path, &job.committed.text, &job.committed.length);
-        job.committed.known = true;
+        job.committed = (Committed){read_committed(job.path), true};
     }
 
-    if (!job.committed.there || job.committed.length > SIZE_LIMIT) {
-        return;
+    if (job.committed.text) {
+        job.list = compare(job.committed.text, job.text, &job.count);
     }
-
-    static const char byte_order_mark[] = "\xEF\xBB\xBF";
-    const char *old = job.committed.text;
-    size_t old_length = job.committed.length;
-
-    if (old_length >= 3 && memcmp(old, byte_order_mark, 3) == 0) {
-        old += 3;
-        old_length -= 3;
-    }
-
-    char *text = allocate(length);
-    buffer_read(job.text, 0, length, text);
-    job.list = lines_compare(old, old_length, text, length, &job.count);
-    free(text);
 }
 
 static void start(void);
@@ -90,12 +109,14 @@ static void show_marks(void *context) {
         forget_list();
         marks.list = job.list;
         marks.count = job.count;
+        marks.ready = true;
 
         // There may be another commit since.
         if (marks.outdated) {
-            forget_committed(&job.committed);
+            job.committed.known = false;
         }
 
+        forget_committed(&marks.committed);
         marks.committed = job.committed;
         platform_redraw();
     } else {
@@ -117,10 +138,10 @@ static void start(void) {
     job.path = duplicate(marks.path);
     job.revision = marks.revision;
     job.text = buffer_copy(app.left.editor.buffer);
-    job.committed = marks.committed;
+    bool known = marks.committed.known;
+    job.committed = (Committed){known && marks.committed.text ? buffer_copy(marks.committed.text) : NULL, known};
     job.list = NULL;
     job.count = 0;
-    marks.committed = (Committed){0};
     marks.outdated = false;
     platform_background(find_marks, show_marks, NULL);
 }
@@ -142,6 +163,7 @@ static void follow_text(void) {
     forget_committed(&marks.committed);
     free(marks.path);
     marks.path = path ? duplicate(path) : NULL;
+    marks.ready = false;
     marks.revision = revision;
 
     if (path) {
@@ -151,17 +173,23 @@ static void follow_text(void) {
 
 void refresh_marks(void) {
     if (marks.path) {
-        forget_committed(&marks.committed);
+        marks.committed.known = false;
         marks.outdated = job.running;
         start();
     }
 }
 
-const LineChange *visible_marks(size_t *count) {
+Marks visible_marks(void) {
     follow_text();
-    *count = marks.count;
 
-    return marks.list;
+    return (Marks){marks.list, marks.count, marks.committed.text, marks.version, marks.ready};
+}
+
+LineChange *compare_with(const Buffer *old, size_t *count) {
+    const Buffer *text = app.left.editor.buffer;
+    *count = 0;
+
+    return buffer_length(text) <= SIZE_LIMIT ? compare(old, text, count) : NULL;
 }
 
 void stop_marking(void) {

@@ -155,13 +155,22 @@ const char *fake_contents(const char *path) {
     return file ? file->bytes : NULL;
 }
 
+bool fake_finish_one(void) {
+    if (job_count == 0 || fake.busy) {
+        return false;
+    }
+
+    Job job = jobs[0];
+    job_count--;
+    memmove(jobs, jobs + 1, job_count * sizeof *jobs);
+    job.work(job.context);
+    job.done(job.context);
+
+    return true;
+}
+
 void fake_finish_work(void) {
-    while (job_count > 0 && !fake.busy) {
-        Job job = jobs[0];
-        job_count--;
-        memmove(jobs, jobs + 1, job_count * sizeof *jobs);
-        job.work(job.context);
-        job.done(job.context);
+    while (fake_finish_one()) {
     }
 }
 
@@ -751,7 +760,7 @@ static int print_objects(bool texts, const char *input, size_t length, char **ou
 
     for (size_t i = 0; i < count; i++) {
         char *end = *output + *output_length;
-        *output_length += (size_t)sprintf(end, texts ? "object blob %zu\n%s\n" : "object blob %zu\n", size, text);
+        *output_length += (size_t)snprintf(end, size + 64, texts ? "object blob %zu\n%s\n" : "object blob %zu\n", size, text);
     }
 
     return 0;
