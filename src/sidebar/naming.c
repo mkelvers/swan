@@ -7,6 +7,7 @@
 #include "editor/text/allocate.h"
 #include "language/information.h"
 #include "language/suggesting.h"
+#include "mouse.h"
 #include "sides.h"
 #include "view/draw.h"
 #include "view/file_list.h"
@@ -123,6 +124,7 @@ const char *old_name_path(void) {
 
 void cancel_name(void) {
     if (naming.open) {
+        stop_dragging();
         editor_close(&naming.field);
         free(naming.in);
         free(naming.old);

@@ -1542,6 +1542,14 @@ static void test_naming_files(void) {
         CHECK(!is_red());
     }
 
+    // It can close while the button is down.
+    app_mouse_down(listed("æ漢字").x, listed("æ漢字").y + 1, 1, false);
+    app_command(COMMAND_CANCEL);
+    app_mouse_drag(0, 0);
+    app_mouse_up();
+    right_click("one.txt");
+    choose("New File");
+
     // It stays while the list is read again, and what others made in the meantime counts.
     retype("late.txt");
     fake_file("/project/a/late.txt", "");
