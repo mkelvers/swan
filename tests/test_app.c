@@ -3181,6 +3181,65 @@ static void test_headers(void) {
     stop();
 }
 
+static bool is_objc(void) {
+    CHECK(app.left.written.language == language_for("a.c") || app.left.written.language == language_for("a.m"));
+
+    return app.left.written.language == language_for("a.m");
+}
+
+// The server forgets what it was asked when the language changes, so Swan asks again.
+static void test_uses_after_language(void) {
+    static const char method[] = "textDocument/documentHighlight";
+    uint32_t color = theme_for(false)->use;
+    fake_file("/sdk/Slow.framework/Headers/Slow.h", "@class Slow;\n");
+    fake_file("/u.h", "int one;\nint two = one;\n#import <Slow/Slow.h>\n");
+    fake_file("/v.h", "int one;\nint two = one;\n");
+    fake_file("/v.c", "int one;\n");
+    start("/v.c");
+    app_resize(800, 600, 2);
+    app_set_dark(false);
+    begin_server("{\"textDocumentSync\":2,\"documentHighlightProvider\":true}");
+    fake_finish_work();
+    fake.work_waits = true;
+    app_open("/u.h");
+
+    for (int i = 0; i < 5; i++) {
+        app_key(KEY_RIGHT, 0);
+    }
+
+    fake_wait(1);
+    CHECK(!is_objc());
+    fake.work_waits = false;
+    fake_wait(1);
+    CHECK(is_objc());
+    Sent sent = take_sent();
+    // The last thing that the server hears is the question, and not that the file was opened again.
+    CHECK(is_call(sent_at(&sent, sent.count - 1), method));
+    char answer[512];
+    snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":%s}", request_id(sent_at(&sent, sent.count - 1)), uses_of_one);
+    free_sent(&sent);
+    say(answer);
+    CHECK(drawn_in(color) == 2);
+
+    // Typing that changes it asks for the new text.
+    app_open("/v.h");
+    fake_wait(1);
+    type("@class A;");
+    CHECK(is_objc());
+    app_key(KEY_RIGHT, 0);
+    fake_wait(1);
+    app_command(COMMAND_UNDO);
+    CHECK(!is_objc());
+    app_key(KEY_RIGHT, 0);
+    app_key(KEY_RIGHT, 0);
+    app_key(KEY_RIGHT, 0);
+    app_key(KEY_RIGHT, 0);
+    app_key(KEY_RIGHT, 0);
+    fake_wait(1);
+    CHECK(say_result(method, uses_of_one) && drawn_in(color) == 2);
+    stop();
+}
+
 // Whether a framework needs Objective-C is only known once its headers have been read in the background.
 static void test_frameworks(void) {
     fake_file("/sdk/Needs.framework/Headers/Needs.h", "@class Need;\n");
@@ -3924,6 +3983,7 @@ int main(int count, char **arguments) {
     test_index_linked_root();
     test_reading_ahead();
     test_headers();
+    test_uses_after_language();
     test_frameworks();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {

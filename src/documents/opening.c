@@ -120,7 +120,15 @@ void update_language(void) {
 
 void frameworks_known(void) {
     if (app.left.path) {
+        const Language *before = app.left.written.language;
         show_language();
+
+        // The server has forgotten what it was asked about the text in the other language.
+        if (app.left.written.language != before) {
+            clear_uses();
+            update_uses();
+        }
+
         platform_redraw();
     }
 }
