@@ -4,6 +4,7 @@
 #include "documents/tabs.h"
 #include "fake_server.h"
 #include "language/information.h"
+#include "language/syntax/frameworks.h"
 #include "sides.h"
 #include "view/file_icons.h"
 #include "view/theme.h"
@@ -3208,7 +3209,11 @@ static void test_frameworks(void) {
     // Swan can stop before it is known.
     fake_file("/last.h", "#import <Last/Last.h>\n");
     app_open("/last.h");
-    stop();
+    app_stop();
+    CHECK(framework_known("Last/Last.h", 11) == FRAMEWORK_UNREAD);
+    fake_finish_work();
+    CHECK(framework_known("Last/Last.h", 11) == FRAMEWORK_C);
+    fake_reset();
 }
 
 static void test_nowhere_to_go(void) {
