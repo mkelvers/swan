@@ -63,6 +63,10 @@ static size_t add_matches(Syntax *syntax, size_t count, const TSTree *tree, size
     ts_query_cursor_exec(syntax->cursor, syntax->language->rules, ts_tree_root_node(tree));
 
     while (ts_query_cursor_next_match(syntax->cursor, &match)) {
+        if (!conditions_hold(syntax->language->rules, &match, syntax->text, base)) {
+            continue;
+        }
+
         for (uint16_t i = 0; i < match.capture_count; i++) {
             TSQueryCapture capture = match.captures[i];
             Match found = {

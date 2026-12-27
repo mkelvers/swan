@@ -115,10 +115,10 @@ static void keep_different(Strings *strings) {
     strings->count = kept;
 }
 
-static bool is_c(const char *path) {
+static bool is_for_clang(const char *path) {
     const Language *language = language_for(path);
 
-    return language && strcmp(language->name, "c") == 0;
+    return language && language_for_clang(language);
 }
 
 static bool holds(const char *folder, const char *path) {
@@ -179,7 +179,7 @@ static void list_files(Search *search) {
             bool wanted = *entries[j].name != '.';
             bool folder = entries[j].folder;
             bool scan = folder ? search->deep && folders.count < PATH_LIMIT
-                               : search->paths.count < PATH_LIMIT && is_c(path);
+                               : search->paths.count < PATH_LIMIT && is_for_clang(path);
             char *target = wanted && scan ? platform_resolve(path) : NULL;
 
             if (!target || !holds(root, target)) {
@@ -276,8 +276,13 @@ static const char *skip_spaces(const char *text, const char *end) {
     return text;
 }
 
+static bool begins_with(const char *text, const char *end, const char *word) {
+    size_t length = strlen(word);
+
+    return (size_t)(end - text) >= length && memcmp(text, word, length) == 0;
+}
+
 static void read_includes(Strings *includes, const char *text, size_t length) {
-    static const char word[] = "include";
     const char *end = text + length;
 
     for (const char *line = text; line < end; line++) {
@@ -292,11 +297,14 @@ static void read_includes(Strings *includes, const char *text, size_t length) {
 
         at = skip_spaces(at + 1, stop);
 
-        if ((size_t)(stop - at) < sizeof word || memcmp(at, word, sizeof word - 1) != 0) {
+        // Objective-C has its own word for it.
+        const char *word = begins_with(at, stop, "import") ? "import" : "include";
+
+        if (!begins_with(at, stop, word)) {
             continue;
         }
 
-        at = skip_spaces(at + sizeof word - 1, stop);
+        at = skip_spaces(at + strlen(word), stop);
 
         if (at == stop || (*at != '"' && *at != '<')) {
             continue;

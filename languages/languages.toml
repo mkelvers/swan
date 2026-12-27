@@ -20,6 +20,14 @@ files = ["justfile", "Justfile", "JUSTFILE", "*.just"]
 line_comments = ["#"]
 grammar = { git = "https://github.com/casey/tree-sitter-just", rev = "5685543a6e64f66335e25518c9ae8ffa1dae3d01" }
 
+[language.objc]
+files = ["*.m"]
+line_comments = ["//"]
+empty_strings = ["''"]
+roots = ["compile_commands.json", ".clangd"]
+server = "clangd"
+grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-objc", rev = "181a81b8f23a2d593e7ab4259981f50122909fda" }
+
 [language.svelte]
 files = ["*.svelte"]
 roots = ["svelte.config.js", "package.json"]

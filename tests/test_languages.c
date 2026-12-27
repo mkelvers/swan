@@ -221,7 +221,7 @@ static void check_rules(const char *rules, Kind expected) {
     CHECK(waitpid(child, &result, 0) == child && result == 0);
 }
 
-// Grammars have more names than Swan has kinds, and conditions that Swan can't check.
+// Grammars have more names than Swan has kinds, and conditions that Swan may not have.
 static void test_rules_of_others(void) {
     check_rules("\"return\" @keyword.control.return @spell\n", KIND_KEYWORD);
     check_rules("\"return\" @constructor\n", KIND_TYPE);
@@ -229,7 +229,16 @@ static void test_rules_of_others(void) {
     check_rules("\"return\" @string\n\"return\" @remark\n", KIND_STRING);
     check_rules("\"return\" @string\n\"return\" @key\n\"return\" @keywords\n", KIND_STRING);
     check_rules("(\"return\" @string (#eq? @string \"x\"))\n", KIND_TEXT);
-    check_rules("(\"return\" @string (#set! \"priority\" 90) (#not-eq? @string \"x\"))\n", KIND_TEXT);
+    check_rules("(\"return\" @string (#set! \"priority\" 90) (#not-eq? @string \"x\"))\n", KIND_STRING);
+    check_rules("(\"return\" @string (#eq? @string \"return\"))\n", KIND_STRING);
+    check_rules("(\"return\" @string (#not-eq? @string \"return\"))\n", KIND_TEXT);
+    check_rules("(\"return\" @string (#any-of? @string \"x\" \"return\"))\n", KIND_STRING);
+    check_rules("(\"return\" @string (#any-of? @string \"x\" \"returns\"))\n", KIND_TEXT);
+    check_rules("(\"return\" @string (#not-any-of? @string \"x\" \"return\"))\n", KIND_TEXT);
+    // Every condition has to hold, and one that Swan doesn't have means that the rule isn't used.
+    check_rules("(\"return\" @string (#eq? @string \"return\") (#eq? @string \"x\"))\n", KIND_TEXT);
+    check_rules("(\"return\" @string (#eq? @string \"return\") (#match? @string \"^r\"))\n", KIND_TEXT);
+    check_rules("(\"return\" @string (#eq? @string @string))\n", KIND_TEXT);
     check_rules("(\"return\" @string (#set! \"priority\" 90))\n", KIND_STRING);
 }
 

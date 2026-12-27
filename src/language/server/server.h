@@ -46,7 +46,7 @@ void server_rest(Server *server);
 bool server_exists(const char *path, const Buffer *text);
 // Whether something tells the server which files belong together. If not, it knows only the open file.
 bool server_has_project(const Server *server);
-// C without a project: the server can't know where an #include counts from.
+// C or Objective-C without a project: the server can't know where an #include counts from.
 bool server_wants_headers(const Server *server);
 // Takes options for a C compiler, such as -I/folder.
 void server_use_headers(Server *server, const char *const *options, size_t count);

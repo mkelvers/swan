@@ -8,7 +8,7 @@ description: How to add a language, and what each setting does.
 Name the languages that you want in `~/.swan/languages.toml`, and start Swan:
 
 ```toml
-languages = ["c", "json", "just", "svelte", "svg", "typescript"]
+languages = ["c", "json", "just", "objc", "svelte", "svg", "typescript"]
 ```
 
 That is the whole list of what Swan knows. It gets the colours and the language server of each one by itself and keeps the servers up to date. Without the file, Swan is a plain text editor.
@@ -91,11 +91,13 @@ When Swan starts, it looks for newer servers if it hasn't for a day. To look rig
 
 **Only add servers you trust.** They can do anything that you can, and so can their next versions. The checksum proves that the download is complete, and not that it is safe.
 
-For C, Swan tells clangd where your headers are. If your project needs other compiler options, such as `-D`, clangd may report mistakes that aren't there without a `compile_commands.json`. See [its guide](https://clangd.llvm.org/installation#project-setup).
+`objc` is Objective-C, for `.m` files. Headers count as C, and Objective-C++ (`.mm`) isn't included.
+
+For C and Objective-C, Swan tells clangd where your headers are, and that Objective-C uses automatic reference counting. If your project needs other compiler options, such as `-D`, clangd may report mistakes that aren't there without a `compile_commands.json`. See [its guide](https://clangd.llvm.org/installation#project-setup).
 
 ## Colours
 
-Swan has rules of its own for the languages that it knows. Other grammars mostly bring theirs, and Swan uses those. It skips the rules with conditions such as `#match?`, and some grammars leave out what they share with another, so the result can be sparse.
+Swan has rules of its own for the languages that it knows. Other grammars mostly bring theirs, and Swan uses those. It checks the conditions `#eq?`, `#any-of?` and their opposites when they compare with a text. It skips the rules with any other condition, such as `#match?`, and some grammars leave out what they share with another, so the result can be sparse.
 
 For your own rules, write `~/.swan/queries/python/highlights.scm`. They replace all others. Each rule is a [Tree-sitter query](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html) that gives a part of the code one of these names:
 

@@ -103,27 +103,127 @@ static void find_kinds(Language *language) {
     }
 }
 
-// Tree-sitter leaves conditions such as #match? to Swan, which has none. Without its condition a rule would
+static bool is_named(const TSQuery *rules, TSQueryPredicateStep step, const char *wanted) {
+    uint32_t length;
+
+    return step.type == TSQueryPredicateStepTypeString &&
+           strcmp(ts_query_string_value_for_id(rules, step.value_id, &length), wanted) == 0;
+}
+
+static bool is_condition(const TSQuery *rules, TSQueryPredicateStep step) {
+    uint32_t length = 0;
+    const char *name = step.type == TSQueryPredicateStepTypeString
+                           ? ts_query_string_value_for_id(rules, step.value_id, &length)
+                           : NULL;
+
+    return length > 0 && name[length - 1] == '?';
+}
+
+// Those that compare a part of the code with one text, or with several.
+static bool can_check(const TSQuery *rules, const TSQueryPredicateStep *steps, uint32_t count) {
+    bool one = is_named(rules, steps[0], "eq?") || is_named(rules, steps[0], "not-eq?");
+    bool several = is_named(rules, steps[0], "any-of?") || is_named(rules, steps[0], "not-any-of?");
+
+    if (!(one ? count == 3 : several && count > 2) || steps[1].type != TSQueryPredicateStepTypeCapture) {
+        return false;
+    }
+
+    for (uint32_t i = 2; i < count; i++) {
+        if (steps[i].type != TSQueryPredicateStepTypeString) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static uint32_t steps_until_done(const TSQueryPredicateStep *steps, uint32_t count) {
+    uint32_t length = 0;
+
+    while (length < count && steps[length].type != TSQueryPredicateStepTypeDone) {
+        length++;
+    }
+
+    return length;
+}
+
+// Tree-sitter leaves conditions such as #match? to Swan, which has only a few. Without its condition a rule would
 // colour far too much, so it isn't used at all.
-static void disable_conditional_rules(TSQuery *rules) {
+static void disable_unknown_conditions(TSQuery *rules) {
     for (uint32_t i = 0; i < ts_query_pattern_count(rules); i++) {
         uint32_t count;
         const TSQueryPredicateStep *steps = ts_query_predicates_for_pattern(rules, i, &count);
 
-        for (uint32_t j = 0; j < count; j++) {
-            bool first = j == 0 || steps[j - 1].type == TSQueryPredicateStepTypeDone;
+        for (uint32_t j = 0; j < count;) {
+            uint32_t length = steps_until_done(steps + j, count - j);
 
-            if (first && steps[j].type == TSQueryPredicateStepTypeString) {
-                uint32_t length;
-                const char *name = ts_query_string_value_for_id(rules, steps[j].value_id, &length);
-
-                if (length > 0 && name[length - 1] == '?') {
-                    ts_query_disable_pattern(rules, i);
-                    break;
-                }
+            if (length > 0 && is_condition(rules, steps[j]) && !can_check(rules, steps + j, length)) {
+                ts_query_disable_pattern(rules, i);
+                break;
             }
+
+            j += length + 1;
         }
     }
+}
+
+static bool has_text(const Buffer *text, size_t start, size_t end, const char *wanted, size_t length) {
+    char part[64];
+
+    if (end - start != length) {
+        return false;
+    }
+
+    for (size_t done = 0; done < length;) {
+        size_t size = length - done < sizeof part ? length - done : sizeof part;
+
+        if (buffer_read(text, start + done, size, part) != size || memcmp(part, wanted + done, size) != 0) {
+            return false;
+        }
+
+        done += size;
+    }
+
+    return true;
+}
+
+static bool is_any_of(const TSQuery *rules, const TSQueryPredicateStep *texts, uint32_t count, const Buffer *text,
+                      size_t start, size_t end) {
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t length;
+        const char *wanted = ts_query_string_value_for_id(rules, texts[i].value_id, &length);
+
+        if (has_text(text, start, end, wanted, length)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool conditions_hold(const TSQuery *rules, const TSQueryMatch *match, const Buffer *text, size_t base) {
+    uint32_t count;
+    const TSQueryPredicateStep *steps = ts_query_predicates_for_pattern(rules, match->pattern_index, &count);
+
+    for (uint32_t i = 0; i < count;) {
+        uint32_t length = steps_until_done(steps + i, count - i);
+        bool condition = length > 0 && is_condition(rules, steps[i]);
+        bool wanted = condition && (is_named(rules, steps[i], "eq?") || is_named(rules, steps[i], "any-of?"));
+
+        for (uint16_t j = 0; condition && j < match->capture_count; j++) {
+            TSNode node = match->captures[j].node;
+
+            if (match->captures[j].index == steps[i + 1].value_id &&
+                is_any_of(rules, steps + i + 2, length - 2, text, base + ts_node_start_byte(node),
+                          base + ts_node_end_byte(node)) != wanted) {
+                return false;
+            }
+        }
+
+        i += length + 1;
+    }
+
+    return true;
 }
 
 bool prepare_language(Language *language) {
@@ -146,7 +246,7 @@ bool prepare_language(Language *language) {
     language->rules = compile_rules(language);
 
     if (language->rules) {
-        disable_conditional_rules(language->rules);
+        disable_unknown_conditions(language->rules);
         find_kinds(language);
     }
 

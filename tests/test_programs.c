@@ -334,6 +334,63 @@ static void test_clangd_alone(void) {
     buffer_free(text);
 }
 
+static bool has_any(void) {
+    size_t count;
+    server_problems(server, open_path, &count);
+
+    return count > 0;
+}
+
+// clangd reads both kinds of files, and has to know which one it has.
+static void test_clangd_objc(void) {
+    static const char c[] = "#include \"shape.h\"\nint size(void) { int id = LIMIT; return id; }\n";
+    static const char objc[] = "#import <Foundation/Foundation.h>\n#import \"shape.h\"\n\n@interface Shape : NSObject\n"
+                               "@property(weak) id parent;\n@end\n\n@implementation Shape\n"
+                               "- (NSNumber *)limit {\n    return @(LIMIT);\n}\n@end\n";
+    char folder[PATH_MAX];
+    char inner[PATH_MAX];
+    char option[PATH_MAX];
+    CHECK(realpath(getenv("HOME"), folder) && strlen(folder) + sizeof "/objc/in/shape.h" < sizeof folder);
+    strcat(folder, "/objc");
+    snprintf(inner, sizeof inner, "%s/in", folder);
+    snprintf(option, sizeof option, "-I%s", inner);
+    CHECK(mkdir(folder, 0700) == 0 && mkdir(inner, 0700) == 0);
+    write_text(inner, "shape.h", "#define LIMIT 3\n");
+    write_text(folder, "one.c", c);
+    write_text(folder, "two.m", objc);
+
+    snprintf(open_path, sizeof open_path, "%s/one.c", folder);
+    Buffer *text = buffer_new(strdup(c), sizeof c - 1);
+    server = server_open(NULL, open_path, text);
+    CHECK(server_wants_headers(server));
+    server_use_headers(server, (const char *const[]){option}, 1);
+    CHECK(!wait_for(has_any, 3));
+    buffer_free(text);
+
+    snprintf(open_path, sizeof open_path, "%s/two.m", folder);
+    text = buffer_new(strdup(objc), sizeof objc - 1);
+    CHECK(server_open(server, open_path, text) == server && server_wants_headers(server));
+    size_t limit = (size_t)(strstr(objc, "LIMIT") - objc);
+    replied = false;
+
+    for (int i = 0; i < 200 && !(replied && strstr(reply, "shape.h")); i++) {
+        server_define(server, open_path, limit, defined);
+        wait_for(has_reply, 0.1);
+    }
+
+    CHECK(strstr(reply, "in/shape.h:0:8"));
+    CHECK(!wait_for(has_any, 1));
+
+    // A mistake in it shows that clangd did read it.
+    static const char wrong[] = "[NSObject nothing]";
+    size_t place = (size_t)(strstr(objc, "@(LIMIT)") - objc);
+    buffer_replace(text, place, place + strlen("@(LIMIT)"), wrong, sizeof wrong - 1);
+    server_update(server, text);
+    CHECK(wait_for(has_any, 30));
+    server_close(server);
+    buffer_free(text);
+}
+
 static const char *download_error;
 static char new_version[64];
 
@@ -568,5 +625,6 @@ int main(int count, char **arguments) {
     test_clangd();
     test_clangd_project();
     test_clangd_alone();
+    test_clangd_objc();
     printf("programs: passed\n");
 }
