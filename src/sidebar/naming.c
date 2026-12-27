@@ -3,7 +3,6 @@
 #include "app.h"
 #include "blinking.h"
 #include "changing.h"
-#include "documents/tabs.h"
 #include "editor/text/allocate.h"
 #include "language/information.h"
 #include "language/suggesting.h"

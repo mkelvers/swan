@@ -1,6 +1,5 @@
 #include "following.h"
 
-#include "app.h"
 #include "editor/text/allocate.h"
 #include "language/definitions.h"
 #include "opening.h"
