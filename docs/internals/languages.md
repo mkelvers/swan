@@ -95,7 +95,7 @@ For C, Swan tells clangd where your headers are. If your project needs other com
 
 ## Colours
 
-Swan has rules of its own for the languages that it knows. Other grammars mostly bring theirs, and Swan uses those. It skips the rules with conditions such as `#match?`, and some grammars leave out what they share with another, so the result can be sparse.
+Swan has rules of its own for the languages that it knows. Other grammars mostly bring theirs, and Swan uses those. It checks the conditions `#eq?`, `#any-of?` and their opposites when they compare with a text. It skips the rules with any other condition, such as `#match?`, and some grammars leave out what they share with another, so the result can be sparse.
 
 For your own rules, write `~/.swan/queries/python/highlights.scm`. They replace all others. Each rule is a [Tree-sitter query](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html) that gives a part of the code one of these names:
 
