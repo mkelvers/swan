@@ -583,6 +583,135 @@ static void test_tab_bar(void) {
     stop();
 }
 
+static bool in_order(const char *names) {
+    char all[256] = "";
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        strcat(all, display_name(tab_at(i)));
+        strcat(all, " ");
+    }
+
+    return strcmp(all, names) == 0;
+}
+
+static void test_dragging_tabs(void) {
+    fake_file("/a", "1");
+    fake_file("/bbbbbbbbbb", "2");
+    fake_file("/c", "3");
+    start("/a");
+    app_open("/bbbbbbbbbb");
+    app_open("/c");
+    float y = app.left.y / 2;
+    float a = item_of("a", 0)->x;
+    float b = item_of("b", 0)->x;
+    float c = item_of("c", 0)->x;
+
+    // A click that moves a little only goes to the tab.
+    app_mouse_move(a, y);
+    app_mouse_down(a, y, 1, false);
+    app_mouse_drag(a + 3, y);
+    CHECK(item_of("a", 0)->x == a);
+    app_mouse_up();
+    CHECK(in_order("a bbbbbbbbbb c ") && strcmp(current_path(), "/a") == 0);
+    type("my ");
+
+    // The tab follows the mouse, also when that leaves the bar, and the others make room. The list waits.
+    app_mouse_down(a, y, 1, false);
+    app_mouse_drag(a + 20, y);
+    CHECK(item_of("a", 0)->x == a + 20 && item_of("b", 0)->x == b && !is_drawn("×"));
+    app_mouse_drag(b + 20, y + 200);
+    CHECK(item_of("a", 0)->x == b + 20 && item_of("b", 0)->x == a && item_of("c", 0)->x == c);
+    CHECK(in_order("a bbbbbbbbbb c "));
+
+    // Escape puts it back and does nothing else, and the mouse no longer holds it.
+    app_command(COMMAND_FIND);
+    CHECK(app_key(KEY_ESCAPE, 0) && item_of("a", 0)->x == a && item_of("b", 0)->x == b && shows("Find"));
+    app_mouse_drag(c, y);
+    app_mouse_up();
+    CHECK(in_order("a bbbbbbbbbb c "));
+    app_key(KEY_ESCAPE, 0);
+
+    // Letting go keeps the new order, and the tab has its text, cursor, undo and unsaved changes.
+    app_mouse_down(a, y, 1, false);
+    app_mouse_drag(700, y);
+    app_mouse_up();
+    CHECK(in_order("bbbbbbbbbb c a ") && cursor_offset() == 3 && fake.modified);
+    app_key('1', MODIFIER_COMMAND);
+    CHECK(strcmp(current_path(), "/bbbbbbbbbb") == 0 && holds("2") && !fake.modified);
+    app_key('3', MODIFIER_COMMAND);
+    CHECK(strcmp(current_path(), "/a") == 0 && cursor_offset() == 3 && fake.modified && holds("my 1"));
+    app_command(COMMAND_UNDO);
+    CHECK(holds("1") && !fake.modified);
+
+    // The other way, past only one of them.
+    float last = item_of("a", 0)->x;
+    app_mouse_down(last, y, 1, false);
+    app_mouse_drag(item_of("c", 0)->x, y);
+    app_mouse_up();
+    CHECK(in_order("bbbbbbbbbb a c "));
+
+    // Going to another tab, another app or the command panel puts it back, and so does a mouse without its button down.
+    for (int i = 0; i < 4; i++) {
+        app_mouse_down(a, y, 1, false);
+        app_mouse_drag(700, y);
+
+        if (i == 0) {
+            app_key('2', MODIFIER_COMMAND);
+        } else if (i == 1) {
+            app_set_active(false);
+            app_set_active(true);
+        } else if (i == 2) {
+            app_mouse_move(700, y);
+        } else {
+            app_command(COMMAND_PANEL);
+            app_command(COMMAND_PANEL);
+        }
+
+        app_mouse_up();
+        CHECK(in_order("bbbbbbbbbb a c "));
+    }
+
+    // Closing it during the drag leaves the others alone.
+    app_mouse_down(a, y, 1, false);
+    app_mouse_drag(700, y);
+    CHECK(app_close_tab());
+    app_mouse_up();
+    CHECK(in_order("a c "));
+
+    // At the edge of the bar it scrolls until there is no more, while the mouse stays still.
+    app_key('2', MODIFIER_COMMAND);
+
+    for (int i = 0; i < 20; i++) {
+        app_command(COMMAND_NEW);
+    }
+
+    app_key('1', MODIFIER_COMMAND);
+    app_mouse_down(a, y, 1, false);
+    app_mouse_drag(799, y);
+    CHECK(is_drawn("c"));
+
+    for (int i = 0; i < 400; i++) {
+        fake_wait(1.0 / 60);
+    }
+
+    CHECK(!is_drawn("c") && is_drawn("a"));
+    app_mouse_up();
+    CHECK(current_tab() == tab_at(tab_count() - 1) && strcmp(current_path(), "/a") == 0 && is_drawn("a"));
+
+    // Escape also scrolls back to it.
+    float end = item_of("a", 0)->x;
+    app_mouse_down(end, y, 1, false);
+    app_mouse_drag(-100, y);
+
+    for (int i = 0; i < 400; i++) {
+        fake_wait(1.0 / 60);
+    }
+
+    CHECK(is_drawn("c") && app_key(KEY_ESCAPE, 0) && !is_drawn("c") && item_of("a", 0)->x == end);
+    app_mouse_up();
+    stop();
+}
+
 typedef struct {
     float x;
     float y;
@@ -3266,7 +3395,15 @@ static void fuzz_server(uint64_t seed) {
             if (random_number(&random) % 2) {
                 app_follow(x, y);
             } else {
-                app_mouse_down(x, y, 1, false);
+                app_mouse_down(x, random_number(&random) % 4 ? y : app.left.y / 2, 1, false);
+                app_mouse_drag((float)(random_number(&random) % 400), y);
+                fake_wait(random_number(&random) % 2 ? 0 : 0.1);
+
+                if (random_number(&random) % 4 == 0) {
+                    app_command((Command[]){COMMAND_CANCEL, COMMAND_NEW, COMMAND_FIRST_TAB}[random_number(&random) % 3]);
+                }
+
+                app_draw();
             }
 
             app_mouse_up();
@@ -3389,6 +3526,7 @@ int main(int count, char **arguments) {
     test_closing_workspace();
     test_tabs();
     test_tab_bar();
+    test_dragging_tabs();
     test_file_icons();
     test_sidebar();
     test_sidebar_changes();

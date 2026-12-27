@@ -11,6 +11,7 @@
 #include "language/linking.h"
 #include "language/references.h"
 #include "language/suggesting.h"
+#include "mouse.h"
 #include "searching.h"
 #include "typing.h"
 #include "view/scroll.h"
@@ -138,6 +139,10 @@ bool app_allows(Command command) {
 }
 
 static void run_command(Command command, bool extend) {
+    if (command == COMMAND_CANCEL && cancel_tab_drag()) {
+        return;
+    }
+
     if (command == COMMAND_PANEL) {
         toggle_panel();
         return;

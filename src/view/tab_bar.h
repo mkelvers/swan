@@ -8,6 +8,7 @@ typedef struct {
     bool current;
     bool under_mouse;
     bool close_under_mouse;
+    bool dragged;
 } TabState;
 float tab_bar_height(const View *view);
 float tab_width(const View *view, const char *name);

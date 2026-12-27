@@ -34,6 +34,8 @@ A tab can also hold the places where a name is used, instead of a file. `current
 
 While a file is open, a bar above the text shows the tabs. `src/documents/choosing.c` handles it and `src/view/tab_bar.c` draws it. Clicking a tab goes to it, and the × that shows under the mouse closes it. When the tabs don’t fit, the bar scrolls sideways.
 
+Dragging a tab sideways moves it to another place. The list in `tabs.c` keeps its order until the mouse button goes up. Until then `choosing.c` only draws the tab at the mouse, with a gap at the place where it would go. Escape, going to another tab, opening the command panel or leaving the window for another app puts it back.
+
 ⌘1 to ⌘9 go to a tab by its place in the list. ⌘W closes the current one, or the window when there is none. A file that changed on disk is read again when its tab becomes current, unless it has unsaved changes.
 
 One language server runs at a time, for the current tab. If that tab needs none, the last one stays for the other tabs. `workspace: reload` starts it again only from a file that uses it. See [language-servers.md](language-servers.md).

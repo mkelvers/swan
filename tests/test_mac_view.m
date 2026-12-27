@@ -615,6 +615,12 @@ int main(int count, char **arguments) {
         write_picture([folder stringByAppendingPathComponent:@"tabs dark.png"], 760, 260, true);
         write_picture([folder stringByAppendingPathComponent:@"tabs light.png"], 760, 260, false);
         write_picture([folder stringByAppendingPathComponent:@"tabs narrow.png"], 360, 200, true);
+        app_mouse_down(app.left.x + 40, 15, 1, false);
+        app_mouse_drag(app.left.x + 170, 15);
+        write_picture([folder stringByAppendingPathComponent:@"tabs dragged dark.png"], 760, 260, true);
+        write_picture([folder stringByAppendingPathComponent:@"tabs dragged light.png"], 760, 260, false);
+        app_key(KEY_ESCAPE, 0);
+        app_mouse_up();
         app_mouse_leave();
         app_command(COMMAND_FIRST_TAB + 2);
         app_close_tab();

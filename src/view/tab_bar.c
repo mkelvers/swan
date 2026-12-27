@@ -44,6 +44,12 @@ void draw_tab(Frame *frame, const View *view, const Theme *theme, float x, const
     }
 
     frame_rectangle(frame, x + width - 1, 0, 1, height, theme->border);
+
+    // The tab before it may not end where it begins.
+    if (state.dragged) {
+        frame_rectangle(frame, x - 1, 0, 1, height, theme->border);
+    }
+
     bool bright = state.current || state.under_mouse;
     draw_words(frame, view, x + around, y, name, NAME_COLUMNS, bright ? theme->text : theme->muted);
 

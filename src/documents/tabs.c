@@ -8,6 +8,7 @@
 #include "language/linking.h"
 #include "language/suggesting.h"
 #include "language/uses.h"
+#include "mouse.h"
 #include "opening.h"
 #include "recovering.h"
 #include "searching.h"
@@ -95,7 +96,7 @@ static void leave_left(void) {
     clear_uses();
     close_suggestions();
     close_popup();
-    app_mouse_up();
+    stop_dragging();
     editor_compose(&app.left.editor, "", 0, 0);
 }
 
@@ -187,6 +188,15 @@ void show_tab(Tab *tab) {
         current_tab()->side = app.left;
         bring_back(index_of(tab));
     }
+}
+
+void move_current_tab(size_t index) {
+    Tab *tab = current_tab();
+    size_t after = tabs.count - tabs.current - 1;
+    memmove(tabs.list + tabs.current, tabs.list + tabs.current + 1, after * sizeof(Tab *));
+    memmove(tabs.list + index + 1, tabs.list + index, (tabs.count - 1 - index) * sizeof(Tab *));
+    tabs.list[index] = tab;
+    tabs.current = index;
 }
 
 void remove_tab(Tab *tab) {
