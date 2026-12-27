@@ -1,7 +1,6 @@
 #include "test.h"
 
 #include "editor/text/buffer.h"
-#include "editor/text/undo.h"
 #include "editor/text/unicode.h"
 #include "editor/text/walk.h"
 

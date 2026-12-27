@@ -1,6 +1,7 @@
 #include "settings.h"
 
 #include "editor/text/allocate.h"
+#include "platform/platform.h"
 
 #include <math.h>
 #include <stdint.h>

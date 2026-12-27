@@ -1,6 +1,7 @@
 #pragma once
 
-#include "platform/platform.h"
+#include <stdbool.h>
+#include <stddef.h>
 
 typedef enum {
     SETTING_FONT_SIZE,

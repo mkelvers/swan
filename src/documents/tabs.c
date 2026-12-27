@@ -1,6 +1,5 @@
 #include "tabs.h"
 
-#include "app.h"
 #include "blinking.h"
 #include "editor/text/allocate.h"
 #include "language/definitions.h"

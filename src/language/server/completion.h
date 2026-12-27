@@ -1,6 +1,8 @@
 #pragma once
 
-#include "connection.h"
+#include "server.h"
+
+#include <yyjson.h>
 
 // Takes the message.
 void read_suggestions(Server *server, yyjson_doc *message);

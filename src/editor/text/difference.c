@@ -1,4 +1,5 @@
 #include "allocate.h"
+#include "buffer.h"
 #include "pieces.h"
 #include "unicode.h"
 

@@ -1,6 +1,8 @@
 #pragma once
 
-#include "connection.h"
+#include "server.h"
+
+#include <yyjson.h>
 
 // Both do nothing if there is nothing to read.
 void send_ahead(Server *server);

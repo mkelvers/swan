@@ -1,6 +1,5 @@
 #pragma once
 
-#include "sides.h"
 #include "view/frame.h"
 #include "view/theme.h"
 

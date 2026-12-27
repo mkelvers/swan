@@ -1,6 +1,6 @@
 #pragma once
 
-#include "language/server/server.h"
+#include "language/server/positions.h"
 
 // Selects the name at its definition, in a tab of its own if it is in another file. From where it is declared or defined,
 // it shows where the name is used instead. Going back leads to from.

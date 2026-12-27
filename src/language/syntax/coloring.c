@@ -1,6 +1,7 @@
 #include "coloring.h"
 
 #include "editor/text/allocate.h"
+#include "parsing.h"
 #include "rules.h"
 
 #include <string.h>

@@ -1,7 +1,6 @@
 #include "editor.h"
 
 #include "editor/text/allocate.h"
-#include "editor/text/walk.h"
 
 #include <string.h>
 

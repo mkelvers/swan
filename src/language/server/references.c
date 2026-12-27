@@ -1,5 +1,6 @@
 #include "references.h"
 
+#include "connection.h"
 #include "editor/text/allocate.h"
 #include "paths.h"
 #include "platform/platform.h"

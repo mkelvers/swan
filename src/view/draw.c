@@ -3,7 +3,6 @@
 #include "editor/text/unicode.h"
 #include "editor/text/walk.h"
 #include "scroll.h"
-#include "words.h"
 
 #include <math.h>
 #include <string.h>
