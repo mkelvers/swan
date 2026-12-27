@@ -751,7 +751,7 @@ static int print_objects(bool texts, const char *input, size_t length, char **ou
 
     for (size_t i = 0; i < count; i++) {
         char *end = *output + *output_length;
-        *output_length += (size_t)sprintf(end, texts ? "object blob %zu\n%s\n" : "object blob %zu\n", size, text);
+        *output_length += (size_t)snprintf(end, size + 64, texts ? "object blob %zu\n%s\n" : "object blob %zu\n", size, text);
     }
 
     return 0;

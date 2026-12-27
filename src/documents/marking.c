@@ -187,7 +187,11 @@ LineChange *find_marks_now(size_t *count) {
     const Buffer *text = app.left.editor.buffer;
     *count = 0;
 
-    return marks.committed.text && buffer_length(text) <= SIZE_LIMIT ? compare(marks.committed.text, text, count) : NULL;
+    if (!marks.committed.text || buffer_length(text) > SIZE_LIMIT) {
+        return NULL;
+    }
+
+    return compare(marks.committed.text, text, count);
 }
 
 void stop_marking(void) {
