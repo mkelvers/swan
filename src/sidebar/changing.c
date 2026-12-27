@@ -25,6 +25,7 @@ typedef struct Batch {
     bool undoing;
     bool again; // It was done before.
     bool pasting; // The clipboard is of no use afterwards.
+    bool permanent; // Its files are deleted for good, so it can't be undone.
     struct Batch *next;
 } Batch;
 typedef struct {
@@ -33,6 +34,13 @@ typedef struct {
     char (*errors)[ERROR_LIMIT]; // Empty for those that succeeded.
     uintptr_t session;
 } CopyJob;
+typedef struct {
+    Batch *batch;
+    Followers *followers; // Found while the files are still there.
+    char (*errors)[ERROR_LIMIT]; // Empty for those that succeeded.
+    size_t place;
+    uintptr_t session;
+} DeleteJob;
 typedef struct {
     size_t count;
     char title[ERROR_LIMIT];
@@ -177,7 +185,7 @@ static bool is_being_saved(const Batch *batch) {
 }
 
 static bool may_delete(const Batch *batch) {
-    static const char *const buttons[] = {"Move to Trash", "Cancel"};
+    static const char *const buttons[] = {"Delete", "Cancel"};
     const char **names = allocate(batch->count * sizeof *names);
     size_t count = 0;
     size_t unsaved = 0;
@@ -194,16 +202,21 @@ static bool may_delete(const Batch *batch) {
     }
 
     char title[ERROR_LIMIT];
+    char detail[ERROR_LIMIT];
+    const char *how = batch->permanent ? "permanently " : "";
 
     if (count == 1) {
-        snprintf(title, sizeof title, "Move “%.150s” to the Trash?", names[0]);
+        snprintf(title, sizeof title, "Are you sure you want to %sdelete “%.150s”?", how, names[0]);
     } else {
-        snprintf(title, sizeof title, "Move %zu items to the Trash?", count);
+        snprintf(title, sizeof title, "Are you sure you want to %sdelete %zu items?", how, count);
     }
+
+    snprintf(detail, sizeof detail, "%s%s%s", unsaved > 0 ? "Unsaved changes will be lost." : "",
+             unsaved > 0 && batch->permanent ? " " : "", batch->permanent ? "This cannot be undone." : "");
 
     // What was already done once can be done again, so only what would be lost is worth a question.
     bool asks = count > 0 && (unsaved > 0 || !batch->again);
-    bool may = !asks || ask_about(title, names, count, unsaved > 0 ? "Unsaved changes will be lost." : "", buttons, 2) == 0;
+    bool may = !asks || ask_about(title, names, count, detail, buttons, 2) == 0;
     free(names);
 
     return may;
@@ -271,6 +284,67 @@ static void remember(Batch *batch) {
     push(batch->undoing ? &history.undone : &history.done, batch);
 }
 
+static void delete_in_background(void *context) {
+    DeleteJob *job = context;
+
+    for (size_t i = 0; i < job->batch->count; i++) {
+        if (platform_erase(job->batch->changes[i].before, job->errors[i])) {
+            job->errors[i][0] = 0;
+        }
+    }
+}
+
+static void deleted(void *context) {
+    DeleteJob *job = context;
+    size_t count = job->batch->count;
+    size_t gone = 0;
+    size_t selected = selected_place();
+    Failures failures = {0};
+
+    // Whoever has gone on typing or selected something else keeps it.
+    bool stayed = in_sidebar() && !is_naming() && (selected == job->place || selected == SIZE_MAX);
+
+    for (size_t i = 0; i < count; i++) {
+        if (job->errors[i][0]) {
+            add_failure(&failures, "delete", job->batch->changes[i].before, job->errors[i]);
+        } else {
+            close_followers(&job->followers[i]);
+            gone++;
+        }
+
+        free_followers(&job->followers[i]);
+    }
+
+    // A folder can have lost some of its files even if it failed.
+    if (job->session == history.session) {
+        refresh_sidebar();
+
+        if (gone > 0 && stayed) {
+            select_place(job->place);
+        }
+    }
+
+    free_batch(job->batch);
+    free(job->followers);
+    free(job->errors);
+    free(job);
+    tell_failures(&failures);
+}
+
+// Takes the batch. A large folder can take long.
+static void start_deleting(Batch *batch) {
+    DeleteJob *job = allocate(sizeof *job);
+    *job = (DeleteJob){batch, allocate(batch->count * sizeof *job->followers),
+                       allocate(batch->count * sizeof *job->errors), selected_place(), history.session};
+
+    for (size_t i = 0; i < batch->count; i++) {
+        job->followers[i] = find_followers(batch->changes[i].before);
+    }
+
+    free_batches(&history.undone);
+    platform_background(delete_in_background, deleted, job);
+}
+
 static bool run(Batch *batch);
 
 static void run_waiting(void *session) {
@@ -302,6 +376,11 @@ static bool run(Batch *batch) {
         }
 
         return false;
+    }
+
+    if (batch->permanent) {
+        start_deleting(batch);
+        return true;
     }
 
     size_t place = selected_place();
@@ -370,6 +449,7 @@ bool change_name(const char *from, const char *to) {
 
 void delete_files(char *const *paths, size_t count) {
     Batch *batch = new_batch(count);
+    batch->permanent = true;
 
     for (size_t i = 0; i < count; i++) {
         batch->changes[batch->count++] = (FileChange){.before = duplicate(paths[i])};

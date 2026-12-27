@@ -98,3 +98,7 @@ bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT
 
     return false;
 }
+
+bool platform_erase(const char *path, char error[ERROR_LIMIT]) {
+    return removefile(path, NULL, REMOVEFILE_RECURSIVE) == 0 || failed(error);
+}

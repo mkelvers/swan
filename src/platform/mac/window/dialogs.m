@@ -1,4 +1,4 @@
-#import <AppKit/AppKit.h>
+#import "window.h"
 
 #include "platform/platform.h"
 
@@ -34,5 +34,17 @@ int platform_ask(const char *title, const char *detail, const char *const *butto
         [alert addButtonWithTitle:@(buttons[i])];
     }
 
-    return (int)([alert runModal] - NSAlertFirstButtonReturn);
+    NSWindow *window = window_view().window;
+
+    // A window has one sheet at a time, and a question can come while another is open.
+    if (!window.visible || window.attachedSheet) {
+        return (int)([alert runModal] - NSAlertFirstButtonReturn);
+    }
+
+    [alert beginSheetModalForWindow:window
+                  completionHandler:^(NSModalResponse answer) {
+                      [NSApp stopModalWithCode:answer];
+                  }];
+
+    return (int)([NSApp runModalForWindow:alert.window] - NSAlertFirstButtonReturn);
 }

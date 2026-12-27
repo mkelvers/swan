@@ -361,6 +361,18 @@ static void test_changing(void) {
     CHECK(platform_list(in_folder("change"), &entries, &before, error));
     CHECK(!platform_duplicate(inner, in_folder("change/other"), error) && strstr(error, "permission"));
     CHECK(platform_list(in_folder("change"), &entries, &after, error) && after == before);
+
+    // A folder goes with everything in it, but not what a link leads to.
+    CHECK(save(in_folder("change/kept.txt"), filled('k', 3), error));
+    CHECK(symlink("../kept.txt", in_folder("change/in/out")) == 0);
+    CHECK(platform_erase(inner, error) && access(inner, F_OK) != 0);
+    CHECK(platform_stamp(in_folder("change/kept.txt")).size == 3);
+    CHECK(!platform_erase(inner, error) && strstr(error, "no longer exists"));
+
+    // One that may not be deleted says so.
+    CHECK(platform_new_folder(inner, error) && platform_new_file(in_folder("change/in/a.txt"), error));
+    CHECK(chmod(inner, 0500) == 0 && !platform_erase(inner, error) && strstr(error, "permission"));
+    CHECK(chmod(inner, 0700) == 0 && platform_erase(inner, error));
 }
 
 static void test_filter(void) {
