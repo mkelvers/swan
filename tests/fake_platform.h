@@ -28,6 +28,7 @@ typedef struct {
     char clipboard[4096];
     size_t clipboard_length;
     bool writes_fail;
+    bool busy; // Work in the background doesn’t get done.
     bool quit;
     int questions;
     char last_question[256];

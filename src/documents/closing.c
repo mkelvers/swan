@@ -47,7 +47,7 @@ static bool any_saving(uint64_t only) {
         }
     }
 
-    return false;
+    return only == 0 && is_saving_zoom();
 }
 
 static Tab *next_modified(uint64_t only, size_t *index) {

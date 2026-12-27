@@ -11,13 +11,15 @@ Both you and Swan write `~/.swan/settings.toml`: you edit it, and zooming change
 
 ## Reading
 
-Swan watches the folder, so a change applies no matter which program saved it. It also checks the file after a save of its own and when it becomes active, because the watcher doesn't see everything. It misses changes behind a symlink, and a `~/.swan` that didn't exist when Swan started.
+Swan watches `~/.swan`, and makes it at start if it is missing, so a change applies no matter which program saved it. If `settings.toml` is a symlink, Swan also watches the folder of the file it leads to.
 
 The file applies as a whole or not at all. While anything in it is wrong, the last settings that worked stay, and the red dot lists every problem. A missing file is not a problem: it means the defaults.
 
 ## Zooming
 
-The window changes at once, but the file only once you stop zooming, or when you quit. The write is on the main thread, so that it can't cross a save of the same file in a tab.
+The window changes at once, but the file only once you stop zooming. The write runs in the background, so a slow disk never holds up the window. Only quitting right after zooming waits for it.
+
+That write and a save of the same file in a tab must never cross, or one would undo the other. So whichever comes second waits. Swan also doesn't read the file while it writes it, because its own older size would replace a newer one in the window.
 
 Swan finds the number through the parser, replaces it in the text, and parses the result before it writes. If the file isn't TOML, or has something else in place of the number, it stays untouched. The new size goes in once the file is right. If somebody else changes the size in the file meanwhile, theirs wins.
 

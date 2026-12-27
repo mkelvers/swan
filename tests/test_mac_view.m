@@ -366,6 +366,8 @@ static void test_start_view(NSString *folder) {
     CHECK([(id)window_view() validateMenuItem:item]);
 }
 
+static void change(NSString *folder, const char *script);
+
 static void write_settings(NSString *folder, NSString *text) {
     NSString *path = [folder stringByAppendingPathComponent:@".swan/settings.toml"];
     CHECK([text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
@@ -394,6 +396,22 @@ static void test_settings(NSString *folder) {
     NSString *path = [folder stringByAppendingPathComponent:@".swan/settings.toml"];
     NSString *saved = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
     CHECK([saved isEqualToString:@"theme = \"light\"\nfont_size = 13\n"]);
+
+    // The file can also be a link to one that is somewhere else.
+    NSString *elsewhere = [folder stringByAppendingPathComponent:@"elsewhere"];
+    change(folder, "mkdir \"$1/elsewhere\" && mv \"$1/.swan/settings.toml\" \"$1/elsewhere/mine.toml\" && "
+                   "ln -s ../elsewhere/mine.toml \"$1/.swan/settings.toml\"");
+    wait_for(1);
+    NSString *mine = [elsewhere stringByAppendingPathComponent:@"mine.toml"];
+    CHECK([@"theme = \"dark\"\n" writeToFile:mine atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    CHECK(becomes_dark(true));
+    app_command(COMMAND_ZOOM_IN);
+    wait_for(1);
+    saved = [NSString stringWithContentsOfFile:mine encoding:NSUTF8StringEncoding error:NULL];
+    CHECK([saved isEqualToString:@"theme = \"dark\"\nfont_size = 14\n"]);
+    CHECK([NSFileManager.defaultManager destinationOfSymbolicLinkAtPath:path error:NULL]);
+    app_command(COMMAND_ZOOM_RESET);
+    wait_for(1);
     CHECK([NSFileManager.defaultManager removeItemAtPath:path error:NULL]);
 
     for (int i = 0; i < 100 && NSApp.appearance; i++) {

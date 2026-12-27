@@ -21,6 +21,15 @@ static Tab *tab_saved_by(const SaveJob *job) {
     return NULL;
 }
 
+void go_on_saving(Tab *tab) {
+    bool again = tab->save_again;
+    bool choose_path = tab->save_again_as;
+    tab->save = NULL;
+    tab->save_again = false;
+    tab->save_again_as = false;
+    after_saving(!again || save_tab(tab, choose_path));
+}
+
 static void save_done(void *context) {
     SaveJob *job = context;
     Tab *tab = tab_saved_by(job);
@@ -31,12 +40,6 @@ static void save_done(void *context) {
         save_job_free(job);
         return;
     }
-
-    bool again = tab->save_again && succeeded;
-    bool choose_path = tab->save_again_as;
-    tab->save = NULL;
-    tab->save_again = false;
-    tab->save_again_as = false;
 
     if (succeeded) {
         tab->saved = job->revision;
@@ -54,13 +57,21 @@ static void save_done(void *context) {
         refresh_sidebar();
         check_settings();
     } else {
+        tab->save = NULL;
+        tab->save_again = false;
+        tab->save_again_as = false;
         char title[ERROR_LIMIT];
         snprintf(title, sizeof title, "Couldn’t save “%.150s”", display_name(tab));
         tell(title, job->error);
     }
 
     save_job_free(job);
-    after_saving(succeeded && (!again || save_tab(tab, choose_path)));
+
+    if (succeeded) {
+        go_on_saving(tab);
+    } else {
+        after_saving(false);
+    }
 }
 
 // Returns false if no other path was chosen.
@@ -125,8 +136,17 @@ bool save_tab(Tab *tab, bool choose_path) {
         return false;
     }
 
+    if (wait_for_zoom(tab_with(id))) {
+        return true;
+    }
+
     if (!may_overwrite(tab_with(id)) || !(tab = tab_with(id))) {
         return false;
+    }
+
+    // It may have begun while the question was open.
+    if (wait_for_zoom(tab)) {
+        return true;
     }
 
     const Side *side = side_of(tab);

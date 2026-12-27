@@ -156,7 +156,7 @@ const char *fake_contents(const char *path) {
 }
 
 void fake_finish_work(void) {
-    while (job_count > 0) {
+    while (job_count > 0 && !fake.busy) {
         Job job = jobs[0];
         job_count--;
         memmove(jobs, jobs + 1, job_count * sizeof *jobs);

@@ -1,8 +1,10 @@
 #include "applying.h"
 
 #include "app.h"
+#include "documents/closing.h"
 #include "documents/opening.h"
 #include "documents/recovering.h"
+#include "documents/saving.h"
 #include "documents/starting.h"
 #include "documents/tabs.h"
 #include "editor/text/allocate.h"
@@ -24,11 +26,18 @@ static struct {
     char *folder; // NULL if there is no place for it.
     char *path;
     PlatformWatch *watch;
+    // The folder that has the file itself if the one in ours is a link, or NULL.
+    char *linked;
+    PlatformWatch *linked_watch;
     FileStamp stamp;
     Settings working; // The last ones without a problem.
     bool unsaved;     // The size of the text isn't in the file yet.
     double zoomed;
     bool waiting;
+    SaveJob *writing; // NULL unless the size is on its way to the file.
+    FileStamp replaced;
+    double written;
+    bool opens; // As soon as it is written.
 } own;
 
 static void report(const char *problem) {
@@ -39,6 +48,8 @@ static void folder_changed(void *context, const char *path) {
     check_settings();
 }
 
+static void save_size(bool now);
+
 static void save_when_quiet(void *unused) {
     (void)unused;
     double left = own.zoomed + SAVE_SECONDS - platform_time();
@@ -47,7 +58,7 @@ static void save_when_quiet(void *unused) {
     if (own.waiting) {
         platform_after(left, save_when_quiet, NULL);
     } else {
-        save_zoom();
+        save_size(false);
     }
 }
 
@@ -82,13 +93,12 @@ static void apply(Settings settings) {
     }
 }
 
-void check_settings(void) {
-    if (!own.path) {
+static void read_settings(void) {
+    // Swan's own write isn't news. The file is read when it is done.
+    if (own.writing) {
         return;
     }
 
-    // The folder may not have been there before.
-    own.watch = own.watch ? own.watch : platform_watch(own.folder, folder_changed, NULL);
     FileStamp now = platform_stamp(own.path);
 
     if (same_stamp(now, own.stamp)) {
@@ -122,6 +132,45 @@ void check_settings(void) {
     apply(settings);
 }
 
+static void linked_changed(void *context, const char *path) {
+    // It may be a large project, where only this folder matters. A watch can't end itself, so the link isn't followed.
+    if (strcmp(path, own.linked) == 0) {
+        read_settings();
+    }
+}
+
+static void follow_linked_file(void) {
+    char *folder = platform_resolve(own.folder);
+    char *file = platform_resolve(own.path);
+    char *slash = file ? strrchr(file, '/') : NULL;
+
+    if (slash) {
+        slash[slash == file] = 0;
+    }
+
+    char *linked = folder && slash && strcmp(folder, file) != 0 ? file : NULL;
+    bool same = linked && own.linked ? strcmp(linked, own.linked) == 0 : linked == own.linked;
+
+    if (!same || (linked && !own.linked_watch)) {
+        platform_unwatch(own.linked_watch);
+        free(own.linked);
+        own.linked = linked ? duplicate(linked) : NULL;
+        own.linked_watch = linked ? platform_watch(linked, linked_changed, NULL) : NULL;
+    }
+
+    free(folder);
+    free(file);
+}
+
+void check_settings(void) {
+    if (own.path) {
+        // Watching begins first, so that no change is missed.
+        own.watch = own.watch ? own.watch : platform_watch(own.folder, folder_changed, NULL);
+        follow_linked_file();
+        read_settings();
+    }
+}
+
 void start_settings(void) {
     own.working = settings_default();
     own.folder = platform_config_folder();
@@ -130,24 +179,21 @@ void start_settings(void) {
         size_t size = strlen(own.folder) + sizeof "/" FILE_NAME;
         own.path = allocate(size);
         snprintf(own.path, size, "%s/" FILE_NAME, own.folder);
+        // A folder that isn't there can't be watched.
+        platform_make_folder(own.folder);
     }
 
     check_settings();
 }
 
-static bool write_file(char *bytes, size_t length, bool byte_order_mark, FileStamp *stamp, char error[ERROR_LIMIT]) {
-    // If this fails, writing says why.
-    platform_make_folder(own.folder);
+static SaveJob *job_for(char *bytes, size_t length, bool byte_order_mark) {
     Buffer *text = buffer_new(bytes, length);
     SaveJob *job = save_job_new(own.path, text, byte_order_mark, 0);
-    save_job_run(job);
-    bool succeeded = job->succeeded;
-    *stamp = job->stamp;
-    snprintf(error, ERROR_LIMIT, "%s", job->error);
-    save_job_free(job);
     buffer_free(text);
+    // If this fails, the write says why.
+    platform_make_folder(own.folder);
 
-    return succeeded;
+    return job;
 }
 
 void open_settings(void) {
@@ -155,13 +201,24 @@ void open_settings(void) {
         return;
     }
 
+    if (own.writing) {
+        own.opens = true;
+        return;
+    }
+
     if (!tab_of(own.path) && !exists(platform_stamp(own.path))) {
         char *text = settings_template();
-        FileStamp stamp;
-        char error[ERROR_LIMIT];
+        SaveJob *job = job_for(text, strlen(text), false);
+        save_job_run(job);
+        bool succeeded = job->succeeded;
 
-        if (!write_file(text, strlen(text), false, &stamp, error)) {
-            tell_unopened(own.path, error);
+        if (!succeeded) {
+            tell_unopened(own.path, job->error);
+        }
+
+        save_job_free(job);
+
+        if (!succeeded) {
             return;
         }
     }
@@ -188,16 +245,18 @@ static void change_tab(Tab *tab, FileStamp stamp) {
     SettingEdit edit;
     side->stamp = stamp;
 
-    if (settings_edit(text, length, SETTING_FONT_SIZE, (double)app.font_size, &edit) && edit.text[0]) {
+    if (settings_edit(text, length, SETTING_FONT_SIZE, own.written, &edit) && edit.text[0]) {
         editor_checkpoint(editor, EDIT_OTHER, edit.start);
         editor_change(editor, edit.start, edit.end, edit.text, strlen(edit.text));
     }
 
     free(text);
-    tab->saved = modified ? tab->saved : editor->revision;
+    // With unsaved changes, no revision has what is in the file now.
+    tab->saved = modified ? 0 : editor->revision;
 
     if (tab == current_tab()) {
         refresh(before);
+        update_title();
     } else if (editor->revision != before) {
         syntax_update(side->syntax, editor->buffer);
 
@@ -207,7 +266,53 @@ static void change_tab(Tab *tab, FileStamp stamp) {
     }
 }
 
-void save_zoom(void) {
+static void size_written(void *context) {
+    SaveJob *job = context;
+
+    // Swan may have stopped.
+    if (own.writing != job) {
+        save_job_free(job);
+        return;
+    }
+
+    Tab *tab = tab_of(own.path);
+    bool waits = tab && tab->save == job;
+    bool opens = own.opens;
+    own.writing = NULL;
+    own.opens = false;
+
+    if (job->succeeded) {
+        own.working.values[SETTING_FONT_SIZE] = own.written;
+
+        if (tab && exists(own.replaced) && same_stamp(side_of(tab)->stamp, own.replaced)) {
+            change_tab(tab, job->stamp);
+        }
+    } else {
+        own.unsaved = true;
+    }
+
+    check_settings();
+
+    if (!job->succeeded) {
+        char problem[ERROR_LIMIT];
+        snprintf(problem, sizeof problem, "Couldn’t save the size of the text. %.200s", job->error);
+        report(problem);
+    }
+
+    save_job_free(job);
+
+    if (opens) {
+        open_settings();
+    }
+
+    if (waits) {
+        go_on_saving(tab);
+    } else {
+        after_saving(true);
+    }
+}
+
+static void save_size(bool now) {
     // A size that somebody wrote into the file since then wins.
     check_settings();
 
@@ -217,7 +322,7 @@ void save_zoom(void) {
 
     Tab *tab = tab_of(own.path);
 
-    if (tab && tab->save) {
+    if (own.writing || (tab && tab->save)) {
         save_soon();
         return;
     }
@@ -234,44 +339,55 @@ void save_zoom(void) {
     }
 
     SettingEdit edit;
+    bool possible = settings_edit(file.bytes, file.length, SETTING_FONT_SIZE, (double)app.font_size, &edit);
 
-    // Swan tries again once the file is right.
-    if (!settings_edit(file.bytes, file.length, SETTING_FONT_SIZE, (double)app.font_size, &edit)) {
+    // If it isn't possible, Swan tries again once the file is right.
+    if (!possible || !edit.text[0]) {
         free(file.bytes);
-        return;
-    }
-
-    if (!edit.text[0]) {
-        free(file.bytes);
-        own.unsaved = false;
+        own.unsaved = !possible;
         return;
     }
 
     size_t length;
     char *edited = settings_edited(file.bytes, file.length, &edit, &length);
-    FileStamp stamp;
     free(file.bytes);
-
-    if (!write_file(edited, length, file.byte_order_mark, &stamp, error)) {
-        char problem[ERROR_LIMIT];
-        snprintf(problem, sizeof problem, "Couldn’t save the size of the text. %.200s", error);
-        report(problem);
-        return;
-    }
-
     own.unsaved = false;
-    own.working.values[SETTING_FONT_SIZE] = (double)app.font_size;
+    own.replaced = file.stamp;
+    own.written = (double)app.font_size;
+    own.writing = job_for(edited, length, file.byte_order_mark);
 
-    if (tab && exists(file.stamp) && same_stamp(side_of(tab)->stamp, file.stamp)) {
-        change_tab(tab, stamp);
+    if (now) {
+        save_job_run(own.writing);
+        size_written(own.writing);
+    } else {
+        platform_background(save_job_run, size_written, own.writing);
+    }
+}
+
+void save_zoom(void) {
+    save_size(true);
+}
+
+bool is_saving_zoom(void) {
+    return own.writing;
+}
+
+bool wait_for_zoom(Tab *tab) {
+    if (!own.writing || tab_of(own.path) != tab) {
+        return false;
     }
 
-    check_settings();
+    tab->save = own.writing;
+    tab->save_again = true;
+
+    return true;
 }
 
 void stop_settings(void) {
     platform_unwatch(own.watch);
+    platform_unwatch(own.linked_watch);
     free(own.folder);
     free(own.path);
+    free(own.linked);
     memset(&own, 0, sizeof own);
 }

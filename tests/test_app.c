@@ -4,6 +4,7 @@
 #include "documents/tabs.h"
 #include "fake_server.h"
 #include "language/information.h"
+#include "settings/applying.h"
 #include "sides.h"
 #include "view/file_icons.h"
 #include "view/theme.h"
@@ -2190,6 +2191,86 @@ static void test_saving_zoom(void) {
     stop();
 }
 
+// On a slow disk, a lot can happen before the file is written.
+static void test_slow_zoom(void) {
+    fake_file("/a.txt", "a");
+    fake_file(settings_path, "font_size = 13\n");
+    start("/a.txt");
+    fake.busy = true;
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    CHECK(is_saving_zoom() && saved_as("font_size = 13\n"));
+
+    // Zooming further is saved after that, and the first write doesn't bring its size back.
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(saved_as("font_size = 14\n") && app.font_size == 15);
+    fake_wait(1);
+    CHECK(saved_as("font_size = 15\n") && app.font_size == 15);
+
+    // So is the tab with the file.
+    fake.busy = true;
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    app_open(settings_path);
+    app_command(COMMAND_DOCUMENT_END);
+    type("theme = \"dark\"\n");
+    app_command(COMMAND_SAVE);
+    CHECK(saved_as("font_size = 15\n") && fake.modified);
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(saved_as("font_size = 16\ntheme = \"dark\"\n") && !fake.modified && fake.questions == 0);
+    CHECK(app.font_size == 16 && fake.appearance == APPEARANCE_DARK);
+
+    // A tab with unsaved changes can go meanwhile.
+    type("# more\n");
+    fake.busy = true;
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    fake_answer(DONT_SAVE);
+    CHECK(app_close_tab() && tab_count() == 1);
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(saved_as("font_size = 17\ntheme = \"dark\"\n"));
+
+    // Quitting waits for it, and saves what is new since.
+    fake.busy = true;
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    app_command(COMMAND_ZOOM_IN);
+    CHECK(!app_may_close() && !fake.quit);
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(fake.quit && app_may_close() && saved_as("font_size = 19\ntheme = \"dark\"\n"));
+    stop();
+
+    // So does opening a file that is being made.
+    start(NULL);
+    fake.busy = true;
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    run_action("settings: open");
+    CHECK(tab_count() == 0 && saved_as(NULL));
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(strcmp(current_path(), settings_path) == 0 && shows("font_size = 14") && !fake.modified);
+    stop();
+}
+
+// Swan can only follow the folder if it is there.
+static void test_missing_settings_folder(void) {
+    char home[] = "build/new-home-XXXXXX";
+    char folder[64];
+    CHECK(mkdtemp(home) && setenv("HOME", home, 1) == 0);
+    snprintf(folder, sizeof folder, "%s/.swan", home);
+    start(NULL);
+    CHECK(access(folder, F_OK) == 0);
+    stop();
+    CHECK(rmdir(folder) == 0 && rmdir(home) == 0 && setenv("HOME", "build/home", 1) == 0);
+}
+
 static void test_zoom_in_open_settings(void) {
     fake_file("/a.txt", "a");
     fake_file(settings_path, "\xEF\xBB\xBF" "font_size = 13\n");
@@ -4113,6 +4194,8 @@ int main(int count, char **arguments) {
     test_opening_settings();
     test_saving_zoom();
     test_zoom_in_open_settings();
+    test_slow_zoom();
+    test_missing_settings_folder();
     test_beside_sidebar();
     test_saving_all();
     test_panel();
