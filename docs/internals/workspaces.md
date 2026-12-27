@@ -52,7 +52,7 @@ The comparison first pairs the lines that both texts have exactly once, and only
 
 A click on a bar shows the old lines above the new ones. They aren't part of the text, so the cursor, searching and saving know nothing about them. Instead, the view has a gap of some rows above a line. Anything that turns a line into a place in the window, or back, has to go through `src/view/layout.c`, which skips the gap.
 
-The open change follows the text by its lines in the old version, because typing doesn't move those. After a commit it goes by the new ones instead. If the change is gone, it closes.
+The open change follows the text by its lines in the old version, because typing doesn't move those. After a commit it goes by the new ones instead. If the change is gone, it closes. It belongs to its tab, so it is still open when you come back to the tab, and closes with it.
 
 “Restore” beside the open change puts its old lines back, and “git: restore” does it for every change that the selection touches. Swan compares the texts again first, as the bars can be a few keys behind and the wrong lines would be replaced. It is an edit like any other, so undo brings the changes back.
 

@@ -8,7 +8,6 @@
 #include "language/suggesting.h"
 #include "language/uses.h"
 #include "mouse.h"
-#include "old_lines.h"
 #include "opening.h"
 #include "recovering.h"
 #include "searching.h"
@@ -92,7 +91,7 @@ static size_t index_of(const Tab *tab) {
 }
 
 static void leave_left(void) {
-    close_old_lines();
+    point_at_restore(false);
     leave_link();
     clear_uses();
     close_suggestions();
@@ -107,6 +106,7 @@ static void clear_left(void) {
     empty.view.scroll_y = 0;
     empty.view.widest = 0;
     empty.view.highest_number = 0;
+    empty.view.gap_rows = 0;
     editor_open(&empty.editor, NULL, 0);
     app.left = empty;
 }
@@ -126,6 +126,8 @@ static void fit_view(View *view, const View *window) {
     fitted.scroll_x = same_font ? view->scroll_x : 0;
     fitted.scroll_y = line * (double)window->font.line_height;
     fitted.highest_number = view->highest_number;
+    fitted.gap_line = view->gap_line;
+    fitted.gap_rows = view->gap_rows;
     fitted.widest = same_font ? view->widest : 0;
     *view = fitted;
 }
@@ -213,6 +215,7 @@ void remove_tab(Tab *tab) {
     }
 
     listing_free(tab->listing);
+    old_lines_free(tab->old_lines);
     free(tab);
     tabs.count--;
     memmove(tabs.list + index, tabs.list + index + 1, (tabs.count - index) * sizeof(Tab *));
@@ -252,6 +255,7 @@ void stop_tabs(void) {
 
     for (size_t i = 0; i < tabs.count; i++) {
         listing_free(tabs.list[i]->listing);
+        old_lines_free(tabs.list[i]->old_lines);
         free(tabs.list[i]);
     }
 

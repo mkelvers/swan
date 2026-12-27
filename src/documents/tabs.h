@@ -2,6 +2,7 @@
 
 #include "document.h"
 #include "listing.h"
+#include "old_lines.h"
 #include "recovery.h"
 #include "sides.h"
 
@@ -9,6 +10,7 @@ typedef struct {
     uint64_t id;
     Side side; // Only while another tab is current. The current one is on the left side of the window.
     Listing *listing; // NULL if it is a file.
+    OldLines *old_lines; // NULL if no change is open.
     uint64_t saved; // The revision that the file has.
     bool byte_order_mark;
     SaveJob *save; // NULL unless it is being saved.

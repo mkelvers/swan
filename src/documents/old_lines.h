@@ -2,7 +2,10 @@
 
 #include "view/draw.h"
 
-// Shows what was there before a change, above the lines that are there now. Only one change is open at a time.
+// Shows what was there before a change, above the lines that are there now. Each tab can have one change open.
+typedef struct OldLines OldLines;
+void old_lines_free(OldLines *old);
+// The rest is for the current tab.
 bool over_change(float x, float y);
 // Opens the change whose bar is there, or closes it again.
 void click_change(float x, float y);
@@ -12,7 +15,5 @@ void prepare_changes(DrawOptions *options);
 bool over_restore(float x, float y);
 void point_at_restore(bool pointed);
 void click_restore(void);
-void close_old_lines(void);
 // Puts the old lines back for each change that the selection touches, as one edit.
 void restore_changes(void);
-void stop_old_lines(void);

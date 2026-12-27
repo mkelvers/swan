@@ -22,6 +22,7 @@ static struct {
     LineChange *list;
     size_t count;
     uint64_t version;
+    bool ready;
 } marks;
 
 // Only one at a time. It has what it works with to itself.
@@ -108,6 +109,7 @@ static void show_marks(void *context) {
         forget_list();
         marks.list = job.list;
         marks.count = job.count;
+        marks.ready = true;
 
         // There may be another commit since.
         if (marks.outdated) {
@@ -161,6 +163,7 @@ static void follow_text(void) {
     forget_committed(&marks.committed);
     free(marks.path);
     marks.path = path ? duplicate(path) : NULL;
+    marks.ready = false;
     marks.revision = revision;
 
     if (path) {
@@ -179,7 +182,7 @@ void refresh_marks(void) {
 Marks visible_marks(void) {
     follow_text();
 
-    return (Marks){marks.list, marks.count, marks.committed.text, marks.version};
+    return (Marks){marks.list, marks.count, marks.committed.text, marks.version, marks.ready};
 }
 
 LineChange *compare_with(const Buffer *old, size_t *count) {

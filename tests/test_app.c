@@ -2682,13 +2682,35 @@ static void test_old_lines(void) {
     click_bar(1);
     CHECK(old_rows() == 0);
 
-    // Another tab has none.
+    // Each tab has its own, which stays while others are in sight, and follows what happened to the file since.
     click_bar(1);
     click_name("b.txt");
-    CHECK(old_rows() == 0);
-    app_open("/project/a.txt");
-    app_draw();
+    CHECK(old_rows() == 0 && !shows("TWO"));
     fake_finish_work();
+    CHECK(old_rows() == 0);
+    click_bar(0);
+    CHECK(old_rows() == 6);
+    fake_file("/project/a.txt", "zero\none\ntwo\nthree\nfour\nnew\n");
+    app_open("/project/a.txt");
+    CHECK(old_rows() == 2);
+
+    while (fake_finish_one()) {
+        CHECK(old_rows() == 2 && shows("TWO"));
+    }
+
+    CHECK(app.left.view.gap_line == 2 && bar_at(2) == theme->changed);
+    app_open("/project/b.txt");
+    CHECK(old_rows() == 6);
+    fake_finish_work();
+    CHECK(old_rows() == 6 && app_close_tab());
+
+    // Closing the tab forgets them.
+    CHECK(strcmp(current_path(), "/project/a.txt") == 0 && old_rows() == 2 && app_close_tab());
+    fake_file("/project/a.txt", "one\ntwo\nthree\nfour\nnew\n");
+    app_open("/project/a.txt");
+    CHECK(old_rows() == 0);
+    fake_finish_work();
+    CHECK(old_rows() == 0 && !shows("TWO"));
 
     // Restoring takes the change at the cursor, before the bars have caught up too, and undo brings it back.
     click_bar(1);

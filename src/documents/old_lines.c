@@ -14,12 +14,15 @@
 // The mark for lines that are gone is thin.
 #define MARK_ROOM 6
 
-static struct {
-    bool open;
+struct OldLines {
     OpenChange shown;
     Buffer *text;
-    uint64_t version;
-} old;
+    uint64_t version; // Of the marks that it was last matched with.
+};
+
+static OldLines *current(void) {
+    return current_tab() ? current_tab()->old_lines : NULL;
+}
 
 // What is in the window stays there, unless it is one of the old lines.
 static void set_gap(size_t line, size_t rows) {
@@ -37,15 +40,18 @@ static void set_gap(size_t line, size_t rows) {
     scroll_by(view, &app.left.editor, 0, 0);
 }
 
-static void forget_text(void) {
-    syntax_close(old.shown.syntax);
-    buffer_free(old.text);
-    memset(&old, 0, sizeof old);
+void old_lines_free(OldLines *old) {
+    if (old) {
+        syntax_close(old->shown.syntax);
+        buffer_free(old->text);
+        free(old);
+    }
 }
 
-void close_old_lines(void) {
-    if (old.open) {
-        forget_text();
+static void close_old_lines(void) {
+    if (current()) {
+        old_lines_free(current());
+        current_tab()->old_lines = NULL;
         set_gap(0, 0);
         platform_redraw();
     }
@@ -56,14 +62,16 @@ static bool touch(size_t start, size_t count, size_t other, size_t other_count) 
 }
 
 static void follow_change(const Marks *marks) {
-    if (!old.open || old.version == marks->version) {
+    OldLines *old = current();
+
+    if (!old || !marks->ready || old->version == marks->version) {
         return;
     }
 
-    old.version = marks->version;
-    const LineChange *was = &old.shown.change;
+    old->version = marks->version;
+    const LineChange *was = &old->shown.change;
     Change change;
-    bool committed = !marks->old || buffer_difference(old.text, marks->old, &change);
+    bool committed = !marks->old || buffer_difference(old->text, marks->old, &change);
 
     for (size_t i = 0; marks->old && i < marks->count; i++) {
         const LineChange *now = &marks->list[i];
@@ -71,13 +79,13 @@ static void follow_change(const Marks *marks) {
         // Only the old text keeps its line numbers while someone types, and only the new one while someone commits.
         if (committed ? touch(now->start, now->count, was->start, was->count)
                       : touch(now->old_start, now->old_count, was->old_start, was->old_count)) {
-            old.shown.change = *now;
+            old->shown.change = *now;
 
             if (committed) {
-                buffer_free(old.text);
-                old.text = buffer_copy(marks->old);
-                old.shown.text = old.text;
-                syntax_update(old.shown.syntax, old.text);
+                buffer_free(old->text);
+                old->text = buffer_copy(marks->old);
+                old->shown.text = old->text;
+                syntax_update(old->shown.syntax, old->text);
             }
 
             set_gap(now->start, now->old_count);
@@ -93,7 +101,7 @@ void prepare_changes(DrawOptions *options) {
     follow_change(&marks);
     options->changes = marks.list;
     options->change_count = marks.count;
-    options->open_change = old.open ? &old.shown : NULL;
+    options->open_change = current() ? &current()->shown : NULL;
 }
 
 static const LineChange *change_at(const Marks *marks, float x, float y) {
@@ -107,7 +115,7 @@ static const LineChange *change_at(const Marks *marks, float x, float y) {
 
     for (size_t i = 0; i < marks->count; i++) {
         const LineChange *change = &marks->list[i];
-        bool open = old.open && old.shown.change.start == change->start;
+        bool open = current() && current()->shown.change.start == change->start;
         float top = view_line_top(view, change->start);
         float bottom = view_line_top(view, change->start + change->count);
         top -= open ? (float)view->gap_rows * view->font.line_height : 0;
@@ -141,17 +149,18 @@ void click_change(float x, float y) {
         return;
     }
 
-    bool closes = old.open && old.shown.change.start == change->start;
+    bool closes = current() && current()->shown.change.start == change->start;
     close_old_lines();
 
     if (closes) {
         return;
     }
 
-    old.open = true;
-    old.version = marks.version;
-    old.text = buffer_copy(marks.old);
-    old.shown = (OpenChange){*change, old.text, syntax_open(app.left.path, old.text), false};
+    OldLines *old = allocate(sizeof *old);
+    current_tab()->old_lines = old;
+    old->version = marks.version;
+    old->text = buffer_copy(marks.old);
+    old->shown = (OpenChange){*change, old->text, syntax_open(app.left.path, old->text), false};
     set_gap(change->start, change->old_count);
     size_t start = buffer_line_start(app.left.editor.buffer, line_of(change));
     editor_select(&app.left.editor, start, start);
@@ -272,21 +281,24 @@ void restore_changes(void) {
 }
 
 bool over_restore(float x, float y) {
-    return old.open && inside(restore_button(&app.left.view, &old.shown.change), x - app.left.x, y - app.left.y) &&
+    return current() && inside(restore_button(&app.left.view, &current()->shown.change), x - app.left.x, y - app.left.y) &&
            y >= app.left.y;
 }
 
 void point_at_restore(bool pointed) {
-    if (old.open && old.shown.pointed != pointed) {
-        old.shown.pointed = pointed;
+    OldLines *old = current();
+
+    if (old && old->shown.pointed != pointed) {
+        old->shown.pointed = pointed;
         platform_redraw();
     }
 }
 
 void click_restore(void) {
-    const LineChange *was = &old.shown.change;
+    const OldLines *old = current();
+    const LineChange *was = &old->shown.change;
     size_t count;
-    LineChange *list = compare_with(old.text, &count);
+    LineChange *list = compare_with(old->text, &count);
     size_t kept = 0;
 
     for (size_t i = 0; i < count; i++) {
@@ -296,12 +308,8 @@ void click_restore(void) {
     }
 
     // Closing the change frees its text.
-    Buffer *text = buffer_copy(old.text);
+    Buffer *text = buffer_copy(old->text);
     restore_all(text, list, kept);
     buffer_free(text);
     free(list);
-}
-
-void stop_old_lines(void) {
-    forget_text();
 }
