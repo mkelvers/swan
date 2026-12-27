@@ -31,11 +31,13 @@ typedef enum {
     PROBLEM_INFORMATION,
     PROBLEM_HINT,
 } Severity;
+enum { PROBLEM_TOLD = 1, PROBLEM_ASKED = 2 };
 typedef struct {
     size_t start;
     size_t end;
     Severity severity;
     char *message;
+    unsigned sources; // PROBLEM_TOLD if the server said it by itself, PROBLEM_ASKED if Swan asked, or both.
 } Problem;
 // Takes the server of the previous file, and keeps its program running if this file needs the same one. A file that is
 // in no project, such as a header of the system, joins the project that is open.

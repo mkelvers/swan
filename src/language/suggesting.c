@@ -1,5 +1,6 @@
 #include "suggesting.h"
 
+#include "editor/pairs.h"
 #include "editor/text/allocate.h"
 #include "editor/text/walk.h"
 #include "information.h"
@@ -184,7 +185,14 @@ static void accept_suggestion(void) {
         editor_change(editor, edits[i].start, edits[i].end, edits[i].text, size);
 
         if (edits[i].text == text) {
-            editor_select(editor, edits[i].start + size, edits[i].start + size);
+            size_t start = suggestion->select_start;
+            size_t end = suggestion->select_end;
+            editor_select(editor, edits[i].start + start, edits[i].start + end);
+
+            // Typing the quote after class="" goes past the one that is there.
+            if (start == end && start > 0 && start < size && pairs_closing(text[start - 1]) == text[start]) {
+                editor_add_pair(editor);
+            }
         }
     }
 

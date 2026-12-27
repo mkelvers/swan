@@ -5,6 +5,7 @@
 #include "editor/text/walk.h"
 #include "protocol.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 void clear_suggestions(Server *server) {
@@ -97,24 +98,43 @@ static bool is_digit(char letter) {
 
 #define NAME_LETTERS "0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
-// Swan tells servers that it doesn't fill in snippets, but some send them anyway. This leaves what they show at first.
-static char *without_snippets(const char *text) {
+// Swan doesn't move through the places that a snippet leaves open. It keeps the text that they show at first, and selects
+// the first place.
+static char *without_snippets(const char *text, size_t *start, size_t *end) {
     char *plain = allocate(strlen(text) + 1);
     size_t length = 0;
     size_t open = 0;
+    size_t selected = 0; // How deep the place is that will be selected, while it is open.
+    size_t first = SIZE_MAX;
+    *start = SIZE_MAX;
 
     while (*text) {
         if (*text == '\\' && text[1] && strchr("\\$}", text[1])) {
             plain[length++] = text[1];
             text += 2;
         } else if (*text == '}' && open > 0) {
+            if (open == selected) {
+                *end = length;
+                selected = 0;
+            }
+
             open--;
             text++;
         } else if (*text == '$' && (text[1] == '{' || is_digit(text[1]))) {
             bool braces = text[1] == '{';
             text += braces ? 2 : 1;
+            // The one with the number 0 comes last.
+            size_t number = is_digit(*text) ? (size_t)strtoul(text, NULL, 10) - 1 : SIZE_MAX;
+            bool best = is_digit(*text) && (number < first || *start == SIZE_MAX);
             text += strspn(text, braces ? NAME_LETTERS : "0123456789");
             open += braces;
+
+            if (best) {
+                first = number;
+                *start = length;
+                *end = length;
+                selected = braces ? open : 0;
+            }
 
             if (braces && *text == '|') {
                 // The first choice stands for all of them.
@@ -132,7 +152,31 @@ static char *without_snippets(const char *text) {
 
     plain[length] = 0;
 
+    if (*start == SIZE_MAX) {
+        *start = length;
+        *end = length;
+    }
+
     return plain;
+}
+
+// A word ends at a -, but a name such as align-content doesn't. What was typed of it before the word has to be the same,
+// and only the rest is still to be compared.
+static const char *rest_of_name(const Buffer *text, size_t start, size_t start_of_word, const char *filter) {
+    char typed[64];
+    size_t length = start < start_of_word ? start_of_word - start : 0;
+
+    if (length == 0 || length > sizeof typed || buffer_read(text, start, length, typed) != length) {
+        return filter;
+    }
+
+    for (size_t i = 0; i < length; i++) {
+        if (typed[i] != '-' && !strchr(NAME_LETTERS, typed[i])) {
+            return filter;
+        }
+    }
+
+    return strncmp(filter, typed, length) == 0 ? filter + length : NULL;
 }
 
 static bool is_edit(const Buffer *text, TextEdit edit) {
@@ -160,16 +204,24 @@ static bool read_suggestion(const Server *server, yyjson_val *item, size_t start
         return false;
     }
 
+    filter = rest_of_name(text, main.start, start_of_word, filter ? filter : label);
+
+    if (!filter) {
+        return false;
+    }
+
     *suggestion = (Suggestion){.label = label + strspn(label, " "),
                                .detail = yyjson_get_str(yyjson_obj_get(item, "detail")),
-                               .filter = filter ? filter : label,
+                               .filter = filter,
                                .order = order ? order : label,
                                .kind = kind_of(yyjson_get_int(yyjson_obj_get(item, "kind"))),
                                .edits = allocate((yyjson_arr_size(others) + 1) * sizeof(TextEdit)),
-                               .edit_count = 1};
+                               .edit_count = 1,
+                               .select_start = strlen(main.text),
+                               .select_end = strlen(main.text)};
 
     if (yyjson_get_int(yyjson_obj_get(item, "insertTextFormat")) == SNIPPET) {
-        suggestion->plain = without_snippets(main.text);
+        suggestion->plain = without_snippets(main.text, &suggestion->select_start, &suggestion->select_end);
         main.text = suggestion->plain;
     }
 

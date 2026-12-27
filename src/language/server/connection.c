@@ -3,6 +3,7 @@
 #include "ahead.h"
 #include "completion.h"
 #include "download.h"
+#include "options.h"
 #include "paths.h"
 #include "problems.h"
 #include "protocol.h"
@@ -15,10 +16,13 @@
 
 enum { ARGUMENT_LIMIT = 32, START_LIMIT = 3 };
 
-static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
+static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters, bool snippets) {
     yyjson_mut_val *abilities = yyjson_mut_obj_add_obj(message, parameters, "capabilities");
     yyjson_mut_val *window = yyjson_mut_obj_add_obj(message, abilities, "window");
     yyjson_mut_obj_add_bool(message, window, "workDoneProgress", true);
+    yyjson_mut_val *workspace = yyjson_mut_obj_add_obj(message, abilities, "workspace");
+    yyjson_mut_val *diagnostics = yyjson_mut_obj_add_obj(message, workspace, "diagnostics");
+    yyjson_mut_obj_add_bool(message, diagnostics, "refreshSupport", true);
     yyjson_mut_val *document = yyjson_mut_obj_add_obj(message, abilities, "textDocument");
     yyjson_mut_val *synchronization = yyjson_mut_obj_add_obj(message, document, "synchronization");
     yyjson_mut_obj_add_bool(message, synchronization, "didSave", true);
@@ -27,7 +31,7 @@ static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
     yyjson_mut_val *suggestions = yyjson_mut_obj_add_obj(message, document, "completion");
     yyjson_mut_obj_add_bool(message, suggestions, "contextSupport", true);
     yyjson_mut_val *item = yyjson_mut_obj_add_obj(message, suggestions, "completionItem");
-    yyjson_mut_obj_add_bool(message, item, "snippetSupport", false);
+    yyjson_mut_obj_add_bool(message, item, "snippetSupport", snippets);
     yyjson_mut_val *description = yyjson_mut_obj_add_obj(message, document, "hover");
     yyjson_mut_val *formats = yyjson_mut_obj_add_arr(message, description, "contentFormat");
     yyjson_mut_arr_add_str(message, formats, "markdown");
@@ -39,7 +43,7 @@ static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
     yyjson_mut_obj_add_obj(message, document, "diagnostic");
 }
 
-void send_initialize(Server *server) {
+void send_initialize(Server *server, const ServerCommand *command) {
     yyjson_mut_val *parameters;
     yyjson_mut_doc *message = new_call("initialize", &parameters);
     char *root = uri_for(server->root);
@@ -51,7 +55,8 @@ void send_initialize(Server *server) {
     yyjson_mut_val *folder = yyjson_mut_arr_add_obj(message, folders);
     yyjson_mut_obj_add_strcpy(message, folder, "uri", root);
     yyjson_mut_obj_add_str(message, folder, "name", *name ? name : server->root);
-    add_abilities(message, parameters);
+    add_abilities(message, parameters, language_server_wants_snippets(server->language));
+    add_options(message, parameters, server->language, command);
     server->initialize_request = send_request(server, message);
     free(root);
 }
@@ -78,16 +83,17 @@ void start_program(Server *server) {
     bool found = server_command(server->language, &command);
     server->starts++;
     server->process = found ? start_command(server->language, &command, server->root, receive, ended, server) : NULL;
-    free_command(&command);
 
     if (server->process) {
-        send_initialize(server);
+        send_initialize(server, &command);
     } else if (found || !language_server_source(server->language, &source)) {
         // One that is only missing is downloaded.
         char problem[ERROR_LIMIT];
         snprintf(problem, sizeof problem, "Couldn't start its language server, %s.", language_server(server->language));
         language_report(server->language, problem);
     }
+
+    free_command(&command);
 }
 
 static void forget_program(Server *server) {
@@ -191,6 +197,7 @@ static void answer(Server *server, const char *method, yyjson_val *id, yyjson_va
         }
     } else if (strcmp(method, "client/registerCapability") == 0 ||
                strcmp(method, "client/unregisterCapability") == 0 ||
+               strcmp(method, "workspace/diagnostic/refresh") == 0 ||
                strcmp(method, "window/workDoneProgress/create") == 0) {
         yyjson_mut_obj_add_null(message, root, "result");
     } else {
@@ -212,15 +219,18 @@ static bool handle(Server *server, yyjson_doc *document) {
 
     if (method && id) {
         answer(server, method, id, parameters);
+
+        // It knows more than when it was asked, such as after reading the whole project.
+        if (strcmp(method, "workspace/diagnostic/refresh") == 0) {
+            ask_problems(server);
+        }
+
         return false;
     }
 
     if (method) {
         if (strcmp(method, "textDocument/publishDiagnostics") == 0) {
-            // One that also answers questions may say here that there are none.
-            if (!server->pulls) {
-                read_problems(server, parameters);
-            }
+            read_problems(server, parameters);
         } else if (strcmp(method, "$/progress") == 0) {
             read_progress(server, parameters);
         }

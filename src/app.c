@@ -79,6 +79,11 @@ bool app_has_start(void) {
     return is_starting();
 }
 
+static void programs_found(void) {
+    start_servers();
+    start_installing();
+}
+
 void app_start(const char *path) {
     set_active(true);
     app.font_size = (float)setting_at(SETTING_FONT_SIZE)->initial;
@@ -107,12 +112,13 @@ void app_start(const char *path) {
     }
 
     update_schema();
-    start_installing();
+    platform_find_programs(programs_found);
 }
 
 void app_stop(void) {
     close_suggestions();
     server_close(app.server);
+    stop_servers();
     stop_starting();
     stop_workspace();
     cancel_files();

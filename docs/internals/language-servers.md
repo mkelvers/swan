@@ -9,11 +9,15 @@ Swan needs diagnostics, completion and go to definition for many languages witho
 
 Nothing waits for the server. Each edit sends only the changed range, and answers are used when they arrive. Diagnostics move along with edits until newer ones come. If the server crashes, Swan restarts it twice and then carries on without it.
 
+Servers send mistakes by themselves, answer when they are asked, or do both. rust-analyzer does both and finds different ones each way: what Cargo says only comes by itself. Swan keeps the two lists apart, so that one doesn't take the place of the other, and shows both without repeats.
+
 Only one server runs at a time. Switching to a file in the same project keeps it running. Switching to another project or language replaces it. A file without a server leaves the last one running while another tab needs it.
 
 ## Installing
 
 Swan installs the servers for the languages in your list and checks for updates once a day, at startup. A broken release must not take away a server that works, so a new version has to start and answer an `initialize` request before Swan switches to it. Until then, and if it fails, the old version stays.
+
+The authors of gopls offer no program to download, so Swan has your Go build it. Go checks what it downloads by itself. A server can also need another program, such as ShellCheck for shell scripts, which Swan installs in the same way.
 
 Downloads are checked against their checksum before they are unpacked. That catches a broken download, but not a malicious release.
 

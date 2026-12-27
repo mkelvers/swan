@@ -14,6 +14,7 @@ typedef struct {
     ServerSource source;
     const Language *language; // The first one that needs it.
     bool missing;
+    bool server; // And not only something that one needs.
 } Step;
 
 static struct {
@@ -30,7 +31,7 @@ static bool is_node(const Step *step) {
     return step->source.kind == DOWNLOAD_NODE;
 }
 
-static void add_step(ServerSource source, const Language *language, bool check) {
+static void add_step(ServerSource source, const Language *language, bool check, bool server) {
     bool missing = !is_downloaded(&source);
 
     for (size_t i = 0; i < installing.count; i++) {
@@ -41,7 +42,7 @@ static void add_step(ServerSource source, const Language *language, bool check) 
 
     if (missing || check) {
         installing.steps = reallocate(installing.steps, (installing.count + 1) * sizeof *installing.steps);
-        installing.steps[installing.count++] = (Step){source, language, missing};
+        installing.steps[installing.count++] = (Step){source, language, missing, server};
     }
 }
 
@@ -67,10 +68,16 @@ static void add_steps(bool check) {
 
         // Its servers can only be tried once it is there.
         if (source.needs_node) {
-            add_step(node_source(), language, check);
+            add_step(node_source(), language, check, false);
         }
 
-        add_step(source, language, check);
+        ServerSource need;
+
+        for (int j = 0; language_server_need(language, j, &need); j++) {
+            add_step(need, language, check, false);
+        }
+
+        add_step(source, language, check, true);
     }
 }
 
@@ -89,7 +96,7 @@ static void start_server(const char *name) {
 static void fail(const Step *step, const char *error) {
     char problem[ERROR_LIMIT];
     snprintf(problem, sizeof problem, "Couldn’t %s %s. %s", step->missing ? "install" : "update",
-             is_node(step) ? "Node" : "its language server", error);
+             is_node(step) ? "Node" : step->server ? "its language server" : step->source.name, error);
     installing.failed = true;
 
     // With an older version there is nothing that anybody has to know.
@@ -142,7 +149,7 @@ static void use_version(void) {
     accept_version(&step->source, installing.version);
 
     if (step->missing) {
-        start_server(step->source.name);
+        start_server(language_server(step->language));
     }
 }
 
@@ -175,10 +182,10 @@ static void downloaded(const ServerSource *source, const char *version, const ch
     if (version) {
         installing.version = duplicate(version);
 
-        if (is_node(step)) {
-            tried(true);
-        } else {
+        if (step->server) {
             try_server(step->language, version, tried);
+        } else {
+            tried(true);
         }
 
         return;

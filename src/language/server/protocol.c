@@ -119,7 +119,7 @@ void send_opened(Server *server, const Document *opened) {
     yyjson_mut_val *parameters;
     yyjson_mut_val *document;
     yyjson_mut_doc *message = new_document_call(opened, "textDocument/didOpen", &parameters, &document);
-    yyjson_mut_obj_add_str(message, document, "languageId", opened->language->name);
+    yyjson_mut_obj_add_str(message, document, "languageId", language_id(opened->language));
     yyjson_mut_obj_add_int(message, document, "version", opened->version);
     add_text(message, document, opened->text, 0, buffer_length(opened->text));
     send_message(server, message);

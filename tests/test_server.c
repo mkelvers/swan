@@ -240,6 +240,81 @@ static void test_pulled_problems(void) {
     fake_reset();
 }
 
+// Some servers tell a part of the problems when they are asked, and the rest by themselves.
+static void test_told_and_pulled(void) {
+    Buffer *text = text_of("int a;\n");
+    Server *server = server_open(NULL, "/a b.c", text);
+    begin_server("{\"textDocumentSync\":2,\"diagnosticProvider\":{}}");
+    CHECK(say_result("textDocument/diagnostic", PULLED("both")));
+    const SaidProblem told[] = {{0, 4, 5, 1, "both"}, {0, 0, 3, 1, "told"}, {0}};
+    say_problems("file:///a%20b.c", 1, told);
+    CHECK(problem_count(server) == 2);
+    check_problem(server, 0, 0, 3, "told");
+    check_problem(server, 1, 4, 5, "both");
+
+    // It asks to be asked again when it has read more.
+    say("{\"id\":9,\"method\":\"workspace/diagnostic/refresh\"}");
+    CHECK(say_result("textDocument/diagnostic", PULLED("pulled")));
+    CHECK(problem_count(server) == 3);
+    say_problems("file:///a%20b.c", 1, (const SaidProblem[]){{0}});
+    CHECK(problem_count(server) == 1);
+    check_problem(server, 0, 4, 5, "pulled");
+    server_close(server);
+    buffer_free(text);
+    fake_reset();
+}
+
+// What languages.toml says about a server is part of the first message.
+static void test_start_settings(void) {
+    static const struct {
+        const char *path;
+        const char *place;
+        const char *value;
+    } cases[] = {
+        {"/a.yaml", "l10nPath", "/Swan/Servers/yaml-1/extension/dist/l10n"},
+        {"/a.sh", "shellcheckPath", "/Swan/Servers/shellcheck-1/shellcheck-v1/shellcheck"},
+        {"/a.c", NULL, NULL},
+    };
+
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        Buffer *text = text_of("");
+        Server *server = server_open(NULL, cases[i].path, text);
+        Sent sent = take_sent();
+        yyjson_val *options = at(sent_at(&sent, 0), "params.initializationOptions");
+        CHECK(cases[i].place ? strstr(yyjson_get_str(yyjson_obj_get(options, cases[i].place)), cases[i].value) != NULL
+                             : !options);
+        free_sent(&sent);
+        server_close(server);
+        buffer_free(text);
+        fake_reset();
+    }
+
+    // These servers have no suggestions for an editor without snippets.
+    static const char *const paths[] = {"/a.css", "/a.html", "/a.c"};
+
+    for (size_t i = 0; i < 3; i++) {
+        Buffer *text = text_of("");
+        Server *server = server_open(NULL, paths[i], text);
+        Sent sent = take_sent();
+        yyjson_val *item = at(sent_at(&sent, 0), "params.capabilities.textDocument.completion.completionItem");
+        CHECK(yyjson_get_bool(yyjson_obj_get(item, "snippetSupport")) == (i < 2));
+        free_sent(&sent);
+        server_close(server);
+        buffer_free(text);
+        fake_reset();
+    }
+
+    Buffer *text = text_of("");
+    Server *server = server_open(NULL, "/a.tsx", text);
+    begin_server("{\"textDocumentSync\":2}");
+    Sent sent = take_sent();
+    CHECK(yyjson_equals_str(at(sent_at(&sent, 1), "params.textDocument.languageId"), "typescriptreact"));
+    free_sent(&sent);
+    server_close(server);
+    buffer_free(text);
+    fake_reset();
+}
+
 static void test_problems(void) {
     Buffer *text = text_of("int \xF0\x9F\x98\x80 = one;\nint b = two;\n");
     Server *server = server_open(NULL, "/a b.c", text);
@@ -336,6 +411,8 @@ static void test_suggestions(void) {
     // What was typed is replaced once, although two edits meet at the cursor. A snippet becomes plain text.
     edit = server_edit_now(server, &found[2], 0);
     CHECK(edit.start == 6 && edit.end == 8 && strcmp(edit.text, " = {a, b}$5") == 0);
+    CHECK(found[2].select_start == 4 && found[2].select_end == 5);
+    CHECK(found[1].select_start == strlen("probe()") && found[1].select_end == strlen("probe()"));
     edit = server_edit_now(server, &found[2], 1);
     CHECK(edit.start == 3 && edit.end == 6);
     change(server, text, 5, 8, "");
@@ -750,6 +827,8 @@ int main(int count, char **arguments) {
         test_conversation();
         test_problems();
         test_pulled_problems();
+        test_told_and_pulled();
+        test_start_settings();
         test_suggestions();
         test_filter();
         test_questions();

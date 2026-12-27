@@ -34,9 +34,42 @@ Document *find_document(Server *server, const char *path) {
     return open ? &server->edited : NULL;
 }
 
-static void use_problems(Document *document, yyjson_val *list) {
-    clear_problems(document);
-    document->problems = allocate(yyjson_arr_size(list) * sizeof *document->problems);
+static void forget_from(Document *document, unsigned source) {
+    size_t kept = 0;
+
+    for (size_t i = 0; i < document->problem_count; i++) {
+        Problem problem = document->problems[i];
+        problem.sources &= ~source;
+
+        if (problem.sources) {
+            document->problems[kept++] = problem;
+        } else {
+            free(problem.message);
+        }
+    }
+
+    document->problem_count = kept;
+}
+
+// The same problem can come from both, and stays for as long as one of them has it.
+static bool add_source(Document *document, Problem problem) {
+    for (size_t i = 0; i < document->problem_count; i++) {
+        Problem *other = &document->problems[i];
+
+        if (!(other->sources & problem.sources) && other->start == problem.start && other->end == problem.end &&
+            strcmp(other->message, problem.message) == 0) {
+            other->sources |= problem.sources;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void use_problems(Document *document, yyjson_val *list, unsigned source) {
+    forget_from(document, source);
+    size_t most = document->problem_count + yyjson_arr_size(list);
+    document->problems = reallocate(document->problems, most * sizeof *document->problems);
     yyjson_arr_iter items = yyjson_arr_iter_with(list);
 
     for (yyjson_val *item; (item = yyjson_arr_iter_next(&items));) {
@@ -51,10 +84,16 @@ static void use_problems(Document *document, yyjson_val *list) {
         Problem problem = {.start = read_position(document->text, yyjson_obj_get(range, "start")),
                            .end = read_position(document->text, yyjson_obj_get(range, "end")),
                            .severity = PROBLEM_ERROR,
-                           .message = duplicate(message)};
+                           .message = duplicate(message),
+                           .sources = source};
         problem.severity = severity >= PROBLEM_ERROR && severity <= PROBLEM_HINT ? (Severity)severity : PROBLEM_ERROR;
         problem.end = problem.end < problem.start ? problem.start : problem.end;
-        document->problems[document->problem_count++] = problem;
+
+        if (add_source(document, problem)) {
+            free(problem.message);
+        } else {
+            document->problems[document->problem_count++] = problem;
+        }
     }
 
     qsort(document->problems, document->problem_count, sizeof *document->problems, by_start);
@@ -73,7 +112,7 @@ void read_problems(Server *server, yyjson_val *parameters) {
         return;
     }
 
-    use_problems(document, yyjson_obj_get(parameters, "diagnostics"));
+    use_problems(document, yyjson_obj_get(parameters, "diagnostics"), PROBLEM_TOLD);
 }
 
 void ask_problems(Server *server) {
@@ -103,7 +142,7 @@ void read_pulled(Server *server, yyjson_val *message) {
         server->pull_tries = 0;
 
         if (server->pulled_version == server->edited.version) {
-            use_problems(&server->edited, yyjson_obj_get(result, "items"));
+            use_problems(&server->edited, yyjson_obj_get(result, "items"), PROBLEM_ASKED);
         }
     } else if (yyjson_obj_get(message, "error") && server->pull_tries < TRY_LIMIT) {
         // A server that is still reading the project may give up on the question.

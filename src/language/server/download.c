@@ -115,7 +115,7 @@ static char *program_of(const ServerSource *source, const char *version) {
     return program;
 }
 
-static char *current_program(const ServerSource *source) {
+char *downloaded_program(const ServerSource *source) {
     Versions versions = read_versions(source);
     char *program = program_of(source, versions.current);
     free_versions(&versions);
@@ -124,7 +124,7 @@ static char *current_program(const ServerSource *source) {
 }
 
 bool is_downloaded(const ServerSource *source) {
-    char *program = current_program(source);
+    char *program = downloaded_program(source);
     free(program);
 
     return program;
@@ -142,19 +142,28 @@ ServerSource node_source(void) {
 void free_command(ServerCommand *command) {
     free(command->program);
     free(command->script);
+    free(command->folder);
     *command = (ServerCommand){0};
 }
 
-static bool complete_command(const ServerSource *source, char *program, ServerCommand *command) {
+static bool complete_command(const ServerSource *source, const char *version, ServerCommand *command) {
+    char *program = program_of(source, version);
+
+    if (!program) {
+        return false;
+    }
+
+    *command = (ServerCommand){.program = program, .folder = folder_for(source, version)};
+
     if (!source->needs_node) {
-        *command = (ServerCommand){.program = program};
-        return program;
+        return true;
     }
 
     ServerSource node = node_source();
-    *command = (ServerCommand){.program = current_program(&node), .script = program};
+    command->script = program;
+    command->program = downloaded_program(&node);
 
-    if (!command->program || !command->script) {
+    if (!command->program) {
         free_command(command);
         return false;
     }
@@ -177,16 +186,22 @@ bool server_command(const Language *language, ServerCommand *command) {
         return true;
     }
 
-    return language_server_source(language, &source) &&
-           complete_command(&source, current_program(&source), command);
+    if (!language_server_source(language, &source)) {
+        return false;
+    }
+
+    Versions versions = read_versions(&source);
+    bool found = complete_command(&source, versions.current, command);
+    free_versions(&versions);
+
+    return found;
 }
 
 bool server_command_of(const Language *language, const char *version, ServerCommand *command) {
     ServerSource source;
     *command = (ServerCommand){0};
 
-    return language_server_source(language, &source) &&
-           complete_command(&source, program_of(&source, version), command);
+    return language_server_source(language, &source) && complete_command(&source, version, command);
 }
 
 void accept_version(const ServerSource *source, const char *version) {
@@ -293,16 +308,7 @@ static bool runs(const char *node) {
     return platform_run((const char *const[]){node, "--eval", "", NULL});
 }
 
-static const char *put_in_place(const ServerSource *source, const Release *release, const char *file,
-                                const char *unfinished) {
-    if (!platform_make_folder(unfinished)) {
-        return "Swan couldn’t make a folder for it.";
-    }
-
-    if (!unpack(release->url, source->program, file, unfinished)) {
-        return "It couldn’t be unpacked.";
-    }
-
+static const char *put_in_place(const ServerSource *source, const Release *release, const char *unfinished) {
     char *folder = folder_for(source, release->version);
     platform_delete_folder(folder);
     const char *error = platform_move(unfinished, folder) ? NULL : "It couldn’t be moved into place.";
@@ -324,16 +330,38 @@ static const char *put_in_place(const ServerSource *source, const Release *relea
     return error;
 }
 
+// Go checks what it downloads by itself.
+static const char *build_with_go(const Release *release, const char *folder) {
+    if (!platform_has_program("go")) {
+        return "It needs Go, which isn’t installed.";
+    }
+
+    size_t bin_size = strlen(folder) + sizeof "GOBIN=";
+    char *bin = allocate(bin_size);
+    snprintf(bin, bin_size, "GOBIN=%s", folder);
+    size_t size = strlen(release->url) + strlen(release->version) + sizeof "@v";
+    char *package = allocate(size);
+    snprintf(package, size, "%s@v%s", release->url, release->version);
+    bool succeeded = platform_run((const char *const[]){"env", bin, "go", "install", package, NULL});
+    free(bin);
+    free(package);
+
+    return succeeded ? NULL : "Go couldn’t build it.";
+}
+
 static const char *get(const ServerSource *source, const Release *release, const char *temporary) {
     char *file = path_join(temporary, "download.gz");
     // It is beside the final folder, as nothing can move all at once to another disk.
     char *unfinished = folder_for(source, strrchr(temporary, '/') + 1);
     const char *error = !unfinished ? "Swan has no folder for it."
-                        : !fetch(release->url, file)
-                            ? "The download failed."
+                        : !platform_make_folder(unfinished) ? "Swan couldn’t make a folder for it."
+                        : source->kind == DOWNLOAD_GO       ? build_with_go(release, unfinished)
+                        : !fetch(release->url, file)        ? "The download failed."
                         : !has_checksum(file, release->checksum, temporary)
                             ? "Its checksum is wrong, so Swan didn’t use it."
-                            : put_in_place(source, release, file, unfinished);
+                        : !unpack(release->url, source->program, file, unfinished) ? "It couldn’t be unpacked."
+                                                                                   : NULL;
+    error = error ? error : put_in_place(source, release, unfinished);
 
     if (unfinished) {
         platform_delete_folder(unfinished);
