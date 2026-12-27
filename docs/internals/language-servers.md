@@ -98,6 +98,8 @@ clangd also reads the project before anybody asks, which it calls its background
 
 Those files can only be understood with their headers. `project.c` finds the folder that every `#include` counts from, and `send_command` tells clangd. This also helps with definitions, information and mistakes, and happens as soon as a file is open. Compiler options that change the code, such as `-D`, still need a `compile_commands.json`.
 
+The scan resolves folder links and visits each target once. It keeps the first path it saw so the server gets paths from the workspace. A link back to a parent therefore stops the scan at that link. The sidebar can still open it.
+
 It reads up to 20,000 files, skips those over 4 MB and what begins with a dot, and shows the server no more than 300 with the name. With a `compile_commands.json`, clangd reads the project itself, and right after the first start some uses can be missing.
 
 ## Cost in a year

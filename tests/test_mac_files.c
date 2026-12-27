@@ -303,6 +303,12 @@ static void test_listing(void) {
     }
 
     free(entries);
+    char *direct = platform_resolve(in_folder("list/folder"));
+    char *linked = platform_resolve(in_folder("list/back/list/folder"));
+    CHECK(direct && linked && strcmp(direct, linked) == 0);
+    free(direct);
+    free(linked);
+    CHECK(!platform_resolve(in_folder("list/broken")));
     CHECK(platform_list(in_folder("list/back/list/folder"), &entries, &count, error) && count == 0);
     free(entries);
 

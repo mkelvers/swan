@@ -51,15 +51,29 @@ run: app
     open {{app}}
 
 # Run every test
-test: compile-libraries compile-tests install-languages file-icons recipes
+test: guard
+    build/guard 600 3072 just test-all
+
+[private]
+guard:
     #!/bin/sh
-    # Every line of the list is one process. They don't depend on each other, so they all share the same pool.
+    set -eu
+    mkdir -p build
+    target=$(mktemp build/guard.XXXXXX)
+    trap 'rm -f "$target"' EXIT
+    clang {{cflags}} -O2 tests/guard.c -o "$target"
+    mv "$target" build/guard
+
+[private]
+test-all: compile-libraries compile-tests install-languages file-icons recipes
+    #!/bin/sh
+    set -eu
+    build/app 0 1600
     {
         for seed in $(seq 0 5 195); do echo "build/text $seed 5"; done
         for seed in 0 25 50 75 100 125 150 175; do
             echo "build/text_small $seed 25"
             echo "build/editor $((seed * 8)) 200"
-            echo "build/app $((seed * 8)) 200"
             echo "build/syntax $seed 25"
             echo "build/syntax_threads $seed 25"
             echo "build/server $seed 25"
@@ -70,15 +84,23 @@ test: compile-libraries compile-tests install-languages file-icons recipes
         echo "build/programs $(mktemp -d -t swan-programs)"
         echo "build/mac_files $(mktemp -d -t swan-files)"
         echo "build/mac_view tests/data/sample.c $(mktemp -d -t swan-view)"
-    } | xargs -P {{num_cpus()}} -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
+    } | xargs -P 3 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
 
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
-check-servers: install-languages (compile "check_servers" memory_checks server mac_files "tests/check_servers.c" libraries "-framework CoreFoundation")
+check-servers: guard
+    build/guard 600 3072 just test-servers
+
+[private]
+test-servers: install-languages (compile "check_servers" memory_checks server mac_files "tests/check_servers.c" libraries "-framework CoreFoundation")
     printf '%s\n' a.c a.json a.svelte a.svg a.ts | xargs -P 5 -I{} sh -c \
         'build/check_servers $(mktemp -d -t swan-servers) {} || { echo "FAILED: {}"; exit 255; }'
 
 # Measure speed and memory, which opens real windows for a moment
-bench: app install-languages (compile "bench" "-O2 -fobjc-arc" core mac_view "tests/bench_mac.m" libraries frameworks)
+bench: guard
+    build/guard 600 6144 just measure
+
+[private]
+measure: app install-languages (compile "bench" "-O2 -fobjc-arc" core mac_view "tests/bench_mac.m" libraries frameworks)
     build/bench {{app}}/Contents/MacOS/Swan $(mktemp -d -t swan-bench)
 
 # Check that the shared code still compiles for Windows, which needs zig

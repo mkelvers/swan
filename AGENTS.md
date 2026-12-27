@@ -21,3 +21,7 @@ Every file in `docs/` starts with `title` and `description` front matter.
 `docs/internals/` explains how Swan works. Change it along with the code.
 
 `docs/plans/` holds what was agreed before building. Once agreed, change only its `status` (`agreed`, `built` or `dropped`). If the build differs, add a dated line under "Changes" at the end.
+
+## Running Swan
+
+Use `just app` for compilation checks. Before launching Swan, stop any previous instance and verify it has exited. Never run multiple instances without permission. Use the guarded `just test`, `just check-servers` and `just bench` recipes. Give other automated commands a timeout and clean up their entire process group on exit.
