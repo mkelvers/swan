@@ -43,6 +43,16 @@ static bool can_run(const char *path) {
     return stat(path, &status) == 0 && S_ISREG(status.st_mode) && access(path, X_OK) == 0;
 }
 
+// Without them, the git that comes with macOS only asks to install them, each time it runs.
+static bool has_developer_tools(void) {
+    char *output;
+    size_t length;
+    int result = platform_filter((const char *const[]){"/usr/bin/xcode-select", "-p", NULL}, "", 0, &output, &length);
+    free(output);
+
+    return result == 0;
+}
+
 bool platform_has_program(const char *name) {
     if (strchr(name, '/')) {
         return can_run(name);
@@ -56,7 +66,8 @@ bool platform_has_program(const char *name) {
     for (char *folder; !found && (folder = strsep(&rest, ":"));) {
         char path[PATH_MAX];
         int length = snprintf(path, sizeof path, "%s/%s", *folder ? folder : ".", name);
-        found = length < (int)sizeof path && can_run(path);
+        found = length < (int)sizeof path && can_run(path) &&
+                (strcmp(path, "/usr/bin/git") != 0 || has_developer_tools());
     }
 
     free(copy);
@@ -64,18 +75,14 @@ bool platform_has_program(const char *name) {
     return found;
 }
 
-bool platform_run(const char *const *arguments) {
-    posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+static int run(const char *const *arguments, const posix_spawn_file_actions_t *actions) {
     char **environment = environment_without_git();
     pid_t child;
-    int result = posix_spawnp(&child, arguments[0], &actions, NULL, (char *const *)arguments, environment);
-    posix_spawn_file_actions_destroy(&actions);
+    int result = posix_spawnp(&child, arguments[0], actions, NULL, (char *const *)arguments, environment);
     free(environment);
 
     if (result != 0) {
-        return false;
+        return -1;
     }
 
     pid_t waited;
@@ -84,5 +91,70 @@ bool platform_run(const char *const *arguments) {
         waited = waitpid(child, &result, 0);
     } while (waited < 0 && errno == EINTR);
 
-    return waited == child && WIFEXITED(result) && WEXITSTATUS(result) == 0;
+    return waited == child && WIFEXITED(result) ? WEXITSTATUS(result) : -1;
+}
+
+bool platform_run(const char *const *arguments) {
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    int result = run(arguments, &actions);
+    posix_spawn_file_actions_destroy(&actions);
+
+    return result == 0;
+}
+
+static char *read_all(FILE *file, size_t *length) {
+    struct stat status;
+
+    if (fstat(fileno(file), &status) != 0) {
+        return NULL;
+    }
+
+    *length = (size_t)status.st_size;
+    char *bytes = allocate(*length + 1);
+    bytes[*length] = 0;
+    rewind(file);
+
+    if (fread(bytes, 1, *length, file) != *length) {
+        free(bytes);
+        return NULL;
+    }
+
+    return bytes;
+}
+
+// Pipes would have to be written and read at the same time, which files don't need.
+int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
+                    size_t *output_length) {
+    FILE *given = tmpfile();
+    FILE *answered = tmpfile();
+    int result = -1;
+    *output = NULL;
+    *output_length = 0;
+
+    if (given && answered && fwrite(input, 1, length, given) == length && fseek(given, 0, SEEK_SET) == 0) {
+        posix_spawn_file_actions_t actions;
+        posix_spawn_file_actions_init(&actions);
+        posix_spawn_file_actions_adddup2(&actions, fileno(given), STDIN_FILENO);
+        posix_spawn_file_actions_adddup2(&actions, fileno(answered), STDOUT_FILENO);
+        posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+        result = run(arguments, &actions);
+        posix_spawn_file_actions_destroy(&actions);
+    }
+
+    if (result >= 0 && !(*output = read_all(answered, output_length))) {
+        *output_length = 0;
+        result = -1;
+    }
+
+    if (given) {
+        fclose(given);
+    }
+
+    if (answered) {
+        fclose(answered);
+    }
+
+    return result;
 }

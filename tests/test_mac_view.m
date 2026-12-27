@@ -435,15 +435,16 @@ static void drag_back(float edge) {
 static NSString *make_project(NSString *folder) {
     NSString *project = [folder stringByAppendingPathComponent:@"lighthouse"];
     NSArray *names = @[
-        @".git/HEAD", @".gitignore", @"docs/guide.md", @"docs/plans/lamp.md", @"README.md", @"src/lamp/lamp.c",
+        @".gitignore", @"docs/guide.md", @"docs/plans/lamp.md", @"README.md", @"src/lamp/lamp.c",
         @"src/lamp/lamp.h", @"src/main.c", @"src/a much longer name than there is room for.c", @"tests/test_lamp.c",
-        @"justfile", @"Ærø 灯台.txt"
+        @"justfile", @"Ærø 灯台.txt", @"zig-out/lamp.o", @"trace.log"
     ];
 
     for (NSString *name in names) {
         NSString *path = [project stringByAppendingPathComponent:name];
         NSString *text = [name hasSuffix:@".h"] ? @"#pragma once\n\nvoid light(int turns);\n"
                                                 : @"#include \"lamp/lamp.h\"\n\nint main(void) {\n    light(3);\n}\n";
+        text = [name isEqualToString:@".gitignore"] ? @"/zig-out\n*.log\n" : text;
         CHECK([NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent
                                       withIntermediateDirectories:YES
                                                        attributes:nil
@@ -451,14 +452,37 @@ static NSString *make_project(NSString *folder) {
         CHECK([text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
     }
 
+    CHECK(platform_run((const char *const[]){"git", "init", "--quiet", project.fileSystemRepresentation, NULL}));
+
     return project;
+}
+
+static bool has_grey_row(void) {
+    const Frame *frame = app_draw();
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+
+        if (item->text_length > 0 && item->x < app.left.x && item->color == theme_for(false)->muted) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 static void test_sidebar(NSString *folder) {
     NSString *project = make_project(folder);
     app_open(project.fileSystemRepresentation);
     [window_view() syncWithWindow];
-    // The rows are docs, src and tests, and then the files.
+    app_set_dark(false);
+
+    for (int i = 0; i < 100 && !has_grey_row(); i++) {
+        wait_for(0.05);
+    }
+
+    CHECK(has_grey_row());
+    // The rows are docs, src, tests and zig-out, and then the files.
     float row = file_row_height(&app.left.view);
     click(30, FILE_LIST_PADDING + 1.5f * row);
     write_picture([folder stringByAppendingPathComponent:@"sidebar empty.png"], 900, 420, true);

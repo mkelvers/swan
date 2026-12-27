@@ -297,6 +297,7 @@ static void test_listing(void) {
     CHECK(entry_named(entries, count, "folder")->folder && entry_named(entries, count, "back")->folder);
     CHECK(!entry_named(entries, count, "broken")->folder && !entry_named(entries, count, "link")->folder);
     CHECK(entry_named(entries, count, "link")->file == file->file);
+    CHECK(entry_named(entries, count, "link")->link && entry_named(entries, count, "back")->link && !file->link);
 
     for (size_t i = 0; i < count; i++) {
         free(entries[i].name);
@@ -319,6 +320,31 @@ static void test_listing(void) {
     CHECK(!platform_list(in_folder("list/link"), &entries, &count, error));
 }
 
+static void test_filter(void) {
+    // Far more than a pipe holds.
+    size_t length = 5000000;
+    char *input = malloc(length);
+    memset(input, 'x', length);
+    char *output;
+    size_t output_length;
+    CHECK(platform_filter((const char *const[]){"cat", NULL}, input, length, &output, &output_length) == 0);
+    CHECK(output_length == length && memcmp(input, output, length) == 0);
+    free(output);
+
+    // A program that doesn't read its input.
+    const char *const says[] = {"sh", "-c", "printf 'a\\0b'; exit 3", NULL};
+    CHECK(platform_filter(says, input, length, &output, &output_length) == 3);
+    CHECK(output_length == 3 && memcmp(output, "a\0b", 3) == 0);
+    free(output);
+    free(input);
+
+    CHECK(platform_filter((const char *const[]){"no-such-program", NULL}, "", 0, &output, &output_length) == -1);
+    CHECK(!output && output_length == 0);
+    const char *const dies[] = {"sh", "-c", "kill -9 $$", NULL};
+    CHECK(platform_filter(dies, "", 0, &output, &output_length) == -1);
+    free(output);
+}
+
 static void in_own_process(void (*test)(void)) {
     pid_t child = fork();
     CHECK(child >= 0);
@@ -339,6 +365,7 @@ int main(int count, char **arguments) {
     test_keeps_attributes();
     test_refuses();
     test_listing();
+    test_filter();
     test_killed_while_saving((uint64_t)getpid());
     CHECK(setenv("HOME", folder, 1) == 0);
     in_own_process(test_recovery);

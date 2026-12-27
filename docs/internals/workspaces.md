@@ -56,6 +56,16 @@ Clicking a file opens it with `app_open`, unless it is gone or became a folder s
 
 The list is read again after every save and when Swan becomes active. That reads the workspace and all open folders on the main thread. Opening a workspace starts a fresh list.
 
+Files and folders that Git ignores are grey, also under the mouse and as the current file. `find_ignored` in `src/sidebar/ignored.c` asks `git check-ignore` in the background each time the rows change or are read again. Until it answers, rows keep the color they had, and those of a folder that was just opened get the color of that folder. An answer for rows that have changed since is left out, and Git is asked again.
+
+- Git gives up on the whole list if one path is behind a link or in a submodule. So rows are asked about together only if they belong to the same repository, from inside the link or the repository that they are in.
+- Each repository follows its own rules, but everything inside an ignored folder is ignored, except for files that the repository around it tracks.
+- Git first gets all rows, with `--no-index`, and then the ones that a rule matches, to leave out tracked files. Comparing a path with the tracked files is slow in a large repository.
+- `core.fsmonitor` is off, as it lets a repository choose a program that Git runs.
+- `git check-ignore` reads a name such as `[a].c` as a pattern when it looks for tracked files. If that pattern also matches a tracked `a.c`, the ignored file isn't grey.
+
+Without Git or a repository nothing is grey. The `git` that comes with macOS opens a dialog if the developer tools are missing, so `platform_has_program` checks for those first.
+
 The width isn't stored on disk. A narrow window shows less of the sidebar, and `app.left.x` is where it ends. Everything that is drawn or clicked on the left side has to count from there.
 
 ## Unsaved changes

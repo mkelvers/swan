@@ -25,6 +25,7 @@ static const Rule folders[] = {
     {"src/documents/recovery.", {"editor/text/", "documents/recovery.", "platform/platform.h"}},
     {"src/documents/", {""}},
     {"src/sidebar/tree.", {"editor/text/", "sidebar/tree.", "platform/platform.h"}},
+    {"src/sidebar/ignored.", {"editor/text/", "sidebar/ignored.", "sidebar/tree.", "platform/platform.h"}},
     {"src/sidebar/", {""}},
     {"src/platform/", {"editor/text/"}},
 };
