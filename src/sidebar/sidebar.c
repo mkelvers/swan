@@ -360,12 +360,6 @@ void draw_sidebar(Frame *frame, const Theme *theme) {
     scroll_to(sidebar.scroll);
     draw_file_list(frame, theme, list.width, app.height);
     draw_rows(frame, theme, list);
-    float content = (float)sidebar.tree.count * file_row_height(&app.left.view) + 2 * FILE_LIST_PADDING;
-
-    if (content > list.height) {
-        float above = (float)sidebar.scroll * file_row_height(&app.left.view);
-        draw_file_scroll(frame, &app.left.view, theme, list, above / content, list.height / content);
-    }
 }
 
 void stop_sidebar(void) {
