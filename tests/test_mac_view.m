@@ -519,6 +519,69 @@ static void test_sidebar(NSString *folder) {
     [window_view() syncWithWindow];
 }
 
+static bool lists_soon(const char *name, bool grey) {
+    for (int i = 0; i < 100; i++) {
+        const Frame *frame = app_draw();
+        uint32_t color = grey ? theme_for(false)->muted : theme_for(false)->file;
+        size_t length = strlen(name);
+
+        for (size_t j = 0; j + length <= frame->count; j++) {
+            size_t matched = 0;
+
+            while (matched < length && frame->items[j + matched].text_length == 1 &&
+                   frame->items[j + matched].color == color && frame->items[j + matched].x < app.left.x &&
+                   frame->text[frame->items[j + matched].text] == name[matched]) {
+                matched++;
+            }
+
+            if (matched == length) {
+                return true;
+            }
+        }
+
+        wait_for(0.05);
+    }
+
+    return false;
+}
+
+static void change(NSString *folder, const char *script) {
+    CHECK(platform_run((const char *const[]){"sh", "-c", script, "sh", folder.fileSystemRepresentation, NULL}));
+}
+
+// The changes come from another program, and Swan doesn't become active in between.
+static void test_watching(NSString *folder) {
+    NSString *project = [folder stringByAppendingPathComponent:@"wätched"];
+    NSString *link = [folder stringByAppendingPathComponent:@"link"];
+    change(project, "mkdir -p \"$1/sub\" && git init --quiet \"$1\" && touch \"$1/first\"");
+    CHECK([NSFileManager.defaultManager createSymbolicLinkAtPath:link withDestinationPath:project error:NULL]);
+
+    // A link to the workspace has other paths than the system reports.
+    for (NSString *path in @[ project, link ]) {
+        app_open(path.fileSystemRepresentation);
+        [window_view() syncWithWindow];
+        app_set_dark(false);
+        app_mouse_leave();
+        change(project, "rm -f \"$1/.gitignore\" \"$1/second\" \"$1/sub/third\"");
+        CHECK(lists_soon("first", false));
+        wait_for(0.5);
+        change(project, "touch \"$1/second\"");
+        CHECK(lists_soon("second", false));
+        change(project, "echo second > \"$1/.gitignore\"");
+        CHECK(lists_soon("second", true));
+        click(30, middle_of_row(0));
+        app_mouse_leave();
+        change(project, "touch \"$1/sub/third\"");
+        CHECK(lists_soon("third", false));
+    }
+
+    // The workspace goes away and comes back.
+    change(project, "rm -rf \"$1\" && sleep 0.3 && mkdir \"$1\" && touch \"$1/fourth\"");
+    CHECK(lists_soon("fourth", false));
+    app_open(folder.fileSystemRepresentation);
+    [window_view() syncWithWindow];
+}
+
 static bool is_empty(Characters *characters, const char *icon) {
     Slot slot;
     CHECK([characters findIcon:icon length:strlen(icon) cells:2 slot:&slot]);
@@ -626,6 +689,7 @@ int main(int count, char **arguments) {
         test_tab_clicks(folder);
         test_file_icons(folder);
         test_sidebar(folder);
+        test_watching(folder);
         app_open(path.fileSystemRepresentation);
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);
         write_picture([folder stringByAppendingPathComponent:@"light.png"], 760, 460, false);

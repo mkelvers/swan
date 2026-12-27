@@ -103,6 +103,12 @@ PlatformProcess *platform_start(const char *const *arguments, const char *folder
 void platform_send(PlatformProcess *process, char *bytes, size_t length);
 // The program can still read what was sent. If it doesn't stop by itself soon after, it is made to.
 void platform_stop(PlatformProcess *process);
+typedef struct PlatformWatch PlatformWatch;
+// Reports each folder in it, or itself, soon after something directly inside changed. If the system lost count, it
+// reports a folder that has all the changes in it. Changes behind links aren't noticed. Calls back on the main thread,
+// and never after platform_unwatch. Returns NULL if it can't watch.
+PlatformWatch *platform_watch(const char *folder, void (*changed)(void *context, const char *path), void *context);
+void platform_unwatch(PlatformWatch *watch);
 typedef void (*PlatformFunction)(void);
 // A library stays loaded until Swan quits.
 PlatformFunction platform_load(const char *path, const char *function, char error[ERROR_LIMIT]);

@@ -56,6 +56,7 @@ void fake_reset(void) {
 
     memset(files, 0, sizeof files);
     CHECK(job_count == 0);
+    CHECK(!fake.watched[0]);
     timer_count = 0;
     answer_count = 0;
     chosen_path = NULL;
@@ -454,6 +455,31 @@ void platform_after(double seconds, void (*callback)(void *), void *context) {
 
 double platform_time(void) {
     return now;
+}
+
+static void (*heard_change)(void *context, const char *path);
+static void *change_context;
+
+PlatformWatch *platform_watch(const char *folder, void (*changed)(void *context, const char *path), void *context) {
+    CHECK(!fake.watched[0]);
+    snprintf(fake.watched, sizeof fake.watched, "%s", folder);
+    heard_change = changed;
+    change_context = context;
+
+    return (PlatformWatch *)&fake;
+}
+
+void platform_unwatch(PlatformWatch *watch) {
+    CHECK(!watch || fake.watched[0]);
+    fake.watched[0] = 0;
+}
+
+void fake_change(const char *folder) {
+    size_t length = strlen(fake.watched);
+
+    if (length > 0 && strncmp(folder, fake.watched, length) == 0 && (folder[length] == '/' || !folder[length])) {
+        heard_change(change_context, folder);
+    }
 }
 
 void platform_quit(void) {

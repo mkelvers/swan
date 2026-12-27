@@ -1152,6 +1152,75 @@ static void test_saving_ignore_rules(void) {
     stop();
 }
 
+static void test_watching(void) {
+    fake_file("/project/a/b/deep.txt", "");
+    fake_file("/project/a/one.txt", "");
+    fake_file("/project/out.o", "");
+    start("/project/a/one.txt");
+    CHECK(!fake.watched[0]);
+    app_open("/project");
+    CHECK(strcmp(fake.watched, "/project") == 0);
+    fake_wait(5);
+
+    // Also while another window is in front.
+    app_set_active(false);
+    fake_file("/project/new.txt", "");
+    fake.ignored = "./out.o";
+    CHECK(!is_listed("new.txt"));
+    fake_change("/project");
+    fake_wait(0.01);
+    CHECK(is_listed("new.txt") && is_grey("out.o") && !is_grey("new.txt"));
+
+    // Many changes in a row are read together, and the last one isn't missed.
+    int lists = fake.lists;
+
+    for (int i = 0; i < 200; i++) {
+        fake_change("/project");
+        fake_wait(0.01);
+    }
+
+    CHECK(fake.lists - lists >= 1 && fake.lists - lists <= 3);
+    fake_file("/project/last.txt", "");
+    fake_change("/project");
+    fake_wait(1.1);
+    CHECK(is_listed("last.txt"));
+
+    // Nothing is read for a folder that isn't open, nor for what Git does for itself.
+    fake_wait(5);
+    lists = fake.lists;
+    int filters = fake.filters;
+    fake_change("/project/a");
+    fake_change("/project/a/b");
+    fake_change("/project/.git");
+    fake_change("/project/.git/objects/00");
+    fake_change("/project/a/.git/info");
+    fake_wait(5);
+    CHECK(fake.lists == lists && fake.filters == filters);
+    fake_change("/project/.git/info");
+    fake_wait(1);
+    CHECK(fake.lists == lists + 1 && fake.filters > filters);
+
+    click_name("a");
+    fake_file("/project/a/two.txt", "");
+    fake_change("/project/a");
+    fake_wait(1);
+    CHECK(is_listed("two.txt"));
+
+    // A refresh that was planned for a workspace that is gone does no harm.
+    fake_change("/project");
+    run_action("workspace: close");
+    CHECK(!fake.watched[0]);
+    fake_wait(1);
+    CHECK(app.left.x == 0 && !is_listed("a"));
+    app_open("/project");
+    fake_file("/project/again.txt", "");
+    fake_change("/project");
+    fake_wait(1);
+    CHECK(is_listed("again.txt"));
+    fake_change("/project");
+    stop();
+}
+
 static void test_long_sidebar(void) {
     char path[128];
 
@@ -1974,6 +2043,7 @@ static void fuzz_sidebar(uint64_t seed) {
             break;
         case 1:
             platform_delete(path);
+            fake_change(random_number(&random) % 2 ? "/w" : "/w/a/b");
             break;
         case 2:
             fake.unreadable = random_number(&random) % 2 ? "/w/a/b" : NULL;
@@ -3650,6 +3720,7 @@ int main(int count, char **arguments) {
     test_sidebar_links();
     test_ignored();
     test_saving_ignore_rules();
+    test_watching();
     test_long_sidebar();
     test_sidebar_width();
     test_beside_sidebar();
