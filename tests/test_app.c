@@ -1399,7 +1399,7 @@ static Word drawn_word(const char *name) {
     size_t length = strlen(name);
     Word word = {-1, -1, 0};
 
-    for (size_t i = 0; i + length <= frame->count; i++) {
+    for (size_t i = 0; i < frame->count; i++) {
         size_t matched = 0;
 
         for (size_t j = i; j < frame->count && matched < length; j++) {
@@ -1460,8 +1460,7 @@ static void test_menu(void) {
 
     // Without a selection it is about the workspace.
     app_right_click(30, 500);
-    CHECK(shows("New FileNew FolderPaste") || (drawn_word("New File").x >= 0 && drawn_word("Paste").x >= 0));
-    CHECK(drawn_word("Rename").x < 0 && !may_choose("Paste") && may_choose("New File") && !may_choose("Undo"));
+    CHECK(may_choose("New File") && may_choose("New Folder") && drawn_word("Rename").x < 0 && drawn_word("Delete").x < 0);
     CHECK(!app_over_text(app.left.x + 50, 100));
     click(700, 500);
     CHECK(drawn_word("New File").x < 0);
@@ -1475,21 +1474,14 @@ static void test_menu(void) {
     CHECK(is_selected("a") && is_selected("b.txt") && !may_choose("Rename") && may_choose("Delete"));
     choose("Rename");
     CHECK(drawn_word("Delete").x >= 0);
-    choose("Copy");
-    CHECK(platform_has_files() && fake.pasted_count == 2 && drawn_word("Delete").x < 0);
-    app_right_click(30, 500);
-    CHECK(may_choose("Paste") && !is_selected("a"));
 
     // The keys skip what can't be done, and go around.
-    CHECK(app_key(KEY_UP, 0) && app_key(KEY_ENTER, 0));
+    fake_answer(0);
+    CHECK(app_key(KEY_UP, 0) && app_key(KEY_UP, 0) && app_key(KEY_DOWN, 0) && app_key(KEY_ENTER, 0));
     fake_finish_work();
-    CHECK(is_there("/project/a copy/one.txt") && is_there("/project/b copy.txt"));
-    app_right_click(30, 500);
-    choose("Undo");
-    CHECK(!is_there("/project/b copy.txt"));
-    app_right_click(30, 500);
-    choose("Redo");
-    CHECK(is_there("/project/b copy.txt"));
+    CHECK(!is_there("/project/a/one.txt") && !is_there("/project/b.txt") && drawn_word("Delete").x < 0);
+    app_command(COMMAND_UNDO);
+    CHECK(is_there("/project/a/one.txt") && is_there("/project/b.txt"));
 
     // It fits into a window that is lower than it is, and closes with it.
     right_click("b.txt");
@@ -1497,9 +1489,9 @@ static void test_menu(void) {
     CHECK(drawn_word("Delete").x < 0);
     app_right_click(30, 90);
     app_key(KEY_UP, 0);
-    CHECK(drawn_word("Paste").x >= 0);
+    CHECK(drawn_word("New Folder").x >= 0);
     app_set_active(false);
-    CHECK(drawn_word("Paste").x < 0);
+    CHECK(drawn_word("New Folder").x < 0);
     stop();
 }
 

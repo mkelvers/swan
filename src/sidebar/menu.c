@@ -5,7 +5,7 @@
 #include "sides.h"
 #include "view/menu.h"
 
-enum { ROW_LIMIT = 10 };
+enum { ROW_LIMIT = 4 };
 
 static struct {
     bool open;
@@ -29,25 +29,14 @@ static void add(Act what, const char *name, bool divided) {
 
 void open_menu(float x, float y) {
     shown.menu = (Menu){.x = x, .y = y, .rows = shown.rows, .selected = SIZE_MAX};
-    bool selected = selected_place() != SIZE_MAX;
     add(ACT_NEW_FILE, "New File", false);
     add(ACT_NEW_FOLDER, "New Folder", false);
 
-    if (selected) {
-        add(ACT_CUT, "Cut", true);
-        add(ACT_COPY, "Copy", false);
-    }
-
-    add(ACT_PASTE, "Paste", !selected);
-
-    if (selected) {
-        add(ACT_DUPLICATE, "Duplicate", false);
+    if (selected_place() != SIZE_MAX) {
         add(ACT_RENAME, "Rename", true);
         add(ACT_DELETE, "Delete", false);
     }
 
-    add(ACT_UNDO, "Undo", true);
-    add(ACT_REDO, "Redo", false);
     shown.open = true;
     platform_redraw();
 }
