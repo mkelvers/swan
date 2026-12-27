@@ -32,7 +32,7 @@ void update_title(void) {
     if (workspace_folder()) {
         platform_title(workspace_folder(), tab && is_modified(tab));
     } else if (tab) {
-        platform_title(tab->references ? display_name(tab) : app.left.path, is_modified(tab));
+        platform_title(tab->listing ? display_name(tab) : app.left.path, is_modified(tab));
     }
 }
 

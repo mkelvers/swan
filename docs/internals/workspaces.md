@@ -20,7 +20,7 @@ Opening a workspace closes every tab, even if it is the same folder again. Closi
 
 Most of Swan works on one document, `app.left`. The current tab's text, view and colours are there, not in its `Tab`. Switching tabs moves them back into the old `Tab` and takes out the new one's. Use `side_of` to reach any tab without caring which one is current.
 
-A tab can also show the uses of a name instead of a file. `current_references` returns them, and `app.left.path` is then `NULL`.
+A tab can also show a list instead of a file: the uses of a name, or what changed. `src/documents/listing.c` puts one together from lines of several files, and knows which line of which file each one leads to. `current_listing` returns it, and `app.left.path` is then `NULL`.
 
 ### Changes by other programs
 
@@ -49,6 +49,14 @@ The watcher doesn't see everything. Changes behind a symlink or in your global i
 The bars beside the line numbers show what changed in the current file, before you save it. Git can't see text that isn't saved, so it only gives Swan the file from the last commit, and `src/git/lines.c` compares the two. That happens in the background after each change, and the old bars stay until the new ones are there. Drawing asks for them, so no other code has to say that the text or the tab changed.
 
 The comparison first pairs the lines that both texts have exactly once, and only looks for the fewest changes between those. That is fast for long files, and keeps a new function in one piece. A file that the last commit doesn't have gets no bars, as every line would have one. Neither does one above 16 MB.
+
+### The list of changes
+
+An agent can change many files at once, and commit them before you look. So “git: show changes” lists all changes since the last commit, and “git: compare to main” those since the branch left the main one, whether they are committed or not. The main branch is the one that `origin` says it is, or else one called `main` or `master`.
+
+Git only says which files differ, and gives Swan their old text. `src/git/lines.c` compares the lines, so the list matches the bars, and has what you haven't saved. A file that is only different in a tab, and not on disk, isn't in the list.
+
+All of it is put together in the background. It is asked for again whenever the bars are, but only while the list is in sight, and at most a third of the time goes to Git. A new list keeps the place you were at and the colours it had. Binary files, and those above 16 MB, have only their name in it. So do the last ones once all texts together reach 64 MB.
 
 ### Changing files
 

@@ -67,6 +67,21 @@ static size_t draw_composition(const Row *row, float y, size_t column) {
     return column;
 }
 
+static uint32_t state_color(const Theme *theme, LineState state) {
+    switch (state) {
+    case LINE_SAME:
+        return theme->text;
+    case LINE_ADDED:
+        return theme->added;
+    case LINE_CHANGED:
+        return theme->changed;
+    case LINE_REMOVED:
+        return theme->danger;
+    }
+
+    return theme->text;
+}
+
 static uint32_t text_color(const Row *row, size_t line, size_t line_start, size_t offset) {
     if (row->link && offset >= row->link->start && offset < row->link->end) {
         return row->theme->link;
@@ -78,6 +93,10 @@ static uint32_t text_color(const Row *row, size_t line, size_t line_start, size_
 
     const ListedLine *listed = &row->lines[line];
     size_t column = offset - line_start;
+
+    if (column >= listed->muted && listed->name && listed->state != LINE_SAME) {
+        return state_color(row->theme, listed->state);
+    }
 
     return column < listed->muted ? row->theme->muted
                                   : row->theme->kinds[syntax_kind_at(listed->syntax, listed->start + column)];
@@ -356,6 +375,19 @@ static void draw_change_map(Frame *frame, const View *view, const Editor *editor
     }
 }
 
+// What is behind the lines that were added or removed.
+static void draw_states(Frame *frame, const View *view, const Theme *theme, DrawOptions options, size_t first,
+                        size_t last, float width) {
+    for (size_t line = first; options.lines && line <= last; line++) {
+        const ListedLine *listed = &options.lines[line];
+
+        if (!listed->name && listed->state != LINE_SAME) {
+            uint32_t color = (state_color(theme, listed->state) & 0xFFFFFF00) | 0x24;
+            frame_rectangle(frame, 0, view_line_top(view, line), width, view->font.line_height, color);
+        }
+    }
+}
+
 void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *theme, DrawOptions options) {
     const Buffer *buffer = editor->buffer;
     const Selection *selection = &editor->selections[0];
@@ -377,6 +409,8 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
     if (current >= first && current <= last && !selecting) {
         frame_rectangle(frame, 0, view_line_top(view, current), view->width, line_height, theme->current_line);
     }
+
+    draw_states(frame, view, theme, options, first, last, view->width);
 
     for (size_t i = 0; i < options.use_count; i++) {
         size_t line = buffer_line_at(buffer, options.uses[i].start);
@@ -416,6 +450,7 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
 
     // Text scrolled sideways must not show under the line numbers.
     frame_rectangle(frame, 0, 0, text_left - 2, view->height, theme->background);
+    draw_states(frame, view, theme, options, first, last, text_left - 2);
 
     if (options.cursor_visible) {
         Box cursor = view_cursor(view, editor);
@@ -430,6 +465,7 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         const Problem *problem = problem_on(buffer, line, options);
         bool strong = options.lines ? options.lines[line].strong : line == current;
         uint32_t color = strong ? theme->text : theme->muted;
+        color = options.lines && options.lines[line].state == LINE_ADDED ? theme->added : color;
         color = problem && problem->severity <= PROBLEM_WARNING ? severity_color(theme, problem->severity) : color;
         draw_line_number(&row, options.lines ? options.lines[line].number : line + 1, view_line_top(view, line), text_left, color);
     }

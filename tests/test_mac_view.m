@@ -6,6 +6,8 @@
 #import "platform/mac/window/window.h"
 
 #include "app.h"
+#include "documents/changes.h"
+#include "documents/tabs.h"
 #include "sides.h"
 #include "view/draw.h"
 #include "platform/mac/window/characters.h"
@@ -636,6 +638,13 @@ static void test_line_marks(NSString *folder) {
     app_mouse_leave();
     write_picture([folder stringByAppendingPathComponent:@"marks light.png"], 700, 420, false);
     write_picture([folder stringByAppendingPathComponent:@"marks dark.png"], 700, 420, true);
+    change(project, "cd \"$1\" && printf 'int main(void) {\\n    return 0; // new\\n}\\n' > new.c");
+    show_changes(SINCE_COMMIT);
+    wait_for(1);
+    CHECK(current_listing());
+    app_mouse_leave();
+    write_picture([folder stringByAppendingPathComponent:@"changes light.png"], 700, 520, false);
+    write_picture([folder stringByAppendingPathComponent:@"changes dark.png"], 700, 520, true);
     app_open(folder.fileSystemRepresentation);
     [window_view() syncWithWindow];
 }

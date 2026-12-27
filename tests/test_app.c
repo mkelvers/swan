@@ -2424,11 +2424,11 @@ static void test_reload(void) {
     // A window with room for one option shows the selected one.
     app_resize(400, 120, 2);
     app_command(COMMAND_PANEL);
-    CHECK(shows("language: install servers") && !shows("settings: open"));
+    CHECK(shows("git: compare to main") && !shows("git: show changes"));
     app_key(KEY_DOWN, 0);
-    CHECK(!shows("language: install servers") && shows("settings: open"));
+    CHECK(!shows("git: compare to main") && shows("git: show changes"));
     app_resize(400, 600, 2);
-    CHECK(shows("settings: open") && shows("workspace: reload"));
+    CHECK(shows("git: show changes") && shows("workspace: reload"));
     stop();
 }
 
@@ -2584,6 +2584,112 @@ static void test_live_file(void) {
     fake_change("/project/src");
     CHECK(shows("latest"));
     fake_answer(DONT_SAVE);
+    stop();
+}
+
+// Whether the text begins like this.
+static bool lists(const char *start) {
+    char text[256];
+    size_t length = strlen(start);
+    CHECK(length <= sizeof text);
+
+    return buffer_read(app.left.editor.buffer, 0, length, text) == length && memcmp(text, start, length) == 0;
+}
+
+static LineState state_of(size_t line) {
+    DrawOptions options = {0};
+    prepare_listing(&options);
+
+    return options.lines[line].state;
+}
+
+static void test_changes(void) {
+    fake_file("/project/src/a.txt", "1\n2\n3\n4\n5\n6\nnew\n8\n9\n10\n11\n12\n13\n14\n15\n");
+    fake_file("/project/new.txt", "fresh\n");
+    fake.committed = "1\n2\n3\n4\n5\n6\n7\nseven\n8\n9\n10\n11\n12\n13\n14\n";
+    fake.compared = ":100644 100644 aa 00 M\nsrc/a.txt\n:100644 000000 aa 00 D\nsrc/gone.txt\n";
+    fake.fresh = "new.txt\n";
+    start("/project");
+    run_action("git: show changes");
+    fake_finish_work();
+    CHECK(current_listing() && strcmp(display_name(current_tab()), "Changes") == 0 && !is_modified(current_tab()));
+    CHECK(lists("new.txt\nfresh\n\nsrc/a.txt\n4\n5\n6\n7\nseven\nnew\n8\n9\n10\n\n12\n13\n14\n15\n\nsrc/gone.txt\n1\n2\n"));
+    CHECK(state_of(0) == LINE_ADDED && state_of(1) == LINE_ADDED && state_of(3) == LINE_CHANGED);
+    CHECK(state_of(6) == LINE_SAME && state_of(7) == LINE_REMOVED && state_of(8) == LINE_REMOVED);
+    CHECK(state_of(9) == LINE_ADDED && state_of(10) == LINE_SAME && state_of(17) == LINE_ADDED);
+    CHECK(state_of(19) == LINE_REMOVED && state_of(20) == LINE_REMOVED);
+
+    // The keys go from change to change. An old line leads to what is there now, and a file that is gone nowhere.
+    CHECK(cursor_line() == 1);
+    app_command(COMMAND_DOWN);
+    CHECK(cursor_line() == 7);
+    app_key(KEY_ENTER, 0);
+    CHECK(strcmp(current_path(), "/project/src/a.txt") == 0 && cursor_line() == 6);
+    size_t tabs = tab_count();
+    app_key('-', MODIFIER_CONTROL);
+    fake_wait(5);
+    CHECK(current_listing() && cursor_line() == 7);
+    app_command(COMMAND_DOWN);
+    app_command(COMMAND_DOWN);
+    CHECK(cursor_line() == 20 && app_key(KEY_ENTER, 0) && current_listing() && tab_count() == tabs);
+    app_command(COMMAND_UP);
+    CHECK(cursor_line() == 17);
+
+    // The list follows the files, and stays in the same place.
+    fake_file("/project/new.txt", "fresh\nmore\n");
+    fake_change("/project");
+    fake_wait(5);
+    CHECK(lists("new.txt\nfresh\nmore\n\nsrc") && cursor_line() == 18);
+    uint64_t revision = app.left.editor.revision;
+    fake_change("/project");
+    fake_wait(5);
+    CHECK(app.left.editor.revision == revision && cursor_line() == 18);
+
+    // It has what isn't saved, once it is in sight again.
+    app_open("/project/new.txt");
+    app_command(COMMAND_DOCUMENT_START);
+    type("typed ");
+    run_action("git: show changes");
+    fake_finish_work();
+    CHECK(lists("new.txt\ntyped fresh\nmore\n") && tab_count() == tabs + 1);
+
+    // The other comparison has a tab of its own.
+    run_action("git: compare to main");
+    fake_wait(5);
+    CHECK(strcmp(display_name(current_tab()), "Changes since origin/main") == 0 && tab_count() == tabs + 2);
+    app_draw();
+    fake_wait(5);
+    CHECK(strcmp(display_name(current_tab()), "Changes since origin/main") == 0);
+    CHECK(app_close_tab());
+
+    // Files that can't be shown have only their names, and a list can become empty.
+    fake_file_bytes("/project/new.bin", "a\0b", 3);
+    fake.compared = "";
+    fake.fresh = "new.bin\n";
+    run_action("git: show changes");
+    fake_wait(5);
+    CHECK(shows("new.bin") && buffer_length(app.left.editor.buffer) == 7);
+    fake.fresh = "";
+    fake_change("/project");
+    fake_wait(5);
+    CHECK(current_listing() && buffer_length(app.left.editor.buffer) == 0);
+    app_command(COMMAND_DOWN);
+    CHECK(app_key(KEY_ENTER, 0) && current_listing());
+
+    // Without a main branch there is nothing to compare with.
+    fake.main_missing = true;
+    int questions = fake.questions;
+    fake_answer(0);
+    run_action("git: compare to main");
+    fake_finish_work();
+    CHECK(fake.questions == questions + 1 && strstr(fake.last_question, "main branch"));
+
+    // Closing everything while Git is being asked does no harm.
+    run_action("git: show changes");
+    fake_answer(DONT_SAVE);
+    run_action("workspace: close");
+    fake_finish_work();
+    CHECK(tab_count() == 0);
     stop();
 }
 
@@ -4201,7 +4307,7 @@ static void test_references(void) {
     app_follow(x, y);
     answer_definition("/w/a.h", 0, 4);
     CHECK(tab_count() == 1 && say_references(all, uses, false) && tab_count() == 2);
-    CHECK(strcmp(display_name(current_tab()), "one") == 0 && current_references());
+    CHECK(strcmp(display_name(current_tab()), "one") == 0 && current_listing());
     CHECK(drawn_in(theme->use) == 4 && item_of("s", 0)->color == theme->muted && item_of("N", 0)->color == theme->muted);
     CHECK(shows("No such file.") && shows("812345678011121"));
     copy_all();
@@ -4221,13 +4327,13 @@ static void test_references(void) {
     app_command(COMMAND_DOCUMENT_START);
     CHECK(app_key(KEY_DOWN, 0) && app_key(KEY_DOWN, 0) && app_key(KEY_ENTER, 0));
     CHECK(strcmp(current_path(), "/w/src/b.c") == 0 && selected() == 3 && cursor_offset() == 6);
-    CHECK(app_key('-', MODIFIER_CONTROL) && current_references() && app_key(KEY_DOWN, 0) && app_key(KEY_ENTER, 0));
+    CHECK(app_key('-', MODIFIER_CONTROL) && current_listing() && app_key(KEY_DOWN, 0) && app_key(KEY_ENTER, 0));
     CHECK(strcmp(current_path(), "/w/src/b.c") == 0 && cursor_offset() == 23);
     CHECK(app_key('-', MODIFIER_CONTROL) && app_key(KEY_DOWN, 0) && app_key(KEY_DOWN, 0) && app_key(KEY_UP, 0));
 
     // A click goes to a use, to the line around one, or from the name of a file to its first use.
     click_row(15);
-    CHECK(selected() == 3 && app_key('-', MODIFIER_CONTROL) && current_references());
+    CHECK(selected() == 3 && app_key('-', MODIFIER_CONTROL) && current_listing());
     click_row(3);
     CHECK(cursor_offset() == 6 && selected() == 3 && app_key('-', MODIFIER_CONTROL));
     click_row(4);
@@ -4238,9 +4344,9 @@ static void test_references(void) {
     CHECK(cursor_offset() == 12 && selected() == 3 && app_key('-', MODIFIER_CONTROL));
     click_row(2);
     click_row(40);
-    CHECK(current_references());
+    CHECK(current_listing());
     click_row(1);
-    CHECK(current_references() && shows("/w/gone.c") && app_key(KEY_ESCAPE, 0));
+    CHECK(current_listing() && shows("/w/gone.c") && app_key(KEY_ESCAPE, 0));
 
     // Nothing is asked about what the mouse is on, and the row under it stands out.
     app_mouse_move(app.left.x + 100, app.left.y + VIEW_TOP + 6.5f * app.left.view.font.line_height);
@@ -4263,7 +4369,7 @@ static void test_references(void) {
     answer_definition("/w/a.c", 0, 4);
     size_t before = tab_count();
     CHECK(say_references(all, list_places(uses, (SaidPlace[]){{"/w/a.c", 1, 10, 13}, {0}}), true) && tab_count() == before);
-    CHECK(current_references() && shows("a.c") && shows("int two = one;"));
+    CHECK(current_listing() && shows("a.c") && shows("int two = one;"));
 
     // Unsaved changes of the file count too. A tab that was closed is skipped on the way back.
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0);
@@ -4277,12 +4383,12 @@ static void test_references(void) {
     CHECK(app_key(KEY_ENTER, 0) && strcmp(current_path(), "/w/a.c") == 0);
 
     for (size_t i = 0; i < tab_count(); i++) {
-        if (tab_at(i)->references) {
+        if (tab_at(i)->listing) {
             show_tab(tab_at(i));
         }
     }
 
-    CHECK(current_references() && app_close_tab() && !current_references());
+    CHECK(current_listing() && app_close_tab() && !current_listing());
     app_open("/w/a.c");
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0 && cursor_offset() == 9);
     fake_answer(DONT_SAVE);
@@ -4333,7 +4439,7 @@ static void test_no_references(void) {
     answer_definition("/w/a.c", 0, 4);
     app_open("/w/b.h");
     say_references(own, own, false);
-    CHECK(strcmp(current_path(), "/w/b.h") == 0 && !current_references());
+    CHECK(strcmp(current_path(), "/w/b.h") == 0 && !current_listing());
     stop();
 }
 
@@ -4377,7 +4483,7 @@ static void look_for_one(void) {
     app_command(COMMAND_LEFT);
     app_command(COMMAND_DEFINE);
     answer_definition("/w/src/a.c", 1, 4);
-    CHECK(say_references(list_places(own, here), "[]", false) && !current_references());
+    CHECK(say_references(list_places(own, here), "[]", false) && !current_listing());
 }
 
 // Without a project, Swan finds the files itself.
@@ -4423,7 +4529,7 @@ static void test_references_without_project(void) {
     say_problems("file:///w/late.c", 1, none);
     CHECK(!say_references(uses, uses, false));
     say_problems("file:///w/src/in/a.h", 1, none);
-    CHECK(say_references(uses, uses, false) && current_references() && shows("b.c") && !has_popup());
+    CHECK(say_references(uses, uses, false) && current_listing() && shows("b.c") && !has_popup());
     sent = take_sent();
     CHECK(was_told(&sent, "textDocument/didClose", "/w/b.c") && was_told(&sent, "textDocument/didClose", "/w/src/in/a.h"));
     free_sent(&sent);
@@ -4432,7 +4538,7 @@ static void test_references_without_project(void) {
     // What it has read already isn't read again, unless it or the headers have changed.
     look_for_one();
     fake_finish_work();
-    CHECK(say_references(uses, uses, false) && current_references() && app_close_tab());
+    CHECK(say_references(uses, uses, false) && current_listing() && app_close_tab());
     fake_file("/w/b.c", "two;");
     platform_delete("/w/late.c");
     look_for_one();
@@ -4446,7 +4552,7 @@ static void test_references_without_project(void) {
     static const SaidPlace lost[] = {{"/w/b.c", 2, 0, 3}, {"/w/late.c", 0, 11, 14}, {0}};
     list_places(uses, lost);
     say_problems("file:///w/src/in/a.h", 1, none);
-    CHECK(say_references(uses, uses, false) && !current_references());
+    CHECK(say_references(uses, uses, false) && !current_listing());
     fake_file("/w/b.c", "one;");
     static const SaidPlace back[] = {{"/w/b.c", 0, 0, 3}, {0}};
     list_places(uses, back);
@@ -4456,7 +4562,7 @@ static void test_references_without_project(void) {
     // A server that never says that it has read a file isn't waited for forever.
     CHECK(!say_references(uses, uses, false));
     fake_wait(11);
-    CHECK(say_references(uses, uses, false) && current_references() && app_close_tab());
+    CHECK(say_references(uses, uses, false) && current_listing() && app_close_tab());
 
     // Going to another tab or typing ends the search, before and after the files are found.
     for (int i = 0; i < 4; i++) {
@@ -4473,7 +4579,7 @@ static void test_references_without_project(void) {
         }
 
         fake_wait(11);
-        CHECK(!say_references(uses, uses, false) && !current_references());
+        CHECK(!say_references(uses, uses, false) && !current_listing());
         app_open("/w/src/a.c");
         app_command(COMMAND_UNDO);
     }
@@ -4604,7 +4710,7 @@ static void test_reading_ahead(void) {
             say_problems("file:///w/c.c", 1, none);
         }
 
-        CHECK(say_references(uses, uses, false) && current_references() && shows("b.c"));
+        CHECK(say_references(uses, uses, false) && current_listing() && shows("b.c"));
 
         // It is told only once, until it has to start again.
         CHECK(app_close_tab());
@@ -5347,6 +5453,7 @@ int main(int count, char **arguments) {
     test_closing();
     test_changed_on_disk();
     test_live_file();
+    test_changes();
     test_new_document();
     test_recovery();
     test_recovering_tabs();

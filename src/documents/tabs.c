@@ -34,8 +34,8 @@ Tab *current_tab(void) {
     return tabs.count > 0 ? tabs.list[tabs.current] : NULL;
 }
 
-References *current_references(void) {
-    return tabs.count > 0 ? current_tab()->references : NULL;
+Listing *current_listing(void) {
+    return tabs.count > 0 ? current_tab()->listing : NULL;
 }
 
 Tab *tab_with(uint64_t id) {
@@ -69,8 +69,8 @@ Side *side_of(Tab *tab) {
 const char *display_name(Tab *tab) {
     const char *path = side_of(tab)->path;
 
-    if (tab->references) {
-        return references_name(tab->references);
+    if (tab->listing) {
+        return listing_name(tab->listing);
     }
 
     return path ? name_of(path) : "Untitled";
@@ -210,7 +210,7 @@ void remove_tab(Tab *tab) {
         free_side(&tab->side);
     }
 
-    references_free(tab->references);
+    listing_free(tab->listing);
     free(tab);
     tabs.count--;
     memmove(tabs.list + index, tabs.list + index + 1, (tabs.count - index) * sizeof(Tab *));
@@ -249,7 +249,7 @@ void stop_tabs(void) {
     }
 
     for (size_t i = 0; i < tabs.count; i++) {
-        references_free(tabs.list[i]->references);
+        listing_free(tabs.list[i]->listing);
         free(tabs.list[i]);
     }
 

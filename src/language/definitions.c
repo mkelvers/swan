@@ -20,7 +20,7 @@
 #define READING_SECONDS 10
 
 typedef struct {
-    char *path; // NULL if it was a tab with references.
+    char *path; // NULL if it was a tab with a list.
     uint64_t tab;
     Position position;
 } Visit;
@@ -98,9 +98,9 @@ static bool go_to(const char *path, Position start, Position end) {
 }
 
 static Visit visit_now(void) {
-    bool references = current_references();
+    bool listed = current_listing();
 
-    return (Visit){references ? NULL : duplicate(app.left.path), references ? current_tab()->id : 0,
+    return (Visit){listed ? NULL : duplicate(app.left.path), listed ? current_tab()->id : 0,
                    position_at(app.left.editor.buffer, definition.from)};
 }
 

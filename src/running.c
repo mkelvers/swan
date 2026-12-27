@@ -9,7 +9,6 @@
 #include "language/definitions.h"
 #include "language/information.h"
 #include "language/linking.h"
-#include "language/references.h"
 #include "language/suggesting.h"
 #include "mouse.h"
 #include "searching.h"
@@ -126,17 +125,17 @@ static bool needs_file(Command command) {
            command == COMMAND_PREVIOUS_PROBLEM;
 }
 
-static bool run_in_references(Command command) {
-    if (!current_references() || in_find_field()) {
+static bool run_in_listing(Command command) {
+    if (!current_listing() || in_find_field()) {
         return false;
     }
 
     if (command == COMMAND_NEWLINE) {
-        open_reference(app.left.editor.selections[0].head);
+        open_from_listing(app.left.editor.selections[0].head);
         return true;
     }
 
-    return move_in_references(command);
+    return move_in_listing(command);
 }
 
 bool app_allows(Command command) {
@@ -148,7 +147,7 @@ bool app_allows(Command command) {
         return workspace_folder();
     }
 
-    if (current_references() && needs_file(command)) {
+    if (current_listing() && needs_file(command)) {
         return false;
     }
 
@@ -226,7 +225,7 @@ static void run_command(Command command, bool extend) {
         close_suggestions();
     }
 
-    if (run_app_command(command) || (!extend && run_in_references(command))) {
+    if (run_app_command(command) || (!extend && run_in_listing(command))) {
         refresh(before);
         return;
     }

@@ -3,6 +3,7 @@
 #include "actions/commanding.h"
 #include "app.h"
 #include "blinking.h"
+#include "documents/changes.h"
 #include "documents/choosing.h"
 #include "documents/marking.h"
 #include "documents/starting.h"
@@ -43,8 +44,8 @@ static void draw_document(const Theme *theme) {
     options.link = visible_link();
     options.changes = visible_marks(&options.change_count);
 
-    if (current_references()) {
-        prepare_references(&options);
+    if (current_listing()) {
+        prepare_listing(&options);
     }
 
     size_t first = drawing.frame.count;
@@ -62,6 +63,7 @@ static void draw_document(const Theme *theme) {
 
 const Frame *app_draw(void) {
     const Theme *theme = theme_for(drawing.dark);
+    follow_changes();
     frame_begin(&drawing.frame, theme->background);
 
     if (current_tab()) {

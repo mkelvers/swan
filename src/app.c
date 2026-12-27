@@ -2,6 +2,7 @@
 
 #include "actions/commanding.h"
 #include "blinking.h"
+#include "documents/changes.h"
 #include "documents/choosing.h"
 #include "documents/closing.h"
 #include "documents/marking.h"
@@ -64,6 +65,7 @@ void app_set_active(bool active) {
         check_settings();
         refresh_sidebar();
         refresh_marks();
+        refresh_changes();
     } else {
         cancel_drag();
         app_mouse_leave();
@@ -131,6 +133,7 @@ void app_stop(void) {
     stop_closing();
     stop_tabs();
     stop_marking();
+    stop_changes();
     stop_typing();
     stop_mouse();
     stop_drawing();

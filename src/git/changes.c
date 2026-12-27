@@ -12,13 +12,6 @@ struct GitChanges {
     size_t count;
     size_t capacity;
 };
-typedef struct {
-    const char **items;
-    char **owned;
-    size_t count;
-    size_t owned_count;
-} Arguments;
-
 static const char *skip_fields(const char *text, const char *end, int count) {
     for (; count > 0 && text; count--) {
         text = memchr(text, ' ', (size_t)(end - text));
@@ -70,95 +63,17 @@ static int by_path(const void *a, const void *b) {
     return strcmp(x->path, y->path);
 }
 
-static void add_setting(Arguments *arguments, const char *name, const char *value) {
-    size_t size = strlen(name) + strlen(value) + 2;
-    char *setting = allocate(size);
-    snprintf(setting, size, "%s=%s", name, value);
-    arguments->items[arguments->count++] = "-c";
-    arguments->items[arguments->count++] = setting;
-    arguments->owned[arguments->owned_count++] = setting;
-}
-
-static bool ends_with(const char *text, const char *end) {
-    size_t length = strlen(text);
-    size_t end_length = strlen(end);
-
-    return length >= end_length && strcmp(text + length - end_length, end) == 0;
-}
-
-// To compare a file, Git can run a program over it first. One from the user's own settings, such as Git LFS, is fine.
-// One that the repository chose isn't, because a folder could then run anything as soon as it is opened. Returns false
-// if such a program can't be turned off.
-static bool leave_out_filters(const char *folder, Arguments *arguments) {
-    static const char pattern[] = "^filter\\..*\\.(clean|process|required)$";
-    const char *const question[] = {"config", "-z", "--show-scope", "--name-only", "--get-regexp", pattern, NULL};
-    char *output;
-    size_t length;
-    int result = git_ask(folder, question, "", 0, &output, &length);
-    size_t count = 0;
-
-    for (size_t i = 0; i < length; i++) {
-        count += !output[i];
-    }
-
-    arguments->items = allocate((count + 16) * sizeof *arguments->items);
-    arguments->owned = allocate(count * sizeof *arguments->owned);
-    // It is 1 when there are none.
-    bool safe = result == 0 || result == 1;
-
-    for (const char *scope = output, *end = output + length; safe && scope < end;) {
-        const char *name = scope + strlen(scope) + 1;
-
-        if (name >= end) {
-            safe = false;
-            break;
-        }
-
-        if (strcmp(scope, "local") == 0 || strcmp(scope, "worktree") == 0) {
-            // Git would take what comes before the first one as the name.
-            safe = !strchr(name, '=');
-            add_setting(arguments, name, ends_with(name, ".required") ? "false" : "");
-        }
-
-        scope = name + strlen(name) + 1;
-    }
-
-    free(output);
-
-    return safe;
-}
-
-static bool ask_status(const char *folder, char **output, size_t *length) {
-    // Looking into a submodule would use the settings of that one. Each has rows of its own, which are asked about there.
+GitChanges *changes_find(const char *folder) {
+    // Looking into a submodule would use the settings of that one. Each has rows of its own, which are asked about
+    // there.
     static const char *const status[] = {"status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames",
                                          "--ignore-submodules=dirty", "--", ".", NULL};
-    Arguments arguments = {0};
-    bool safe = leave_out_filters(folder, &arguments);
-    *output = NULL;
-    *length = 0;
-
-    if (safe) {
-        memcpy(arguments.items + arguments.count, status, sizeof status);
-        safe = git_ask(folder, arguments.items, "", 0, output, length) == 0;
-    }
-
-    for (size_t i = 0; i < arguments.owned_count; i++) {
-        free(arguments.owned[i]);
-    }
-
-    free(arguments.items);
-    free(arguments.owned);
-
-    return safe;
-}
-
-GitChanges *changes_find(const char *folder) {
     // The paths begin at the top of the repository.
     char *prefix = git_line(folder, (const char *const[]){"rev-parse", "--show-prefix", NULL});
     char *output = NULL;
     size_t length;
 
-    if (!prefix || !ask_status(folder, &output, &length)) {
+    if (!prefix || git_ask_unfiltered(folder, status, &output, &length) != 0) {
         free(prefix);
         free(output);
         return NULL;
