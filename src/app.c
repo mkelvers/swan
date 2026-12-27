@@ -19,6 +19,8 @@
 #include "mouse.h"
 #include "notice.h"
 #include "searching.h"
+#include "settings/applying.h"
+#include "settings/settings.h"
 #include "sidebar/sidebar.h"
 #include "typing.h"
 #include "view/file_icons.h"
@@ -53,6 +55,7 @@ void app_set_active(bool active) {
 
     if (active) {
         reload_if_changed();
+        check_settings();
         refresh_sidebar();
     } else {
         cancel_tab_drag();
@@ -69,14 +72,15 @@ bool app_has_start(void) {
 
 void app_start(const char *path) {
     set_active(true);
-    app.font_size = DEFAULT_FONT_SIZE;
+    app.font_size = (float)setting_at(SETTING_FONT_SIZE)->initial;
     app.width = 800;
     app.height = 600;
-    app.left.view = (View){.scale = 2, .font = platform_font(DEFAULT_FONT_SIZE, 2)};
+    app.left.view = (View){.scale = 2, .font = platform_font(app.font_size, 2)};
     editor_open(&app.left.editor, NULL, 0);
     start_searching();
     start_panel();
     place_sides();
+    start_settings();
     bool folder = path && platform_is_folder(path);
 
     // It comes before the tabs, as opening it later would close them.
@@ -102,6 +106,7 @@ void app_stop(void) {
     stop_starting();
     stop_workspace();
     stop_sidebar();
+    stop_settings();
     stop_file_icons();
     stop_searching();
     stop_panel();

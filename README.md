@@ -24,6 +24,15 @@ languages = ["c", "json", "just", "objc", "svelte", "svg", "typescript"]
 
 Swan installs the colours and the language server of each one. You can also [add a language that it doesn't know](docs/internals/languages.md#add-one-that-swan-doesnt-know).
 
+## Change the settings
+
+Run `settings: open` in the command panel to open `~/.swan/settings.toml`. Changes apply when you save it.
+
+```toml
+font_size = 13    # from 8 to 40
+theme = "system"  # or "light" or "dark"
+```
+
 ## Work on Swan
 
 Turn on the Git hook once in your clone. It runs the tests before every push.

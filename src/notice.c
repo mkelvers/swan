@@ -57,6 +57,25 @@ void show_failure(const char *name, const char *problem) {
     update();
 }
 
+void hide_failures(const char *name) {
+    size_t length = strlen(name);
+    size_t kept = 0;
+
+    for (size_t i = 0; i < notice.failure_count; i++) {
+        char *failure = notice.failures[i];
+
+        if (strncmp(failure, name, length) == 0 && failure[length] == ':') {
+            free(failure);
+        } else {
+            notice.failures[kept++] = failure;
+        }
+    }
+
+    notice.failure_count = kept;
+    notice.pointed = notice.pointed && kept > 0;
+    update();
+}
+
 static View whole_window(void) {
     View view = app.left.view;
     view.width = app.width;

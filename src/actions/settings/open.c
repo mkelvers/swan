@@ -1,7 +1,4 @@
 #include "actions/action.h"
-
-// There are no settings yet.
-static void open_settings(void) {
-}
+#include "settings/applying.h"
 
 ACTION(open_settings);

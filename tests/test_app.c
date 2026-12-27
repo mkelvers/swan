@@ -1426,7 +1426,9 @@ static void test_panel(void) {
     type("SETT");
     CHECK(shows("settings: open") && !shows("workspace") && app_draw()->items[0].height < box.height);
 
-    // Settings don't exist yet, so all that happens is that the panel closes.
+    // Without a workspace this one has nothing to do, so all that happens is that the panel closes.
+    app_command(COMMAND_SELECT_ALL);
+    type("workspace: close");
     CHECK(app_key(KEY_ENTER, 0) && app_draw()->count == 0);
     app_command(COMMAND_PANEL);
     CHECK(app_key(KEY_ESCAPE, 0) && app_draw()->count == 0);
@@ -1943,6 +1945,292 @@ static void test_idle(void) {
 }
 
 // With and without the sidebar.
+static void test_zoomed_sidebar(void) {
+    fake_file("/project/twenty characters.c", "");
+    fake_file("/project/a name that never fits beside the text.c", "");
+    start("/project");
+
+    // The same characters fit in every size, and the way back ends where it began.
+    for (int dragged = 0; dragged < 2; dragged++) {
+        if (dragged) {
+            drag(app.left.x, app.left.x + 33);
+        }
+
+        float before = app.left.x;
+        float columns = (before - 24) / app.left.view.font.cell_width;
+
+        for (int i = 0; i < 40; i++) {
+            app_command(i < 5 ? COMMAND_ZOOM_OUT : i < 12 ? COMMAND_ZOOM_IN : i < 14 ? COMMAND_ZOOM_OUT : COMMAND_ZOOM_IN);
+
+            if (app.left.x > 120 && app.left.x < 560) {
+                CHECK(fabsf((app.left.x - 24) / app.left.view.font.cell_width - columns) < 0.2f);
+                CHECK(shows("twenty characters.c") && !shows("beside the text"));
+            }
+        }
+
+        // By now the text needs the room.
+        CHECK(app.font_size == 39 && app.left.view.width == 240);
+        app_command(COMMAND_ZOOM_RESET);
+        CHECK(app.left.x == before && app.font_size == 13);
+    }
+
+    // A narrow window limits it only for as long as it is narrow.
+    float wide = app.left.x;
+    app_resize(400, 300, 2);
+    CHECK(app.left.x == 160);
+    app_command(COMMAND_ZOOM_IN);
+    app_command(COMMAND_ZOOM_IN);
+    CHECK(app.left.x == 160);
+    app_resize(800, 600, 2);
+    CHECK(app.left.x > wide);
+    app_resize(400, 300, 2);
+    app_command(COMMAND_ZOOM_OUT);
+    app_command(COMMAND_ZOOM_OUT);
+    app_resize(800, 600, 2);
+    CHECK(app.left.x == wide);
+
+    // What is dragged while the text is large scales from there.
+    app_command(COMMAND_ZOOM_IN);
+    drag(app.left.x, 300);
+    app_command(COMMAND_ZOOM_RESET);
+    CHECK(app.left.x > 270 && app.left.x < 300);
+    app_command(COMMAND_ZOOM_IN);
+    CHECK(app.left.x == 300);
+    stop();
+}
+
+static void test_zoom_without_file(void) {
+    fake.folder = "/project";
+    start(NULL);
+    CHECK(fake.start_shown && app_allows(COMMAND_ZOOM_IN) && app_allows(COMMAND_ZOOM_OUT));
+    app_command(COMMAND_ZOOM_IN);
+    CHECK(app.font_size == 14);
+    app_open("/project");
+    CHECK(!current_tab() && app_allows(COMMAND_ZOOM_RESET) && !app_allows(COMMAND_SAVE));
+    float before = app.left.x;
+    app_command(COMMAND_ZOOM_IN);
+    CHECK(app.font_size == 15 && app.left.x > before);
+    app_command(COMMAND_ZOOM_RESET);
+    CHECK(app.font_size == 13);
+    stop();
+}
+
+static const char settings_path[] = "build/home/.swan/settings.toml";
+
+static bool saved_as(const char *text) {
+    const char *contents = fake_contents(settings_path);
+
+    return text && contents ? strcmp(contents, text) == 0 : text == contents;
+}
+
+static void change_settings(const char *text) {
+    if (text) {
+        fake_file(settings_path, text);
+    } else {
+        platform_delete(settings_path);
+    }
+
+    fake_change("build/home/.swan");
+}
+
+// The dot has the message only while the mouse is on it.
+static bool complains(const char *wanted) {
+    const Frame *frame = app_draw();
+    const DrawItem *dot = NULL;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+        dot = item->text_length == 3 && memcmp(frame->text + item->text, "●", 3) == 0 && item->y > 500 ? item : dot;
+    }
+
+    if (!dot) {
+        return !wanted;
+    }
+
+    app_mouse_move(dot->x + 1, dot->y + 1);
+    bool told = wanted && shows(wanted);
+    app_mouse_leave();
+
+    return told;
+}
+
+static void test_settings(void) {
+    fake_file("/a.txt", "a");
+    fake_file(settings_path, "font_size = 20\ntheme = \"dark\"\n");
+    start("/a.txt");
+    CHECK(app.font_size == 20 && app.left.view.font.cell_width == 12 && fake.appearance == APPEARANCE_DARK);
+
+    // Another program saves it.
+    change_settings("theme = \"light\"\n");
+    CHECK(app.font_size == 13 && fake.appearance == APPEARANCE_LIGHT && complains(NULL));
+
+    // Whatever is wrong, the last ones that worked stay.
+    static const Example wrong[] = {
+        {"font_size = 20\ntheme =\n", "settings.toml: (line 2)"},
+        {"font_size = 20\ntheme = 1\n", "theme has to be \"system\", \"light\" or \"dark\""},
+        {"font_size = 20\ntheme = \"blue\"\n", "theme has to be \"system\", \"light\" or \"dark\""},
+        {"font_size = 41\ntheme = \"dark\"\n", "font_size has to be a number from 8 to 40"},
+        {"font_size = \"20\"\ntheme = \"dark\"\n", "font_size has to be a number from 8 to 40"},
+        {"font_size = 20\nfont = \"Menlo\"\n", "there is no setting called “font”"},
+    };
+
+    for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
+        change_settings(wrong[i].first);
+        CHECK(complains(wrong[i].second));
+        CHECK(app.font_size == 13 && fake.appearance == APPEARANCE_LIGHT);
+    }
+
+    CHECK(!complains("theme has to be"));
+    change_settings("theme = \"dark\"\n");
+    CHECK(complains(NULL) && fake.appearance == APPEARANCE_DARK);
+
+    // Nothing in the folder but this file matters, and a missing one is like an empty one.
+    change_settings("font_size = 30\ntheme = \"dark\"\n");
+    CHECK(app.font_size == 30);
+    change_settings(NULL);
+    CHECK(app.font_size == 13 && fake.appearance == APPEARANCE_SYSTEM && complains(NULL));
+
+    // If the system didn't notice, becoming active is enough.
+    fake_file(settings_path, "font_size = 10\n");
+    app_set_active(true);
+    CHECK(app.font_size == 10);
+    stop();
+}
+
+static void test_opening_settings(void) {
+    start(NULL);
+    run_action("settings: open");
+    CHECK(strcmp(current_path(), settings_path) == 0 && shows("# font_size: ") && shows("# theme: "));
+    CHECK(!fake.modified && complains(NULL) && app.font_size == 13);
+
+    // It applies once it is saved.
+    app_command(COMMAND_DOCUMENT_END);
+    type("font_size = 22\n");
+    CHECK(app.font_size == 13);
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(app.font_size == 22);
+    type("x");
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(app.font_size == 22 && complains("settings.toml: "));
+    app_command(COMMAND_DELETE_LEFT);
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(complains(NULL));
+
+    // The next time it is there already.
+    run_action("settings: open");
+    CHECK(tab_count() == 1 && shows("font_size = 22"));
+    stop();
+
+    fake.writes_fail = true;
+    start(NULL);
+    run_action("settings: open");
+    CHECK(fake.questions == 1 && tab_count() == 0 && strcmp(fake.last_detail, "The disk is full.") == 0);
+    stop();
+}
+
+static void test_saving_zoom(void) {
+    fake_file("/a.txt", "a");
+    fake_file(settings_path, "# Mine\nfont_size = 13 # small\n\ntheme = \"dark\"\n");
+    start("/a.txt");
+
+    // The file waits until the key is let go.
+    for (int i = 0; i < 20; i++) {
+        app_command(COMMAND_ZOOM_IN);
+        fake_wait(0.1);
+        CHECK(app.font_size == 14 + (float)i && saved_as("# Mine\nfont_size = 13 # small\n\ntheme = \"dark\"\n"));
+    }
+
+    fake_wait(1);
+    CHECK(saved_as("# Mine\nfont_size = 33 # small\n\ntheme = \"dark\"\n") && app.font_size == 33);
+    app_command(COMMAND_ZOOM_RESET);
+    CHECK(app_may_close() && saved_as("# Mine\nfont_size = 13 # small\n\ntheme = \"dark\"\n"));
+
+    // Somebody else's change to the rest is kept, and one to the size wins.
+    app_command(COMMAND_ZOOM_IN);
+    change_settings("theme = \"light\"\n");
+    CHECK(app.font_size == 14 && fake.appearance == APPEARANCE_LIGHT);
+    fake_wait(1);
+    CHECK(saved_as("theme = \"light\"\nfont_size = 14\n"));
+    app_command(COMMAND_ZOOM_IN);
+    change_settings("font_size = 30\n");
+    fake_wait(1);
+    CHECK(app.font_size == 30 && saved_as("font_size = 30\n"));
+
+    // A file that is wrong stays as it is. Once it is right, the size goes in.
+    change_settings("font_size = 30\ntheme = \n");
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    CHECK(app_may_close() && saved_as("font_size = 30\ntheme = \n") && app.font_size == 31);
+    change_settings("font_size = 30\n");
+    fake_wait(1);
+    CHECK(saved_as("font_size = 31\n") && app.font_size == 31 && complains(NULL));
+
+    fake.writes_fail = true;
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    CHECK(saved_as("font_size = 31\n") && app.font_size == 32 && complains("The disk is full."));
+    fake.writes_fail = false;
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    CHECK(saved_as("font_size = 33\n") && complains(NULL));
+    stop();
+
+    // A file appears only when it has something to say.
+    start(NULL);
+    app_command(COMMAND_ZOOM_IN);
+    app_command(COMMAND_ZOOM_OUT);
+    fake_wait(1);
+    CHECK(saved_as(NULL));
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    CHECK(strstr(fake_contents(settings_path), "# theme: ") && strstr(fake_contents(settings_path), "\nfont_size = 14\n"));
+    stop();
+}
+
+static void test_zoom_in_open_settings(void) {
+    fake_file("/a.txt", "a");
+    fake_file(settings_path, "\xEF\xBB\xBF" "font_size = 13\n");
+    start(settings_path);
+
+    // Without unsaved changes the tab stays the same as the file.
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    CHECK(saved_as("\xEF\xBB\xBF" "font_size = 14\n") && shows("font_size = 14") && !fake.modified);
+
+    // Unsaved ones stay in the tab, and saving them asks nothing.
+    app_command(COMMAND_DOCUMENT_END);
+    type("theme = \"dark\"\n");
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    CHECK(saved_as("\xEF\xBB\xBF" "font_size = 15\n") && fake.modified);
+    CHECK(shows("font_size = 15") && shows("theme = \"dark\"") && fake.appearance == APPEARANCE_SYSTEM);
+
+    // Also in a tab that isn't shown.
+    app_open("/a.txt");
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    CHECK(saved_as("\xEF\xBB\xBF" "font_size = 16\n"));
+    app_command(COMMAND_FIRST_TAB);
+    CHECK(shows("font_size = 16") && shows("theme = \"dark\"") && fake.modified);
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(saved_as("\xEF\xBB\xBF" "font_size = 16\ntheme = \"dark\"\n") && fake.questions == 0);
+    CHECK(app.font_size == 16 && fake.appearance == APPEARANCE_DARK && !fake.modified);
+
+    // A save that is still running comes first.
+    app_command(COMMAND_DOCUMENT_END);
+    type("# more\n");
+    app_command(COMMAND_ZOOM_IN);
+    app_command(COMMAND_SAVE);
+    CHECK(!app_may_close());
+    fake_wait(2);
+    CHECK(saved_as("\xEF\xBB\xBF" "font_size = 17\ntheme = \"dark\"\n# more\n") && !fake.modified && fake.quit);
+    stop();
+}
+
 static void start_somewhere(uint64_t seed) {
     fake.folder = "/";
     start(seed % 2 ? "/" : "/a.c");
@@ -3819,6 +4107,12 @@ int main(int count, char **arguments) {
     test_watching();
     test_long_sidebar();
     test_sidebar_width();
+    test_zoomed_sidebar();
+    test_zoom_without_file();
+    test_settings();
+    test_opening_settings();
+    test_saving_zoom();
+    test_zoom_in_open_settings();
     test_beside_sidebar();
     test_saving_all();
     test_panel();

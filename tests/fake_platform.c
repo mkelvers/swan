@@ -54,6 +54,14 @@ struct PlatformProcess {
     size_t length;
 };
 
+// One of the workspace, and one in the home folder.
+struct PlatformWatch {
+    char folder[256];
+    void (*changed)(void *context, const char *path);
+    void *context;
+};
+
+static PlatformWatch watches[2];
 static PlatformProcess *program;
 static int64_t next_stamp = 1;
 
@@ -65,7 +73,7 @@ void fake_reset(void) {
     memset(files, 0, sizeof files);
     folder_link_count = 0;
     CHECK(job_count == 0);
-    CHECK(!fake.watched[0]);
+    CHECK(!fake.watched[0] && !watches[0].changed && !watches[1].changed);
     timer_count = 0;
     answer_count = 0;
     chosen_path = NULL;
@@ -207,6 +215,10 @@ void platform_redraw(void) {
 void platform_title(const char *path, bool modified) {
     snprintf(fake.title, sizeof fake.title, "%s", path ? path : "");
     fake.modified = modified;
+}
+
+void platform_appearance(Appearance appearance) {
+    fake.appearance = appearance;
 }
 
 void platform_show_start(void) {
@@ -483,28 +495,40 @@ double platform_time(void) {
     return now;
 }
 
-static void (*heard_change)(void *context, const char *path);
-static void *change_context;
-
 PlatformWatch *platform_watch(const char *folder, void (*changed)(void *context, const char *path), void *context) {
-    CHECK(!fake.watched[0]);
-    snprintf(fake.watched, sizeof fake.watched, "%s", folder);
-    heard_change = changed;
-    change_context = context;
+    PlatformWatch *watch = &watches[in_home(folder)];
+    CHECK(!watch->changed);
+    *watch = (PlatformWatch){.changed = changed, .context = context};
+    snprintf(watch->folder, sizeof watch->folder, "%s", folder);
 
-    return (PlatformWatch *)&fake;
+    if (!in_home(folder)) {
+        snprintf(fake.watched, sizeof fake.watched, "%s", folder);
+    }
+
+    return watch;
 }
 
 void platform_unwatch(PlatformWatch *watch) {
-    CHECK(!watch || fake.watched[0]);
-    fake.watched[0] = 0;
+    if (!watch) {
+        return;
+    }
+
+    CHECK(watch->changed);
+    watch->changed = NULL;
+
+    if (watch == &watches[0]) {
+        fake.watched[0] = 0;
+    }
 }
 
 void fake_change(const char *folder) {
-    size_t length = strlen(fake.watched);
+    for (size_t i = 0; i < 2; i++) {
+        size_t length = strlen(watches[i].folder);
 
-    if (length > 0 && strncmp(folder, fake.watched, length) == 0 && (folder[length] == '/' || !folder[length])) {
-        heard_change(change_context, folder);
+        if (watches[i].changed && strncmp(folder, watches[i].folder, length) == 0 &&
+            (folder[length] == '/' || !folder[length])) {
+            watches[i].changed(watches[i].context, folder);
+        }
     }
 }
 

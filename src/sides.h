@@ -5,8 +5,6 @@
 #include "language/syntax/syntax.h"
 #include "view/layout.h"
 
-#define DEFAULT_FONT_SIZE 13.0f
-
 typedef struct {
     Editor editor;
     Syntax *syntax;

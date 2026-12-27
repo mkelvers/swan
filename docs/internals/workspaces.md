@@ -30,6 +30,8 @@ Swan asks `git check-ignore` which files to grey out, instead of reading `.gitig
 
 The watcher doesn't see everything. Changes behind a symlink, in your global ignore file, or in which files Git tracks only show after a save or when Swan becomes active.
 
+Its width is kept in characters, not points, so the same names fit at every text size. A narrow window shows less of it without changing that width, and it comes back when there is room again.
+
 The icons are SVG files from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme), drawn without their colours. To update them, change the version and hash in the `justfile`. Icons that the theme doesn't have go in `src/view/icons/`.
 
 ## Unsaved changes

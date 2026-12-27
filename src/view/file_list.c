@@ -7,8 +7,6 @@
 
 enum { INDENT_COLUMNS = 2, ICON_COLUMNS = 2, NAME_COLUMN = 3, SHORTEST_NAME = 8 };
 
-// The same as in the headers.
-static const float across = 12;
 // Solid shapes look bolder than the names beside them in the same color.
 static const uint32_t icon_opacity = 0x9E;
 
@@ -24,7 +22,7 @@ void draw_file_list(Frame *frame, const Theme *theme, float width, float height)
 void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, float width, FileRow row) {
     float cell = view->font.cell_width;
     float height = file_row_height(view);
-    float room = floorf((width - 2 * across) / cell);
+    float room = floorf((width - 2 * FILE_LIST_SIDE) / cell);
     // Names that are very deep stay in sight.
     float indent = fmaxf(0, fminf((float)(INDENT_COLUMNS * row.depth), room - NAME_COLUMN - SHORTEST_NAME));
 
@@ -40,11 +38,12 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
                                                       : theme->file;
     const char *icon = row.folder ? row.open ? "arrow_down.svg" : "arrow_right.svg" : file_icon(row.name);
     uint32_t icon_color = row.folder ? color : (color & 0xFFFFFF00) | icon_opacity;
-    float x = across + indent * cell;
+    float x = FILE_LIST_SIDE + indent * cell;
     float used = indent + NAME_COLUMN;
     frame_icon(frame, view_snap(view, (double)x), y + 2, ICON_COLUMNS * cell, view->font.line_height, icon_color,
                icon);
-    draw_words(frame, view, across + used * cell, y + 2, row.name, room > used ? (size_t)(room - used) : 0, color);
+    draw_words(frame, view, FILE_LIST_SIDE + used * cell, y + 2, row.name, room > used ? (size_t)(room - used) : 0,
+               color);
 }
 
 void draw_file_scroll(Frame *frame, const View *view, const Theme *theme, Box list, float above, float visible) {

@@ -36,10 +36,11 @@ typedef struct {
     int recoveries;
     const char *folder; // One that is empty, unless files are in it.
     const char *unreadable; // A folder that can't be listed.
-    char watched[256]; // Empty while nothing is watched.
+    char watched[256]; // Empty while nothing is watched, apart from the home folder.
     int lists; // How many folders were read.
     const char *ignored; // What Git ignores in the workspace, such as ./out.
     int filters; // How often platform_filter was used.
+    Appearance appearance;
     bool start_shown;
     char chosen_in[256];
     bool programs_missing;

@@ -5,6 +5,7 @@
 #include "opening.h"
 #include "recovering.h"
 #include "saving.h"
+#include "settings/applying.h"
 #include "sidebar/sidebar.h"
 #include "starting.h"
 #include "tabs.h"
@@ -231,6 +232,8 @@ bool app_close_tab(void) {
 }
 
 bool app_may_close(void) {
+    save_zoom();
+
     return may_close(CLOSE_WINDOW, 0, NULL);
 }
 
