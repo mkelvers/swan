@@ -18,6 +18,8 @@ void fake_choose(const char *path);
 char *fake_program_read(size_t *length);
 bool fake_program_write(const char *bytes, size_t length);
 bool fake_program_end(void);
+// The system noticing that something directly in the folder changed.
+void fake_change(const char *folder);
 typedef struct {
     char title[1200];
     bool modified;
@@ -33,6 +35,7 @@ typedef struct {
     const char *folder; // One that is empty, unless files are in it.
     const char *unreadable; // A folder that can't be listed.
     const char *loop; // A link to the folder that it is in.
+    char watched[256]; // Empty while nothing is watched.
     int lists; // How many folders were read.
     const char *ignored; // What Git ignores in the workspace, such as ./out.
     int filters; // How often platform_filter was used.

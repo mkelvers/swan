@@ -17,6 +17,8 @@
 #define NARROWEST 120.0f
 #define ROOM_FOR_TEXT 240.0f
 #define EDGE_REACH 4.0f
+// A busy program can change files all the time.
+#define REFRESH_SECONDS 1.0
 
 static struct {
     Tree tree;
@@ -28,6 +30,9 @@ static struct {
     // The row of the current file, as long as the current tab has this path.
     char *found_for;
     size_t found;
+    PlatformWatch *watch;
+    bool refresh_planned;
+    double refreshed;
 } sidebar;
 
 // Only one question at a time. Its answer is of no use once the rows have changed.
@@ -96,11 +101,55 @@ static void rows_changed(void) {
     platform_redraw();
 }
 
+static bool shows_contents(const char *folder, size_t length) {
+    const char *workspace = workspace_folder();
+
+    if (strlen(workspace) == length && strncmp(workspace, folder, length) == 0) {
+        return true;
+    }
+
+    for (size_t i = 0; i < sidebar.tree.count; i++) {
+        const TreeRow *row = &sidebar.tree.rows[i];
+
+        if (row->open && strlen(row->path) == length && strncmp(row->path, folder, length) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void refresh_as_planned(void *context) {
+    sidebar.refresh_planned = false;
+    sidebar.refreshed = platform_time();
+    refresh_sidebar();
+}
+
+static void folder_changed(void *context, const char *path) {
+    static const char rules[] = "/.git/info";
+    size_t length = strlen(path);
+    size_t rules_length = strlen(rules);
+
+    // Git changes its own folder often, but only this part has rules about what to ignore.
+    if (length > rules_length && strcmp(path + length - rules_length, rules) == 0) {
+        length -= rules_length;
+    }
+
+    if (!sidebar.refresh_planned && shows_contents(path, length)) {
+        double wait = sidebar.refreshed + REFRESH_SECONDS - platform_time();
+        sidebar.refresh_planned = true;
+        platform_after(fmax(0, fmin(wait, REFRESH_SECONDS)), refresh_as_planned, NULL);
+    }
+}
+
 void restart_sidebar(void) {
     const char *folder = workspace_folder();
     char error[ERROR_LIMIT];
     sidebar.scroll = 0;
     bool readable = true;
+    platform_unwatch(sidebar.watch);
+    // It starts before the list is read, so that no change is missed.
+    sidebar.watch = folder ? platform_watch(folder, folder_changed, NULL) : NULL;
 
     if (folder) {
         readable = tree_read(&sidebar.tree, folder, error);
@@ -318,6 +367,7 @@ void draw_sidebar(Frame *frame, const Theme *theme) {
 }
 
 void stop_sidebar(void) {
+    platform_unwatch(sidebar.watch);
     tree_free(&sidebar.tree);
     free(sidebar.found_for);
     memset(&sidebar, 0, sizeof sidebar);

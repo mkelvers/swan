@@ -54,7 +54,13 @@ The icons are the theme's own SVG files, in the app's resources. `just app` fetc
 
 Clicking a file opens it with `app_open`, unless it is gone or became a folder since it was listed. The row of the current file is found by its path, or else by the file itself, as a link or another way to write an accent gives the same file another path.
 
-The list is read again after every save and when Swan becomes active. That reads the workspace and all open folders on the main thread. Opening a workspace starts a fresh list.
+The list is read again after every save, when Swan becomes active, and when another program changes something in the workspace or in an open folder. That reads the workspace and all open folders on the main thread. Opening a workspace starts a fresh list.
+
+`platform_watch` tells which folder changed, but not which file, so also a changed `.gitignore` only means that its folder is read again. Changes that keep coming are read once a second. Swan leaves out what happens in closed folders and in `.git`, except for `.git/info`, as Git writes there often without changing the list. These show only after the next save or when Swan becomes active:
+
+- Changes in an open folder that is behind a link.
+- Rules outside the workspace, such as the user's global file or those of a bigger repository around it.
+- A file that Git starts or stops tracking.
 
 Files and folders that Git ignores are grey, also under the mouse and as the current file. `find_ignored` in `src/sidebar/ignored.c` asks `git check-ignore` in the background each time the rows change or are read again. Until it answers, rows keep the color they had, and those of a folder that was just opened get the color of that folder. An answer for rows that have changed since is left out, and Git is asked again.
 
