@@ -8,7 +8,7 @@ description: How to add a language, and what each setting does.
 Name the languages that you want in `~/.swan/languages.toml`, and start Swan:
 
 ```toml
-languages = ["c", "json", "just", "objc", "svelte", "svg", "typescript"]
+languages = ["c", "json", "just", "objc", "svelte", "svg", "toml", "typescript"]
 ```
 
 That is the whole list of what Swan knows. It gets the colours and the language server of each one by itself and keeps the servers up to date. Without the file, Swan is a plain text editor.

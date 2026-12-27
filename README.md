@@ -19,7 +19,7 @@ This builds `build/Swan.app` and opens it. Move it to your Applications folder t
 Name the ones you want in `~/.swan/languages.toml`, and start Swan again:
 
 ```toml
-languages = ["c", "json", "just", "objc", "svelte", "svg", "typescript"]
+languages = ["c", "json", "just", "objc", "svelte", "svg", "toml", "typescript"]
 ```
 
 Swan installs the colours and the language server of each one. You can also [add a language that it doesn't know](docs/internals/languages.md#add-one-that-swan-doesnt-know).

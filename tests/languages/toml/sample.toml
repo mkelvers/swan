@@ -1,0 +1,48 @@
+#:schema ./sample.schema.json
+
+# Every kind of value.
+title = "TOML \"sample\" \u00E9"
+path = 'C:\Users\swan'
+"quoted key" = true
+'literal key' = false
+site."example.com".port = 8_080
+3.14 = "dotted, not a number"
+
+text = """
+The first line. \
+    The second, with "quotes".
+"""
+raw = '''
+Nothing is \escaped here.
+'''
+
+[numbers]
+decimal = +99
+negative = -17
+hex = 0xDEAD_beef
+octal = 0o755
+binary = 0b1101
+float = 6.626e-34
+infinite = -inf
+missing = nan
+
+[dates.and.times]
+offset = 1979-05-27T00:32:00.999-07:00
+utc = 1979-05-27 07:32:00Z
+local = 1979-05-27T07:32:00
+date = 1979-05-27
+time = 07:32:00
+
+[lists]
+empty = []
+mixed = ["a", 1, { x = 1, y.z = [true, false] }]
+lines = [
+    "one", # with a comment
+    "two",
+]
+
+[[servers]]
+name = "alpha"
+
+[[servers."eu west".disks]]
+size = { value = 1.5, unit = "TB" }
