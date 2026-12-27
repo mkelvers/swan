@@ -48,6 +48,7 @@ typedef struct {
     int lists; // How many folders were read.
     const char *ignored; // What Git ignores in the workspace, such as ./out.
     const char *status; // What Git says about the files that differ from the last commit, one on each line.
+    const char *committed; // Every file in the last commit, or NULL if it has none.
     const char *git_folder; // Only if it is outside the workspace.
     int filters; // How often platform_filter was used.
     Appearance appearance;

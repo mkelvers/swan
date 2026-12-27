@@ -4,6 +4,7 @@
 #include "blinking.h"
 #include "documents/choosing.h"
 #include "documents/closing.h"
+#include "documents/marking.h"
 #include "documents/opening.h"
 #include "documents/recovering.h"
 #include "documents/starting.h"
@@ -62,6 +63,7 @@ void app_set_active(bool active) {
         reload_if_changed();
         check_settings();
         refresh_sidebar();
+        refresh_marks();
     } else {
         cancel_drag();
         app_mouse_leave();
@@ -128,6 +130,7 @@ void app_stop(void) {
     stop_choosing();
     stop_closing();
     stop_tabs();
+    stop_marking();
     stop_typing();
     stop_mouse();
     stop_drawing();

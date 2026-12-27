@@ -300,6 +300,62 @@ static void draw_matches(const Row *row, size_t first, size_t last, DrawOptions 
     }
 }
 
+static uint32_t change_color(const Theme *theme, const LineChange *change) {
+    return change->count == 0 ? theme->danger : change->old_count == 0 ? theme->added : theme->changed;
+}
+
+// The bars at the left edge, beside the line numbers.
+static void draw_changes(Frame *frame, const View *view, const Theme *theme, DrawOptions options) {
+    enum { BAR = 4, GAP_WIDTH = 10, GAP_HEIGHT = 4 };
+
+    for (size_t i = 0; i < options.change_count; i++) {
+        const LineChange *change = &options.changes[i];
+        float top = view_line_top(view, change->start);
+        float bottom = view_line_top(view, change->start + change->count);
+
+        if (top - GAP_HEIGHT > view->height) {
+            break;
+        }
+
+        if (bottom + GAP_HEIGHT < 0) {
+            continue;
+        }
+
+        if (change->count == 0) {
+            // Between the lines where the old ones were.
+            frame_rectangle(frame, 0, top - GAP_HEIGHT / 2, GAP_WIDTH, GAP_HEIGHT, theme->danger);
+            continue;
+        }
+
+        top = fmaxf(top, 0);
+        frame_rectangle(frame, 0, top, BAR, fminf(bottom, view->height) - top, change_color(theme, change));
+    }
+}
+
+// Where the changes of the whole text are, beside the handle of the scrollbar.
+static void draw_change_map(Frame *frame, const View *view, const Editor *editor, const Theme *theme, Box handle,
+                            DrawOptions options) {
+    enum { WIDTH = 3, SHORTEST = 3 };
+    float reached = -1;
+    uint32_t color = 0;
+
+    for (size_t i = 0; i < options.change_count; i++) {
+        const LineChange *change = &options.changes[i];
+        float top = view_snap(view, scroll_map(view, editor, change->start));
+        float bottom = view_snap(view, scroll_map(view, editor, change->start + change->count));
+        bottom = fmaxf(bottom, top + SHORTEST);
+
+        // A long text can have many of them in the same place.
+        if (bottom <= reached && change_color(theme, change) == color) {
+            continue;
+        }
+
+        reached = bottom;
+        color = change_color(theme, change);
+        frame_rectangle(frame, handle.x, top, WIDTH, bottom - top, color);
+    }
+}
+
 void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *theme, DrawOptions options) {
     const Buffer *buffer = editor->buffer;
     const Selection *selection = &editor->selections[0];
@@ -378,9 +434,11 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         draw_line_number(&row, options.lines ? options.lines[line].number : line + 1, view_line_top(view, line), text_left, color);
     }
 
+    draw_changes(frame, view, theme, options);
     Box handle = scroll_handle(view, editor);
 
     if (handle.height > 0) {
+        draw_change_map(frame, view, editor, theme, handle, options);
         frame_rectangle(frame, handle.x + 4, handle.y + 2, handle.width - 6, handle.height - 4, theme->scrollbar);
     }
 }

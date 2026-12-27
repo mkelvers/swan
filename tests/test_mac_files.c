@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pthread.h>
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -413,6 +414,33 @@ static void in_own_process(void (*test)(void)) {
     CHECK(waitpid(child, &result, 0) == child && WIFEXITED(result) && WEXITSTATUS(result) == 0);
 }
 
+static void *filter_often(void *unused) {
+    for (int i = 0; i < 60; i++) {
+        char *output;
+        size_t length;
+        CHECK(platform_filter((const char *const[]){"true", NULL}, "", 0, &output, &length) == 0);
+        free(output);
+    }
+
+    return NULL;
+}
+
+// Several can run at once, and Swan still has to stop when it is told to.
+static void test_filters_at_once(void) {
+    pthread_t threads[4];
+    sigset_t blocked;
+
+    for (int i = 0; i < 4; i++) {
+        CHECK(pthread_create(&threads[i], NULL, filter_often, NULL) == 0);
+    }
+
+    for (int i = 0; i < 4; i++) {
+        CHECK(pthread_join(threads[i], NULL) == 0);
+    }
+
+    CHECK(sigprocmask(SIG_BLOCK, NULL, &blocked) == 0 && !sigismember(&blocked, SIGTERM));
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1);
     snprintf(folder, sizeof folder, "%s", arguments[1]);
@@ -422,6 +450,7 @@ int main(int count, char **arguments) {
     test_listing();
     test_changing();
     test_filter();
+    test_filters_at_once();
     test_killed_while_saving((uint64_t)getpid());
     CHECK(setenv("HOME", folder, 1) == 0);
     in_own_process(test_recovery);

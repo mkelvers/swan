@@ -7,6 +7,7 @@
 #include "settings/applying.h"
 #include "sides.h"
 #include "view/file_icons.h"
+#include "view/scroll.h"
 #include "view/theme.h"
 #include "workspace.h"
 
@@ -1910,6 +1911,112 @@ static void test_git_states(void) {
     fake_change("/project/src");
     fake_wait(5);
     CHECK(listed("src").color == theme->text && fake.lists == lists);
+    stop();
+}
+
+// The bar beside a line, or the mark for lines that are gone above it.
+static uint32_t bar_at(size_t line) {
+    const Frame *frame = app_draw();
+    float height = app.left.view.font.line_height;
+    float y = app.left.y + view_line_top(&app.left.view, line);
+    uint32_t color = 0;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+        bool bar = item->width == 4 && item->y <= y + 1 && item->y + item->height >= y + height - 1;
+        bool gap = item->width == 10 && item->y < y && item->y + item->height > y;
+        color = item->x == app.left.x && item->text_length == 0 && (bar || gap) ? item->color : color;
+    }
+
+    return color;
+}
+
+static size_t count_map(uint32_t color) {
+    const Frame *frame = app_draw();
+    size_t count = 0;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+        count += item->x == app.width - SCROLLBAR_WIDTH && item->width == 3 && item->color == color;
+    }
+
+    return count;
+}
+
+static void test_line_marks(void) {
+    const Theme *theme = theme_for(false);
+    fake_file("/project/a.txt", "one\ntwo\nthree\nfour\n");
+    fake_file("/project/b.txt", "one\n");
+    fake.committed = "one\nTWO\nthree\ngone\nfour\n";
+    start("/project");
+    click_name("a.txt");
+    app_draw();
+    fake_finish_work();
+    CHECK(bar_at(0) == 0 && bar_at(1) == theme->changed && bar_at(2) == 0 && bar_at(3) == theme->danger);
+
+    // They follow what is typed, before it is saved. All of the text fits, so there is no map.
+    app_command(COMMAND_DOCUMENT_START);
+    type("new\n");
+    app_draw();
+    fake_finish_work();
+    CHECK(bar_at(0) == theme->added && bar_at(1) == 0 && bar_at(2) == theme->changed && bar_at(4) == theme->danger);
+    CHECK(count_map(theme->added) == 0);
+    app_command(COMMAND_UNDO);
+    app_draw();
+    fake_finish_work();
+    CHECK(bar_at(0) == 0 && bar_at(1) == theme->changed);
+
+    // Another tab has its own, and never those of the one before.
+    fake.committed = "";
+    click_name("b.txt");
+    CHECK(bar_at(0) == 0);
+    fake_finish_work();
+    CHECK(bar_at(0) == theme->added);
+
+    // Another program commits, or moves the last commit while Git is still being asked.
+    fake.committed = "one\n";
+    fake_change("/project/.git");
+    fake_wait(5);
+    CHECK(bar_at(0) == 0);
+    fake_change("/project/.git");
+    fake.committed = "";
+    fake_change("/project/.git");
+    fake_wait(5);
+    CHECK(bar_at(0) == theme->added);
+
+    // Git doesn't have the file.
+    fake.committed = NULL;
+    app_set_active(true);
+    fake_wait(5);
+    CHECK(bar_at(0) == 0);
+
+    // A long text shows where they are.
+    enum { LINES = 1000 };
+    static char text[LINES * 6];
+    static char old[LINES * 6];
+    size_t length = 0;
+
+    for (int i = 0; i < LINES; i++) {
+        length += (size_t)snprintf(text + length, sizeof text - length, "%d\n", i);
+    }
+
+    snprintf(old, sizeof old, "0\n%s", text + 4);
+    old[strlen(old) - 4] = 'x';
+    fake_file("/project/long.txt", text);
+    fake.committed = old;
+    app_open("/project/long.txt");
+    app_draw();
+    fake_wait(5);
+    CHECK(bar_at(1) == theme->added && count_map(theme->added) == 1 && count_map(theme->changed) == 1);
+    app_command(COMMAND_DOCUMENT_END);
+    CHECK(bar_at(LINES - 1) == theme->changed && count_map(theme->added) == 1);
+
+    // Closing the tab while they are being found does no harm.
+    type("x");
+    app_draw();
+    fake_answer(DONT_SAVE);
+    CHECK(app_close_tab());
+    fake_finish_work();
     stop();
 }
 
@@ -5146,6 +5253,7 @@ int main(int count, char **arguments) {
     test_sidebar_shortcuts();
     test_ignored();
     test_git_states();
+    test_line_marks();
     test_saving_ignore_rules();
     test_watching();
     test_long_sidebar();
