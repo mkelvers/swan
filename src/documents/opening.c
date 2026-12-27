@@ -10,6 +10,7 @@
 #include "language/suggesting.h"
 #include "language/uses.h"
 #include "searching.h"
+#include "sidebar/sidebar.h"
 #include "starting.h"
 #include "tabs.h"
 #include "view/scroll.h"
@@ -28,7 +29,7 @@ void tell_unopened(const char *path, const char *error) {
 }
 
 int ask_about(const char *title, const char *const *names, size_t count, const char *detail,
-              const char *const buttons[3]) {
+              const char *const *buttons, int button_count) {
     enum { NAME_LIMIT = 10, REST = 40 };
     size_t listed = count < 2 ? 0 : count < NAME_LIMIT ? count : NAME_LIMIT;
     size_t size = strlen(detail) + REST;
@@ -49,7 +50,7 @@ int ask_about(const char *title, const char *const *names, size_t count, const c
     }
 
     snprintf(text + length, size - length, "%s%s", listed > 0 ? "\n" : "", detail);
-    int answer = platform_ask(title, text, buttons, 3);
+    int answer = platform_ask(title, text, buttons, button_count);
     free(text);
 
     return answer;
@@ -154,6 +155,7 @@ void app_open(const char *path) {
         return;
     }
 
+    leave_rows();
     char error[ERROR_LIMIT];
 
     // A path that doesn't exist yet becomes a new document that saves there.

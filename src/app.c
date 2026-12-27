@@ -22,6 +22,8 @@
 #include "searching.h"
 #include "settings/applying.h"
 #include "settings/settings.h"
+#include "sidebar/dragging.h"
+#include "sidebar/menu.h"
 #include "sidebar/sidebar.h"
 #include "typing.h"
 #include "view/file_icons.h"
@@ -34,6 +36,7 @@ void app_resize(float width, float height, float scale) {
 
     if (scale_changed || width != app.width || height != app.height) {
         close_suggestions();
+        close_menu();
         leave_link();
     }
 
@@ -53,13 +56,14 @@ void app_set_active(bool active) {
     set_active(active);
     close_popup();
     close_suggestions();
+    close_menu();
 
     if (active) {
         reload_if_changed();
         check_settings();
         refresh_sidebar();
     } else {
-        cancel_tab_drag();
+        cancel_drag();
         app_mouse_leave();
     }
 
@@ -107,6 +111,7 @@ void app_stop(void) {
     server_close(app.server);
     stop_starting();
     stop_workspace();
+    cancel_files();
     stop_sidebar();
     stop_settings();
     stop_file_icons();

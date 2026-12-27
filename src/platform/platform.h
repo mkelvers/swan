@@ -46,6 +46,11 @@ void platform_show_start(void);
 void platform_hide_start(void);
 char *platform_paste(size_t *length);
 void platform_copy(const char *text, size_t length);
+// Other programs can paste these too. Only Swan knows whether they were cut. Without any paths it empties the clipboard.
+void platform_copy_files(const char *const *paths, size_t count, bool cut);
+bool platform_has_files(void);
+// Owned paths, or NULL if the clipboard has none.
+char **platform_paste_files(size_t *count, bool *cut);
 // Chooses a file or a folder. It begins in the given folder, unless that is NULL.
 char *platform_choose_open(const char *folder);
 // The folder may be NULL here too.
@@ -90,6 +95,18 @@ char *platform_resource(const char *name);
 bool platform_make_folder(const char *path);
 void platform_delete_folder(const char *path);
 bool platform_move(const char *from, const char *to);
+// These work on what the user has in a folder. None of them replaces anything: each fails if the path is taken.
+bool platform_new_file(const char *path, char error[ERROR_LIMIT]);
+bool platform_new_folder(const char *path, char error[ERROR_LIMIT]);
+bool platform_rename(const char *from, const char *to, char error[ERROR_LIMIT]);
+// Copies a folder with everything in it, and a link as a link. It can take long, so call it in the background. A copy
+// that fails leaves nothing behind.
+bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT]);
+// Where it went is an owned path, from which platform_rename can bring it back.
+bool platform_trash(const char *path, char **where, char error[ERROR_LIMIT]);
+// Deletes a file for good, a folder with everything in it, and a link but not what it leads to. It can take long, so
+// call it in the background.
+bool platform_erase(const char *path, char error[ERROR_LIMIT]);
 // Waits until the program is done, so call it in the background.
 bool platform_run(const char *const *arguments);
 // Waits too. Gives the program input and collects its output, which the caller frees.

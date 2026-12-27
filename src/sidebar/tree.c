@@ -14,6 +14,7 @@ typedef struct {
 typedef struct {
     Paths open;
     Paths ignored;
+    Paths selected;
 } Known;
 
 // The ones that Zed hides.
@@ -26,7 +27,8 @@ static bool is_hidden(const char *name) {
         }
     }
 
-    return false;
+    // What Swan is still writing.
+    return strncmp(name, ".swan-copy-", 11) == 0 || strncmp(name, ".swan-save-", 11) == 0;
 }
 
 static int compare_names(const char *a, const char *b) {
@@ -119,7 +121,8 @@ static bool add_contents(Tree *tree, const char *folder, size_t depth, Known kno
                                                     .folder = entry.folder,
                                                     .file = entry.file,
                                                     .apart = entry.link,
-                                                    .ignored = has_path(known.ignored, path)};
+                                                    .ignored = has_path(known.ignored, path),
+                                                    .selected = has_path(known.selected, path)};
 
             if (entry.folder && has_path(known.open, path)) {
                 char ignored[ERROR_LIMIT];
@@ -190,7 +193,8 @@ void tree_close(Tree *tree, size_t index) {
 
 void tree_refresh(Tree *tree, const char *folder) {
     Tree now = {0};
-    Known known = {{allocate(tree->count * sizeof(char *)), 0}, {allocate(tree->count * sizeof(char *)), 0}};
+    size_t size = tree->count * sizeof(char *);
+    Known known = {{allocate(size), 0}, {allocate(size), 0}, {allocate(size), 0}};
     bool repository;
     char ignored[ERROR_LIMIT];
 
@@ -202,15 +206,36 @@ void tree_refresh(Tree *tree, const char *folder) {
         if (tree->rows[i].ignored) {
             add_path(&known.ignored, tree->rows[i].path);
         }
+
+        if (tree->rows[i].selected) {
+            add_path(&known.selected, tree->rows[i].path);
+        }
     }
 
     sort_paths(&known.open);
     sort_paths(&known.ignored);
+    sort_paths(&known.selected);
     add_contents(&now, folder, 0, known, &repository, ignored);
     free(known.open.paths);
     free(known.ignored.paths);
+    free(known.selected.paths);
     tree_free(tree);
     *tree = now;
+}
+
+void tree_move(Tree *tree, const char *from, const char *to) {
+    size_t length = strlen(from);
+
+    for (size_t i = 0; i < tree->count; i++) {
+        char *path = tree->rows[i].path;
+
+        if (strncmp(path, from, length) == 0 && (path[length] == '/' || !path[length])) {
+            size_t size = strlen(to) + strlen(path + length) + 1;
+            tree->rows[i].path = allocate(size);
+            snprintf(tree->rows[i].path, size, "%s%s", to, path + length);
+            free(path);
+        }
+    }
 }
 
 Tree tree_copy(const Tree *tree) {

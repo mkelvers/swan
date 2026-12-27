@@ -23,6 +23,11 @@ typedef struct {
 } App;
 extern App app;
 const char *name_of(const char *path);
+// Both are owned.
+char *folder_of(const char *path);
+char *path_in_folder(const char *folder, const char *name);
+// What comes after the folder, which is empty for the folder itself. NULL if the path isn't in it.
+const char *rest_of_path(const char *folder, const char *path);
 bool inside(Box box, float x, float y);
 bool same_stamp(FileStamp a, FileStamp b);
 bool exists(FileStamp stamp);
