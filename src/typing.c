@@ -3,6 +3,7 @@
 #include "actions/commanding.h"
 #include "app.h"
 #include "blinking.h"
+#include "documents/opening.h"
 #include "documents/recovering.h"
 #include "documents/starting.h"
 #include "documents/tabs.h"
@@ -21,8 +22,7 @@ static char *input_text;
 void refresh(uint64_t revision_before) {
     if (app.left.editor.revision != revision_before) {
         set_typing(true);
-        syntax_update(app.left.syntax, app.left.editor.buffer);
-        server_update(app.server, app.left.editor.buffer);
+        update_language();
         update_title();
         find_starts_at(selection_start(&app.left.editor.selections[0]));
         Tab *tab = current_tab();

@@ -2,6 +2,7 @@
 
 #include "editor/editor.h"
 #include "language/server/server.h"
+#include "language/syntax/headers.h"
 #include "language/syntax/syntax.h"
 #include "view/layout.h"
 
@@ -11,6 +12,7 @@ typedef struct {
     Editor editor;
     Syntax *syntax;
     char *path;
+    FileLanguage written;
     FileStamp stamp;
     View view;
     float x;

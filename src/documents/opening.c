@@ -57,18 +57,18 @@ int ask_about(const char *title, const char *const *names, size_t count, const c
 
 static void open_syntax(void) {
     syntax_close(app.left.syntax);
-    app.left.syntax = syntax_open(app.left.path, app.left.editor.buffer);
+    app.left.syntax = syntax_open(app.left.written.language, app.left.editor.buffer);
 }
 
 void close_unneeded_server(void) {
-    if (server_exists(app.left.path, app.left.editor.buffer)) {
+    if (server_exists(app.left.written.language, app.left.path, app.left.editor.buffer)) {
         return;
     }
 
     for (size_t i = 0; i < tab_count(); i++) {
         const Side *side = side_of(tab_at(i));
 
-        if (server_fits(app.server, side->path, side->editor.buffer)) {
+        if (server_fits(app.server, side->written.language, side->path, side->editor.buffer)) {
             return;
         }
     }
@@ -77,13 +77,16 @@ void close_unneeded_server(void) {
     app.server = NULL;
 }
 
-void show_language(void) {
-    if (!app.left.syntax) {
+static void use_language(FileLanguage written) {
+    bool same = written.language == app.left.written.language;
+    app.left.written = written;
+
+    if (!app.left.syntax || !same) {
         open_syntax();
     }
 
-    if (server_exists(app.left.path, app.left.editor.buffer)) {
-        app.server = server_open(app.server, app.left.path, app.left.editor.buffer);
+    if (server_exists(app.left.written.language, app.left.path, app.left.editor.buffer)) {
+        app.server = server_open(app.server, app.left.written.language, app.left.path, app.left.editor.buffer);
     } else {
         server_rest(app.server);
     }
@@ -92,9 +95,27 @@ void show_language(void) {
     share_project();
 }
 
+void show_language(void) {
+    use_language(language_in(app.left.path, app.left.editor.buffer, NULL));
+}
+
 void open_language(void) {
-    open_syntax();
+    syntax_close(app.left.syntax);
+    app.left.syntax = NULL;
     show_language();
+}
+
+void update_language(void) {
+    FileLanguage written = language_in(app.left.path, app.left.editor.buffer, &app.left.written);
+
+    if (written.language != app.left.written.language) {
+        use_language(written);
+        return;
+    }
+
+    app.left.written = written;
+    syntax_update(app.left.syntax, app.left.editor.buffer);
+    server_update(app.server, app.left.editor.buffer);
 }
 
 void language_installed(void) {

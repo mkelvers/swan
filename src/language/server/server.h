@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/text/buffer.h"
+#include "language/syntax/languages.h"
 #include "platform/platform.h"
 #include "positions.h"
 #include "suggestions.h"
@@ -23,6 +24,7 @@ typedef struct {
     const char *text;
     size_t length;
     FileStamp stamp;
+    const Language *language;
 } ServerFile;
 typedef void (*DefinitionAnswer)(const char *path, Position start, Position end);
 typedef enum {
@@ -39,11 +41,11 @@ typedef struct {
 } Problem;
 // Takes the server of the previous file, and keeps its program running if this file needs the same one. A file that is
 // in no project, such as a header of the system, joins the project that is open.
-// Returns NULL if the file's language has none.
-Server *server_open(Server *previous, const char *path, const Buffer *text);
+// Returns NULL if the language has none.
+Server *server_open(Server *previous, const Language *language, const char *path, const Buffer *text);
 // Closes its file and keeps the program running, for a file that has no server.
 void server_rest(Server *server);
-bool server_exists(const char *path, const Buffer *text);
+bool server_exists(const Language *language, const char *path, const Buffer *text);
 // Whether something tells the server which files belong together. If not, it knows only the open file.
 bool server_has_project(const Server *server);
 // C or Objective-C without a project: the server can't know where an #include counts from.
@@ -53,7 +55,7 @@ void server_use_headers(Server *server, const char *const *options, size_t count
 // Has clangd read these files before anybody asks about them, once for as long as it runs. It needs no texts.
 void server_read_ahead(Server *server, const ServerFile *files, size_t count);
 // Whether server_open would keep this server for the file. False without a server.
-bool server_fits(const Server *server, const char *path, const Buffer *text);
+bool server_fits(const Server *server, const Language *language, const char *path, const Buffer *text);
 void server_update(Server *server, const Buffer *text);
 // In the order of the text. They move along with it until the server has looked again.
 const Problem *server_problems(Server *server, const char *path, size_t *count);

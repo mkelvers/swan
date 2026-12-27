@@ -56,13 +56,6 @@ void server_rest(Server *server) {
     }
 }
 
-// Returns NULL if the file gets no server.
-static const Language *served_language(const char *path, const Buffer *text) {
-    const Language *language = path && *path == '/' ? language_for(path) : NULL;
-
-    return language && language_server(language) && buffer_length(text) <= TEXT_LIMIT ? language : NULL;
-}
-
 bool server_has_project(const Server *server) {
     return server && server->in_project;
 }
@@ -103,12 +96,12 @@ void server_use_headers(Server *server, const char *const *options, size_t count
     }
 
     if (server->ready && server->edited.path) {
-        send_command(server, server->edited.path);
+        send_command(server, server->edited.language, server->edited.path);
     }
 }
 
-bool server_exists(const char *path, const Buffer *text) {
-    return served_language(path, text);
+bool server_exists(const Language *language, const char *path, const Buffer *text) {
+    return path && *path == '/' && language && language_server(language) && buffer_length(text) <= TEXT_LIMIT;
 }
 
 static bool fits(const Server *server, const Language *language, const char *root, bool in_project) {
@@ -116,10 +109,8 @@ static bool fits(const Server *server, const Language *language, const char *roo
            (!in_project || strcmp(server->root, root) == 0);
 }
 
-bool server_fits(const Server *server, const char *path, const Buffer *text) {
-    const Language *language = served_language(path, text);
-
-    if (!server || !language) {
+bool server_fits(const Server *server, const Language *language, const char *path, const Buffer *text) {
+    if (!server || !server_exists(language, path, text)) {
         return false;
     }
 
@@ -131,15 +122,13 @@ bool server_fits(const Server *server, const char *path, const Buffer *text) {
     return same;
 }
 
-Server *server_open(Server *previous, const char *path, const Buffer *text) {
-    const Language *language = served_language(path, text);
-
-    if (!language) {
+Server *server_open(Server *previous, const Language *language, const char *path, const Buffer *text) {
+    if (!server_exists(language, path, text)) {
         server_close(previous);
         return NULL;
     }
 
-    if (find_document(previous, path)) {
+    if (find_document(previous, path) && previous->edited.language == language) {
         server_update(previous, text);
         return previous;
     }

@@ -3116,6 +3116,70 @@ static void test_reading_ahead(void) {
     }
 }
 
+// A header is in the language that its text is in, for the colours and the server alike.
+static void test_headers(void) {
+    static const char view[] = "#import <AppKit/AppKit.h>\n@interface View : NSView\n@end\n";
+    fake_file("/w/a.c", "#include \"plain.h\"\n");
+    fake_file("/w/b.m", "#import \"window.h\"\n");
+    fake_file("/w/plain.h", "#import \"types.h\"\n// @interface\nint plain;\n");
+    fake_file("/w/types.h", "typedef int Id;\n");
+    fake_file("/w/view.h", view);
+    fake_file("/w/window.h", "#import \"view.h\"\nView *window_view(void);\n");
+    fake_file("/w/new.h", "");
+    start("/w");
+    app_open("/w/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/w/plain.h", "-xc") && has_option(&sent, "/w/types.h", "-xc"));
+    CHECK(has_option(&sent, "/w/new.h", "-xc") && has_option(&sent, "/w/b.m", "-xobjective-c"));
+    CHECK(has_option(&sent, "/w/view.h", "-xobjective-c") && has_option(&sent, "/w/view.h", "-fobjc-arc"));
+    CHECK(has_option(&sent, "/w/window.h", "-xobjective-c"));
+    free_sent(&sent);
+
+    const Theme *theme = theme_for(false);
+    app_open("/w/view.h");
+    CHECK(color_of('@') == theme->kinds[KIND_KEYWORD]);
+    sent = take_sent();
+    CHECK(has_option(&sent, "/w/view.h", "-xobjective-c") && was_told(&sent, "textDocument/didOpen", "/w/view.h"));
+    free_sent(&sent);
+
+    // Typing changes it as soon as there is some Objective-C, and undoing that changes it back.
+    app_open("/w/new.h");
+    type("@interfac");
+    sent = take_sent();
+    CHECK(has_option(&sent, "/w/new.h", "-xc") && !has_option(&sent, "/w/new.h", "-xobjective-c"));
+    free_sent(&sent);
+    type("e");
+    CHECK(color_of('@') == theme->kinds[KIND_KEYWORD]);
+    sent = take_sent();
+    CHECK(was_told(&sent, "textDocument/didClose", "/w/new.h") && has_option(&sent, "/w/new.h", "-xobjective-c"));
+    CHECK(was_told(&sent, "textDocument/didOpen", "/w/new.h"));
+    free_sent(&sent);
+    type(" New");
+    sent = take_sent();
+    CHECK(was_told(&sent, "textDocument/didChange", "/w/new.h") && !was_told(&sent, "textDocument/didOpen", "/w/new.h"));
+    free_sent(&sent);
+    app_command(COMMAND_SELECT_ALL);
+    type("#import \"window.h");
+    sent = take_sent();
+    CHECK(has_option(&sent, "/w/new.h", "-xc"));
+    free_sent(&sent);
+    type("\"");
+    sent = take_sent();
+    CHECK(has_option(&sent, "/w/new.h", "-xobjective-c"));
+    free_sent(&sent);
+
+    // What it imports can change meanwhile, which counts when it is shown again.
+    fake_file("/w/window.h", "int window;\n");
+    app_open("/w/a.c");
+    app_open("/w/new.h");
+    sent = take_sent();
+    CHECK(has_option(&sent, "/w/new.h", "-xc") && !has_option(&sent, "/w/new.h", "-xobjective-c"));
+    free_sent(&sent);
+    stop();
+}
+
 static void test_nowhere_to_go(void) {
     fake_file("/a.c", "int one = sizeof(int);\n\nstatic int two;\n");
     start("/a.c");
@@ -3823,6 +3887,7 @@ int main(int count, char **arguments) {
     test_index_folder_links();
     test_index_linked_root();
     test_reading_ahead();
+    test_headers();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

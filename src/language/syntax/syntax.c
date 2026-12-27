@@ -7,9 +7,7 @@
 
 #include <string.h>
 
-Syntax *syntax_open(const char *path, const Buffer *text) {
-    Language *language = path ? language_for(path) : NULL;
-
+Syntax *syntax_open(Language *language, const Buffer *text) {
     if (!language || !prepare_language(language)) {
         return NULL;
     }

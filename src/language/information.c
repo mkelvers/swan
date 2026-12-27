@@ -273,7 +273,7 @@ static void described(const char *description, bool markdown) {
         add_gap(&note);
 
         if (markdown) {
-            add_markdown(&note, description, app.left.path);
+            add_markdown(&note, description, app.left.written.language);
         } else {
             note_add(&note, description, strlen(description), 0);
         }

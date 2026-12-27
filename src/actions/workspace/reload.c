@@ -29,7 +29,7 @@ static void reload(void) {
     }
 
     // Without a server of its own, the one that runs is for other files.
-    if (server_exists(app.left.path, app.left.editor.buffer)) {
+    if (server_exists(app.left.written.language, app.left.path, app.left.editor.buffer)) {
         server_close(app.server);
         app.server = NULL;
     }

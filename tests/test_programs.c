@@ -4,6 +4,7 @@
 #include "language/server/releases.h"
 #include "language/server/server.h"
 #include "language/server/trial.h"
+#include "language/syntax/headers.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <signal.h>
@@ -181,7 +182,7 @@ static void test_clangd(void) {
     static const char code[] = "#include <studio.h>\n\nint main(void)\n{\n    printf(\"Hello\\n\");\n    return 0;\n}\n";
     snprintf(open_path, sizeof open_path, "%s/swan.c", getenv("HOME"));
     Buffer *text = buffer_new(strdup(code), sizeof code - 1);
-    server = server_open(NULL, open_path, text);
+    server = server_open(NULL, language_for(open_path), open_path, text);
     CHECK(wait_for(has_problems, 30));
     buffer_replace(text, 12, 13, "", 0);
     server_update(server, text);
@@ -230,7 +231,7 @@ static void test_clangd(void) {
         include++;
     }
 
-    server = server_open(server, header, shown);
+    server = server_open(server, language_for(header), header, shown);
     replied = false;
     CHECK(server_define(server, header, include + 14, defined) && wait_for(has_reply, 10));
     CHECK(strstr(reply, ".h:") && strncmp(reply, header, strlen(header)) != 0);
@@ -265,7 +266,7 @@ static void test_clangd_project(void) {
     write_text(folder, "compile_commands.json", commands);
     snprintf(open_path, sizeof open_path, "%s/one.c", folder);
     Buffer *text = buffer_new(strdup(code), sizeof code - 1);
-    server = server_open(NULL, open_path, text);
+    server = server_open(NULL, language_for(open_path), open_path, text);
     CHECK(server_has_project(server));
     size_t one = (size_t)(strstr(code, "one(") - code);
     replied = false;
@@ -302,12 +303,12 @@ static void test_clangd_alone(void) {
     write_text(folder, "one.c", code);
     write_text(folder, "two.c", other);
     Buffer *text = buffer_new(strdup(code), sizeof code - 1);
-    server = server_open(NULL, open_path, text);
+    server = server_open(NULL, language_for(open_path), open_path, text);
     CHECK(server_wants_headers(server));
     server_use_headers(server, (const char *const[]){option}, 1);
     size_t one = (size_t)(strstr(code, "one(") - code);
-    const ServerFile files[] = {{header_path, header, sizeof header - 1, platform_stamp(header_path)},
-                                {other_path, other, sizeof other - 1, platform_stamp(other_path)}};
+    const ServerFile files[] = {{header_path, header, sizeof header - 1, platform_stamp(header_path), language_for(header_path)},
+                                {other_path, other, sizeof other - 1, platform_stamp(other_path), language_for(other_path)}};
     replied = false;
 
     // It only has to start first. Then the first answer is complete.
@@ -319,7 +320,7 @@ static void test_clangd_alone(void) {
     server_close(server);
 
     // It can also read them before it is asked, and then knows them without opening any.
-    server = server_open(NULL, open_path, text);
+    server = server_open(NULL, language_for(open_path), open_path, text);
     server_use_headers(server, (const char *const[]){option}, 1);
     server_read_ahead(server, files, 2);
     replied = false;
@@ -361,7 +362,7 @@ static void test_clangd_objc(void) {
 
     snprintf(open_path, sizeof open_path, "%s/one.c", folder);
     Buffer *text = buffer_new(strdup(c), sizeof c - 1);
-    server = server_open(NULL, open_path, text);
+    server = server_open(NULL, language_for(open_path), open_path, text);
     CHECK(server_wants_headers(server));
     server_use_headers(server, (const char *const[]){option}, 1);
     CHECK(!wait_for(has_any, 3));
@@ -369,7 +370,7 @@ static void test_clangd_objc(void) {
 
     snprintf(open_path, sizeof open_path, "%s/two.m", folder);
     text = buffer_new(strdup(objc), sizeof objc - 1);
-    CHECK(server_open(server, open_path, text) == server && server_wants_headers(server));
+    CHECK(server_open(server, language_for(open_path), open_path, text) == server && server_wants_headers(server));
     size_t limit = (size_t)(strstr(objc, "LIMIT") - objc);
     replied = false;
 
@@ -389,6 +390,73 @@ static void test_clangd_objc(void) {
     CHECK(wait_for(has_any, 30));
     server_close(server);
     buffer_free(text);
+}
+
+static void open_header(const char *folder, const char *name) {
+    snprintf(open_path, sizeof open_path, "%s/%s", folder, name);
+    size_t length;
+    char *bytes = read_file(open_path, &length);
+    Buffer *text = buffer_new(bytes, length);
+    server = server_open(server, language_in(open_path, text, NULL).language, open_path, text);
+    buffer_free(text);
+}
+
+// Its name says nothing, so clangd has to hear from Swan which headers are Objective-C.
+static void test_clangd_headers(void) {
+    static const char view[] = "#import <Foundation/Foundation.h>\n@interface View : NSObject\n"
+                               "@property(weak) id parent;\n@end\nint shared(void);\n";
+    static const char use[] = "#import \"view.h\"\nint shared(void) { return 1; }\nint two(void) { return shared() + shared(); }\n";
+    static const char *const right[][2] = {
+        {"view.h", view},
+        {"window.h", "#import \"view.h\"\nView *window_view(void);\n"},
+        {"menus.h", "#import <Foundation/Foundation.h>\nvoid build_menus(void);\n"},
+        {"both.h", "#ifdef __OBJC__\n@class NSString;\n#else\ntypedef struct NSString NSString;\n#endif\nint of(NSString *a);\n"},
+        {"plain.h", "#import \"types.h\"\n#ifdef __OBJC__\n#error \"This is C.\"\n#endif\nNumber one(void);\n"},
+        {"types.h", "typedef int Number;\n"},
+    };
+    char folder[PATH_MAX];
+    CHECK(realpath(getenv("HOME"), folder) && strlen(folder) + sizeof "/headers/window.h" < sizeof folder);
+    strcat(folder, "/headers");
+    CHECK(mkdir(folder, 0700) == 0);
+    write_text(folder, "use.m", use);
+    write_text(folder, "wrong.h", "@class A;\nB *one(void);\n");
+    write_text(folder, "wrong_plain.h", "B *one(void);\n");
+
+    for (size_t i = 0; i < sizeof right / sizeof *right; i++) {
+        write_text(folder, right[i][0], right[i][1]);
+    }
+
+    char option[PATH_MAX];
+    snprintf(option, sizeof option, "-I%s", folder);
+    server = NULL;
+    open_header(folder, "wrong.h");
+    server_use_headers(server, (const char *const[]){option}, 1);
+    CHECK(wait_for(has_any, 30));
+
+    for (size_t i = 0; i < sizeof right / sizeof *right; i++) {
+        open_header(folder, right[i][0]);
+
+        if (wait_for(has_any, 1.5)) {
+            size_t count;
+            fprintf(stderr, "%s: %s\n", right[i][0], server_problems(server, open_path, &count)->message);
+            CHECK(!"no mistake");
+        }
+    }
+
+    open_header(folder, "wrong_plain.h");
+    CHECK(wait_for(has_any, 30));
+
+    // It is also read as Objective-C while it isn't the open file.
+    char header_path[PATH_MAX];
+    snprintf(header_path, sizeof header_path, "%s/view.h", folder);
+    open_header(folder, "use.m");
+    const ServerFile files[] = {{header_path, view, sizeof view - 1, platform_stamp(header_path),
+                                 language_in_bytes(header_path, view, sizeof view - 1)}};
+    size_t shared = (size_t)(strstr(use, "shared") - use);
+    replied = false;
+    CHECK(server_search_references(server, open_path, shared, files, 1, found_references));
+    CHECK(wait_for(has_reply, 20) && strcmp(reply, "use.m!:1 use.m:2 use.m:2 view.h!:4 ") == 0);
+    server_close(server);
 }
 
 static const char *download_error;
@@ -626,5 +694,6 @@ int main(int count, char **arguments) {
     test_clangd_project();
     test_clangd_alone();
     test_clangd_objc();
+    test_clangd_headers();
     printf("programs: passed\n");
 }

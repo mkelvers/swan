@@ -55,6 +55,7 @@ src/language/syntax/
   coloring.h, coloring.c    says which part of the text has which colour
   rules.h, rules.c          reads the colour rules of a language
   languages.h, languages.c  reads languages.toml, and loads what is installed
+  headers.h, headers.c      tells Objective-C headers from those in C
   install.h, install.c      downloads and compiles what isn't
 languages/
   languages.toml            the languages that Swan knows
