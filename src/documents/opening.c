@@ -57,7 +57,7 @@ int ask_about(const char *title, const char *const *names, size_t count, const c
 
 static void open_syntax(void) {
     syntax_close(app.left.syntax);
-    app.left.syntax = syntax_open(app.left.written.language, app.left.editor.buffer);
+    app.left.syntax = syntax_open(app.left.path, app.left.editor.buffer);
 }
 
 void close_unneeded_server(void) {

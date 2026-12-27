@@ -73,7 +73,7 @@ static void add(const char *name) {
 
 static Kind first_kind(const char *path) {
     Buffer *text = buffer_new(memcpy(malloc(9), "return 1;", 9), 9);
-    Syntax *syntax = syntax_open(language_for(path), text);
+    Syntax *syntax = syntax_open(path, text);
     Kind kind = syntax_kind_at(syntax, 0);
     CHECK(syntax || syntax_may_pair(syntax, 0, '('));
     syntax_close(syntax);
@@ -133,7 +133,7 @@ static void test_works(void) {
 static bool may_pair(const char *code, char open) {
     size_t length = strlen(code);
     Buffer *text = buffer_new(memcpy(malloc(length), code, length), length);
-    Syntax *syntax = syntax_open(language_for("a.test"), text);
+    Syntax *syntax = syntax_open("a.test", text);
     bool may = syntax_may_pair(syntax, length, open);
     syntax_close(syntax);
     buffer_free(text);
@@ -251,7 +251,7 @@ static void test_rules_of_grammars(void) {
     free(text);
     char *code = read_file("tests/languages/c/sample.c", &length);
     Buffer *buffer = buffer_new(code, length);
-    Syntax *syntax = syntax_open(language_for("sample.c"), buffer);
+    Syntax *syntax = syntax_open("sample.c", buffer);
     size_t kinds[KIND_COUNT] = {0};
 
     for (size_t i = 0; i < length; i++) {

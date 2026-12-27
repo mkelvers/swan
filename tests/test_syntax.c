@@ -210,7 +210,7 @@ static void test_languages(void) {
     CHECK(language_for("a.m") != language_for("a.c"));
     CHECK(!language_for("a.txt") && !language_for("c") && !language_for("a.cc") && !language_for("a.c/b"));
     Buffer *text = buffer_new(NULL, 0);
-    CHECK(!syntax_open(language_for("a.txt"), text) && !syntax_open(NULL, text) && syntax_may_pair(NULL, 0, '('));
+    CHECK(!syntax_open("a.txt", text) && !syntax_open(NULL, text) && syntax_may_pair(NULL, 0, '('));
     syntax_update(NULL, text);
     syntax_close(NULL);
     buffer_free(text);
@@ -237,7 +237,7 @@ static bool begins_character(char byte) {
 static void test_kinds(const char *path, const Example *examples, size_t count) {
     static const char letters[KIND_COUNT + 1] = ".ks/nftcp";
     Buffer *text = join_code(examples, count);
-    Syntax *syntax = syntax_open(language_for(path), text);
+    Syntax *syntax = syntax_open(path, text);
     check_tree(syntax, text);
     size_t offset = 0;
 
@@ -272,7 +272,7 @@ static void test_kinds(const char *path, const Example *examples, size_t count) 
 // The second line has a ^ for each place that is inside a string or comment.
 static void test_strings_and_comments(const char *path, const Example *examples, size_t count) {
     Buffer *text = join_code(examples, count);
-    Syntax *syntax = syntax_open(language_for(path), text);
+    Syntax *syntax = syntax_open(path, text);
     size_t offset = 0;
 
     for (size_t i = 0; i < count; i++) {
@@ -309,7 +309,7 @@ static void test_long_lines(void) {
         buffer_replace(text, 0, 0, part, size);
     }
 
-    Syntax *syntax = syntax_open(language_for("a.c"), text);
+    Syntax *syntax = syntax_open("a.c", text);
     finish_work();
     check_tree(syntax, text);
     CHECK(syntax->block_count == BLOCK_LIMIT);
@@ -324,7 +324,7 @@ static void test_huge_comment(void) {
     Buffer *text = buffer_new(NULL, 0);
     replace_all(text, comment, sizeof comment);
     seconds_per_look = 0.0004;
-    Syntax *syntax = syntax_open(language_for("a.c"), text);
+    Syntax *syntax = syntax_open("a.c", text);
     CHECK(syntax->job);
     finish_work();
     check_tree(syntax, text);
@@ -340,7 +340,7 @@ static void test_huge_comment(void) {
 static void test_redraws_when_ready(void) {
     seconds_per_look = 1;
     Buffer *text = load("src/app.c");
-    Syntax *syntax = syntax_open(language_for("a.c"), text);
+    Syntax *syntax = syntax_open("a.c", text);
     CHECK(syntax->job && syntax_kind_at(syntax, 0) == KIND_TEXT);
     redraws = 0;
     finish_work();
@@ -365,7 +365,7 @@ static void test_split_characters(void) {
         buffer_replace(text, 0, 0, &code[i - 1], 1);
     }
 
-    Syntax *syntax = syntax_open(language_for("a.c"), text);
+    Syntax *syntax = syntax_open("a.c", text);
     CHECK(!ts_node_has_error(ts_tree_root_node(syntax->tree)));
     check_tree(syntax, text);
     syntax_close(syntax);
@@ -376,7 +376,7 @@ static void test_too_big(void) {
     static char big[SYNTAX_LIMIT + 1];
     memset(big, ';', sizeof big);
     Buffer *text = buffer_new(NULL, 0);
-    Syntax *syntax = syntax_open(language_for("a.c"), text);
+    Syntax *syntax = syntax_open("a.c", text);
     check_tree(syntax, text);
     replace_all(text, big, sizeof big - 1);
     syntax_update(syntax, text);
@@ -417,7 +417,7 @@ static void test_close_while_parsing(void) {
 
     for (int i = 0; i < 20; i++) {
         Buffer *text = load("src/app.c");
-        Syntax *syntax = syntax_open(language_for("a.c"), text);
+        Syntax *syntax = syntax_open("a.c", text);
         CHECK(syntax->job && !syntax->tree);
         buffer_replace(text, 0, 0, "x", 1);
         syntax_update(syntax, text);
@@ -445,7 +445,7 @@ static void fuzz(uint64_t seed) {
     const char *path = source < samples.gl_pathc ? samples.gl_pathv[source] : sources[source - samples.gl_pathc];
     Buffer *text = load(path);
     Buffer *copies[COPIES] = {buffer_copy(text)};
-    Syntax *syntax = syntax_open(language_for(path), text);
+    Syntax *syntax = syntax_open(path, text);
 
     for (int step = 0; step < 80; step++) {
         size_t slot = random_number(&random) % COPIES;
@@ -492,7 +492,7 @@ static void fuzz(uint64_t seed) {
 
         if (random_number(&random) % 40 == 0) {
             syntax_close(syntax);
-            syntax = syntax_open(language_for(path), text);
+            syntax = syntax_open(path, text);
         }
     }
 

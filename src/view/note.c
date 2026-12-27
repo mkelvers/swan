@@ -18,7 +18,7 @@ void note_add(Note *note, const char *text, size_t length, unsigned look) {
     }
 }
 
-void note_add_code(Note *note, const char *text, size_t length, unsigned look, Language *language) {
+void note_add_code(Note *note, const char *text, size_t length, unsigned look, const char *path) {
     if (length == 0) {
         return;
     }
@@ -26,7 +26,7 @@ void note_add_code(Note *note, const char *text, size_t length, unsigned look, L
     char *bytes = allocate(length);
     memcpy(bytes, text, length);
     Buffer *buffer = buffer_new(bytes, length);
-    Syntax *syntax = syntax_open(language, buffer);
+    Syntax *syntax = syntax_open(path, buffer);
     buffer_free(buffer);
 
     if (syntax) {

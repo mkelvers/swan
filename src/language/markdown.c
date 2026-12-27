@@ -353,7 +353,7 @@ static bool is_value(const Note *note, size_t line_start, const char *after, con
            (note->length == line_start || ends_with(note, line_start, ": ") || ends_with(note, line_start, "→ "));
 }
 
-static void add_value(Note *note, const char *start, size_t length, Language *language) {
+static void add_value(Note *note, const char *start, size_t length, const char *path) {
     // clang adds what a type stands for, and that isn't code.
     static const char other_name[] = " (aka ";
     size_t size = strlen(other_name);
@@ -363,12 +363,12 @@ static void add_value(Note *note, const char *start, size_t length, Language *la
         code++;
     }
 
-    note_add_code(note, start, code, 0, language);
+    note_add_code(note, start, code, 0, path);
     note_add(note, start + code, length - code, LOOK_MUTED);
 }
 
 static void add_inline_code(Note *note, const char *start, const char *end, unsigned look, bool value,
-                            Language *language) {
+                            const char *path) {
     size_t length = (size_t)(end - start);
     char *code = allocate(length);
 
@@ -381,7 +381,7 @@ static void add_inline_code(Note *note, const char *start, const char *end, unsi
     length -= 2 * (size_t)padded;
 
     if (value) {
-        add_value(note, text, length, language);
+        add_value(note, text, length, path);
     } else {
         note_add(note, text, length, look | LOOK_BOX);
     }
@@ -392,7 +392,7 @@ static void add_inline_code(Note *note, const char *start, const char *end, unsi
 typedef struct {
     unsigned look;
     bool heading;
-    Language *language;
+    const char *path;
 } Style;
 
 // Returns the text after the line break, which is a space in the note unless it was meant as one.
@@ -456,7 +456,7 @@ static void add_text(Note *note, const char *start, const char *end, Style style
 
             if (closing) {
                 bool value = !style.heading && is_value(note, line_start, closing + length, end);
-                add_inline_code(note, byte + length, closing, style.look & ~(unsigned)LOOK_BOLD, value, style.language);
+                add_inline_code(note, byte + length, closing, style.look & ~(unsigned)LOOK_BOLD, value, style.path);
                 byte = closing + length;
             } else {
                 note_add(note, byte, length, look);
@@ -475,7 +475,7 @@ static void add_text(Note *note, const char *start, const char *end, Style style
     }
 }
 
-static void add_code(Note *note, const Block *block, Language *language) {
+static void add_code(Note *note, const Block *block, const char *path) {
     size_t capacity = (size_t)(block->end - block->start);
     char *code = allocate(capacity);
     size_t length = 0;
@@ -500,11 +500,11 @@ static void add_code(Note *note, const Block *block, Language *language) {
         }
     }
 
-    note_add_code(note, code, length, LOOK_BLOCK, block->named ? language : NULL);
+    note_add_code(note, code, length, LOOK_BLOCK, block->named ? path : NULL);
     free(code);
 }
 
-static void add_item(Note *note, const Block *block, Language *language) {
+static void add_item(Note *note, const Block *block, const char *path) {
     for (size_t i = 0; i < block->indent; i++) {
         note_add(note, " ", 1, 0);
     }
@@ -516,10 +516,10 @@ static void add_item(Note *note, const Block *block, Language *language) {
     }
 
     note_add(note, " ", 1, 0);
-    add_text(note, block->start, block->end, (Style){.language = language});
+    add_text(note, block->start, block->end, (Style){.path = path});
 }
 
-void add_markdown(Note *note, const char *text, Language *language) {
+void add_markdown(Note *note, const char *text, const char *path) {
     Blocks blocks = find_blocks(text);
     put_code_first(&blocks);
 
@@ -535,18 +535,18 @@ void add_markdown(Note *note, const char *text, Language *language) {
 
         switch (block->kind) {
         case BLOCK_HEADING:
-            add_text(note, block->start, block->end, (Style){LOOK_BOLD, true, language});
+            add_text(note, block->start, block->end, (Style){LOOK_BOLD, true, path});
             break;
         case BLOCK_PARAGRAPH: {
             bool subtitle = before && before->kind == BLOCK_HEADING && !block->apart;
-            add_text(note, block->start, block->end, (Style){subtitle ? LOOK_MUTED : 0, subtitle, language});
+            add_text(note, block->start, block->end, (Style){subtitle ? LOOK_MUTED : 0, subtitle, path});
             break;
         }
         case BLOCK_ITEM:
-            add_item(note, block, language);
+            add_item(note, block, path);
             break;
         case BLOCK_CODE:
-            add_code(note, block, language);
+            add_code(note, block, path);
             break;
         case BLOCK_RULE:
             break;
