@@ -56,7 +56,7 @@ void send_initialize(Server *server, const ServerCommand *command) {
     yyjson_mut_obj_add_strcpy(message, folder, "uri", root);
     yyjson_mut_obj_add_str(message, folder, "name", *name ? name : server->root);
     add_abilities(message, parameters, language_server_wants_snippets(server->language));
-    add_options(message, parameters, server->language, command);
+    add_options(message, parameters, server->language, command, server->lone_file);
     server->initialize_request = send_request(server, message);
     free(root);
 }

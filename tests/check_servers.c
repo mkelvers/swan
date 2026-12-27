@@ -263,6 +263,8 @@ int main(int count, char **arguments) {
         {"a.py", "a: int = \"x\"\n", "import os\nos.getcw|\n", "getcwd", "getcwd"},
         {"a.rs", "fn main() {\n    let a: i32 = \"x\";\n}\n",
          "struct Box { size: i32 }\nfn main() {\n    let b = Box { size: 1 };\n    b.si|\n}\n", "size", "size"},
+        {"lone.rs", "fn main() {\n    let a: i32 = \"x\";\n}\n", "fn main() {\n    let a = vec![1];\n    a.is_emp|\n}\n",
+         "is_empty", "is_empty"},
         {"a.sh", "#!/bin/bash\ncp $1 b\n", "#!/bin/bash\ngreet() { :; }\ngre|\n", "greet", "greet"},
         {"a.svelte", "<script lang=\"ts\">\n    const a: number = \"x\";\n</script>\n\n{#if a}\n    <p>{a}</p>\n{/if}\n", NULL, NULL, NULL},
         {"a.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><circel r=\"5\"/></svg>\n", NULL, NULL, NULL},
@@ -272,6 +274,7 @@ int main(int count, char **arguments) {
          "size", "size"},
         {"a.yaml", "a: [1\n", "# yaml-language-server: $schema=./settings.schema.json\nfont_s|\n", "font_size",
          "font_size: 13"},
+        {"a.zsh", "if [[ -n $1 ]]; then\n    echo a\n", "greet() { print a }\ngre|\n", "greet", "greet"},
     };
     CHECK(count > 2);
     // Rust finds its tools by the home folder, which is about to be another one.
@@ -280,7 +283,10 @@ int main(int count, char **arguments) {
     CHECK(setenv("RUSTUP_HOME", rustup, 0) == 0);
     use_languages(arguments[1]);
     write_file("go.mod", "module a\n\ngo 1.21\n");
-    write_file("Cargo.toml", "[package]\nname = \"a\"\nedition = \"2021\"\n\n[[bin]]\nname = \"a\"\npath = \"a.rs\"\n");
+
+    if (strcmp(arguments[2], "lone.rs") != 0) {
+        write_file("Cargo.toml", "[package]\nname = \"a\"\nedition = \"2021\"\n\n[[bin]]\nname = \"a\"\npath = \"a.rs\"\n");
+    }
 
     for (size_t i = 0; i < sizeof samples / sizeof *samples; i++) {
         if (strcmp(samples[i].name, arguments[2]) == 0) {

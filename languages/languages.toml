@@ -129,6 +129,12 @@ server = "yaml"
 # Later ones lose the colours below a line that is still being typed. See pull request 51 there.
 grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-yaml", rev = "7708026449bed86239b1cd5bce6e3c34dbca6415" }
 
+[language.zsh]
+files = ["*.zsh", "*.zsh-theme", ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout"]
+line_comments = ["#"]
+server = "shell-lsp"
+grammar = { git = "https://github.com/georgeharker/tree-sitter-zsh", rev = "77eee01fa3226133e7ae49c2297de558ebb75df0" }
+
 [server.bash]
 arguments = ["start"]
 needs = ["shellcheck"]
@@ -185,6 +191,9 @@ github = "artempyanykh/marksman"
 file = "marksman-macos"
 program = "marksman-macos"
 
+[server.rust-analyzer]
+options = { detachedFiles = ["{lone_file}"] }
+
 [server.rust-analyzer.download.mac-arm64]
 github = "rust-lang/rust-analyzer"
 file = "rust-analyzer-aarch64-apple-darwin.gz"
@@ -194,6 +203,15 @@ program = "rust-analyzer-aarch64-apple-darwin"
 github = "rust-lang/rust-analyzer"
 file = "rust-analyzer-x86_64-apple-darwin.gz"
 program = "rust-analyzer-x86_64-apple-darwin"
+
+[server.shell-lsp.download.mac-arm64]
+github = "stubbedev/shell-lsp"
+file = "shell-lsp-v{version}-darwin-arm64"
+program = "shell-lsp"
+
+[server.shell-lsp.download.mac-x64]
+go = "github.com/stubbedev/shell-lsp"
+program = "shell-lsp"
 
 [server.shellcheck.download.mac-arm64]
 github = "koalaman/shellcheck"

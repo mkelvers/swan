@@ -2,6 +2,7 @@
 
 #include "completion.h"
 #include "editor/text/allocate.h"
+#include "options.h"
 #include "paths.h"
 #include "problems.h"
 #include "protocol.h"
@@ -111,9 +112,17 @@ bool server_exists(const char *path, const Buffer *text) {
     return served_language(path, text);
 }
 
-static bool fits(const Server *server, const Language *language, const char *root, bool in_project) {
-    return strcmp(language_server(server->language), language_server(language)) == 0 &&
-           (!in_project || strcmp(server->root, root) == 0);
+static bool fits(const Server *server, const Language *language, const char *path, const char *root,
+                 bool in_project) {
+    if (strcmp(language_server(server->language), language_server(language)) != 0) {
+        return false;
+    }
+
+    if (in_project) {
+        return strcmp(server->root, root) == 0 && (server->in_project || !options_name_lone_file(language));
+    }
+
+    return !options_name_lone_file(language) || (server->lone_file && strcmp(server->lone_file, path) == 0);
 }
 
 bool server_fits(const Server *server, const char *path, const Buffer *text) {
@@ -125,7 +134,7 @@ bool server_fits(const Server *server, const char *path, const Buffer *text) {
 
     bool in_project;
     char *root = find_root(language, path, &in_project);
-    bool same = fits(server, language, root, in_project);
+    bool same = fits(server, language, path, root, in_project);
     free(root);
 
     return same;
@@ -147,7 +156,7 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
     bool in_project;
     char *root = find_root(language, path, &in_project);
 
-    if (previous && previous->process && fits(previous, language, root, in_project)) {
+    if (previous && previous->process && fits(previous, language, path, root, in_project)) {
         free(root);
         server_rest(previous);
         previous->language = language;
@@ -159,6 +168,7 @@ Server *server_open(Server *previous, const char *path, const Buffer *text) {
     server_close(previous);
     Server *server = allocate(sizeof *server);
     *server = (Server){.language = language, .root = root, .in_project = in_project};
+    server->lone_file = in_project ? NULL : duplicate(path);
     open_document(server, language, path, text);
     start_program(server);
 
@@ -242,6 +252,7 @@ void server_close(Server *server) {
     clear_suggestions(server);
     inbox_clear(&server->inbox);
     free(server->root);
+    free(server->lone_file);
     free_headers(server);
     forget_read(server, NULL);
 
