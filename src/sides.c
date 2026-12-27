@@ -3,8 +3,10 @@
 #include "actions/commanding.h"
 #include "app.h"
 #include "documents/choosing.h"
+#include "editor/text/allocate.h"
 #include "searching.h"
 #include "settings/settings.h"
+#include "sidebar/naming.h"
 #include "sidebar/sidebar.h"
 #include "view/scroll.h"
 
@@ -17,6 +19,33 @@ const char *name_of(const char *path) {
     const char *slash = strrchr(path, '/');
 
     return slash ? slash + 1 : path;
+}
+
+char *folder_of(const char *path) {
+    char *folder = duplicate(path);
+    char *slash = strrchr(folder, '/');
+
+    if (slash) {
+        slash[slash == folder] = 0;
+    }
+
+    return folder;
+}
+
+char *path_in_folder(const char *folder, const char *name) {
+    size_t length = strlen(folder);
+    size_t size = length + strlen(name) + 2;
+    char *path = allocate(size);
+    snprintf(path, size, "%s%s%s", folder, length > 0 && folder[length - 1] == '/' ? "" : "/", name);
+
+    return path;
+}
+
+const char *rest_of_path(const char *folder, const char *path) {
+    size_t length = strlen(folder);
+    length -= length == 1 && *folder == '/';
+
+    return strncmp(folder, path, length) == 0 && (path[length] == '/' || !path[length]) ? path + length : NULL;
 }
 
 bool inside(Box box, float x, float y) {
@@ -39,6 +68,10 @@ bool character_at(float x, float y, size_t *offset) {
 Editor *focused(void) {
     if (has_panel()) {
         return panel_field();
+    }
+
+    if (is_naming()) {
+        return name_field();
     }
 
     return in_find_field() ? find_field() : &app.left.editor;

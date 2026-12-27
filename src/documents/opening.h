@@ -8,7 +8,7 @@ void tell(const char *title, const char *detail);
 void tell_unopened(const char *path, const char *error);
 // The names are listed before the detail if there is more than one.
 int ask_about(const char *title, const char *const *names, size_t count, const char *detail,
-              const char *const buttons[3]);
+              const char *const *buttons, int button_count);
 // Takes the bytes and the path, and puts them in the current tab.
 void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool byte_order_mark);
 // After the path on the left has changed.

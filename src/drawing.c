@@ -12,6 +12,8 @@
 #include "language/uses.h"
 #include "notice.h"
 #include "searching.h"
+#include "sidebar/dragging.h"
+#include "sidebar/menu.h"
 #include "sidebar/sidebar.h"
 #include "view/draw.h"
 
@@ -33,7 +35,7 @@ static void draw_document(const Theme *theme) {
     size_t length;
     char *query = visible_query(&length);
     DrawOptions options = {.syntax = side->syntax, .query = query, .query_length = length};
-    options.cursor_visible = cursor_visible() && focused() == &side->editor;
+    options.cursor_visible = cursor_visible() && focused() == &side->editor && !in_sidebar();
     options.problems = server_problems(app.server, side->path, &options.problem_count);
     options.message_visible = !is_typing() && !has_popup() && !suggestions_visible();
     options.uses = visible_uses(&options.use_count);
@@ -52,7 +54,7 @@ static void draw_document(const Theme *theme) {
     // So do tabs that are scrolled to the side.
     draw_sidebar(&drawing.frame, theme);
     draw_open_popup(&drawing.frame, theme);
-    draw_find(&drawing.frame, theme, cursor_visible() && !has_panel());
+    draw_find(&drawing.frame, theme, cursor_visible() && focused() == find_field() && !in_sidebar());
     draw_visible_suggestions(&drawing.frame, theme);
 }
 
@@ -72,6 +74,8 @@ const Frame *app_draw(void) {
     }
 
     draw_notice(&drawing.frame, theme);
+    draw_dragged_files(&drawing.frame, theme);
+    draw_open_menu(&drawing.frame, theme);
     draw_open_panel(&drawing.frame, theme, cursor_visible());
 
     return &drawing.frame;

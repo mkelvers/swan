@@ -15,6 +15,10 @@
 #include "searching.h"
 #include "settings/applying.h"
 #include "settings/settings.h"
+#include "sidebar/acting.h"
+#include "sidebar/menu.h"
+#include "sidebar/naming.h"
+#include "sidebar/sidebar.h"
 #include "typing.h"
 #include "view/scroll.h"
 #include "workspace.h"
@@ -61,6 +65,10 @@ static bool run_app_command(Command command) {
         return true;
     case COMMAND_PREVIOUS_PROBLEM:
         go_to_problem(false);
+        return true;
+    case COMMAND_SIDEBAR:
+        leave_find_field();
+        enter_sidebar();
         return true;
     case COMMAND_NEW:
         new_document();
@@ -136,17 +144,38 @@ bool app_allows(Command command) {
         return true;
     }
 
+    if (command == COMMAND_SIDEBAR) {
+        return workspace_folder();
+    }
+
     if (current_references() && needs_file(command)) {
         return false;
     }
 
     return current_tab() || command == COMMAND_OPEN || command == COMMAND_NEW || command == COMMAND_PANEL ||
-           (has_panel() && command_edits(command));
+           (has_panel() && command_edits(command)) ||
+           ((in_sidebar() || is_naming()) && (command_edits(command) || command == COMMAND_CANCEL));
 }
 
 static void run_command(Command command, bool extend) {
-    if (command == COMMAND_CANCEL && cancel_tab_drag()) {
+    if (command == COMMAND_CANCEL && cancel_drag()) {
         return;
+    }
+
+    if (has_menu()) {
+        if (run_in_menu(command)) {
+            return;
+        }
+
+        close_menu();
+    }
+
+    if (is_naming()) {
+        if (run_in_name(command, extend)) {
+            return;
+        }
+
+        cancel_name();
     }
 
     if (command == COMMAND_PANEL) {
@@ -164,6 +193,14 @@ static void run_command(Command command, bool extend) {
 
     if (!app_allows(command)) {
         return;
+    }
+
+    if (in_sidebar()) {
+        if (run_in_sidebar(command, extend)) {
+            return;
+        }
+
+        leave_rows();
     }
 
     uint64_t before = app.left.editor.revision;
@@ -226,12 +263,32 @@ bool app_key(uint32_t key, unsigned modifiers) {
         return true;
     }
 
+    if ((has_menu() || is_naming()) && (key == KEY_ENTER || key == KEY_TAB)) {
+        if (key == KEY_ENTER && has_menu()) {
+            choose_in_menu();
+        } else if (key == KEY_ENTER) {
+            finish_name();
+        }
+
+        return true;
+    }
+
     if (is_starting() && key == KEY_ENTER && modifiers == 0) {
         run_command(COMMAND_OPEN, false);
         return true;
     }
 
-    bool in_field = in_find_field();
+    if (in_sidebar() && key == KEY_ENTER && modifiers == 0) {
+        act(ACT_RENAME);
+        return true;
+    }
+
+    if (in_sidebar() && key == 'd' && modifiers == MODIFIER_COMMAND) {
+        act(ACT_DUPLICATE);
+        return true;
+    }
+
+    bool in_field = !in_sidebar() && in_find_field();
 
     if (in_field && key == KEY_ENTER) {
         run_command(modifiers & MODIFIER_SHIFT ? COMMAND_FIND_PREVIOUS : COMMAND_FIND_NEXT, false);

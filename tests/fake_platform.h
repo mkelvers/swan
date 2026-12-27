@@ -2,6 +2,8 @@
 
 #include "platform/platform.h"
 
+enum { FILE_LIMIT = 512 };
+
 void fake_reset(void);
 // A path that ends with a slash is an empty folder.
 void fake_file(const char *path, const char *text);
@@ -27,6 +29,11 @@ typedef struct {
     bool modified;
     char clipboard[4096];
     size_t clipboard_length;
+    char pasted[FILE_LIMIT][256]; // Files that were copied, by Swan or another program.
+    size_t pasted_count;
+    bool pasted_cut;
+    bool changes_fail; // Nothing can be made, moved or deleted.
+    int trashed;
     bool writes_fail;
     bool busy; // Work in the background doesn’t get done.
     bool quit;

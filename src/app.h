@@ -41,6 +41,8 @@ void app_follow(float x, float y);
 // While it is held, what the mouse is on becomes a link if it leads to a definition.
 void app_hold_command(bool held);
 bool app_over_link(void);
+// Opens the menu for the files that are there.
+void app_right_click(float x, float y);
 void app_mouse_drag(float x, float y);
 void app_mouse_up(void);
 void app_mouse_move(float x, float y);

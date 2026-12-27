@@ -69,8 +69,10 @@ static void recovery_done(void *context) {
 
     if (job->succeeded) {
         tab->recovery_on_disk = true;
-        tab->recovery_revision = job->revision;
+        tab->recovery_revision = tab->recovery_moved ? 0 : job->revision;
     }
+
+    tab->recovery_moved = false;
 
     recovery_job_free(job);
 
@@ -136,7 +138,7 @@ static Orphan *find_orphans(size_t *count) {
 }
 
 static int ask(const Orphan *orphans, size_t count) {
-    static const char *const buttons[3] = {"Restore", "Not Now", "Delete"};
+    static const char *const buttons[] = {"Restore", "Not Now", "Delete"};
     const char **names = allocate(count * sizeof *names);
     char title[ERROR_LIMIT];
 
@@ -150,7 +152,7 @@ static int ask(const Orphan *orphans, size_t count) {
         snprintf(title, sizeof title, "Restore unsaved changes to %zu files?", count);
     }
 
-    int answer = ask_about(title, names, count, "Swan closed before they were saved.", buttons);
+    int answer = ask_about(title, names, count, "Swan closed before they were saved.", buttons, 3);
     free(names);
 
     return answer;

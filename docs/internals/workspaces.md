@@ -30,6 +30,16 @@ Swan asks `git check-ignore` which files to grey out, instead of reading `.gitig
 
 The watcher doesn't see everything. Changes behind a symlink, in your global ignore file, or in which files Git tracks only show after a save or when Swan becomes active.
 
+### Changing files
+
+Making, renaming, moving, copying and deleting files all go through `src/sidebar/changing.c`, whether they come from the menu, the keys or a drag. What has to hold is that no file is ever lost: nothing replaces another file, and a deleted file goes to the Trash.
+
+Each change is a path before and a path after, where a file that was made has nothing before it and a deleted one nothing after it. Undo goes from after to before, and redo the other way, so neither needs code for each kind of change. A file without a path waits in the Trash. Undo is only for the open workspace, and drops a change that it can't take back, so that the ones before it can still be undone.
+
+The open tabs follow a file that moves, with their unsaved changes. A save writes to the path that the tab had when it began, so a change waits until its files have been saved. Copying can take long and runs in the background. The copy only gets its name once it is complete.
+
+The sidebar either has the keyboard or it doesn't, and rows are only selected while it does. Undo, copy and paste work on files then, and on text otherwise.
+
 Its width is kept in characters, not points, so the same names fit at every text size. A narrow window shows less of it without changing that width, and it comes back when there is room again.
 
 The icons are SVG files from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme), drawn without their colours. To update them, change the version and hash in the `justfile`. Icons that the theme doesn't have go in `src/view/icons/`.

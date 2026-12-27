@@ -15,6 +15,11 @@
     [self.inputContext discardMarkedText];
     NSPoint point = [self pointOf:event];
 
+    if (event.modifierFlags & NSEventModifierFlagControl) {
+        app_right_click((float)point.x, (float)point.y);
+        return;
+    }
+
     if (event.modifierFlags & NSEventModifierFlagCommand) {
         app_follow((float)point.x, (float)point.y);
         return;
@@ -22,6 +27,13 @@
 
     app_mouse_down((float)point.x, (float)point.y, (int)event.clickCount,
                    event.modifierFlags & NSEventModifierFlagShift);
+}
+
+- (void)rightMouseDown:(NSEvent *)event {
+    [self unmarkText];
+    [self.inputContext discardMarkedText];
+    NSPoint point = [self pointOf:event];
+    app_right_click((float)point.x, (float)point.y);
 }
 
 - (void)mouseDragged:(NSEvent *)event {

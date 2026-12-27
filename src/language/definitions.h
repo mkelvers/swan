@@ -11,4 +11,6 @@ void go_to_definition(size_t offset, const char *path, Position start, Position 
 void go_to_reference(const char *path, Position start, Position end);
 void go_back(void);
 void forget_visits(void);
+// After a file or a folder has moved.
+void move_visits(const char *from, const char *to);
 void stop_defining(void);
