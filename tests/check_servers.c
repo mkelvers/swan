@@ -253,6 +253,7 @@ static bool check(const Sample *sample) {
 int main(int count, char **arguments) {
     static const Sample samples[] = {
         {"a.css", "p { color: }\n", "p { align-c| }\n", "align-content", "align-content: ;"},
+        {"a.fish", "if true\n    echo a\n", "function greet\nend\ngre|\n", "greet", "greet"},
         {"a.go", "package main\n\nfunc main() { var a int = \"x\" }\n",
          "package main\n\nimport \"os\"\n\nfunc main() { os.Getw| }\n", "Getwd", "Getwd"},
         {"a.html", "<style>p { color }</style>\n", "<div cla|></div>\n", "class", "class=\"\""},
@@ -274,7 +275,6 @@ int main(int count, char **arguments) {
          "size", "size"},
         {"a.yaml", "a: [1\n", "# yaml-language-server: $schema=./settings.schema.json\nfont_s|\n", "font_size",
          "font_size: 13"},
-        {"a.zsh", "if [[ -n $1 ]]; then\n    echo a\n", "greet() { print a }\ngre|\n", "greet", "greet"},
     };
     CHECK(count > 2);
     // Rust finds its tools by the home folder, which is about to be another one.
