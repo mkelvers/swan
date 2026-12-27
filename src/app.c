@@ -18,6 +18,7 @@
 #include "language/uses.h"
 #include "mouse.h"
 #include "notice.h"
+#include "schema.h"
 #include "searching.h"
 #include "sidebar/sidebar.h"
 #include "typing.h"
@@ -93,6 +94,7 @@ void app_start(const char *path) {
         app_open(path);
     }
 
+    update_schema();
     start_installing();
 }
 

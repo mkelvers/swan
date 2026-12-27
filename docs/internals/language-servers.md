@@ -17,6 +17,18 @@ Swan installs the servers for the languages in your list and checks for updates 
 
 Downloads are checked against their checksum before they are unpacked. That catches a broken download, but not a malicious release.
 
+## The settings file
+
+Nobody should have to look up which settings exist. [`src/settings.schema.json`](../../src/settings.schema.json) describes them as a JSON Schema, and the TOML server, [Tombi](https://tombi-toml.github.io/tombi/), uses it to suggest settings and their values, explain them and mark mistakes. It needs `toml` in your list, and this line at the top of `~/.swan/settings.toml`:
+
+```toml
+#:schema ./settings.schema.json
+```
+
+At startup, Swan copies the schema into `~/.swan` if there is a settings file, and replaces an older copy. The copy is there because the app can be anywhere, but the line needs a path that always works. For a number that can be whole or not, the schema lists both `integer` and `number`. With only `number`, Tombi doesn't explain `font_size = 13`.
+
+For other TOML files, Tombi looks for a schema on [schemastore.org](https://www.schemastore.org) by the name of the file. That is why it uses the internet.
+
 ## C without a build system
 
 clangd normally needs a `compile_commands.json` to know the include paths and which files belong together. Many C projects don't have one, so `src/language/project.c` does that job.

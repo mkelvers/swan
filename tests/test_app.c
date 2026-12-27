@@ -165,6 +165,32 @@ static void test_open_edit_save(void) {
     stop();
 }
 
+static void test_schema(void) {
+    char settings[PATH_MAX];
+    char schema[PATH_MAX];
+    snprintf(settings, sizeof settings, "%s/.swan/settings.toml", getenv("HOME"));
+    snprintf(schema, sizeof schema, "%s/.swan/settings.schema.json", getenv("HOME"));
+    fake_file("/swan/settings.schema.json", "new");
+    start(NULL);
+    CHECK(!fake_contents(schema));
+    stop();
+
+    fake_file("/swan/settings.schema.json", "new");
+    fake_file(settings, "theme = \"dark\"\n");
+    start(NULL);
+    CHECK(strcmp(fake_contents(schema), "new") == 0 && strcmp(fake_contents(settings), "theme = \"dark\"\n") == 0);
+    // One that is the same isn't written again.
+    int64_t written = platform_stamp(schema).modified;
+    app_stop();
+    start(NULL);
+    CHECK(platform_stamp(schema).modified == written);
+    app_stop();
+    fake_file(schema, "old");
+    start(NULL);
+    CHECK(strcmp(fake_contents(schema), "new") == 0);
+    stop();
+}
+
 static void test_start_view(void) {
     start(NULL);
     CHECK(fake.start_shown && app_draw()->count == 0);
@@ -3833,6 +3859,7 @@ int main(int count, char **arguments) {
     test_missing_server();
     test_servers_there();
     test_open_edit_save();
+    test_schema();
     test_start_view();
     test_workspace();
     test_closing_workspace();

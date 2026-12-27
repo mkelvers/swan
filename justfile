@@ -43,7 +43,7 @@ app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platf
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
     rm -rf {{app}}/Contents/Resources/icons {{app}}/Contents/Resources/recipes
-    cp -R build/icons build/recipes {{app}}/Contents/Resources/
+    cp -R build/icons build/recipes src/settings.schema.json {{app}}/Contents/Resources/
     codesign --force --sign - {{app}}
 
 # Build Swan and open it
@@ -93,7 +93,7 @@ check-servers: guard
 
 [private]
 test-servers: install-languages (compile "check_servers" memory_checks server mac_files "tests/check_servers.c" libraries "-framework CoreFoundation")
-    printf '%s\n' a.c a.json a.svelte a.svg a.ts | xargs -P 5 -I{} sh -c \
+    printf '%s\n' a.c a.json a.svelte a.svg a.toml a.ts | xargs -P 6 -I{} sh -c \
         'build/check_servers $(mktemp -d -t swan-servers) {} || { echo "FAILED: {}"; exit 255; }'
 
 # Measure speed and memory, which opens real windows for a moment
