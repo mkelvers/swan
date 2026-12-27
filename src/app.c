@@ -55,6 +55,7 @@ void app_set_active(bool active) {
         reload_if_changed();
         refresh_sidebar();
     } else {
+        cancel_tab_drag();
         app_mouse_leave();
     }
 

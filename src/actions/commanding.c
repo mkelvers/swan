@@ -7,6 +7,7 @@
 #include "editor/text/allocate.h"
 #include "language/information.h"
 #include "language/suggesting.h"
+#include "mouse.h"
 #include "sides.h"
 #include "view/draw.h"
 #include "view/panel.h"
@@ -104,7 +105,7 @@ void close_panel(void) {
     if (panel.open) {
         panel.open = false;
         editor_compose(&panel.field, "", 0, 0);
-        app_mouse_up();
+        stop_dragging();
         show_change();
     }
 }
@@ -117,7 +118,7 @@ void toggle_panel(void) {
 
     close_popup();
     close_suggestions();
-    app_mouse_up();
+    stop_dragging();
     editor_close(&panel.field);
     start_panel();
     panel.open = true;

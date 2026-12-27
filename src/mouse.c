@@ -31,6 +31,7 @@ typedef enum {
     DRAG_POPUP,
     DRAG_SCROLLBAR,
     DRAG_SIDEBAR,
+    DRAG_TAB,
 } Drag;
 
 static struct {
@@ -144,6 +145,14 @@ static void drag_tick(void *unused) {
         return;
     }
 
+    if (mouse.drag == DRAG_TAB) {
+        if (scroll_dragged_tab()) {
+            mouse.drag_ticking = true;
+            platform_after(1.0 / 60, drag_tick, NULL);
+        }
+        return;
+    }
+
     float y = mouse.drag_y - app.left.y;
     float height = app.left.view.height;
     float over = y < 0 ? y : y > height ? y - height : 0;
@@ -230,7 +239,9 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
     }
 
     if (over_tab_bar(x, y)) {
-        click_tab_bar(x);
+        if (click_tab_bar(x)) {
+            mouse.drag = DRAG_TAB;
+        }
         return;
     }
 
@@ -321,6 +332,14 @@ void app_mouse_drag(float x, float y) {
     case DRAG_SIDEBAR:
         drag_sidebar_edge(x - mouse.drag_offset);
         return;
+    case DRAG_TAB:
+        drag_tab(x, y);
+
+        if (!mouse.drag_ticking) {
+            mouse.drag_ticking = true;
+            platform_after(1.0 / 60, drag_tick, NULL);
+        }
+        return;
     case DRAG_POPUP:
         drag_in_popup(x, y);
 
@@ -346,6 +365,25 @@ void app_mouse_drag(float x, float y) {
 }
 
 void app_mouse_up(void) {
+    if (mouse.drag == DRAG_TAB) {
+        drop_tab(true);
+    }
+
+    mouse.drag = DRAG_NONE;
+}
+
+bool cancel_tab_drag(void) {
+    if (mouse.drag != DRAG_TAB) {
+        return false;
+    }
+
+    mouse.drag = DRAG_NONE;
+
+    return drop_tab(false);
+}
+
+void stop_dragging(void) {
+    cancel_tab_drag();
     mouse.drag = DRAG_NONE;
 }
 
@@ -383,6 +421,8 @@ static void point_in_references(void) {
 }
 
 void app_mouse_move(float x, float y) {
+    // No button is down, so its release went elsewhere, such as to a dialog.
+    cancel_tab_drag();
     mouse.x = x;
     mouse.y = y;
     mouse.inside = true;
