@@ -1,5 +1,6 @@
 #include "ahead.h"
 
+#include "connection.h"
 #include "editor/text/allocate.h"
 #include "protocol.h"
 #include "references.h"

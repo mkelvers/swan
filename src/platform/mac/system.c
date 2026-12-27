@@ -1,10 +1,11 @@
-#include "editor/text/allocate.h"
 #include "platform/platform.h"
 
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
 #include <removefile.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>

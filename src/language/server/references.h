@@ -1,6 +1,8 @@
 #pragma once
 
-#include "connection.h"
+#include "server.h"
+
+#include <yyjson.h>
 
 // Does nothing if the answer is to another question.
 void read_references(Server *server, int request, yyjson_val *result);

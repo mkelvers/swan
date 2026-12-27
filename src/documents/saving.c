@@ -1,7 +1,6 @@
 #include "saving.h"
 
 #include "closing.h"
-#include "editor/text/allocate.h"
 #include "opening.h"
 #include "recovering.h"
 #include "settings/applying.h"
@@ -9,6 +8,8 @@
 #include "starting.h"
 #include "workspace.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static Tab *tab_saved_by(const SaveJob *job) {

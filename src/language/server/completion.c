@@ -1,5 +1,6 @@
 #include "completion.h"
 
+#include "connection.h"
 #include "editor/text/allocate.h"
 #include "editor/text/walk.h"
 #include "protocol.h"

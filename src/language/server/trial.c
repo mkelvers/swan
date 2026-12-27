@@ -1,7 +1,8 @@
 #include "trial.h"
 
 #include "connection.h"
-#include "editor/text/allocate.h"
+
+#include <stdlib.h>
 
 enum { TRIAL_SECONDS = 60 };
 

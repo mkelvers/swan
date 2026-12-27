@@ -1,3 +1,4 @@
+#include "platform/platform.h"
 #include "settings/settings.h"
 
 #include "test.h"

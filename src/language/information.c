@@ -5,6 +5,7 @@
 #include "editor/text/walk.h"
 #include "markdown.h"
 #include "searching.h"
+#include "sides.h"
 #include "view/popup.h"
 #include "view/scroll.h"
 
