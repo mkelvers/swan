@@ -78,7 +78,7 @@ static int ask(uint64_t only, size_t count) {
         snprintf(title, sizeof title, "Save changes to %zu files?", count);
     }
 
-    int answer = ask_about(title, names, count, "Your changes will be lost if you don’t save them.", buttons);
+    int answer = ask_about(title, names, count, "Your changes will be lost if you don’t save them.", buttons, 3);
     free(names);
 
     return answer;

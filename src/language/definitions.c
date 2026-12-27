@@ -46,6 +46,21 @@ void forget_visits(void) {
     }
 }
 
+void move_visits(const char *from, const char *to) {
+    for (size_t i = 0; i < definition.visit_count; i++) {
+        Visit *visit = &definition.visits[i];
+        const char *rest = visit->path ? rest_of_path(from, visit->path) : NULL;
+
+        if (rest) {
+            size_t size = strlen(to) + strlen(rest) + 1;
+            char *path = allocate(size);
+            snprintf(path, size, "%s%s", to, rest);
+            free(visit->path);
+            visit->path = path;
+        }
+    }
+}
+
 static void tell_unreadable(const char *path, const char *error) {
     size_t size = strlen(path) + strlen(error) + sizeof "Couldn’t open “”.\n\n";
     char *note = allocate(size);

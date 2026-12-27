@@ -18,6 +18,7 @@ typedef struct {
     char *recovery_path;
     bool recovery_on_disk;
     uint64_t recovery_revision;
+    bool recovery_moved; // The file has another path than the one that is being written.
 } Tab;
 size_t tab_count(void);
 Tab *tab_at(size_t index);
