@@ -194,8 +194,13 @@ static void accept_suggestion(void) {
     scroll_to_cursor(&app.left.view, editor, REVEAL_NEAREST);
 }
 
+// The server can lose them while the list is open, such as when an edit changes the language.
 bool suggestions_visible(void) {
-    return suggest.open && suggest.list.count > 0 && focused() == &app.left.editor;
+    size_t count;
+    bool incomplete;
+    server_suggestions(app.server, &count, &incomplete);
+
+    return suggest.open && count > 0 && suggest.list.count > 0 && focused() == &app.left.editor;
 }
 
 static Box suggestions_box(void) {

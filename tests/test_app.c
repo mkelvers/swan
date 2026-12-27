@@ -2237,6 +2237,25 @@ static void test_suggestions(void) {
     stop();
 }
 
+// The server starts over with a header that becomes Objective-C, and its suggestions are gone before the new ones come.
+static void test_suggestions_of_header(void) {
+    static const char items[] = "[{\"label\":\"interfaces\"}]";
+    fake_file("/a.h", "int a;\n");
+    start("/a.h");
+    begin_server(suggesting);
+    app_command(COMMAND_DOCUMENT_END);
+    type("@interfac");
+    CHECK(say_suggestions(items) && shows("interfaces"));
+    type("e");
+    CHECK(strcmp(app.left.written.language->name, "objc") == 0 && !shows("interfaces"));
+    CHECK(say_suggestions(items) && shows("interfaces"));
+    CHECK(app_key(KEY_BACKSPACE, 0) && strcmp(app.left.written.language->name, "c") == 0 && !shows("interfaces"));
+    CHECK(say_suggestions(items) && shows("interfaces"));
+    type("e");
+    CHECK(app_key(KEY_DOWN, 0) && say_suggestions(items) && !shows("interfaces"));
+    stop();
+}
+
 static const char extras[] = "{\"textDocumentSync\":2,\"hoverProvider\":true,\"definitionProvider\":true}";
 
 static void point_at(float column, float line, float *x, float *y) {
@@ -3899,6 +3918,7 @@ int main(int count, char **arguments) {
     test_idle();
     test_problems();
     test_suggestions();
+    test_suggestions_of_header();
     test_information();
     test_information_nearby();
     test_markdown();
