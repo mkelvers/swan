@@ -9,10 +9,16 @@ FakeState fake;
 
 typedef struct {
     char path[256];
+    char target[256];
     char *bytes;
     size_t length;
     FileStamp stamp;
 } FakeFile;
+
+typedef struct {
+    const char *path;
+    const char *target;
+} FolderLink;
 
 typedef struct {
     void (*work)(void *);
@@ -26,9 +32,11 @@ typedef struct {
     void *context;
 } Timer;
 
-enum { FILE_LIMIT = 512, JOB_LIMIT = 16, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
+enum { FILE_LIMIT = 512, FOLDER_LINK_LIMIT = 4, JOB_LIMIT = 16, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
 
 static FakeFile files[FILE_LIMIT];
+static FolderLink folder_links[FOLDER_LINK_LIMIT];
+static size_t folder_link_count;
 static Job jobs[JOB_LIMIT];
 static size_t job_count;
 static Timer timers[TIMER_LIMIT];
@@ -55,6 +63,7 @@ void fake_reset(void) {
     }
 
     memset(files, 0, sizeof files);
+    folder_link_count = 0;
     CHECK(job_count == 0);
     CHECK(!fake.watched[0]);
     timer_count = 0;
@@ -63,20 +72,26 @@ void fake_reset(void) {
     fake = (FakeState){0};
 }
 
-// The path without the link back.
-static void follow_loop(const char *path, char target[256]) {
-    size_t length = fake.loop ? strlen(fake.loop) : 0;
+static void follow_folders(const char *path, char target[256]) {
     snprintf(target, 256, "%s", path);
 
-    while (length > 0 && strncmp(target, fake.loop, length) == 0 && (target[length] == '/' || !target[length])) {
-        size_t parent = (size_t)(strrchr(fake.loop, '/') - fake.loop);
-        memmove(target + parent, target + length, strlen(target + length) + 1);
+    for (size_t i = 0; i < folder_link_count;) {
+        size_t length = strlen(folder_links[i].path);
+
+        if (strncmp(target, folder_links[i].path, length) == 0 && (target[length] == '/' || !target[length])) {
+            char rest[256];
+            snprintf(rest, sizeof rest, "%s", target + length);
+            CHECK(snprintf(target, 256, "%s%s", folder_links[i].target, rest) < 256);
+            i = 0;
+        } else {
+            i++;
+        }
     }
 }
 
 static FakeFile *file_at(const char *given) {
     char path[256];
-    follow_loop(given, path);
+    follow_folders(given, path);
 
     for (size_t i = 0; i < FILE_LIMIT; i++) {
         if (files[i].bytes && strcmp(files[i].path, path) == 0) {
@@ -97,6 +112,7 @@ static void store(const char *path, char *bytes, size_t length) {
     CHECK(file);
     free(file->bytes);
     snprintf(file->path, sizeof file->path, "%s", path);
+    file->target[0] = 0;
     file->bytes = bytes;
     file->length = length;
     file->stamp = (FileStamp){next_stamp, (int64_t)length, next_stamp};
@@ -115,7 +131,14 @@ void fake_file(const char *path, const char *text) {
 
 void fake_link(const char *path, const char *target) {
     fake_file(path, file_at(target)->bytes);
-    file_at(path)->stamp = file_at(target)->stamp;
+    FakeFile *link = file_at(path);
+    link->stamp = file_at(target)->stamp;
+    snprintf(link->target, sizeof link->target, "%s", target);
+}
+
+void fake_folder_link(const char *path, const char *target) {
+    CHECK(folder_link_count < FOLDER_LINK_LIMIT);
+    folder_links[folder_link_count++] = (FolderLink){path, target};
 }
 
 const char *fake_contents(const char *path) {
@@ -292,14 +315,15 @@ static const char *inside_folder(const char *folder, const char *path) {
 
 char *platform_resolve(const char *path) {
     char target[256];
-    follow_loop(path, target);
+    follow_folders(path, target);
+    FakeFile *file = file_at(target);
 
-    return strdup(target);
+    return strdup(file && file->target[0] ? file->target : target);
 }
 
 bool platform_is_folder(const char *path) {
     char folder[256];
-    follow_loop(path, folder);
+    follow_folders(path, folder);
     bool found = fake.folder && strcmp(fake.folder, folder) == 0;
 
     for (size_t i = 0; !found && i < FILE_LIMIT; i++) {
@@ -321,14 +345,14 @@ static void add_entry(FolderEntry *entries, size_t *count, const char *name, siz
 
 bool platform_list(const char *path, FolderEntry **entries, size_t *count, char error[ERROR_LIMIT]) {
     char folder[256];
-    follow_loop(path, folder);
+    follow_folders(path, folder);
 
     if (!platform_is_folder(path) || (fake.unreadable && strcmp(fake.unreadable, folder) == 0)) {
         snprintf(error, ERROR_LIMIT, "You don’t have permission.");
         return false;
     }
 
-    *entries = malloc((FILE_LIMIT + 1) * sizeof **entries);
+    *entries = malloc((FILE_LIMIT + FOLDER_LINK_LIMIT) * sizeof **entries);
     *count = 0;
     fake.lists++;
 
@@ -341,10 +365,12 @@ bool platform_list(const char *path, FolderEntry **entries, size_t *count, char 
         }
     }
 
-    const char *loop = fake.loop ? inside_folder(folder, fake.loop) : NULL;
+    for (size_t i = 0; i < folder_link_count; i++) {
+        const char *name = inside_folder(folder, folder_links[i].path);
 
-    if (loop && !strchr(loop, '/')) {
-        add_entry(*entries, count, loop, strlen(loop), true, 0);
+        if (name && !strchr(name, '/')) {
+            add_entry(*entries, count, name, strlen(name), true, 0);
+        }
     }
 
     return true;
