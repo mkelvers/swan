@@ -33,8 +33,8 @@ static inline void use_languages(const char *home) {
     CHECK(setenv("HOME", home, 1) == 0);
 }
 
-// Moves to another home folder, with only the language whose server comes with the developer tools.
-static inline void use_c(const char *home) {
+// Moves to another home folder, with only these languages, such as "\"c\", \"objc\"".
+static inline void use_only(const char *home, const char *names) {
     char path[PATH_MAX];
     mkdir("build/languages", 0700);
     link_folder("build/languages", home, "Library/Application Support/Swan/Languages");
@@ -42,7 +42,7 @@ static inline void use_c(const char *home) {
     CHECK(platform_make_folder(path));
     snprintf(path, sizeof path, "%s/.swan/languages.toml", home);
     FILE *file = fopen(path, "w");
-    CHECK(file && fputs("languages = [\"c\"]\n", file) >= 0 && fclose(file) == 0);
+    CHECK(file && fprintf(file, "languages = [%s]\n", names) >= 0 && fclose(file) == 0);
     CHECK(setenv("HOME", home, 1) == 0);
 }
 

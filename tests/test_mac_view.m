@@ -674,7 +674,7 @@ int main(int count, char **arguments) {
         NSString *folder = @(arguments[2]);
         NSString *path = [folder stringByAppendingPathComponent:@"sample.c"];
         CHECK([NSFileManager.defaultManager copyItemAtPath:@(arguments[1]) toPath:path error:NULL]);
-        use_c(arguments[2]);
+        use_only(arguments[2], "\"c\"");
         [NSApplication sharedApplication];
         window_open();
         renderer = [window_view() valueForKey:@"renderer"];

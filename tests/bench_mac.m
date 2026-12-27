@@ -36,6 +36,39 @@ static void make_file(const char *path, size_t megabytes, bool one_line) {
     CHECK(fclose(file) == 0);
 }
 
+enum { PART_COUNT = 16 };
+
+// All of them work in C, so Swan has to read every one of them completely.
+static void write_imports(FILE *file) {
+    static const char *const frameworks[] = {
+        "Accelerate", "ApplicationServices", "AudioToolbox", "AudioUnit", "Carbon", "CoreAudio", "CoreFoundation",
+        "CoreGraphics", "CoreMedia", "CoreMIDI", "CoreServices", "CoreText", "CoreVideo", "DirectoryService",
+        "DiskArbitration", "GSS", "Hypervisor", "ImageIO", "IOSurface", "Kerberos", "LDAP", "MediaToolbox", "OpenCL",
+        "OpenDirectory", "OpenGL", "Security", "SystemConfiguration", "VideoToolbox", "vmnet",
+    };
+    fprintf(file, "\n");
+
+    for (size_t i = 0; i < sizeof frameworks / sizeof *frameworks; i++) {
+        fprintf(file, "#import <%s/%s.h>\n", frameworks[i], frameworks[i]);
+    }
+
+    for (int i = 0; i < PART_COUNT; i++) {
+        fprintf(file, "#import \"part%d.h\"\n", i);
+    }
+}
+
+static void make_importing(const char *path) {
+    char *text;
+    size_t length;
+    make_file(path, 1, false);
+    text = read_file(path, &length);
+    FILE *file = fopen(path, "w");
+    CHECK(file);
+    write_imports(file);
+    CHECK(fwrite(text, 1, length, file) == length && fclose(file) == 0);
+    free(text);
+}
+
 typedef struct {
     double *times;
     int count;
@@ -60,12 +93,7 @@ static void draw(Renderer *renderer, id<MTLTexture> target) {
     [commands commit];
 }
 
-static void measure(const char *path) {
-    enum { COUNT = 200 };
-    double times[COUNT];
-    Samples samples = {times, COUNT};
-    window_open();
-    Renderer *renderer = [window_view() valueForKey:@"renderer"];
+static id<MTLTexture> open_to_draw(const char *path, Renderer *renderer) {
     double start = milliseconds();
     app_start(path);
     app_resize(1400, 900, 2);
@@ -80,6 +108,62 @@ static void measure(const char *path) {
     descriptor.storageMode = MTLStorageModePrivate;
     id<MTLTexture> target = [renderer.device newTextureWithDescriptor:descriptor];
     draw(renderer, target);
+
+    return target;
+}
+
+// Between the keys, the background goes on. What it leaves for the main thread makes the next key wait, so it counts.
+static void type(const char *name, Renderer *renderer, id<MTLTexture> target) {
+    enum { COUNT = 200 };
+    double times[COUNT];
+
+    for (int i = 0; i < COUNT; i++) {
+        @autoreleasepool {
+            double start = milliseconds();
+
+            while (CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true) == kCFRunLoopRunHandledSource) {
+            }
+
+            app_text("x", 1, NO_REPLACEMENT, NO_REPLACEMENT);
+            draw(renderer, target);
+            times[i] = milliseconds() - start;
+            usleep(10000);
+        }
+    }
+
+    report(name, (Samples){times, COUNT});
+}
+
+static void type_name(const char *name, const char *before, const char *after, Renderer *renderer,
+                      id<MTLTexture> target) {
+    app_command(COMMAND_DOCUMENT_START);
+    app_text(before, strlen(before), NO_REPLACEMENT, NO_REPLACEMENT);
+    app_text(after, strlen(after), NO_REPLACEMENT, NO_REPLACEMENT);
+
+    for (size_t i = 0; i < strlen(after); i++) {
+        app_command(COMMAND_LEFT);
+    }
+
+    type(name, renderer, target);
+}
+
+static void measure_imports(const char *path) {
+    window_open();
+    Renderer *renderer = [window_view() valueForKey:@"renderer"];
+    id<MTLTexture> target = open_to_draw(path, renderer);
+    type("type and draw", renderer, target);
+    type_name("type in \"a.h\"", "#import \"", "\"\n", renderer, target);
+    type_name("type in <a/a.h>", "#import <CoreText/", ">\n", renderer, target);
+}
+
+static void measure(const char *path) {
+    enum { COUNT = 200 };
+    double times[COUNT];
+    Samples samples = {times, COUNT};
+    window_open();
+    Renderer *renderer = [window_view() valueForKey:@"renderer"];
+    id<MTLTexture> target = open_to_draw(path, renderer);
+    double start;
 
     for (int i = 0; i < COUNT; i++) {
         @autoreleasepool {
@@ -121,14 +205,36 @@ static void measure(const char *path) {
     printf("    %-22s        %7.1f ms\n", "search everything", milliseconds() - start);
 }
 
-static void measure_apart(const char *self, const char *label, const char *path) {
+static void run_apart(const char *self, const char *how, const char *label, const char *path) {
     printf("  %s\n", label);
     fflush(stdout);
-    char *const arguments[] = {(char *)self, "--measure", (char *)path, NULL};
+    char *const arguments[] = {(char *)self, (char *)how, (char *)path, NULL};
     pid_t child;
     int status;
     CHECK(posix_spawn(&child, self, NULL, NULL, arguments, environ) == 0);
     CHECK(waitpid(child, &status, 0) == child && status == 0);
+}
+
+static void measure_apart(const char *self, const char *label, const char *path) {
+    run_apart(self, "--measure", label, path);
+}
+
+// Each has a home of its own, or Swan would ask about the unsaved changes of the one before.
+static void measure_importing(const char *self, const char *label, const char *home, const char *name) {
+    char path[4096];
+    CHECK(platform_make_folder(home));
+    use_only(home, "\"c\", \"objc\"");
+
+    for (int i = 0; i < PART_COUNT; i++) {
+        snprintf(path, sizeof path, "%s/part%d.h", home, i);
+        make_file(path, 1, false);
+        CHECK(truncate(path, 100 << 10) == 0);
+    }
+
+    snprintf(path, sizeof path, "%s/%s", home, name);
+    make_importing(path);
+    run_apart(self, "--measure-imports", label, path);
+    platform_delete_folder(home);
 }
 
 static bool window_on_screen(pid_t process) {
@@ -194,8 +300,13 @@ int main(int count, char **arguments) {
             return 0;
         }
 
+        if (strcmp(arguments[1], "--measure-imports") == 0) {
+            measure_imports(arguments[2]);
+            return 0;
+        }
+
         char path[4096];
-        use_c(arguments[2]);
+        use_only(arguments[2], "\"c\"");
         snprintf(path, sizeof path, "%s/file.c", arguments[2]);
         make_file(path, 1, false);
         printf("  launch with a 1 MB file\n");
@@ -208,5 +319,9 @@ int main(int count, char **arguments) {
         make_file(path, 50, true);
         measure_apart(arguments[0], "50 MB on a single line", path);
         unlink(path);
+        snprintf(path, sizeof path, "%s/plain", arguments[2]);
+        measure_importing(arguments[0], "1 MB file with 45 imports", path, "file.c");
+        snprintf(path, sizeof path, "%s/header", arguments[2]);
+        measure_importing(arguments[0], "the same as a header, which can be C or Objective-C", path, "file.h");
     }
 }
