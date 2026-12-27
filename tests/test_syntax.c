@@ -57,6 +57,18 @@ static const char *const sdk[][2] = {
      "#if 0\n@class A;\n#endif\n"},
     {"/mac/Else.framework/Headers/Else.h", "#if __OBJC__\nint a;\n#else\n@class A;\n#endif\n"},
     {"/mac/Ended.framework/Headers/Ended.h", "#if __OBJC__\nint a;\n#endif\n@class A;\n"},
+    {"/mac/Grouped.framework/Headers/Grouped.h",
+     "#if __OBJC__ && (ONE || TWO)\n@class A;\n#endif\n#if !(ONE || !defined(__OBJC__))\n@class A;\n#endif\n"
+     "#if ((__OBJC__) && ONE(1, (2))) || (0)\n@class A;\n#endif\n#if 1\nint a;\n#else\n@class A;\n#endif\n"},
+    {"/mac/Compared.framework/Headers/Compared.h", "#if __OBJC__ == 0\n@class A;\n#endif\n"},
+    {"/mac/Either.framework/Headers/Either.h", "#if __OBJC__ && ONE || (TWO)\n@class A;\n#endif\n"},
+    {"/mac/Commented.framework/Headers/Commented.h", "#if __OBJC__ /* or */ || 1 // both\n@class A;\n#endif\n"},
+    {"/mac/Quoted.framework/Headers/Quoted.h", "#define ALL \"/*\"\n@class A;\n"},
+    {"/mac/Letters.framework/Headers/Letters.h", "#define QUOTE '\"' /* or\nmore\n@class A; */\n"},
+    {"/mac/Unclosed.framework/Headers/Unclosed.h", "#error Don't\n@class A;\n"},
+    {"/mac/Broken.framework/Headers/Broken.h",
+     "#if \\\n__OBJC__\n@class A;\n#endif\n#\\\r\nifdef /* \n */ __OBJC__\r\n@class A;\r\n#endif\r\n"},
+    {"/mac/Further.framework/Headers/Further.h", "#import \\\n<Foundation/Foundation.h>\n"},
 };
 
 static const char *in_sdk(const char *path) {
@@ -326,6 +338,15 @@ static void test_headers(void) {
         {"#import <Guards/Guards.h>", false},
         {"#import <Else/Else.h>", true},
         {"#import <Ended/Ended.h>", true},
+        {"#import <Grouped/Grouped.h>", false},
+        {"#import <Compared/Compared.h>", true},
+        {"#import <Either/Either.h>", true},
+        {"#import <Commented/Commented.h>", true},
+        {"#import <Quoted/Quoted.h>", true},
+        {"#import <Letters/Letters.h>", false},
+        {"#import <Unclosed/Unclosed.h>", true},
+        {"#import <Broken/Broken.h>", false},
+        {"#import <Further/Further.h>", true},
         {"#import <Foundation/Gone.h>\n#import <sys/types.h>\n#import <Foundation>\n#import </a.h>", false},
     };
     const Language *objc = language_for("a.m");
