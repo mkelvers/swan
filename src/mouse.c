@@ -52,6 +52,7 @@ static struct {
     float drag_offset;
     int clicks;
     Match origin;
+    uint64_t revision; // Of the text that the origin is in.
     bool drag_ticking;
 } mouse;
 
@@ -122,6 +123,15 @@ static Match unit_at(size_t offset, int clicks) {
     return unit;
 }
 
+// Ends the drag if the text has changed, as the origin is a place in the old one.
+static bool still_drags_text(void) {
+    if (mouse.drag == DRAG_TEXT && app.left.editor.revision != mouse.revision) {
+        mouse.drag = DRAG_NONE;
+    }
+
+    return mouse.drag == DRAG_TEXT;
+}
+
 static void drag_text(void) {
     Match unit = unit_at(view_offset_at(&app.left.view, &app.left.editor, mouse.drag_x - app.left.x,
                                       mouse.drag_y - app.left.y), mouse.clicks);
@@ -157,7 +167,7 @@ static void drag_tick(void *unused) {
     float height = app.left.view.height;
     float over = y < 0 ? y : y > height ? y - height : 0;
 
-    if (mouse.drag != DRAG_TEXT || over == 0) {
+    if (!still_drags_text() || over == 0) {
         return;
     }
 
@@ -280,6 +290,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 
     mouse.drag = DRAG_TEXT;
     mouse.clicks = clicks;
+    mouse.revision = app.left.editor.revision;
     mouse.origin = unit_at(view_offset_at(&app.left.view, &app.left.editor, left, top), clicks);
 
     if (extend) {
@@ -352,6 +363,10 @@ void app_mouse_drag(float x, float y) {
         drag_in_find_field(x);
         break;
     case DRAG_TEXT:
+        if (!still_drags_text()) {
+            return;
+        }
+
         drag_text();
 
         if (!mouse.drag_ticking && (y < app.left.y || y > app.left.y + app.left.view.height)) {

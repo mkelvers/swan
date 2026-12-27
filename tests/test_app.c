@@ -1934,6 +1934,94 @@ static uint32_t color_of(char character) {
     return 0;
 }
 
+static void undo_held(void) {
+    app_command(COMMAND_UNDO);
+}
+
+static void redo_held(void) {
+    app_command(COMMAND_REDO);
+}
+
+static void type_held(void) {
+    app_command(COMMAND_SELECT_ALL);
+    type("x");
+}
+
+static void delete_held(void) {
+    app_command(COMMAND_SELECT_ALL);
+    app_command(COMMAND_DELETE_LEFT);
+}
+
+static void paste_held(void) {
+    app_command(COMMAND_SELECT_ALL);
+    platform_copy("x", 1);
+    app_command(COMMAND_PASTE);
+}
+
+static void reload_held(void) {
+    fake_file("/a.txt", "x");
+    app_set_active(true);
+}
+
+static void open_held(void) {
+    app_open("/b.txt");
+}
+
+static void close_held(void) {
+    CHECK(app_close_tab());
+}
+
+static void test_changing_during_drag(void) {
+    void (*const changes[])(void) = {undo_held,  redo_held,   type_held, delete_held,
+                                     paste_held, reload_held, open_held, close_held};
+
+    for (size_t i = 0; i < sizeof changes / sizeof *changes; i++) {
+        for (int clicks = 1; clicks <= 3; clicks++) {
+            // The timer goes on scrolling while the mouse is held outside.
+            for (int outside = 0; outside < 2; outside++) {
+                fake_file("/a.txt", "");
+                fake_file("/b.txt", "b");
+                start("/b.txt");
+                app_open("/a.txt");
+                type("abcdefgh");
+                app_command(COMMAND_SAVE);
+                fake_finish_work();
+
+                if (changes[i] == redo_held) {
+                    type(" more");
+                    app_command(COMMAND_UNDO);
+                }
+
+                Box box = app_cursor_box();
+                float y = box.y + box.height / 2;
+                app_mouse_down(box.x + 1, y, clicks, false);
+
+                if (outside) {
+                    app_mouse_drag(box.x + 1, 700);
+                }
+
+                uint64_t revision = app.left.editor.revision;
+                changes[i]();
+                CHECK(app.left.editor.revision != revision);
+                Selection before = app.left.editor.selections[0];
+
+                if (!outside) {
+                    app_mouse_drag(app.left.x + 60, y);
+                    app_mouse_drag(app.left.x + 60, 700);
+                }
+
+                fake_wait(0.1);
+                Selection after = app.left.editor.selections[0];
+                CHECK(after.anchor == before.anchor && after.head == before.head);
+                type("y");
+                app_draw();
+                app_mouse_up();
+                stop();
+            }
+        }
+    }
+}
+
 static void test_colors(void) {
     fake_file("/a.txt", "return x;");
     start("/a.txt");
@@ -2373,6 +2461,22 @@ static void fuzz(uint64_t seed) {
         case 4:
             app_mouse_down(x, y, 1 + (int)(random_number(&random) % 3), random_number(&random) % 2);
             app_mouse_drag(y, x);
+
+            switch (random_number(&random) % 4) {
+            case 0:
+                type(text);
+                break;
+            case 1:
+                app_command(asks ? COMMAND_UNDO : command);
+                break;
+            case 2:
+                fake_file("/a.c", text);
+                app_set_active(true);
+                break;
+            }
+
+            app_mouse_drag(x, y);
+            fake_wait(random_number(&random) % 2 ? 0 : 0.1);
             app_mouse_up();
             break;
         case 5:
@@ -3969,17 +4073,27 @@ static void test_selecting_information(void) {
     CHECK(!shows("last"));
 
     // An answer that comes while the problem is selected leaves that selected.
-    const SaidProblem problems[] = {{0, 8, 11, 1, "unknown"}, {0}};
+    const SaidProblem problems[] = {{0, 8, 11, 1, "an unknown"}, {0}};
     say_problems("file:///a.c", 1, problems);
     float x;
     float y;
     point_at(9, 0, &x, &y);
     app_mouse_move(x, y);
     fake_wait(0.5);
-    app_mouse_down(left + 2 * cell, top + 3, 2, false);
-    app_mouse_up();
+    app_mouse_down(left + 4 * cell, top + 3, 2, false);
     CHECK(copies("unknown") && say_result("textDocument/hover", "{\"contents\":\"more\"}") && shows("more"));
+    app_mouse_drag(left + 5 * cell, top + 3);
+    app_mouse_up();
     CHECK(copies("unknown") && app_key(KEY_ESCAPE, 0) && !shows("more"));
+
+    // Another text takes its place while the button is down.
+    open_answer("{\"contents\":\"first word\\n\\nlast\"}", &left, &top);
+    app_mouse_down(left + 3 * cell, top + 2.5f * height, 1, false);
+    app_command(COMMAND_DESCRIBE);
+    CHECK(say_result("textDocument/hover", "{\"contents\":\"ab\"}") && shows("ab"));
+    app_mouse_drag(left + 9 * cell, top + 3);
+    app_mouse_up();
+    CHECK(copies("ab"));
     stop();
 }
 
@@ -4269,6 +4383,7 @@ int main(int count, char **arguments) {
     test_pairs();
     test_pairs_in_code();
     test_mouse();
+    test_changing_during_drag();
     test_colors();
     test_idle();
     test_problems();
