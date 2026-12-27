@@ -72,6 +72,11 @@ void platform_title(const char *path, bool modified) {
     window.documentEdited = modified;
 }
 
+void platform_appearance(Appearance appearance) {
+    NSAppearanceName name = appearance == APPEARANCE_DARK ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua;
+    NSApp.appearance = appearance == APPEARANCE_SYSTEM ? nil : [NSAppearance appearanceNamed:name];
+}
+
 void platform_show_start(void) {
     window.title = @"Swan";
     window.titleVisibility = NSWindowTitleHidden;

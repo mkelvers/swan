@@ -366,6 +366,61 @@ static void test_start_view(NSString *folder) {
     CHECK([(id)window_view() validateMenuItem:item]);
 }
 
+static void change(NSString *folder, const char *script);
+
+static void write_settings(NSString *folder, NSString *text) {
+    NSString *path = [folder stringByAppendingPathComponent:@".swan/settings.toml"];
+    CHECK([text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+}
+
+static bool becomes_dark(bool dark) {
+    for (int i = 0; i < 100 && view_is_dark(window_view()) != dark; i++) {
+        wait_for(0.05);
+    }
+
+    uint32_t color = theme_for(dark)->background;
+
+    return view_is_dark(window_view()) == dark && view_is_dark(start_view()) == dark &&
+           [window_view().window.backgroundColor isEqual:color_from(color)];
+}
+
+// The file changes as if another program saved it.
+static void test_settings(NSString *folder) {
+    bool dark = view_is_dark(window_view());
+    write_settings(folder, @"theme = \"dark\"\n");
+    CHECK(becomes_dark(true));
+    write_settings(folder, @"theme = \"light\"\nfont_size = 20\n");
+    CHECK(becomes_dark(false) && app.font_size == 20);
+    app_command(COMMAND_ZOOM_RESET);
+    wait_for(1);
+    NSString *path = [folder stringByAppendingPathComponent:@".swan/settings.toml"];
+    NSString *saved = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+    CHECK([saved isEqualToString:@"theme = \"light\"\nfont_size = 13\n"]);
+
+    // The file can also be a link to one that is somewhere else.
+    NSString *elsewhere = [folder stringByAppendingPathComponent:@"elsewhere"];
+    change(folder, "mkdir \"$1/elsewhere\" && mv \"$1/.swan/settings.toml\" \"$1/elsewhere/mine.toml\" && "
+                   "ln -s ../elsewhere/mine.toml \"$1/.swan/settings.toml\"");
+    wait_for(1);
+    NSString *mine = [elsewhere stringByAppendingPathComponent:@"mine.toml"];
+    CHECK([@"theme = \"dark\"\n" writeToFile:mine atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    CHECK(becomes_dark(true));
+    app_command(COMMAND_ZOOM_IN);
+    wait_for(1);
+    saved = [NSString stringWithContentsOfFile:mine encoding:NSUTF8StringEncoding error:NULL];
+    CHECK([saved isEqualToString:@"theme = \"dark\"\nfont_size = 14\n"]);
+    CHECK([NSFileManager.defaultManager destinationOfSymbolicLinkAtPath:path error:NULL]);
+    app_command(COMMAND_ZOOM_RESET);
+    wait_for(1);
+    CHECK([NSFileManager.defaultManager removeItemAtPath:path error:NULL]);
+
+    for (int i = 0; i < 100 && NSApp.appearance; i++) {
+        wait_for(0.05);
+    }
+
+    CHECK(!NSApp.appearance && becomes_dark(dark));
+}
+
 static void click(float x, float y) {
     NSWindow *window = window_view().window;
     NSEvent *event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
@@ -681,6 +736,7 @@ int main(int count, char **arguments) {
         app_start(NULL);
         [window_view() syncWithWindow];
         app_set_active(true);
+        test_settings(folder);
         test_start_view(folder);
         app_open(path.fileSystemRepresentation);
         CHECK(!start_view());

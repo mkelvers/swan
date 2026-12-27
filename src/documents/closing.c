@@ -5,6 +5,7 @@
 #include "opening.h"
 #include "recovering.h"
 #include "saving.h"
+#include "settings/applying.h"
 #include "sidebar/sidebar.h"
 #include "starting.h"
 #include "tabs.h"
@@ -46,7 +47,7 @@ static bool any_saving(uint64_t only) {
         }
     }
 
-    return false;
+    return only == 0 && is_saving_zoom();
 }
 
 static Tab *next_modified(uint64_t only, size_t *index) {
@@ -231,6 +232,8 @@ bool app_close_tab(void) {
 }
 
 bool app_may_close(void) {
+    save_zoom();
+
     return may_close(CLOSE_WINDOW, 0, NULL);
 }
 

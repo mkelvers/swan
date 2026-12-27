@@ -27,10 +27,13 @@ static const Rule folders[] = {
     {"src/sidebar/tree.", {"editor/text/", "sidebar/tree.", "platform/platform.h"}},
     {"src/sidebar/ignored.", {"editor/text/", "sidebar/ignored.", "sidebar/tree.", "platform/platform.h"}},
     {"src/sidebar/", {""}},
+    {"src/settings/settings.", {"editor/text/", "settings/settings.", "platform/platform.h"}},
+    {"src/settings/", {""}},
     {"src/platform/", {"editor/text/"}},
 };
 static const Rule libraries[] = {
     {"src/language/syntax/languages.c", {"tomlc17.h"}},
+    {"src/settings/settings.", {"tomlc17.h"}},
     {"src/language/syntax/", {"tree_sitter/api.h"}},
     {"src/language/server/", {"yyjson.h"}},
     {"src/view/file_icons.", {"yyjson.h"}},
@@ -123,6 +126,8 @@ int main(int count, char **paths) {
     CHECK(!may_include("src/documents/document.c", "#include \"opening.h\""));
     CHECK(may_include("src/documents/opening.c", "#include \"document.h\""));
     CHECK(!may_include("src/sidebar/tree.c", "#include \"sides.h\""));
+    CHECK(!may_include("src/settings/settings.c", "#include \"sides.h\""));
+    CHECK(may_include("src/settings/applying.c", "#include \"sides.h\""));
     CHECK(!may_include("src/language/server/a.c", "#include \"language/suggesting.h\""));
     CHECK(may_include("src/language/suggesting.c", "#include \"language/server/server.h\""));
     CHECK(!may_include("src/unknown/a.c", "#include \"editor/text/buffer.h\""));

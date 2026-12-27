@@ -13,6 +13,8 @@
 #include "language/suggesting.h"
 #include "mouse.h"
 #include "searching.h"
+#include "settings/applying.h"
+#include "settings/settings.h"
 #include "typing.h"
 #include "view/scroll.h"
 #include "workspace.h"
@@ -97,13 +99,13 @@ static bool run_app_command(Command command) {
         }
         return true;
     case COMMAND_ZOOM_IN:
-        set_font_size(app.font_size + 1);
+        zoom_to(app.font_size + 1);
         return true;
     case COMMAND_ZOOM_OUT:
-        set_font_size(app.font_size - 1);
+        zoom_to(app.font_size - 1);
         return true;
     case COMMAND_ZOOM_RESET:
-        set_font_size(DEFAULT_FONT_SIZE);
+        zoom_to((float)setting_at(SETTING_FONT_SIZE)->initial);
         return true;
     default:
         return false;
@@ -130,6 +132,10 @@ static bool run_in_references(Command command) {
 }
 
 bool app_allows(Command command) {
+    if (command == COMMAND_ZOOM_IN || command == COMMAND_ZOOM_OUT || command == COMMAND_ZOOM_RESET) {
+        return true;
+    }
+
     if (current_references() && needs_file(command)) {
         return false;
     }

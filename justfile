@@ -26,7 +26,7 @@ text := "src/editor/text/*.c"
 syntax := text + " src/language/syntax/*.c"
 server := syntax + " src/language/server/*.c"
 editor := text + " src/editor/*.c"
-core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/documents/*.c src/sidebar/*.c src/language/*.c src/editor/*.c " + server
+core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/documents/*.c src/sidebar/*.c src/settings/*.c src/language/*.c src/editor/*.c " + server
 mac_files := "src/platform/mac/*.c"
 mac_view := mac_files + " src/platform/mac/menus.m src/platform/mac/watching.m src/platform/mac/window/*.m"
 # The tests with a platform of their own load real languages too.
@@ -81,6 +81,7 @@ test-all: compile-libraries compile-tests install-languages file-icons recipes
         echo build/includes $(find src -name '*.[ch]' -not -path 'src/platform/mac/*')
         echo build/grammars $(find src -name '*.[ch]') tests/*.[ch] tests/languages/*/sample.*
         echo "build/languages_test $(mktemp -d -t swan-languages)"
+        echo build/settings
         echo "build/programs $(mktemp -d -t swan-programs)"
         echo "build/ignored $(mktemp -d -t swan-ignored)"
         echo "build/mac_files $(mktemp -d -t swan-files)"
@@ -143,6 +144,7 @@ compile-tests: \
     (compile "syntax" memory_checks small_syntax syntax_test libraries) \
     (compile "syntax_threads" thread_checks small_syntax syntax_test libraries) \
     (compile "languages_test" memory_checks syntax mac_files "tests/test_languages.c" libraries) \
+    (compile "settings" memory_checks text "src/settings/settings.c tests/test_settings.c" libraries) \
     (compile "server" memory_checks small server fake_platform "tests/test_server.c" libraries) \
     (compile "programs" memory_checks server mac_files "tests/test_programs.c" libraries "-framework CoreFoundation") \
     (compile "mac_files" memory_checks text mac_files "tests/test_mac_files.c") \

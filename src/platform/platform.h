@@ -35,6 +35,13 @@ FontSize platform_font(float points, float scale);
 void platform_redraw(void);
 // Of the workspace, or of the file if none is open. NULL is a file without a name.
 void platform_title(const char *path, bool modified);
+typedef enum {
+    APPEARANCE_SYSTEM,
+    APPEARANCE_LIGHT,
+    APPEARANCE_DARK,
+} Appearance;
+// Of everything, also what the system draws. Swan hears about it through app_set_dark.
+void platform_appearance(Appearance appearance);
 void platform_show_start(void);
 void platform_hide_start(void);
 char *platform_paste(size_t *length);

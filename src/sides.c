@@ -4,6 +4,7 @@
 #include "app.h"
 #include "documents/choosing.h"
 #include "searching.h"
+#include "settings/settings.h"
 #include "sidebar/sidebar.h"
 #include "view/scroll.h"
 
@@ -52,7 +53,8 @@ void place_sides(void) {
 }
 
 void set_font_size(float size) {
-    size = size < 8 ? 8 : size > 40 ? 40 : size;
+    const Setting *setting = setting_at(SETTING_FONT_SIZE);
+    size = fminf(fmaxf(size, (float)setting->least), (float)setting->most);
     app.font_size = size;
     View *view = &app.left.view;
     double line = view->scroll_y / (double)view->font.line_height;

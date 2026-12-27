@@ -13,7 +13,7 @@
 #include <math.h>
 #include <string.h>
 
-#define DEFAULT_WIDTH 220.0f
+#define DEFAULT_COLUMNS 24.5f
 #define NARROWEST 120.0f
 #define ROOM_FOR_TEXT 240.0f
 #define EDGE_REACH 4.0f
@@ -22,7 +22,7 @@
 
 static struct {
     Tree tree;
-    float width; // The one that was chosen, or 0. A narrow window shows less of it.
+    float columns; // The width that was chosen, or 0. A narrow window shows less of it.
     double scroll; // In rows, so that it stays in place when the size of the text changes.
     bool has_mouse;
     float x;
@@ -82,7 +82,9 @@ static float fit_width(float width) {
 }
 
 float sidebar_space(void) {
-    return workspace_folder() ? fit_width(sidebar.width > 0 ? sidebar.width : DEFAULT_WIDTH) : 0;
+    float columns = sidebar.columns > 0 ? sidebar.columns : DEFAULT_COLUMNS;
+
+    return workspace_folder() ? fit_width(roundf(2 * FILE_LIST_SIDE + columns * app.left.view.font.cell_width)) : 0;
 }
 
 static Box list_box(void) {
@@ -273,7 +275,7 @@ bool over_sidebar_edge(float x, float y) {
 }
 
 void drag_sidebar_edge(float x) {
-    sidebar.width = roundf(fit_width(x));
+    sidebar.columns = (roundf(fit_width(x)) - 2 * FILE_LIST_SIDE) / app.left.view.font.cell_width;
     place_sides();
     platform_redraw();
 }
