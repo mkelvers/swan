@@ -4,6 +4,7 @@
 #include "language/server/messages.h"
 #include "language/server/positions.h"
 #include "language/server/server.h"
+#include "language/syntax/headers.h"
 
 #include <unistd.h>
 
@@ -733,6 +734,195 @@ static void test_edits(uint64_t seed) {
     fake_reset();
 }
 
+static char borrowed[1024];
+
+// Opens the header, and notes the command that clangd is sent for it.
+static Server *open_borrower(Server *server, const char *path, const char *code) {
+    Buffer *text = text_of(code);
+    server = server_open(server, language_in(path, text, NULL).language, path, text);
+    buffer_free(text);
+    fake_finish_work();
+    Sent sent = take_sent();
+    *borrowed = 0;
+
+    for (size_t i = 0; i < sent.count; i++) {
+        yyjson_val *changes = at(sent_at(&sent, i), "params.settings.compilationDatabaseChanges");
+        yyjson_val *command = yyjson_obj_get(changes, path);
+        yyjson_arr_iter words = yyjson_arr_iter_with(yyjson_obj_get(command, "compilationCommand"));
+
+        if (command) {
+            snprintf(borrowed, sizeof borrowed, "%s:", yyjson_get_str(yyjson_obj_get(command, "workingDirectory")));
+        }
+
+        for (yyjson_val *word; (word = yyjson_arr_iter_next(&words));) {
+            size_t length = strlen(borrowed);
+            snprintf(borrowed + length, sizeof borrowed - length, " %s", yyjson_get_str(word));
+        }
+    }
+
+    free_sent(&sent);
+
+    return server;
+}
+
+#define C_FILE "../src/one.c: clang -c ../src/one.c"
+#define OBJC_FILE "../src/two.m: clang -c ../src/two.m"
+#define BOTH C_FILE "|" OBJC_FILE
+#define BORROWED_C "/w/out: clang -c ../src/one.c"
+#define BORROWED_OBJC "/w/out: clang -c ../src/two.m"
+
+// Takes files and their commands, as above, with | between them. What begins with [ is written as it is.
+static void write_commands(const char *path, const char *files) {
+    if (*files == '[') {
+        fake_file(path, files);
+        return;
+    }
+
+    yyjson_mut_doc *document = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *entries = yyjson_mut_arr(document);
+    yyjson_mut_doc_set_root(document, entries);
+
+    while (*files) {
+        size_t name = strcspn(files, ":");
+        const char *command = files + name + 2;
+        size_t length = strcspn(command, "|");
+        yyjson_mut_val *entry = yyjson_mut_arr_add_obj(document, entries);
+        yyjson_mut_obj_add_str(document, entry, "directory", "/w/out");
+        yyjson_mut_obj_add_strn(document, entry, "file", files, name);
+        yyjson_mut_obj_add_strn(document, entry, "command", command, length);
+        files = command + length + (command[length] == '|');
+    }
+
+    char *text = yyjson_mut_write(document, 0, NULL);
+    fake_file(path, text);
+    free(text);
+    yyjson_mut_doc_free(document);
+}
+
+static void test_borrowed(void) {
+    static const char objc[] = "@class A;\n";
+    static const char c[] = "int a;\n";
+    static const struct {
+        const char *database;
+        const char *settings;
+        const char *path;
+        const char *text;
+        const char *expected;
+    } cases[] = {
+        // The names are like those in the other language.
+        {BOTH, "", "/w/src/one.h", objc, BORROWED_OBJC},
+        {BOTH, "", "/w/src/two.h", c, BORROWED_C},
+        {BOTH, "", "/w/src/two.c", c, ""},
+        // Of several that fit, the one that is most like it.
+        {BOTH "|/w/view/b.m: b|/w/view/a.m: a", "", "/w/view/c.h", objc, "/w/out: a"},
+        {BOTH "|/w/lib/ONE_more.m: more|/w/lib/one.m: exact", "", "/w/lib/one.h", objc, "/w/out: exact"},
+        // Nothing is like it, so it is the one before it in the order of the paths.
+        {C_FILE "|/e/a.m: a|/e/k.m: k|/e/x.m: x", "", "/w/m.h", objc, "/w/out: x"},
+        // Only one of the languages.
+        {C_FILE, "", "/w/src/one.h", objc, ""},
+        {OBJC_FILE "|a.S: a", "", "/w/src/one.h", c, ""},
+        // One with its own command, also under another path.
+        {BOTH "|./../src/one.h: own", "", "/w/src/one.h", objc, ""},
+        {BOTH "|/link/one.h: own", "", "/w/src/one.h", objc, ""},
+        // The header may be C++, although Swan takes it for C.
+        {OBJC_FILE "|../src/three.cpp: cpp|../src/two.mm: mm", "", "/w/src/two.h", c, "/w/out: mm"},
+        // An option says more than the name.
+        {C_FILE "|one.c: clang -x objective-c one.c", "", "/w/src/one.h", objc, "/w/out: clang -x objective-c one.c"},
+        {"[{\"directory\":\"/w\",\"file\":\"b.m\"},"
+         "{\"directory\":\"/w\",\"file\":\"a.m\",\"arguments\":[\"cc\",\"-xc\",\"a b\"]}]", "", "/w/src/two.h", c,
+         "/w: cc -xc a b"},
+        {C_FILE "|a.m: /bin/ccache /bin/cc '-DA=\"b c\"' \"-DB=\\\"d\\\"\" e\\ f a.m", "", "/w/src/one.h",
+         objc, "/w/out: /bin/cc -DA=\"b c\" -DB=\"d\" e f a.m"},
+        // The project says where to look.
+        {C_FILE, "CompileFlags:\n  CompilationDatabase: \"else\" # here\n", "/w/src/one.h", objc, "/w/out: else"},
+        {BOTH, "CompileFlags:\n  CompilationDatabase: Ancestors\n", "/w/src/one.h", objc, BORROWED_OBJC},
+        {BOTH, "CompileFlags:\n  CompilationDatabase: None\n", "/w/src/one.h", objc, ""},
+        {BOTH, "If:\n  PathMatch: a\nCompileFlags:\n  CompilationDatabase: else\n", "/w/src/one.h", objc, ""},
+        // Nothing to use.
+        {"[{\"directory\":\"/w\"", "", "/w/src/one.h", objc, ""},
+        {"[1,{},{\"directory\":7,\"file\":\"a\"},{\"directory\":\"/\",\"file\":\".\"},{\"directory\":\"/w\",\"file\":\"a.m\"},"
+         "{\"directory\":\"/w\",\"file\":\"../../../b.c\",\"arguments\":[]}]", "", "/w/src/one.h", objc, ""},
+    };
+
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        fake_file("/w/src/one.h", "");
+        fake_link("/link/one.h", "/w/src/one.h");
+        write_commands("/w/compile_commands.json", cases[i].database);
+        write_commands("/w/else/compile_commands.json", C_FILE "|a.m: else");
+        fake_file("/w/.clangd", cases[i].settings);
+        Buffer *text = text_of(c);
+        Server *server = open_server(NULL, "/w/main.c", text);
+        buffer_free(text);
+        begin_server("{}");
+        server = open_borrower(server, cases[i].path, cases[i].text);
+
+        if (strcmp(borrowed, cases[i].expected) != 0) {
+            fprintf(stderr, "%zu: %s\n", i, borrowed);
+            CHECK(!"the right command");
+        }
+
+        server_close(server);
+        fake_reset();
+    }
+
+    // An edit can change the language, and the commands can change too.
+    write_commands("/w/build/compile_commands.json", C_FILE);
+    fake_file("/w/.clangd", "");
+    Buffer *text = text_of(objc);
+    Server *server = server_open(NULL, language_in("/w/src/one.h", text, NULL).language, "/w/src/one.h", text);
+    begin_server("{}");
+    server = open_borrower(server, "/w/src/one.h", objc);
+    CHECK(!*borrowed);
+    server = open_borrower(server, "/w/src/two.h", c);
+    write_commands("/w/build/compile_commands.json", BOTH);
+    server = open_borrower(server, "/w/src/one.h", c);
+    CHECK(strcmp(borrowed, BORROWED_C) == 0);
+    server = open_borrower(server, "/w/src/one.h", objc);
+    CHECK(strcmp(borrowed, BORROWED_OBJC) == 0);
+
+    // It is open twice by then, and only the mistakes of the second time count.
+    int version = 0;
+    size_t count;
+
+    for (const SaidProblem said[] = {{0, 0, 1, 1, "wrong"}, {0}}; version < 20; version++) {
+        say_problems("file:///w/src/one.h", version, said);
+        server_problems(server, "/w/src/one.h", &count);
+
+        if (count > 0) {
+            break;
+        }
+    }
+
+    CHECK(version == 6);
+    server = open_borrower(server, "/w/src/two.h", c);
+
+    // What clangd knows already isn't sent again.
+    server = open_borrower(server, "/w/src/one.h", objc);
+    CHECK(!*borrowed);
+    server = open_borrower(server, "/w/src/two.h", c);
+
+    // One that gets its own later has to get it from Swan.
+    write_commands("/w/build/compile_commands.json", BOTH "|../src/one.h: own");
+    server = open_borrower(server, "/w/src/one.h", objc);
+    CHECK(strcmp(borrowed, "/w/out: own") == 0);
+    server = open_borrower(server, "/w/src/two.h", c);
+    write_commands("/w/build/compile_commands.json", C_FILE);
+    server = open_borrower(server, "/w/src/one.h", objc);
+    CHECK(strcmp(borrowed, BORROWED_C) == 0);
+
+    // In the same folder, clangd takes compile_flags.txt last.
+    fake_file("/w/src/compile_flags.txt", "");
+    server = open_borrower(server, "/w/src/two.h", objc);
+    CHECK(!*borrowed);
+
+    // The answer can come when nobody waits for it any more.
+    server = server_open(server, language_for("/w/src/one.h"), "/w/src/one.h", text);
+    server_close(server);
+    fake_finish_work();
+    buffer_free(text);
+    fake_reset();
+}
+
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
@@ -751,6 +941,7 @@ int main(int count, char **arguments) {
         test_uses();
         test_references();
     test_resting();
+        test_borrowed();
     }
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {

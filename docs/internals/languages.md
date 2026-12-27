@@ -101,7 +101,11 @@ C and Objective-C share the ending `.h`, so with both in your list the text of a
 
 Everything else is C, also with `#import`. A header for both languages, with Objective-C inside `#ifdef __OBJC__`, counts as Objective-C, because it has to work there too. The colours and clangd use the same answer. It changes as soon as the text does, so the first `@interface` in a new header makes it Objective-C, and undoing that makes it C again. Swan looks at the first 256 KB, and looks into what is imported again when the imports change or the header is shown again.
 
-Swan can't tell if the only sign is a header in another folder that is imported by its name alone, or a framework that isn't in the list in `src/language/syntax/headers.c`. Such a header stays C. With a `compile_commands.json` or `.clangd`, Swan only decides the colours. clangd then guesses the language of a header from the file with the most similar name, and can be wrong in a project that has both.
+Swan can't tell if the only sign is a header in another folder that is imported by its name alone, or a framework that isn't in the list in `src/language/syntax/headers.c`. Such a header stays C.
+
+With a `compile_commands.json` that has both C and Objective-C, clangd reads a header like the file most similar to it in the header's own language, with the options of that file. A header with an entry of its own keeps that. See [language-servers.md](language-servers.md#headers-in-a-project).
+
+If there is only a `.clangd`, or a `compile_flags.txt` next to it, Swan only decides the colours. With only a `.clangd`, clangd reads every header as Objective-C++, unless the `.clangd` has an option such as `-xc` under `CompileFlags: Add`.
 
 For C and Objective-C, Swan tells clangd where your headers are, and that Objective-C uses automatic reference counting. If your project needs other compiler options, such as `-D`, clangd may report mistakes that aren't there without a `compile_commands.json`. See [its guide](https://clangd.llvm.org/installation#project-setup).
 

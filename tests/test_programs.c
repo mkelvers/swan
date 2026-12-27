@@ -401,6 +401,21 @@ static void open_header(const char *folder, const char *name) {
     buffer_free(text);
 }
 
+static void check_header(const char *folder, const char *name) {
+    open_header(folder, name);
+
+    if (wait_for(has_any, 1.5)) {
+        size_t count;
+        fprintf(stderr, "%s: %s\n", name, server_problems(server, open_path, &count)->message);
+        CHECK(!"no mistake");
+    }
+}
+
+static void check_wrong_header(const char *folder, const char *name) {
+    open_header(folder, name);
+    CHECK(wait_for(has_any, 30));
+}
+
 // Its name says nothing, so clangd has to hear from Swan which headers are Objective-C.
 static void test_clangd_headers(void) {
     static const char view[] = "#import <Foundation/Foundation.h>\n@interface View : NSObject\n"
@@ -434,17 +449,10 @@ static void test_clangd_headers(void) {
     CHECK(wait_for(has_any, 30));
 
     for (size_t i = 0; i < sizeof right / sizeof *right; i++) {
-        open_header(folder, right[i][0]);
-
-        if (wait_for(has_any, 1.5)) {
-            size_t count;
-            fprintf(stderr, "%s: %s\n", right[i][0], server_problems(server, open_path, &count)->message);
-            CHECK(!"no mistake");
-        }
+        check_header(folder, right[i][0]);
     }
 
-    open_header(folder, "wrong_plain.h");
-    CHECK(wait_for(has_any, 30));
+    check_wrong_header(folder, "wrong_plain.h");
 
     // It is also read as Objective-C while it isn't the open file.
     char header_path[PATH_MAX];
@@ -456,6 +464,49 @@ static void test_clangd_headers(void) {
     replied = false;
     CHECK(server_search_references(server, open_path, shared, files, 1, found_references));
     CHECK(wait_for(has_reply, 20) && strcmp(reply, "use.m!:1 use.m:2 use.m:2 view.h!:4 ") == 0);
+    server_close(server);
+}
+
+// Each header has the name of a file in the other language, so by itself clangd reads all of them wrong.
+static void test_clangd_mixed(void) {
+    static const char *const files[][2] = {
+        {"shape.c", "int shape;\n"},
+        {"view.m", "#import \"plain.h\"\nint view = LIMIT;\n"},
+        {"shape.h", "@interface Shape\n@property(weak) id parent;\n@end\n#if !__has_feature(objc_arc)\n#error\n#endif\n"
+                    "int limit[LIMIT == 4 && EXTRA == 5 ? 1 : -1];\n"},
+        {"view.h", "#ifdef __OBJC__\n#error\n#endif\nint limit[LIMIT == 3 && EXTRA == 5 ? 1 : -1];\n"
+                   "int standard[__STDC_VERSION__ == 199901 ? 1 : -1];\n"},
+        {"plain.h", "#pragma once\n#ifdef __OBJC__\n#error\n#endif\n"},
+        {"zoom.h", "#ifndef __OBJC__\n#error\n#endif\nint limit[LIMIT == 6 && EXTRA == 5 ? 1 : -1];\n"},
+        {"wrong.h", "@class A;\nB *one(void);\n"},
+    };
+    char folder[PATH_MAX];
+    CHECK(realpath(getenv("HOME"), folder) && strlen(folder) + sizeof "/mixed/compile_commands.json" < sizeof folder);
+    strcat(folder, "/mixed");
+    CHECK(mkdir(folder, 0700) == 0);
+
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+        write_text(folder, files[i][0], files[i][1]);
+    }
+
+    char commands[6 * PATH_MAX];
+    snprintf(commands, sizeof commands,
+             "[{\"directory\":\"%s\",\"file\":\"shape.c\",\"command\":\"ccache clang -std=c99 -DLIMIT=3 -o a.o -c shape.c\"},"
+             "{\"directory\":\"%s\",\"file\":\"view.m\","
+             "\"arguments\":[\"clang\",\"-DLIMIT=4\",\"-fobjc-arc\",\"-c\",\"view.m\"]},"
+             "{\"directory\":\"%s\",\"file\":\"zoom.h\",\"command\":\"clang -xobjective-c -DLIMIT=6 -c zoom.h\"}]",
+             folder, folder, folder);
+    write_text(folder, "compile_commands.json", commands);
+    write_text(folder, ".clangd", "CompileFlags:\n  Add: [-DEXTRA=5]\n");
+    server = NULL;
+    check_header(folder, "shape.h");
+    check_header(folder, "view.h");
+    check_header(folder, "zoom.h");
+    check_wrong_header(folder, "wrong.h");
+
+    // clangd would use the command of what was open and includes it.
+    check_wrong_header(folder, "view.m");
+    check_header(folder, "plain.h");
     server_close(server);
 }
 
@@ -695,5 +746,6 @@ int main(int count, char **arguments) {
     test_clangd_alone();
     test_clangd_objc();
     test_clangd_headers();
+    test_clangd_mixed();
     printf("programs: passed\n");
 }

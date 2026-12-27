@@ -70,10 +70,26 @@ int send_request(Server *server, yyjson_mut_doc *message) {
     return server->last_request;
 }
 
+// Returns the list for the words of the command. The path and the folder have to outlive the message.
+static yyjson_mut_val *add_words(yyjson_mut_doc *message, yyjson_mut_val *commands, const char *path,
+                                 const char *folder) {
+    yyjson_mut_val *command = yyjson_mut_obj_add_obj(message, commands, path);
+    yyjson_mut_obj_add_str(message, command, "workingDirectory", folder);
+
+    return yyjson_mut_obj_add_arr(message, command, "compilationCommand");
+}
+
+static yyjson_mut_doc *new_commands(yyjson_mut_val **commands) {
+    yyjson_mut_val *parameters;
+    yyjson_mut_doc *message = new_call("workspace/didChangeConfiguration", &parameters);
+    yyjson_mut_val *settings = yyjson_mut_obj_add_obj(message, parameters, "settings");
+    *commands = yyjson_mut_obj_add_obj(message, settings, "compilationDatabaseChanges");
+
+    return message;
+}
+
 static void add_command(yyjson_mut_doc *message, yyjson_mut_val *commands, const Server *server, const ReadFile *file) {
-    yyjson_mut_val *command = yyjson_mut_obj_add_obj(message, commands, file->path);
-    yyjson_mut_obj_add_str(message, command, "workingDirectory", server->root);
-    yyjson_mut_val *words = yyjson_mut_obj_add_arr(message, command, "compilationCommand");
+    yyjson_mut_val *words = add_words(message, commands, file->path, server->root);
     yyjson_mut_arr_add_str(message, words, "clang");
     const char *name = language_for_clang(file->language);
     char option[32];
@@ -94,10 +110,8 @@ static void add_command(yyjson_mut_doc *message, yyjson_mut_val *commands, const
 }
 
 void send_commands(Server *server, const ReadFile *files, size_t count) {
-    yyjson_mut_val *parameters;
-    yyjson_mut_doc *message = new_call("workspace/didChangeConfiguration", &parameters);
-    yyjson_mut_val *settings = yyjson_mut_obj_add_obj(message, parameters, "settings");
-    yyjson_mut_val *commands = yyjson_mut_obj_add_obj(message, settings, "compilationDatabaseChanges");
+    yyjson_mut_val *commands;
+    yyjson_mut_doc *message = new_commands(&commands);
 
     for (size_t i = 0; i < count; i++) {
         add_command(message, commands, server, &files[i]);
@@ -108,6 +122,18 @@ void send_commands(Server *server, const ReadFile *files, size_t count) {
 
 void send_command(Server *server, const Language *language, char *path) {
     send_commands(server, &(ReadFile){.path = path, .language = language}, 1);
+}
+
+void send_borrowed(Server *server, const char *path, const CompileCommand *command) {
+    yyjson_mut_val *commands;
+    yyjson_mut_doc *message = new_commands(&commands);
+    yyjson_mut_val *words = add_words(message, commands, path, command->folder);
+
+    for (size_t i = 0; i < command->count; i++) {
+        yyjson_mut_arr_add_str(message, words, command->words[i]);
+    }
+
+    send_message(server, message);
 }
 
 void send_opened(Server *server, const Document *opened) {

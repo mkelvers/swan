@@ -1,5 +1,6 @@
 #pragma once
 
+#include "database.h"
 #include "download.h"
 #include "language/syntax/languages.h"
 #include "messages.h"
@@ -52,6 +53,12 @@ typedef struct {
     ReferenceAnswer answered;
 } ReferenceQuestion;
 
+typedef struct Borrowing Borrowing;
+typedef struct {
+    char *path;
+    CompileCommand command; // The last one that it got.
+} Borrower;
+
 struct Server {
     const Language *language;
     char *root;
@@ -60,6 +67,12 @@ struct Server {
     char **headers; // The options that say where they are.
     size_t header_count;
     Document edited;
+
+    Borrowing *borrowing; // NULL if no header waits for a command.
+    Borrower *borrowers;
+    size_t borrower_count;
+    char *plain; // A compile_commands.json without both C and Objective-C, or NULL.
+    FileStamp plain_stamp;
 
     PlatformProcess *process; // NULL if it couldn't start or gave up.
     int starts;
