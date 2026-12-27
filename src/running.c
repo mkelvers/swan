@@ -66,6 +66,10 @@ static bool run_app_command(Command command) {
     case COMMAND_PREVIOUS_PROBLEM:
         go_to_problem(false);
         return true;
+    case COMMAND_SIDEBAR:
+        leave_find_field();
+        enter_sidebar();
+        return true;
     case COMMAND_NEW:
         new_document();
         return true;
@@ -138,6 +142,10 @@ static bool run_in_references(Command command) {
 bool app_allows(Command command) {
     if (command == COMMAND_ZOOM_IN || command == COMMAND_ZOOM_OUT || command == COMMAND_ZOOM_RESET) {
         return true;
+    }
+
+    if (command == COMMAND_SIDEBAR) {
+        return workspace_folder();
     }
 
     if (current_references() && needs_file(command)) {
@@ -272,6 +280,11 @@ bool app_key(uint32_t key, unsigned modifiers) {
 
     if (in_sidebar() && key == KEY_ENTER && modifiers == 0) {
         act(ACT_RENAME);
+        return true;
+    }
+
+    if (in_sidebar() && key == 'd' && modifiers == MODIFIER_COMMAND) {
+        act(ACT_DUPLICATE);
         return true;
     }
 

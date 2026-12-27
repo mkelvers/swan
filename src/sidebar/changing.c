@@ -3,6 +3,7 @@
 #include "documents/following.h"
 #include "documents/opening.h"
 #include "editor/text/allocate.h"
+#include "naming.h"
 #include "platform/platform.h"
 #include "sidebar.h"
 #include "sides.h"
@@ -529,7 +530,8 @@ static void copied(void *context) {
 
     refresh_sidebar();
 
-    if (batch->count > 0) {
+    // Whoever has gone on typing keeps the cursor.
+    if (batch->count > 0 && in_sidebar() && !is_naming()) {
         show_targets(batch, SIZE_MAX);
     }
 
@@ -541,6 +543,7 @@ static void copied(void *context) {
 static void start_copying(Batch *batch, char **sources) {
     CopyJob *job = allocate(sizeof *job);
     *job = (CopyJob){batch, sources, allocate(batch->count * sizeof *job->errors), history.session};
+    stay_in_sidebar();
     platform_background(copy_in_background, copied, job);
 }
 

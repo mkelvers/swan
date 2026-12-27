@@ -33,6 +33,8 @@ Box name_cursor(void);
 // Whether keys go to the files and not to the text. Nothing is selected otherwise.
 bool in_sidebar(void);
 void enter_sidebar(void);
+// Without changing what is selected.
+void stay_in_sidebar(void);
 void leave_rows(void);
 // Returns false if the command isn't for the files.
 bool run_in_sidebar(Command command, bool extend);

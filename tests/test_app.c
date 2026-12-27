@@ -1318,8 +1318,20 @@ static void test_copying_files(void) {
     fake_finish_work();
     CHECK(is_there("/project/a copy/file.txt") && strstr(fake.last_question, "Couldn’t copy “gone.txt”"));
 
+    // Going back to the text while it runs is no problem.
+    app_open("/project/.env");
+    command_click("b");
+    app_command(COMMAND_PASTE);
+    type("my ");
+    fake_finish_work();
+    CHECK(is_there("/project/b/file.txt") && !is_selected("file.txt"));
+    type("own ");
+    CHECK(text_is("my own e"));
+    command_click("b");
+
     // One that is still running when the workspace closes does no harm.
     app_command(COMMAND_PASTE);
+    fake_answer(DONT_SAVE);
     run_action("workspace: close");
     fake_finish_work();
     stop();
@@ -1711,6 +1723,39 @@ static void test_dragging_files(void) {
     app_mouse_drag(word.x, word.y + 1);
     app_mouse_up();
     CHECK(is_there("/project/b/deep/c.txt"));
+    stop();
+}
+
+static void test_sidebar_shortcuts(void) {
+    fake_file("/project/a/one.txt", "1");
+    fake_file("/project/b.txt", "b");
+    start(NULL);
+    CHECK(!app_allows(COMMAND_SIDEBAR));
+    app_open("/project");
+
+    // It begins at the current file, and goes back to its text.
+    app_key('e', MODIFIER_COMMAND | MODIFIER_SHIFT);
+    CHECK(is_selected("a"));
+    app_open("/project/b.txt");
+    app_key('e', MODIFIER_COMMAND | MODIFIER_SHIFT);
+    app_key('e', MODIFIER_COMMAND | MODIFIER_SHIFT);
+    CHECK(!is_selected("b.txt"));
+    app_key('e', MODIFIER_COMMAND | MODIFIER_SHIFT);
+    CHECK(is_selected("b.txt") && app_key('d', MODIFIER_COMMAND));
+    fake_finish_work();
+    CHECK(is_there("/project/b copy.txt"));
+    app_key(KEY_ESCAPE, 0);
+
+    // The panel can do the same without a selection.
+    run_action("sidebar: undo");
+    CHECK(!is_there("/project/b copy.txt"));
+    run_action("sidebar: redo");
+    CHECK(is_there("/project/b copy.txt"));
+    app_key(KEY_ESCAPE, 0);
+    run_action("sidebar: new file");
+    type("new.txt");
+    app_key(KEY_ENTER, 0);
+    CHECK(strcmp(current_path(), "/project/new.txt") == 0);
     stop();
 }
 
@@ -2110,9 +2155,11 @@ static void test_reload(void) {
     // The arrows select, and stop at both ends.
     app_command(COMMAND_PANEL);
     app_key(KEY_UP, 0);
-    app_key(KEY_DOWN, 0);
-    app_key(KEY_DOWN, 0);
-    app_key(KEY_DOWN, 0);
+
+    for (int i = 0; i < 20; i++) {
+        app_key(KEY_DOWN, 0);
+    }
+
     CHECK(app_key(KEY_ENTER, 0));
     CHECK(shows("new") && !shows("one") && !fake.modified && fake.questions == 0);
 
@@ -4992,6 +5039,7 @@ int main(int count, char **arguments) {
     test_naming_files();
     test_renaming_files();
     test_dragging_files();
+    test_sidebar_shortcuts();
     test_ignored();
     test_saving_ignore_rules();
     test_watching();

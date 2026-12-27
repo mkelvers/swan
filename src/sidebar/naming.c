@@ -7,7 +7,6 @@
 #include "editor/text/allocate.h"
 #include "language/information.h"
 #include "language/suggesting.h"
-#include "sidebar.h"
 #include "sides.h"
 #include "view/draw.h"
 #include "view/file_list.h"
@@ -148,7 +147,6 @@ void finish_name(void) {
         cancel_name();
 
         if (new && !folder) {
-            leave_rows();
             app_open(path);
         }
     }

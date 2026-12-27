@@ -10,6 +10,7 @@
 #include "language/suggesting.h"
 #include "language/uses.h"
 #include "searching.h"
+#include "sidebar/sidebar.h"
 #include "starting.h"
 #include "tabs.h"
 #include "view/scroll.h"
@@ -154,6 +155,7 @@ void app_open(const char *path) {
         return;
     }
 
+    leave_rows();
     char error[ERROR_LIMIT];
 
     // A path that doesn't exist yet becomes a new document that saves there.

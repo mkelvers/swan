@@ -277,7 +277,7 @@ bool in_sidebar(void) {
     return sidebar.focused;
 }
 
-static void focus(void) {
+void stay_in_sidebar(void) {
     close_popup();
     close_suggestions();
     sidebar.focused = true;
@@ -309,7 +309,7 @@ static void select_row(size_t index) {
     sidebar.tree.rows[index].selected = true;
     set_path(&sidebar.cursor, sidebar.tree.rows[index].path);
     set_path(&sidebar.anchor, sidebar.tree.rows[index].path);
-    focus();
+    stay_in_sidebar();
 }
 
 static void select_up_to(size_t index) {
@@ -328,7 +328,7 @@ static void select_up_to(size_t index) {
     }
 
     set_path(&sidebar.cursor, sidebar.tree.rows[index].path);
-    focus();
+    stay_in_sidebar();
 }
 
 void toggle_in_sidebar(float x, float y) {
@@ -339,7 +339,7 @@ void toggle_in_sidebar(float x, float y) {
         row->selected = !row->selected;
         set_path(&sidebar.cursor, row->path);
         set_path(&sidebar.anchor, row->path);
-        focus();
+        stay_in_sidebar();
     }
 }
 
@@ -360,7 +360,7 @@ void enter_sidebar(void) {
         select_row(index);
         reveal_row(index);
     } else if (workspace_folder()) {
-        focus();
+        stay_in_sidebar();
     }
 }
 
@@ -526,7 +526,7 @@ void show_in_sidebar(const char *const *paths, size_t count) {
         }
     }
 
-    focus();
+    stay_in_sidebar();
 }
 
 static void toggle_folder(size_t index) {
@@ -722,6 +722,7 @@ bool run_in_sidebar(Command command, bool extend) {
 
     switch (command) {
     case COMMAND_CANCEL:
+    case COMMAND_SIDEBAR:
         leave_rows();
         return true;
     case COMMAND_SELECT_ALL:
