@@ -262,8 +262,13 @@ static const char *skip_spaces(const char *text, const char *end) {
     return text;
 }
 
+static bool begins_with(const char *text, const char *end, const char *word) {
+    size_t length = strlen(word);
+
+    return (size_t)(end - text) >= length && memcmp(text, word, length) == 0;
+}
+
 static void read_includes(Strings *includes, const char *text, size_t length) {
-    static const char word[] = "include";
     const char *end = text + length;
 
     for (const char *line = text; line < end; line++) {
@@ -278,11 +283,14 @@ static void read_includes(Strings *includes, const char *text, size_t length) {
 
         at = skip_spaces(at + 1, stop);
 
-        if ((size_t)(stop - at) < sizeof word || memcmp(at, word, sizeof word - 1) != 0) {
+        // Objective-C has its own word for it.
+        const char *word = begins_with(at, stop, "import") ? "import" : "include";
+
+        if (!begins_with(at, stop, word)) {
             continue;
         }
 
-        at = skip_spaces(at + sizeof word - 1, stop);
+        at = skip_spaces(at + strlen(word), stop);
 
         if (at == stop || (*at != '"' && *at != '<')) {
             continue;

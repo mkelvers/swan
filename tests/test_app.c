@@ -2742,7 +2742,8 @@ static void test_references_without_project(void) {
     fake_file("/w/own/string.h", "int own;\n");
     fake_file("/w/own/more.h", "int more;\n");
     fake_file("/w/b.c", "  # include <x/lib.h>\n#include <more.h>\none;\n#include \"\n#include");
-    fake_file("/w/c.c", "one1; one_; _one; on; phone;");
+    fake_file("/w/c.c", "one1; one_; _one; on; phone;\n#import <imported.h>\n#import");
+    fake_file("/w/other/imported.h", "int imported;\n");
     fake_file("/w/one.txt", "one");
     fake_file("/w/quiet.c", "// one \\\n one\n/* one\n * one **/ x = \"one \\\" one\"; y = '\\''; /**/ // one");
     fake_file("/w/late.c", "/**/ '\"' + one");
@@ -2754,6 +2755,7 @@ static void test_references_without_project(void) {
     fake_finish_work();
     Sent sent = take_sent();
     CHECK(has_option(&sent, "/w/src/a.c", "-iquote/w/src") && has_option(&sent, "/w/src/a.c", "-I/w/lib"));
+    CHECK(has_option(&sent, "/w/src/a.c", "-I/w/other"));
     CHECK(has_option(&sent, "/w/src/a.c", "-idirafter/w/own") && has_option(&sent, "/w/src/a.c", "-xc"));
     free_sent(&sent);
 
