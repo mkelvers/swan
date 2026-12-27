@@ -1,7 +1,6 @@
 #pragma once
 
 #include "editor/text/buffer.h"
-#include "languages.h"
 
 typedef enum {
     KIND_TEXT,
@@ -16,8 +15,7 @@ typedef enum {
     KIND_COUNT,
 } Kind;
 typedef struct Syntax Syntax;
-// Returns NULL without a language, or if it doesn't work.
-Syntax *syntax_open(Language *language, const Buffer *text);
+Syntax *syntax_open(const char *path, const Buffer *text);
 void syntax_close(Syntax *syntax);
 void syntax_update(Syntax *syntax, const Buffer *text);
 Kind syntax_kind_at(Syntax *syntax, size_t offset);

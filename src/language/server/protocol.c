@@ -70,12 +70,13 @@ int send_request(Server *server, yyjson_mut_doc *message) {
     return server->last_request;
 }
 
-static void add_command(yyjson_mut_doc *message, yyjson_mut_val *commands, const Server *server, const ReadFile *file) {
-    yyjson_mut_val *command = yyjson_mut_obj_add_obj(message, commands, file->path);
+static void add_command(yyjson_mut_doc *message, yyjson_mut_val *commands, const Server *server, const char *path) {
+    yyjson_mut_val *command = yyjson_mut_obj_add_obj(message, commands, path);
     yyjson_mut_obj_add_str(message, command, "workingDirectory", server->root);
     yyjson_mut_val *words = yyjson_mut_obj_add_arr(message, command, "compilationCommand");
     yyjson_mut_arr_add_str(message, words, "clang");
-    const char *name = language_for_clang(file->language);
+    const Language *language = language_for(path);
+    const char *name = language ? language_for_clang(language) : NULL;
     char option[32];
     snprintf(option, sizeof option, "-x%s", name ? name : "c");
     // Otherwise clangd takes headers for another language, whose names are never the same as those in C.
@@ -90,7 +91,7 @@ static void add_command(yyjson_mut_doc *message, yyjson_mut_val *commands, const
     }
 
     yyjson_mut_arr_add_str(message, words, "-c");
-    yyjson_mut_arr_add_str(message, words, file->path);
+    yyjson_mut_arr_add_str(message, words, path);
 }
 
 void send_commands(Server *server, const ReadFile *files, size_t count) {
@@ -100,19 +101,19 @@ void send_commands(Server *server, const ReadFile *files, size_t count) {
     yyjson_mut_val *commands = yyjson_mut_obj_add_obj(message, settings, "compilationDatabaseChanges");
 
     for (size_t i = 0; i < count; i++) {
-        add_command(message, commands, server, &files[i]);
+        add_command(message, commands, server, files[i].path);
     }
 
     send_message(server, message);
 }
 
-void send_command(Server *server, const Language *language, char *path) {
-    send_commands(server, &(ReadFile){.path = path, .language = language}, 1);
+void send_command(Server *server, char *path) {
+    send_commands(server, &(ReadFile){.path = path}, 1);
 }
 
 void send_opened(Server *server, const Document *opened) {
     if (server->knows_headers) {
-        send_command(server, opened->language, opened->path);
+        send_command(server, opened->path);
     }
 
     yyjson_mut_val *parameters;

@@ -15,8 +15,6 @@ void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool 
 void open_language(void);
 // After another tab has come to the left.
 void show_language(void);
-// Tells both about an edit, which can change the language of a header.
-void update_language(void);
 // While the current tab has no server, the last one stays for as long as another tab needs it.
 void close_unneeded_server(void);
 void language_installed(void);

@@ -35,7 +35,6 @@ typedef struct {
 } ReferenceList;
 typedef struct {
     char *path;
-    const Language *language;
     FileStamp stamp;
     bool outdated; // Its headers may be in other places since.
 } ReadFile;

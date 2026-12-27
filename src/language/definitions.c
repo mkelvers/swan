@@ -189,8 +189,7 @@ static void searched(const ProjectFile *found, size_t count) {
     ServerFile *files = allocate(count * sizeof *files);
 
     for (size_t i = 0; i < count; i++) {
-        files[i] = (ServerFile){found[i].path, found[i].file.bytes, found[i].file.length, found[i].file.stamp,
-                                found[i].language};
+        files[i] = (ServerFile){found[i].path, found[i].file.bytes, found[i].file.length, found[i].file.stamp};
     }
 
     server_search_references(app.server, app.left.path, name_offset(), files, count, all_referenced);

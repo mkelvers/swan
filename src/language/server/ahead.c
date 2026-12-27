@@ -53,7 +53,7 @@ void server_read_ahead(Server *server, const ServerFile *files, size_t count) {
         bool open = server->edited.path && strcmp(server->edited.path, files[i].path) == 0;
 
         if (!open && !was_read(server, files[i].path)) {
-            server->ahead[server->ahead_count++] = (ReadFile){duplicate(files[i].path), files[i].language, files[i].stamp, false};
+            server->ahead[server->ahead_count++] = (ReadFile){duplicate(files[i].path), files[i].stamp, false};
         }
     }
 

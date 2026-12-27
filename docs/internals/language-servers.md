@@ -98,7 +98,7 @@ clangd also reads the project before anybody asks, which it calls its background
 
 Those files can only be understood with their headers. `project.c` finds the folder that every `#include` counts from, and `send_command` tells clangd. This also helps with definitions, information and mistakes, and happens as soon as a file is open. Compiler options that change the code, such as `-D`, still need a `compile_commands.json`.
 
-The command also says whether a file is C or Objective-C, which the name of a header doesn't tell. `project.c` decides that from the text while it reads the files, and `opening.c` for the open one. If an edit changes it, Swan closes the file in the server and opens it again. [languages.md](languages.md#language-servers) has the rules.
+The command also says whether a file is C or Objective-C, which clangd can't tell from the name of a header. [languages.md](languages.md#language-servers) has the rule.
 
 The scan resolves links and skips targets outside the project root. It visits each folder target once. It keeps the first path it saw so the server gets paths from the workspace. A link back to a parent therefore stops the scan at that link. The sidebar can still open links, including those pointing outside the workspace. A folder of headers that only a scan through such an outside link would find isn't given to clangd, so an `#include` that needs it stays unresolved without a `compile_commands.json`.
 

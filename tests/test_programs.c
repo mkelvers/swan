@@ -4,7 +4,6 @@
 #include "language/server/releases.h"
 #include "language/server/server.h"
 #include "language/server/trial.h"
-#include "language/syntax/headers.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <signal.h>
@@ -182,7 +181,7 @@ static void test_clangd(void) {
     static const char code[] = "#include <studio.h>\n\nint main(void)\n{\n    printf(\"Hello\\n\");\n    return 0;\n}\n";
     snprintf(open_path, sizeof open_path, "%s/swan.c", getenv("HOME"));
     Buffer *text = buffer_new(strdup(code), sizeof code - 1);
-    server = server_open(NULL, language_for(open_path), open_path, text);
+    server = server_open(NULL, open_path, text);
     CHECK(wait_for(has_problems, 30));
     buffer_replace(text, 12, 13, "", 0);
     server_update(server, text);
@@ -231,7 +230,7 @@ static void test_clangd(void) {
         include++;
     }
 
-    server = server_open(server, language_for(header), header, shown);
+    server = server_open(server, header, shown);
     replied = false;
     CHECK(server_define(server, header, include + 14, defined) && wait_for(has_reply, 10));
     CHECK(strstr(reply, ".h:") && strncmp(reply, header, strlen(header)) != 0);
@@ -266,7 +265,7 @@ static void test_clangd_project(void) {
     write_text(folder, "compile_commands.json", commands);
     snprintf(open_path, sizeof open_path, "%s/one.c", folder);
     Buffer *text = buffer_new(strdup(code), sizeof code - 1);
-    server = server_open(NULL, language_for(open_path), open_path, text);
+    server = server_open(NULL, open_path, text);
     CHECK(server_has_project(server));
     size_t one = (size_t)(strstr(code, "one(") - code);
     replied = false;
@@ -303,12 +302,12 @@ static void test_clangd_alone(void) {
     write_text(folder, "one.c", code);
     write_text(folder, "two.c", other);
     Buffer *text = buffer_new(strdup(code), sizeof code - 1);
-    server = server_open(NULL, language_for(open_path), open_path, text);
+    server = server_open(NULL, open_path, text);
     CHECK(server_wants_headers(server));
     server_use_headers(server, (const char *const[]){option}, 1);
     size_t one = (size_t)(strstr(code, "one(") - code);
-    const ServerFile files[] = {{header_path, header, sizeof header - 1, platform_stamp(header_path), language_for(header_path)},
-                                {other_path, other, sizeof other - 1, platform_stamp(other_path), language_for(other_path)}};
+    const ServerFile files[] = {{header_path, header, sizeof header - 1, platform_stamp(header_path)},
+                                {other_path, other, sizeof other - 1, platform_stamp(other_path)}};
     replied = false;
 
     // It only has to start first. Then the first answer is complete.
@@ -320,7 +319,7 @@ static void test_clangd_alone(void) {
     server_close(server);
 
     // It can also read them before it is asked, and then knows them without opening any.
-    server = server_open(NULL, language_for(open_path), open_path, text);
+    server = server_open(NULL, open_path, text);
     server_use_headers(server, (const char *const[]){option}, 1);
     server_read_ahead(server, files, 2);
     replied = false;
@@ -362,7 +361,7 @@ static void test_clangd_objc(void) {
 
     snprintf(open_path, sizeof open_path, "%s/one.c", folder);
     Buffer *text = buffer_new(strdup(c), sizeof c - 1);
-    server = server_open(NULL, language_for(open_path), open_path, text);
+    server = server_open(NULL, open_path, text);
     CHECK(server_wants_headers(server));
     server_use_headers(server, (const char *const[]){option}, 1);
     CHECK(!wait_for(has_any, 3));
@@ -370,7 +369,7 @@ static void test_clangd_objc(void) {
 
     snprintf(open_path, sizeof open_path, "%s/two.m", folder);
     text = buffer_new(strdup(objc), sizeof objc - 1);
-    CHECK(server_open(server, language_for(open_path), open_path, text) == server && server_wants_headers(server));
+    CHECK(server_open(server, open_path, text) == server && server_wants_headers(server));
     size_t limit = (size_t)(strstr(objc, "LIMIT") - objc);
     replied = false;
 
@@ -397,11 +396,11 @@ static void open_header(const char *folder, const char *name) {
     size_t length;
     char *bytes = read_file(open_path, &length);
     Buffer *text = buffer_new(bytes, length);
-    server = server_open(server, language_in(open_path, text, NULL).language, open_path, text);
+    server = server_open(server, open_path, text);
     buffer_free(text);
 }
 
-// Its name says nothing, so clangd has to hear from Swan which headers are Objective-C.
+// clangd can't tell what a header is in, so it has to hear that from Swan. What is only C has no mistakes either.
 static void test_clangd_headers(void) {
     static const char view[] = "#import <Foundation/Foundation.h>\n@interface View : NSObject\n"
                                "@property(weak) id parent;\n@end\nint shared(void);\n";
@@ -411,7 +410,7 @@ static void test_clangd_headers(void) {
         {"window.h", "#import \"view.h\"\nView *window_view(void);\n"},
         {"menus.h", "#import <Foundation/Foundation.h>\nvoid build_menus(void);\n"},
         {"both.h", "#ifdef __OBJC__\n@class NSString;\n#else\ntypedef struct NSString NSString;\n#endif\nint of(NSString *a);\n"},
-        {"plain.h", "#import \"types.h\"\n#ifdef __OBJC__\n#error \"This is C.\"\n#endif\nNumber one(void);\n"},
+        {"plain.h", "#include \"types.h\"\nstruct user { int id; };\nNumber find(struct user *self, int in);\n"},
         {"types.h", "typedef int Number;\n"},
     };
     char folder[PATH_MAX];
@@ -450,8 +449,7 @@ static void test_clangd_headers(void) {
     char header_path[PATH_MAX];
     snprintf(header_path, sizeof header_path, "%s/view.h", folder);
     open_header(folder, "use.m");
-    const ServerFile files[] = {{header_path, view, sizeof view - 1, platform_stamp(header_path),
-                                 language_in_bytes(header_path, view, sizeof view - 1)}};
+    const ServerFile files[] = {{header_path, view, sizeof view - 1, platform_stamp(header_path)}};
     size_t shared = (size_t)(strstr(use, "shared") - use);
     replied = false;
     CHECK(server_search_references(server, open_path, shared, files, 1, found_references));

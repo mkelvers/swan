@@ -105,23 +105,23 @@ static inline void say_problems(const char *uri, int version, const SaidProblem 
 // Answers the last question of a kind. Returns false if there was none.
 static inline bool say_result(const char *method, const char *result) {
     Sent sent = take_sent();
-    int id = 0;
+    int request = 0;
 
     for (size_t i = 0; i < sent.count; i++) {
-        id = is_call(sent_at(&sent, i), method) ? request_id(sent_at(&sent, i)) : id;
+        request = is_call(sent_at(&sent, i), method) ? request_id(sent_at(&sent, i)) : request;
     }
 
     free_sent(&sent);
 
-    if (id) {
+    if (request) {
         size_t size = strlen(result) + 100;
         char *answer = malloc(size);
-        snprintf(answer, size, "{\"id\":%d,\"result\":%s}", id, result);
+        snprintf(answer, size, "{\"id\":%d,\"result\":%s}", request, result);
         say(answer);
         free(answer);
     }
 
-    return id;
+    return request;
 }
 
 typedef struct {

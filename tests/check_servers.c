@@ -109,7 +109,7 @@ static bool check(const char *name, const char *code) {
     download_server(&source, downloaded);
     CHECK(!failed && !*version);
     Buffer *text = buffer_new(strdup(code), strlen(code));
-    server = server_open(NULL, language_for(path), path, text);
+    server = server_open(NULL, path, text);
     bool found = wait_for(has_problem, 30);
     size_t count;
     const Problem *problems = server_problems(server, path, &count);
