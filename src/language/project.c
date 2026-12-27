@@ -121,13 +121,14 @@ static bool is_c(const char *path) {
     return language && strcmp(language->name, "c") == 0;
 }
 
-static bool first_visit(Strings *visited, const char *path) {
-    char *target = platform_resolve(path);
+static bool holds(const char *folder, const char *path) {
+    size_t length = strlen(folder);
+    length -= length > 0 && folder[length - 1] == '/';
 
-    if (!target) {
-        return false;
-    }
+    return strncmp(path, folder, length) == 0 && path[length] == '/';
+}
 
+static bool first_visit(Strings *visited, char *target) {
     size_t low = 0;
     size_t high = visited->count;
 
@@ -158,7 +159,10 @@ static void list_files(Search *search) {
     Strings visited = {0};
     Strings folders = {0};
     char error[ERROR_LIMIT];
-    if (first_visit(&visited, search->folder)) {
+    char *root = platform_resolve(search->folder);
+
+    if (root) {
+        add(&visited, root);
         add(&folders, duplicate(search->folder));
     }
 
@@ -173,13 +177,23 @@ static void list_files(Search *search) {
         for (size_t j = 0; j < count; j++) {
             char *path = path_join(folders.items[i], entries[j].name);
             bool wanted = *entries[j].name != '.';
+            bool folder = entries[j].folder;
+            bool scan = folder ? search->deep && folders.count < PATH_LIMIT
+                               : search->paths.count < PATH_LIMIT && is_c(path);
+            char *target = wanted && scan ? platform_resolve(path) : NULL;
 
-            if (wanted && entries[j].folder && search->deep && folders.count < PATH_LIMIT && first_visit(&visited, path)) {
-                add(&folders, path);
-            } else if (wanted && !entries[j].folder && search->paths.count < PATH_LIMIT && is_c(path)) {
-                add(&search->paths, path);
-            } else {
+            if (!target || !holds(root, target)) {
+                free(target);
                 free(path);
+            } else if (folder) {
+                if (first_visit(&visited, target)) {
+                    add(&folders, path);
+                } else {
+                    free(path);
+                }
+            } else {
+                free(target);
+                add(&search->paths, path);
             }
 
             free(entries[j].name);
@@ -417,13 +431,6 @@ static void free_search(Search *search) {
     free(search->folder);
     free(search->name);
     free(search);
-}
-
-static bool holds(const char *folder, const char *path) {
-    size_t length = strlen(folder);
-    length -= length > 0 && folder[length - 1] == '/';
-
-    return strncmp(path, folder, length) == 0 && path[length] == '/';
 }
 
 // Without a workspace it is the repository. A file in neither has only its own folder, as that can be the home folder.

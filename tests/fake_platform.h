@@ -7,6 +7,8 @@ void fake_reset(void);
 void fake_file(const char *path, const char *text);
 // Another path to the same file.
 void fake_link(const char *path, const char *target);
+// Another path to a folder, which can be the one that it is in.
+void fake_folder_link(const char *path, const char *target);
 void fake_file_bytes(const char *path, const char *bytes, size_t length);
 const char *fake_contents(const char *path);
 void fake_finish_work(void);
@@ -32,7 +34,6 @@ typedef struct {
     int recoveries;
     const char *folder; // One that is empty, unless files are in it.
     const char *unreadable; // A folder that can't be listed.
-    const char *loop; // A link to the folder that it is in.
     int lists; // How many folders were read.
     bool start_shown;
     char chosen_in[256];

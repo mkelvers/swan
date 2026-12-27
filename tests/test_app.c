@@ -893,7 +893,7 @@ static void test_sidebar_changes(void) {
 static void test_sidebar_links(void) {
     fake_file("/project/a.txt", "a");
     fake_link("/project/also.txt", "/project/a.txt");
-    fake.loop = "/project/loop";
+    fake_folder_link("/project/loop", "/project");
     start("/project");
 
     // A link back to the workspace can be opened again and again.
@@ -1714,7 +1714,7 @@ static void fuzz_sidebar(uint64_t seed) {
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 11;
     fake_file(paths[0], "c");
     fake_file(paths[2], "int f;\n");
-    fake.loop = "/w/a/loop";
+    fake_folder_link("/w/a/loop", "/w/a");
     fake.folder = "/w";
     start("/w");
 
@@ -2671,6 +2671,64 @@ static void say_progress(const char *token, const char *kind) {
     say(message);
 }
 
+static void test_index_links(void) {
+    fake_file("/w/a.c", "int one;");
+    fake_file("/workspace/escape.c", "int two;");
+    fake_link("/w/inside.c", "/w/a.c");
+    fake_link("/w/outside.c", "/workspace/escape.c");
+    start("/w");
+    app_open("/w/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/w/inside.c", "-xc"));
+    CHECK(!has_option(&sent, "/w/outside.c", "-xc"));
+    free_sent(&sent);
+    app_open("/w/outside.c");
+    CHECK(strcmp(current_path(), "/w/outside.c") == 0);
+    stop();
+}
+
+// Opening something by hand works wherever its link leads.
+static void test_index_folder_links(void) {
+    fake_file("/w/a.c", "#include <far.h>\nint one;");
+    fake_file("/workspace/escape.c", "int two;");
+    fake_file("/workspace/deep/far.h", "int far;");
+    fake_folder_link("/w/outside", "/workspace");
+    start("/w");
+    app_open("/w/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/w/a.c", "-xc") && !has_option(&sent, "/w/a.c", "-I/w/outside/deep"));
+    CHECK(!has_option(&sent, "/w/outside/escape.c", "-xc") && !has_option(&sent, "/w/outside/deep/far.h", "-xc"));
+    free_sent(&sent);
+    click_name("outside");
+    click_name("escape.c");
+    CHECK(strcmp(current_path(), "/w/outside/escape.c") == 0 && holds("int two;"));
+    app_open("/w/outside/deep/far.h");
+    CHECK(strcmp(current_path(), "/w/outside/deep/far.h") == 0 && holds("int far;"));
+    stop();
+}
+
+static void test_index_linked_root(void) {
+    fake_file("/real/a.c", "#include <near.h>\nint one;");
+    fake_file("/real/src/b.c", "int two;");
+    fake_file("/real/include/near.h", "int near;");
+    fake_file("/far/c.c", "int three;");
+    fake_folder_link("/link", "/real");
+    fake_folder_link("/real/outside", "/far");
+    start("/link");
+    app_open("/link/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/link/a.c", "-I/link/include") && has_option(&sent, "/link/src/b.c", "-xc"));
+    CHECK(!has_option(&sent, "/real/src/b.c", "-xc") && !has_option(&sent, "/link/outside/c.c", "-xc"));
+    free_sent(&sent);
+    stop();
+}
+
 // The server reads the project before anybody asks.
 static void test_reading_ahead(void) {
     static const char token[] = "backgroundIndexProgress";
@@ -2682,7 +2740,7 @@ static void test_reading_ahead(void) {
     for (int i = 0; i < 3; i++) {
         bool early = i == 0;
         bool changed = i == 1;
-        fake.loop = "/w/src/loop";
+        fake_folder_link("/w/src/loop", "/w/src");
         fake_file("/w/src/a.c", "int one;\nint one;\n");
         fake_file("/w/b.c", "one;");
         fake_file("/w/c.c", "one;");
@@ -3433,6 +3491,9 @@ int main(int count, char **arguments) {
     test_references();
     test_no_references();
     test_references_without_project();
+    test_index_links();
+    test_index_folder_links();
+    test_index_linked_root();
     test_reading_ahead();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
