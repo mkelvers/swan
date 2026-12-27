@@ -621,6 +621,25 @@ static void change(NSString *folder, const char *script) {
     CHECK(platform_run((const char *const[]){"sh", "-c", script, "sh", folder.fileSystemRepresentation, NULL}));
 }
 
+static void test_line_marks(NSString *folder) {
+    NSString *project = [folder stringByAppendingPathComponent:@"marks"];
+    change(project, "mkdir \"$1\" && cd \"$1\" && seq -f 'int line_%g;' 200 > a.c && git init --quiet && git add a.c && "
+                    "git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit --quiet "
+                    "--message=test && awk 'NR == 9 || (NR >= 120 && NR <= 150) { next } "
+                    "NR == 4 || NR == 5 || (NR >= 170 && NR <= 180) { sub(\"int\", \"long\") } { print } "
+                    "NR == 12 { print \"int new;\\nint newer;\" }' a.c > b.c && mv b.c a.c");
+    app_open(project.fileSystemRepresentation);
+    app_open([project stringByAppendingPathComponent:@"a.c"].fileSystemRepresentation);
+    [window_view() syncWithWindow];
+    app_draw();
+    wait_for(0.5);
+    app_mouse_leave();
+    write_picture([folder stringByAppendingPathComponent:@"marks light.png"], 700, 420, false);
+    write_picture([folder stringByAppendingPathComponent:@"marks dark.png"], 700, 420, true);
+    app_open(folder.fileSystemRepresentation);
+    [window_view() syncWithWindow];
+}
+
 static NSPasteboard *own_clipboard;
 
 static NSPasteboard *give_own_clipboard(id self, SEL selector) {
@@ -887,6 +906,7 @@ int main(int count, char **arguments) {
         test_undo_during_drag();
         test_file_icons(folder);
         test_sidebar(folder);
+        test_line_marks(folder);
         test_watching(folder);
         test_file_clipboard(folder);
         test_changing_files(folder);

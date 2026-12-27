@@ -5,6 +5,7 @@
 #include "app.h"
 #include "blinking.h"
 #include "changing.h"
+#include "documents/marking.h"
 #include "documents/opening.h"
 #include "documents/tabs.h"
 #include "editor/text/allocate.h"
@@ -119,6 +120,7 @@ static void show_answer(void *context) {
 }
 
 static void ask_git(void) {
+    refresh_marks();
     question.outdated = question.running;
 
     if (!question.running && sidebar.tree.count > 0) {

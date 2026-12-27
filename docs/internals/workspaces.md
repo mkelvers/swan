@@ -38,6 +38,12 @@ Swan asks again after any change in the workspace, except in an ignored folder. 
 
 The watcher doesn't see everything. Changes behind a symlink or in your global ignore file only show after a save or when Swan becomes active.
 
+### Changed lines
+
+The bars beside the line numbers show what changed in the current file, before you save it. Git can't see text that isn't saved, so it only gives Swan the file from the last commit, and `src/git/lines.c` compares the two. That happens in the background after each change, and the old bars stay until the new ones are there. Drawing asks for them, so no other code has to say that the text or the tab changed.
+
+The comparison first pairs the lines that both texts have exactly once, and only looks for the fewest changes between those. That is fast for long files, and keeps a new function in one piece. A file that the last commit doesn't have gets no bars, as every line would have one. Neither does one above 16 MB.
+
 ### Changing files
 
 Making, renaming, moving, copying and deleting files all go through `src/sidebar/changing.c`, whether they come from the menu, the keys or a drag. What has to hold is that no file is lost by accident: nothing replaces another file, and only Delete removes one for good, after a question.

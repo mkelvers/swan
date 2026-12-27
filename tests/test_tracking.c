@@ -1,5 +1,6 @@
 #include "test.h"
 
+#include "git/committed.h"
 #include "sidebar/tracking.h"
 
 #include <limits.h>
@@ -320,6 +321,34 @@ static void test_program_of_repository(void) {
     tree_free(&tree);
 }
 
+static void check_committed(const char *name, const char *expected) {
+    char *text;
+    size_t length;
+    CHECK(committed_text(in_folder(name), &text, &length) == (expected != NULL));
+    CHECK(expected ? length == strlen(expected) && memcmp(text, expected, length) == 0 : !text && length == 0);
+    free(text);
+}
+
+static void test_committed(void) {
+    GIT(".", "init", "--quiet", in_folder("past"));
+    write_text("past/src/a b.c", "one\r\ntwo");
+    write_text("past/src/blåbær.c", "blue");
+    write_text("past/empty.c", "");
+    check_committed("past/empty.c", NULL);
+    COMMIT("past");
+    write_text("past/src/a b.c", "after");
+    GIT("past", "add", "--all");
+    write_text("past/new.c", "new");
+    CHECK(symlink("src/a b.c", in_folder("past/link.c")) == 0);
+    check_committed("past/src/a b.c", "one\r\ntwo");
+    check_committed("past/link.c", "one\r\ntwo");
+    check_committed("past/src/bla\u030Abær.c", "blue");
+    check_committed("past/empty.c", "");
+    check_committed("past/new.c", NULL);
+    check_committed("past/nowhere/a.c", NULL);
+    check_committed("plain/a", NULL);
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
@@ -330,6 +359,7 @@ int main(int count, char **arguments) {
     test_states();
     test_filters_of_repository();
     test_no_repository();
+    test_committed();
     test_program_of_repository();
     printf("tracking: passed\n");
 }

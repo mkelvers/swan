@@ -746,6 +746,11 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
         return fake.git_folder ? 0 : 128;
     }
 
+    if (has_argument(arguments, "cat-file")) {
+        print(fake.committed ? fake.committed : "", '\n', output, output_length);
+        return fake.committed ? 0 : 128;
+    }
+
     if (has_argument(arguments, "--show-prefix")) {
         return print("\n", '\n', output, output_length);
     }

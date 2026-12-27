@@ -83,6 +83,7 @@ test-all: compile-libraries compile-tests install-languages file-icons recipes
         echo build/grammars $(find src -name '*.[ch]') tests/*.[ch] tests/languages/*/sample.*
         echo "build/languages_test $(mktemp -d -t swan-languages)"
         echo build/settings
+        echo build/lines 0 5000
         echo "build/programs $(mktemp -d -t swan-programs)"
         echo "build/tracking $(mktemp -d -t swan-tracking)"
         echo "build/mac_files $(mktemp -d -t swan-files)"
@@ -149,6 +150,7 @@ compile-tests: \
     (compile "server" memory_checks small server fake_platform "tests/test_server.c" libraries) \
     (compile "programs" memory_checks server mac_files "tests/test_programs.c" libraries "-framework CoreFoundation") \
     (compile "mac_files" memory_checks text mac_files "tests/test_mac_files.c") \
+    (compile "lines" memory_checks "src/git/lines.c tests/test_lines.c") \
     (compile "tracking" memory_checks text mac_files "src/git/*.c src/sidebar/tree.c src/sidebar/tracking.c tests/test_tracking.c") \
     (compile "mac_view" memory_checks "-fobjc-arc" core mac_view "tests/test_mac_view.m" libraries frameworks "-framework Carbon")
 

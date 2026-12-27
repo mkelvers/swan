@@ -60,6 +60,13 @@ Box scroll_handle(const View *view, const Editor *editor) {
     return (Box){view->width - SCROLLBAR_WIDTH, view_snap(view, y), SCROLLBAR_WIDTH, view_snap(view, height)};
 }
 
+double scroll_map(const View *view, const Editor *editor, size_t line) {
+    double limit = limit_y(view, editor);
+    double travel = (double)(view->height - scroll_handle(view, editor).height);
+
+    return limit > 0 ? (double)line * (double)view->font.line_height / limit * travel : 0;
+}
+
 void scroll_drag(View *view, const Editor *editor, float y) {
     Box handle = scroll_handle(view, editor);
     double limit = limit_y(view, editor);
