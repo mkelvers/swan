@@ -155,13 +155,22 @@ const char *fake_contents(const char *path) {
     return file ? file->bytes : NULL;
 }
 
+bool fake_finish_one(void) {
+    if (job_count == 0 || fake.busy) {
+        return false;
+    }
+
+    Job job = jobs[0];
+    job_count--;
+    memmove(jobs, jobs + 1, job_count * sizeof *jobs);
+    job.work(job.context);
+    job.done(job.context);
+
+    return true;
+}
+
 void fake_finish_work(void) {
-    while (job_count > 0 && !fake.busy) {
-        Job job = jobs[0];
-        job_count--;
-        memmove(jobs, jobs + 1, job_count * sizeof *jobs);
-        job.work(job.context);
-        job.done(job.context);
+    while (fake_finish_one()) {
     }
 }
 

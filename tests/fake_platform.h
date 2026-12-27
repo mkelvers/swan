@@ -14,6 +14,8 @@ void fake_folder_link(const char *path, const char *target);
 void fake_file_bytes(const char *path, const char *bytes, size_t length);
 const char *fake_contents(const char *path);
 void fake_finish_work(void);
+// Only the next thing in the background. Returns false if there is none.
+bool fake_finish_one(void);
 void fake_wait(double seconds);
 void fake_answer(int button);
 void fake_forget_answers(void);

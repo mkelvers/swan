@@ -2667,6 +2667,21 @@ static void test_old_lines(void) {
     click_bar(4);
     CHECK(old_rows() == 0 && !shows("gone") && cursor_line() == 4);
 
+    // They stay while another program is in front, also when Git is asked again before it has answered.
+    click_bar(1);
+    app_set_active(false);
+    CHECK(old_rows() == 2);
+    fake_change("/project");
+    app_set_active(true);
+    CHECK(old_rows() == 2);
+
+    while (fake_finish_one()) {
+        CHECK(old_rows() == 2 && bar_at(1) == theme->changed);
+    }
+
+    click_bar(1);
+    CHECK(old_rows() == 0);
+
     // Another tab has none.
     click_bar(1);
     click_name("b.txt");
@@ -2679,6 +2694,27 @@ static void test_old_lines(void) {
     click_bar(1);
     run_action("git: restore");
     CHECK(has_text("one\nTWO\nAND\nthree\nfour\nnew\n") && fake.modified && old_rows() == 0 && cursor_line() == 1);
+    app_command(COMMAND_UNDO);
+    CHECK(has_text("one\ntwo\nthree\nfour\nnew\n") && !fake.modified);
+
+    // The button does the same for the open change, wherever the cursor is. It goes away with the change.
+    app_draw();
+    fake_finish_work();
+    CHECK(!shows("Restore"));
+    click_bar(1);
+    CHECK(shows("Restore"));
+    app_command(COMMAND_DOCUMENT_END);
+    type("z");
+    app_command(COMMAND_UNDO);
+    Box button = restore_button(&app.left.view, &(LineChange){1, 1, 1, 2});
+    float x = app.left.x + button.x + 5;
+    float y = app.left.y + button.y + 5;
+    app_mouse_move(x, y);
+    CHECK(app_over_link() && !app_over_text(x, y));
+    app_mouse_down(x, y, 1, false);
+    app_mouse_up();
+    CHECK(has_text("one\nTWO\nAND\nthree\nfour\nnew\n") && !shows("Restore") && old_rows() == 0);
+    CHECK(cursor_line() == 1 && !app_over_link());
     app_command(COMMAND_UNDO);
     CHECK(has_text("one\ntwo\nthree\nfour\nnew\n") && !fake.modified);
 

@@ -28,6 +28,7 @@ typedef struct {
     LineChange change;
     const Buffer *text; // The old one.
     Syntax *syntax;     // Of the old text.
+    bool pointed;       // The mouse is over its button.
 } OpenChange;
 typedef struct {
     Syntax *syntax;
@@ -45,6 +46,8 @@ typedef struct {
     size_t change_count;
     const OpenChange *open_change; // NULL if there is none.
 } DrawOptions;
+// The button that puts the old lines back. It stays in sight for as long as the change does.
+Box restore_button(const View *view, const LineChange *change);
 void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *theme, DrawOptions options);
 typedef struct {
     bool focused;

@@ -80,7 +80,7 @@ static void hover_tick(void *unused) {
 
     size_t offset;
 
-    if (is_active() && !has_panel() && !has_menu() && !current_listing() && !mouse.clicked && !popup_blocks(mouse.x, mouse.y) && !is_asking() && !suggestions_visible() &&
+    if (is_active() && !has_panel() && !has_menu() && !current_listing() && !mouse.clicked && !over_restore(mouse.x, mouse.y) && !popup_blocks(mouse.x, mouse.y) && !is_asking() && !suggestions_visible() &&
         mouse.drag == DRAG_NONE && !over_notice(mouse.x, mouse.y) && !over_find_bar(mouse.x, mouse.y) &&
         character_at(mouse.x, mouse.y, &offset)) {
         describe_at(offset, true);
@@ -115,7 +115,7 @@ bool app_over_text(float x, float y) {
 
     const Side *side = &app.left;
 
-    return over_find_bar(x, y) || (!current_listing() && !over_change(x, y) && y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
+    return over_find_bar(x, y) || (!current_listing() && !over_change(x, y) && !over_restore(x, y) && y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
 }
 
 bool app_over_edge(float x, float y) {
@@ -329,6 +329,11 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
         return;
     }
 
+    if (over_restore(x, y)) {
+        click_restore();
+        return;
+    }
+
     if (over_change(x, y)) {
         // The second click of two would undo the first.
         if (clicks == 1) {
@@ -519,13 +524,23 @@ void app_hold_command(bool held) {
     }
 }
 
-bool app_over_link(void) {
+static bool over_document(void) {
     float x = mouse.x;
     float y = mouse.y;
-    bool covered = has_panel() || has_menu() || over_popup(x, y) || over_suggestions(x, y) || over_notice(x, y) ||
-                   over_find_bar(x, y) || over_sidebar(x, y) || over_edge(x, y);
 
-    return visible_link() || (mouse.inside && mouse.drag == DRAG_NONE && !covered && over_change(x, y));
+    return mouse.inside && mouse.drag == DRAG_NONE && !has_panel() && !has_menu() && !over_popup(x, y) &&
+           !over_suggestions(x, y) && !over_notice(x, y) && !over_find_bar(x, y) && !over_sidebar(x, y) &&
+           !over_edge(x, y);
+}
+
+bool app_over_link(void) {
+    bool button = over_change(mouse.x, mouse.y) || over_restore(mouse.x, mouse.y);
+
+    return visible_link() || (button && over_document());
+}
+
+static void update_restore(void) {
+    point_at_restore(over_restore(mouse.x, mouse.y) && over_document());
 }
 
 // While something is searched for, the match stays selected.
@@ -551,6 +566,7 @@ void app_mouse_move(float x, float y) {
     move_over_notice(x, y);
     move_near_popup(x, y);
     update_link();
+    update_restore();
     point_in_listing();
     select_in_panel(x, y);
     select_in_menu(x, y);
@@ -564,6 +580,7 @@ void app_mouse_move(float x, float y) {
 void app_mouse_leave(void) {
     mouse.inside = false;
     mouse.command = false;
+    point_at_restore(false);
     leave_link();
     leave_tabs();
     leave_sidebar();
@@ -608,6 +625,7 @@ void app_scroll(float x, float y) {
     close_suggestions();
     scroll_by(&app.left.view, &app.left.editor, (double)x, (double)y);
     update_link();
+    update_restore();
     point_in_listing();
     platform_redraw();
 }

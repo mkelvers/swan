@@ -11,7 +11,7 @@
 
 typedef struct {
     Buffer *text; // NULL if there is none.
-    bool known;   // Whether Git was asked.
+    bool known;   // Whether it is what Git says now.
 } Committed;
 
 static struct {
@@ -111,7 +111,7 @@ static void show_marks(void *context) {
 
         // There may be another commit since.
         if (marks.outdated) {
-            forget_committed(&job.committed);
+            job.committed.known = false;
         }
 
         forget_committed(&marks.committed);
@@ -136,8 +136,8 @@ static void start(void) {
     job.path = duplicate(marks.path);
     job.revision = marks.revision;
     job.text = buffer_copy(app.left.editor.buffer);
-    job.committed = marks.committed;
-    job.committed.text = marks.committed.text ? buffer_copy(marks.committed.text) : NULL;
+    bool known = marks.committed.known;
+    job.committed = (Committed){known && marks.committed.text ? buffer_copy(marks.committed.text) : NULL, known};
     job.list = NULL;
     job.count = 0;
     marks.outdated = false;
@@ -170,7 +170,7 @@ static void follow_text(void) {
 
 void refresh_marks(void) {
     if (marks.path) {
-        forget_committed(&marks.committed);
+        marks.committed.known = false;
         marks.outdated = job.running;
         start();
     }
@@ -182,16 +182,11 @@ Marks visible_marks(void) {
     return (Marks){marks.list, marks.count, marks.committed.text, marks.version};
 }
 
-LineChange *find_marks_now(size_t *count) {
-    follow_text();
+LineChange *compare_with(const Buffer *old, size_t *count) {
     const Buffer *text = app.left.editor.buffer;
     *count = 0;
 
-    if (!marks.committed.text || buffer_length(text) > SIZE_LIMIT) {
-        return NULL;
-    }
-
-    return compare(marks.committed.text, text, count);
+    return buffer_length(text) <= SIZE_LIMIT ? compare(old, text, count) : NULL;
 }
 
 void stop_marking(void) {

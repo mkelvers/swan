@@ -151,7 +151,7 @@ void click_change(float x, float y) {
     old.open = true;
     old.version = marks.version;
     old.text = buffer_copy(marks.old);
-    old.shown = (OpenChange){*change, old.text, syntax_open(app.left.path, old.text)};
+    old.shown = (OpenChange){*change, old.text, syntax_open(app.left.path, old.text), false};
     set_gap(change->start, change->old_count);
     size_t start = buffer_line_start(app.left.editor.buffer, line_of(change));
     editor_select(&app.left.editor, start, start);
@@ -215,56 +215,91 @@ static void restore(const Buffer *text, const LineChange *change) {
     free(lines);
 }
 
-void restore_changes(void) {
+// As one edit. Those that aren't wanted have been left out of the list.
+static void restore_all(const Buffer *text, const LineChange *list, size_t count) {
     Editor *editor = &app.left.editor;
 
-    if (!current_tab() || !app.left.path || editor->read_only) {
+    if (count == 0) {
         return;
     }
 
-    const Buffer *text = visible_marks().old;
+    uint64_t before = editor->revision;
+    size_t top = line_of(&list[0]);
+    editor_checkpoint(editor, EDIT_OTHER, 0);
+
+    // From the end, so that the others keep their places.
+    for (size_t i = count; i-- > 0;) {
+        restore(text, &list[i]);
+    }
+
+    close_old_lines();
+    size_t last = buffer_line_count(editor->buffer) - 1;
+    size_t cursor = buffer_line_start(editor->buffer, top < last ? top : last);
+    editor_select(editor, cursor, cursor);
+    scroll_to_cursor(&app.left.view, editor, REVEAL_NEAREST);
+    refresh(before);
+}
+
+void restore_changes(void) {
+    const Editor *editor = &app.left.editor;
+    const Buffer *text = current_tab() && !editor->read_only ? visible_marks().old : NULL;
+
+    if (!text) {
+        return;
+    }
+
     size_t count;
-    // The visible ones can be from before the last keys.
-    LineChange *list = find_marks_now(&count);
-    const Selection *selection = &editor->selections[0];
-    size_t start = selection_start(selection);
-    size_t end = selection_end(selection);
+    LineChange *list = compare_with(text, &count);
+    size_t start = selection_start(&editor->selections[0]);
+    size_t end = selection_end(&editor->selections[0]);
     size_t first = buffer_line_at(editor->buffer, start);
     size_t last = buffer_line_at(editor->buffer, end);
     // Selecting whole lines ends at the start of the next one.
     last -= last > first && end < buffer_length(editor->buffer) && buffer_line_start(editor->buffer, last) == end;
-    uint64_t before = editor->revision;
-    size_t top = SIZE_MAX;
+    size_t kept = 0;
 
-    // From the end, so that the others keep their places.
-    for (size_t i = count; i-- > 0;) {
+    for (size_t i = 0; i < count; i++) {
         size_t from = line_of(&list[i]);
         size_t to = from + (list[i].count > 0 ? list[i].count - 1 : 0);
 
-        if (from > last || to < first) {
-            continue;
+        if (from <= last && to >= first) {
+            list[kept++] = list[i];
         }
-
-        if (top == SIZE_MAX) {
-            editor_checkpoint(editor, EDIT_OTHER, 0);
-        }
-
-        restore(text, &list[i]);
-        top = from;
     }
 
+    restore_all(text, list, kept);
     free(list);
+}
 
-    if (top == SIZE_MAX) {
-        return;
+bool over_restore(float x, float y) {
+    return old.open && inside(restore_button(&app.left.view, &old.shown.change), x - app.left.x, y - app.left.y) &&
+           y >= app.left.y;
+}
+
+void point_at_restore(bool pointed) {
+    if (old.open && old.shown.pointed != pointed) {
+        old.shown.pointed = pointed;
+        platform_redraw();
+    }
+}
+
+void click_restore(void) {
+    const LineChange *was = &old.shown.change;
+    size_t count;
+    LineChange *list = compare_with(old.text, &count);
+    size_t kept = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        if (touch(list[i].old_start, list[i].old_count, was->old_start, was->old_count)) {
+            list[kept++] = list[i];
+        }
     }
 
-    close_old_lines();
-    size_t line = buffer_line_count(editor->buffer) - 1;
-    size_t cursor = buffer_line_start(editor->buffer, top < line ? top : line);
-    editor_select(editor, cursor, cursor);
-    scroll_to_cursor(&app.left.view, editor, REVEAL_NEAREST);
-    refresh(before);
+    // Closing the change frees its text.
+    Buffer *text = buffer_copy(old.text);
+    restore_all(text, list, kept);
+    buffer_free(text);
+    free(list);
 }
 
 void stop_old_lines(void) {

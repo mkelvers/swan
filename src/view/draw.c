@@ -432,6 +432,29 @@ static void draw_old_lines(const Row *row, View *view, const OpenChange *open) {
     }
 }
 
+static const char restore_label[] = "Restore";
+
+Box restore_button(const View *view, const LineChange *change) {
+    enum { PADDING = 8, MARGIN = 8 };
+    float height = view->font.line_height;
+    float width = (float)(sizeof restore_label - 1) * view->font.cell_width + 2 * PADDING;
+    float bottom = view_line_top(view, change->start + change->count) - height;
+    float top = fminf(fmaxf(view_line_top(view, change->start) - gap_height(view), 0), bottom);
+
+    return (Box){view_snap(view, (double)(view->width - SCROLLBAR_WIDTH - MARGIN - width)), top, width, height};
+}
+
+static void draw_restore(Frame *frame, const View *view, const Theme *theme, const OpenChange *open) {
+    Box box = restore_button(view, &open->change);
+    float x = box.x + (box.width - (float)(sizeof restore_label - 1) * view->font.cell_width) / 2;
+    frame_rectangle(frame, box.x, box.y, box.width, box.height, open->pointed ? theme->border : theme->raised);
+
+    for (size_t i = 0; restore_label[i]; i++) {
+        frame_character(frame, view_snap(view, (double)x + (double)i * (double)view->font.cell_width), box.y,
+                        view->font.cell_width, box.height, theme->text, restore_label + i, 1);
+    }
+}
+
 static bool is_new(const OpenChange *open, size_t line) {
     return open && line >= open->change.start && line < open->change.start + open->change.count;
 }
@@ -525,6 +548,11 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
     }
 
     draw_changes(frame, view, theme, options);
+
+    if (options.open_change) {
+        draw_restore(frame, view, theme, options.open_change);
+    }
+
     Box handle = scroll_handle(view, editor);
 
     if (handle.height > 0) {

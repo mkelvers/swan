@@ -54,7 +54,7 @@ A click on a bar shows the old lines above the new ones. They aren't part of the
 
 The open change follows the text by its lines in the old version, because typing doesn't move those. After a commit it goes by the new ones instead. If the change is gone, it closes.
 
-“git: restore” puts the old lines back for every change that the selection touches. It compares the texts again first, as the bars can be a few keys behind and the wrong lines would be replaced. It is an edit like any other, so undo brings the changes back.
+“Restore” beside the open change puts its old lines back, and “git: restore” does it for every change that the selection touches. Swan compares the texts again first, as the bars can be a few keys behind and the wrong lines would be replaced. It is an edit like any other, so undo brings the changes back.
 
 ### The list of changes
 
