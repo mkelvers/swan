@@ -3180,6 +3180,383 @@ static void test_headers(void) {
     stop();
 }
 
+static bool is_objc(void) {
+    CHECK(app.left.written.language == language_for("a.c") || app.left.written.language == language_for("a.m"));
+
+    return app.left.written.language == language_for("a.m");
+}
+
+static bool opens_as_objc(const char *path) {
+    app_open(path);
+    fake_finish_work();
+
+    return is_objc();
+}
+
+// What a header imports can be anywhere in the project.
+static void test_project_headers(void) {
+    static const char *const objc[] = {"/w/public/window.h", "/w/angled.h", "/w/public/deep.h", "/w/round/one.h",
+                                       "/w/round/two.h", "/w/twice.h", "/w/public/hidden.h"};
+    static const char *const c[] = {"/w/thrice.h", "/w/included.h", "/w/round/three.h", "/w/round/four.h"};
+    fake_file("/w/main.c", "int main;\n");
+    fake_file("/w/private/view.h", "@class View;\n");
+    fake_file("/w/public/window.h", "#import \"view.h\"\nView *window;\n");
+    fake_file("/w/angled.h", "#import <view.h>\n");
+    fake_file("/w/included.h", "#include \"view.h\"\n");
+    fake_file("/w/public/deep.h", "#import \"near.h\"\n");
+    fake_file("/w/public/near.h", "#import \"../round/two.h\"\n");
+    fake_file("/w/public/hidden.h", "#import \"../.made/made.h\"\n");
+    fake_file("/w/.made/made.h", "#import \"view.h\"\n");
+    // These import each other.
+    fake_file("/w/round/one.h", "#import \"two.h\"\n");
+    fake_file("/w/round/two.h", "#import \"one.h\"\n#import \"window.h\"\n");
+    fake_file("/w/round/three.h", "#import \"four.h\"\n");
+    fake_file("/w/round/four.h", "#import \"three.h\"\n#import \"four.h\"\n#import \"gone.h\"\n");
+    // The one nearest to the top counts, and then the first by name.
+    fake_file("/w/twice.h", "#import \"in/twice.h\"\n");
+    fake_file("/w/x/in/twice.h", "@class Twice;\n");
+    fake_file("/w/a/b/in/twice.h", "int twice;\n");
+    fake_file("/w/y/in/twice.h", "int twice;\n");
+    fake_file("/w/thrice.h", "#import \"in/thrice.h\"\n");
+    fake_file("/w/a/b/in/thrice.h", "@class Thrice;\n");
+    fake_file("/w/x/in/thrice.h", "int thrice;\n");
+    fake_file("/w/y/in/thrice.h", "@class Thrice;\n");
+    fake_file("/other/window.h", "#import \"view.h\"\n");
+
+    // Whether clangd knows the project or not, and in whatever order the files are opened.
+    for (int i = 0; i < 2; i++) {
+        start("/w");
+        app_open("/w/main.c");
+        begin_server(finds_references);
+        fake_finish_work();
+
+        if (i == 0) {
+            Sent sent = take_sent();
+
+            for (size_t j = 0; j < sizeof objc / sizeof *objc; j++) {
+                CHECK(has_option(&sent, objc[j], "-xobjective-c"));
+            }
+
+            for (size_t j = 0; j < sizeof c / sizeof *c; j++) {
+                CHECK(has_option(&sent, c[j], "-xc"));
+            }
+
+            free_sent(&sent);
+        }
+
+        for (size_t j = 0; j < sizeof objc / sizeof *objc; j++) {
+            CHECK(opens_as_objc(objc[j]));
+        }
+
+        for (size_t j = 0; j < sizeof c / sizeof *c; j++) {
+            CHECK(!opens_as_objc(c[j]));
+        }
+
+        CHECK(!opens_as_objc("/other/window.h") && opens_as_objc("/w/public/window.h"));
+        app_stop();
+        fake_file("/w/compile_commands.json", "[]");
+    }
+
+    fake_reset();
+}
+
+// With more headers than Swan reads while you type, the open one and the others still agree.
+static void test_many_imports(void) {
+    char text[1000] = "";
+    fake_file("/w/compile_commands.json", "[]");
+
+    for (int i = 0; i < 20; i++) {
+        char path[32];
+        snprintf(path, sizeof path, "/w/part%d.h", i);
+        fake_file(path, i < 19 ? "int part;\n" : "@class Part;\n");
+        snprintf(text + strlen(text), sizeof text - strlen(text), "#import \"part%d.h\"\n", i);
+    }
+
+    fake_file("/w/all.h", text);
+    start("/w");
+    CHECK(opens_as_objc("/w/all.h"));
+    stop();
+}
+
+static void test_project_headers_change(void) {
+    fake_file("/w/compile_commands.json", "[]");
+    fake_file("/w/main.c", "int main;\n");
+    fake_file("/w/plain.h", "#include \"main.c\"\n#include <stdio.h>\nint plain;\n");
+    fake_file("/w/window.h", "#import \"view.h\"\n");
+    fake_file("/w/new.h", "int new;\n");
+    fake_file("/w/private/view.h", "@class View;\n");
+    start("/w");
+    int lists = fake.lists;
+    app_open("/w/main.c");
+    CHECK(!opens_as_objc("/w/plain.h"));
+    type(" ");
+    fake_wait(5);
+    // Files in plain C don't depend on the project, so nobody reads it.
+    CHECK(fake.lists == lists);
+    app_command(COMMAND_UNDO);
+
+    // The header is C until the project was read, and typing in it doesn't read it again.
+    app_open("/w/window.h");
+    CHECK(!is_objc());
+    fake_finish_work();
+    CHECK(is_objc() && fake.lists > lists);
+    lists = fake.lists;
+    type("int a;");
+    fake_wait(5);
+    CHECK(is_objc() && fake.lists == lists);
+
+    while (app.left.editor.revision != current_tab()->saved) {
+        app_command(COMMAND_UNDO);
+    }
+
+    // It follows what other programs change, also while something else shows.
+    fake_file("/w/private/view.h", "int view;\n");
+    fake_change("/w/private");
+    fake_wait(5);
+    CHECK(!is_objc());
+    fake_file("/w/private/view.h", "@class View;\n");
+    app_open("/w/main.c");
+    fake_change("/w/private");
+    fake_wait(5);
+    CHECK(opens_as_objc("/w/window.h"));
+    platform_delete("/w/private/view.h");
+    fake_change("/w/private");
+    fake_wait(5);
+    CHECK(!is_objc());
+    fake_file("/w/view.h", "@class View;\n");
+    fake_change("/w");
+    fake_wait(5);
+    CHECK(is_objc());
+
+    // What Git writes for itself is no reason to read anything.
+    lists = fake.lists;
+    fake_change("/w/.git/objects");
+    fake_wait(5);
+    CHECK(fake.lists == lists);
+
+    // An import that was just typed counts too.
+    app_open("/w/new.h");
+    app_command(COMMAND_SELECT_ALL);
+    type("#import <view.h");
+    CHECK(!is_objc());
+    type(">");
+    fake_finish_work();
+    CHECK(is_objc());
+    app_command(COMMAND_UNDO);
+    CHECK(!is_objc());
+    app_command(COMMAND_REDO);
+    CHECK(is_objc());
+    stop();
+
+    // Without a workspace it is the repository, or only the folder.
+    fake_file("/r/.git", "");
+    fake_file("/r/a/window.h", "#import \"view.h\"\n");
+    fake_file("/r/b/view.h", "@class View;\n");
+    fake_file("/alone/window.h", "#import <view.h>\n");
+    fake_file("/alone/view.h", "@class View;\n");
+    fake_file("/alone/far.h", "#import \"view2.h\"\n");
+    fake_file("/alone/in/view2.h", "@class View;\n");
+    fake_file("/r/note.txt", "");
+    start("/r/a/window.h");
+    fake_finish_work();
+    CHECK(is_objc() && opens_as_objc("/alone/window.h") && !opens_as_objc("/alone/far.h"));
+    fake_file("/r/b/view.h", "int view;\n");
+    CHECK(!opens_as_objc("/r/a/window.h"));
+    fake_file("/r/b/view.h", "@class View;\n");
+    app_set_active(false);
+    app_set_active(true);
+    fake_wait(5);
+    CHECK(is_objc());
+
+    // Swan can stop while it reads the project.
+    app_open("/r/note.txt");
+    app_open("/alone/far.h");
+    app_stop();
+    fake_finish_work();
+    fake_wait(5);
+    fake_reset();
+}
+
+// A closed file that is in another language now has to be read again, though it is the same as before.
+static void test_project_languages_change(void) {
+    static const SaidPlace own[] = {{"/w/a.c", 1, 4, 7}, {0}};
+    static const SaidProblem none[] = {{0}};
+    char places[PLACES_LIMIT];
+    fake_file("/w/a.c", "#include \"public/window.h\"\nint one;\n");
+    fake_file("/w/public/window.h", "#import \"view.h\"\nextern int one;\n");
+    fake_file("/w/private/view.h", "int view;\n");
+    start("/w");
+    app_open("/w/a.c");
+    app_resize(1000, 600, 2);
+    begin_server(finds_references);
+    fake_finish_work();
+
+    for (int i = 0; i < 2; i++) {
+        app_command(COMMAND_DOCUMENT_END);
+        app_command(COMMAND_UP);
+        app_command(COMMAND_RIGHT);
+        app_command(COMMAND_RIGHT);
+        app_command(COMMAND_RIGHT);
+        app_command(COMMAND_RIGHT);
+        app_command(COMMAND_RIGHT);
+        app_command(COMMAND_DEFINE);
+        answer_definition("/w/a.c", 1, 4);
+        CHECK(say_references(list_places(places, own), "[]", false));
+        fake_finish_work();
+        Sent sent = take_sent();
+        CHECK(was_told(&sent, "textDocument/didOpen", "/w/public/window.h"));
+        CHECK(has_option(&sent, "/w/public/window.h", i == 0 ? "-xc" : "-xobjective-c"));
+        free_sent(&sent);
+        say_problems("file:///w/public/window.h", 1, none);
+        CHECK(say_references(places, "[]", false));
+        fake_file("/w/private/view.h", "@class View;\n");
+        app_open("/w/public/window.h");
+        fake_change("/w/private");
+        fake_wait(5);
+        CHECK(is_objc());
+        app_open("/w/a.c");
+    }
+
+    stop();
+}
+
+// A library that isn't from Apple decides by whether it works in C, if the project has it.
+static void test_project_libraries(void) {
+    static const char *const objc[] = {"/w/sparkle.h", "/w/sparkle_c.h", "/w/pod.h", "/w/umbrella.h", "/w/apple.h",
+                                       "/w/part.h"};
+    static const char *const c[] = {"/w/both.h", "/w/gone.h", "/w/system.h"};
+    fake_file("/sdk/Base.framework/Headers/Base.h", "@class Base;\n");
+    fake_file("/w/Vendor/Sparkle.framework/Headers/Sparkle.h", "#import \"SUUpdater.h\"\n");
+    fake_file("/w/Vendor/Sparkle.framework/Headers/SUUpdater.h", "@class SUUpdater;\n");
+    fake_file("/w/Vendor/Sparkle.framework/Headers/in/Part.h", "@class Part;\n");
+    fake_file("/w/Pods/Headers/Pod/Pod.h", "#ifndef __OBJC__\n#error\n#endif\n#include <Base/Base.h>\n");
+    fake_file("/w/libs/Umbrella/Umbrella.h", "#import <Umbrella/Circle.h>\n");
+    fake_file("/w/libs/Umbrella/Circle.h", "#import <Umbrella/Umbrella.h>\n#import <Pod/Pod.h>\n");
+    fake_file("/w/libs/Both/Both.h", "#ifdef __OBJC__\n#import <Pod/Pod.h>\n@class Both;\n#endif\nint both;\n");
+    fake_file("/w/libs/string.h", "@class String;\n");
+    fake_file("/w/more/libs/string.h", "int string;\n");
+    fake_file("/w/sparkle.h", "#import <Sparkle/Sparkle.h>\n");
+    fake_file("/w/sparkle_c.h", "#include <Sparkle/Sparkle.h>\n");
+    fake_file("/w/part.h", "#import <Sparkle/in/Part.h>\n");
+    fake_file("/w/pod.h", "#import <Pod/Pod.h>\n");
+    fake_file("/w/umbrella.h", "#import <Umbrella/Umbrella.h>\n");
+    fake_file("/w/apple.h", "#import <Base/Base.h>\n");
+    fake_file("/w/both.h", "#import <Both/Both.h>\n");
+    fake_file("/w/gone.h", "#import <Gone/Gone.h>\n#import <sys/types.h>\n");
+    fake_file("/w/system.h", "#include <string.h>\n");
+    start("/w");
+    app_open("/w/system.h");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+
+    for (size_t i = 0; i < sizeof objc / sizeof *objc; i++) {
+        CHECK(has_option(&sent, objc[i], "-xobjective-c") && opens_as_objc(objc[i]));
+    }
+
+    for (size_t i = 0; i < sizeof c / sizeof *c; i++) {
+        CHECK((i == 2 || has_option(&sent, c[i], "-xc")) && !opens_as_objc(c[i]));
+    }
+
+    free_sent(&sent);
+    stop();
+}
+
+// The colours in a list of references follow what is found out later.
+static void test_reference_languages(void) {
+    static const SaidPlace own[] = {{"/w/a.m", 0, 4, 7}, {0}};
+    // Reading the project makes the framework known too, so that one comes first.
+    static const char *const files[] = {"/w/late.h", "/w/public/far.h"};
+    const Theme *theme = theme_for(false);
+    fake_file("/w/compile_commands.json", "[]");
+    fake_file("/sdk/Late.framework/Headers/Late.h", "@class Late;\n");
+    fake_file("/w/a.m", "int one;\n");
+    fake_file("/w/private/view.h", "@class View;\n");
+    fake_file("/w/public/far.h", "#import \"view.h\"\n__strong int x = one;\n");
+    fake_file("/w/late.h", "#import <Late/Late.h>\n__strong int x = one;\n");
+
+    for (size_t i = 0; i < 2; i++) {
+        const SaidPlace use[] = {{files[i], 1, 17, 20}, {0}};
+        char all[PLACES_LIMIT];
+        char uses[PLACES_LIMIT];
+        start("/w");
+        app_open("/w/a.m");
+        app_resize(1000, 600, 2);
+        app_set_dark(false);
+        begin_server(finds_references);
+        fake_finish_work();
+        app_command(COMMAND_DOCUMENT_START);
+        app_command(COMMAND_RIGHT);
+        app_command(COMMAND_RIGHT);
+        app_command(COMMAND_RIGHT);
+        app_command(COMMAND_RIGHT);
+        app_command(COMMAND_RIGHT);
+        app_command(COMMAND_DEFINE);
+        answer_definition("/w/a.m", 0, 4);
+        CHECK(say_references(list_places(all, own), list_places(uses, use), false) && current_references());
+        // Only Objective-C knows __strong.
+        CHECK(color_of('g') != theme->kinds[KIND_KEYWORD]);
+        fake_finish_work();
+        CHECK(current_references() && color_of('g') == theme->kinds[KIND_KEYWORD]);
+        app_stop();
+    }
+
+    fake_reset();
+}
+
+// The server forgets what it was asked when the language changes, so Swan asks again.
+static void test_uses_after_language(void) {
+    static const char method[] = "textDocument/documentHighlight";
+    uint32_t color = theme_for(false)->use;
+    fake_file("/sdk/Slow.framework/Headers/Slow.h", "@class Slow;\n");
+    fake_file("/u.h", "int one;\nint two = one;\n#import <Slow/Slow.h>\n");
+    fake_file("/v.h", "int one;\nint two = one;\n");
+    fake_file("/v.c", "int one;\n");
+    start("/v.c");
+    app_resize(800, 600, 2);
+    app_set_dark(false);
+    begin_server("{\"textDocumentSync\":2,\"documentHighlightProvider\":true}");
+    fake_finish_work();
+    fake.work_waits = true;
+    app_open("/u.h");
+
+    for (int i = 0; i < 5; i++) {
+        app_key(KEY_RIGHT, 0);
+    }
+
+    fake_wait(1);
+    CHECK(!is_objc());
+    fake.work_waits = false;
+    fake_wait(1);
+    CHECK(is_objc());
+    Sent sent = take_sent();
+    // The last thing that the server hears is the question, and not that the file was opened again.
+    CHECK(is_call(sent_at(&sent, sent.count - 1), method));
+    char answer[512];
+    snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":%s}", request_id(sent_at(&sent, sent.count - 1)), uses_of_one);
+    free_sent(&sent);
+    say(answer);
+    CHECK(drawn_in(color) == 2);
+
+    // Typing that changes it asks for the new text.
+    app_open("/v.h");
+    fake_wait(1);
+    type("@class A;");
+    CHECK(is_objc());
+    app_key(KEY_RIGHT, 0);
+    fake_wait(1);
+    app_command(COMMAND_UNDO);
+    CHECK(!is_objc());
+    app_key(KEY_RIGHT, 0);
+    app_key(KEY_RIGHT, 0);
+    app_key(KEY_RIGHT, 0);
+    app_key(KEY_RIGHT, 0);
+    app_key(KEY_RIGHT, 0);
+    fake_wait(1);
+    CHECK(say_result(method, uses_of_one) && drawn_in(color) == 2);
+    stop();
+}
+
 // Whether a framework needs Objective-C is only known once its headers have been read in the background.
 static void test_frameworks(void) {
     fake_file("/sdk/Needs.framework/Headers/Needs.h", "@class Need;\n");
@@ -3208,7 +3585,9 @@ static void test_frameworks(void) {
     // Swan can stop before it is known.
     fake_file("/last.h", "#import <Last/Last.h>\n");
     app_open("/last.h");
-    stop();
+    app_stop();
+    fake_finish_work();
+    fake_reset();
 }
 
 static void test_nowhere_to_go(void) {
@@ -3919,6 +4298,13 @@ int main(int count, char **arguments) {
     test_index_linked_root();
     test_reading_ahead();
     test_headers();
+    test_project_headers();
+    test_many_imports();
+    test_project_headers_change();
+    test_project_languages_change();
+    test_project_libraries();
+    test_reference_languages();
+    test_uses_after_language();
     test_frameworks();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {

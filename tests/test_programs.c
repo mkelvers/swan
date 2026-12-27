@@ -1,4 +1,5 @@
 #include "examples.h"
+#include "header_language.h"
 
 #include "language/server/download.h"
 #include "language/server/releases.h"
@@ -396,7 +397,7 @@ static void open_header(const char *folder, const char *name) {
     snprintf(open_path, sizeof open_path, "%s/%s", folder, name);
     size_t length;
     char *bytes = read_file(open_path, &length);
-    const Language *language = language_in_bytes(open_path, bytes, length);
+    const Language *language = header_language(open_path, bytes, length);
     Buffer *text = buffer_new(bytes, length);
     server = server_open(server, language, open_path, text);
     buffer_free(text);
@@ -429,11 +430,22 @@ static void test_clangd_headers(void) {
         write_text(folder, right[i][0], right[i][1]);
     }
 
+    // One that is in another folder than the header that imports it.
+    static const char far[] = "#import \"part.h\"\nPart *one(void);\n";
+    static const char part[] = "#import <Foundation/Foundation.h>\n@interface Part : NSObject\n@end\n";
+    char inside[PATH_MAX];
+    snprintf(inside, sizeof inside, "%s/in", folder);
+    CHECK(mkdir(inside, 0700) == 0);
+    write_text(folder, "far.h", far);
+    write_text(inside, "part.h", part);
+
     char option[PATH_MAX];
+    char option_inside[PATH_MAX];
     snprintf(option, sizeof option, "-I%s", folder);
+    snprintf(option_inside, sizeof option_inside, "-iquote%s", inside);
     server = NULL;
     open_header(folder, "wrong.h");
-    server_use_headers(server, (const char *const[]){option}, 1);
+    server_use_headers(server, (const char *const[]){option, option_inside}, 2);
     CHECK(wait_for(has_any, 30));
 
     for (size_t i = 0; i < sizeof right / sizeof *right; i++) {
@@ -446,6 +458,23 @@ static void test_clangd_headers(void) {
         }
     }
 
+    char far_path[PATH_MAX];
+    char part_path[PATH_MAX];
+    snprintf(far_path, sizeof far_path, "%s/far.h", folder);
+    snprintf(part_path, sizeof part_path, "%s/part.h", inside);
+    ProjectHeaders *project = project_headers_new(folder, true, (char *[]){far_path, part_path}, 2);
+    project_headers_add(project, far_path, platform_stamp(far_path), far, sizeof far - 1);
+    project_headers_add(project, part_path, platform_stamp(part_path), part, sizeof part - 1);
+    project_headers_finish(project);
+    snprintf(open_path, sizeof open_path, "%s", far_path);
+    Buffer *text = buffer_new(strdup(far), sizeof far - 1);
+    headers_look_in(project);
+    server = server_open(server, language_in(open_path, text, NULL).language, open_path, text);
+    headers_look_in(NULL);
+    project_headers_free(project);
+    buffer_free(text);
+    CHECK(!wait_for(has_any, 1.5));
+
     open_header(folder, "wrong_plain.h");
     CHECK(wait_for(has_any, 30));
 
@@ -454,7 +483,7 @@ static void test_clangd_headers(void) {
     snprintf(header_path, sizeof header_path, "%s/view.h", folder);
     open_header(folder, "use.m");
     const ServerFile files[] = {{header_path, view, sizeof view - 1, platform_stamp(header_path),
-                                 language_in_bytes(header_path, view, sizeof view - 1)}};
+                                 header_language(header_path, view, sizeof view - 1)}};
     size_t shared = (size_t)(strstr(use, "shared") - use);
     replied = false;
     CHECK(server_search_references(server, open_path, shared, files, 1, found_references));

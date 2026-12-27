@@ -7,12 +7,14 @@
 #include "language/information.h"
 #include "language/linking.h"
 #include "language/project.h"
+#include "language/references.h"
 #include "language/suggesting.h"
 #include "language/uses.h"
 #include "searching.h"
 #include "starting.h"
 #include "tabs.h"
 #include "view/scroll.h"
+#include "workspace.h"
 
 #include <string.h>
 
@@ -96,6 +98,11 @@ static void use_language(FileLanguage written) {
 }
 
 void show_language(void) {
+    // Without a workspace, nothing tells about changes.
+    if (!workspace_folder()) {
+        project_changed(NULL);
+    }
+
     use_language(language_in(app.left.path, app.left.editor.buffer, NULL));
 }
 
@@ -113,16 +120,34 @@ void update_language(void) {
         return;
     }
 
+    bool share = written.project && !app.left.written.project;
     app.left.written = written;
+
+    if (share) {
+        share_project();
+    }
+
     syntax_update(app.left.syntax, app.left.editor.buffer);
     server_update(app.server, app.left.editor.buffer);
 }
 
-void frameworks_known(void) {
-    if (app.left.path) {
-        show_language();
-        platform_redraw();
+void headers_known(void) {
+    for (size_t i = 0; i < tab_count(); i++) {
+        references_headers_known(tab_at(i)->references);
     }
+
+    if (app.left.path) {
+        const Language *before = app.left.written.language;
+        use_language(language_in(app.left.path, app.left.editor.buffer, NULL));
+
+        // The server has forgotten what it was asked about the text in the other language.
+        if (app.left.written.language != before) {
+            clear_uses();
+            update_uses();
+        }
+    }
+
+    platform_redraw();
 }
 
 void language_installed(void) {

@@ -1,7 +1,6 @@
 #include "frameworks.h"
 
 #include "editor/text/allocate.h"
-#include "headers.h"
 #include "platform/platform.h"
 
 #include <stdatomic.h>
@@ -282,8 +281,7 @@ static size_t end_of_line(const char *text, size_t length, size_t offset) {
     return offset < length ? offset : length;
 }
 
-// Returns true if C can't read it. What it imports is added, as that can be the reason too.
-static bool fails_in_c(const char *path, const char *text, size_t length, Headers *headers) {
+bool fails_in_c(const char *text, size_t length, Imports *imports) {
     Branch branches[DEPTH_LIMIT] = {BRANCH_TAKEN};
     size_t depth = 0;
 
@@ -297,7 +295,7 @@ static bool fails_in_c(const char *path, const char *text, size_t length, Header
 
             if (!branch(text + start, end - start, branches, &depth) && read &&
                 read_import(text + start, end - start, &import)) {
-                add_import(headers, path, import);
+                imports_add(imports, import);
             }
 
             i = end;
@@ -325,7 +323,14 @@ static Framework read_from(char *path, const char *name) {
         char error[ERROR_LIMIT];
 
         if (header && platform_read(header, &text, &length, &stamp, error)) {
-            found = fails_in_c(header, text, length, &headers) ? FRAMEWORK_OBJC : FRAMEWORK_C;
+            Imports imports = {0};
+            found = fails_in_c(text, length, &imports) ? FRAMEWORK_OBJC : FRAMEWORK_C;
+
+            for (size_t j = 0; j < imports.count; j++) {
+                add_import(&headers, header, imports.items[j]);
+            }
+
+            free(imports.items);
             free(text);
         }
     }

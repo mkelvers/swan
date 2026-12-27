@@ -6,6 +6,7 @@
 #include "documents/tabs.h"
 #include "editor/text/allocate.h"
 #include "ignored.h"
+#include "language/project.h"
 #include "tree.h"
 #include "view/file_list.h"
 #include "workspace.h"
@@ -129,6 +130,7 @@ static void folder_changed(void *context, const char *path) {
     static const char rules[] = "/.git/info";
     size_t length = strlen(path);
     size_t rules_length = strlen(rules);
+    project_changed(path);
 
     // Git changes its own folder often, but only this part has rules about what to ignore.
     if (length > rules_length && strcmp(path + length - rules_length, rules) == 0) {

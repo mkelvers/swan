@@ -55,6 +55,7 @@ void app_set_active(bool active) {
     if (active) {
         reload_if_changed();
         refresh_sidebar();
+        project_changed(NULL);
     } else {
         cancel_tab_drag();
         app_mouse_leave();
@@ -75,7 +76,7 @@ void app_start(const char *path) {
     app.height = 600;
     app.left.view = (View){.scale = 2, .font = platform_font(DEFAULT_FONT_SIZE, 2)};
     editor_open(&app.left.editor, NULL, 0);
-    headers_report_to(frameworks_known);
+    headers_report_to(headers_known);
     start_searching();
     start_panel();
     place_sides();

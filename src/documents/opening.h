@@ -19,8 +19,8 @@ void show_language(void);
 void update_language(void);
 // While the current tab has no server, the last one stays for as long as another tab needs it.
 void close_unneeded_server(void);
-// More is known about what a header imports, which can change its language.
-void frameworks_known(void);
+// More is known about what headers import, which can change their language.
+void headers_known(void);
 void language_installed(void);
 // Goes to its tab, or opens it in a new one. Returns false if it can't be read.
 bool open_file(const char *path, char error[ERROR_LIMIT]);

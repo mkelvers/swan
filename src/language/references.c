@@ -7,6 +7,7 @@
 #include "documents/starting.h"
 #include "documents/tabs.h"
 #include "editor/text/allocate.h"
+#include "project.h"
 #include "searching.h"
 #include "view/scroll.h"
 #include "workspace.h"
@@ -19,6 +20,7 @@ typedef struct {
     char *path;
     Buffer *text; // NULL if it couldn't be read.
     Syntax *syntax;
+    const Language *language;
     bool colored; // Only files that were in sight are.
 } Source;
 
@@ -31,6 +33,8 @@ typedef struct {
 
 struct References {
     char *name;
+    char *from; // The file that it was asked in.
+    bool project; // The language of a file in it depends on what the project has.
     Source *sources;
     size_t source_count;
     ListedLine *lines;
@@ -63,11 +67,26 @@ void references_free(References *references) {
     free(references->uses);
     free(references->text);
     free(references->name);
+    free(references->from);
     free(references);
 }
 
 const char *references_name(const References *references) {
     return references->name;
+}
+
+const char *references_from(const References *references) {
+    return references->project ? references->from : NULL;
+}
+
+void references_headers_known(References *references) {
+    if (references) {
+        references->project = false;
+
+        for (size_t i = 0; i < references->source_count; i++) {
+            references->sources[i].colored = false;
+        }
+    }
 }
 
 static char *add_space(References *list, size_t length) {
@@ -237,6 +256,7 @@ static References *new_references(const char *name, const Reference *places, siz
     }
 
     *list = (References){.name = duplicate(name),
+                         .from = app.left.path ? duplicate(app.left.path) : NULL,
                          .sources = allocate(used_count * sizeof(Source)),
                          .uses = allocate(used_count * sizeof(Use))};
 
@@ -399,12 +419,31 @@ bool move_in_references(Command command) {
     return true;
 }
 
+static void color(References *list, Source *source) {
+    FileLanguage written = language_in(source->path, source->text, NULL);
+    source->colored = true;
+    list->project = list->project || written.project;
+
+    if (source->syntax && written.language == source->language) {
+        return;
+    }
+
+    for (size_t i = 0; i < list->line_count; i++) {
+        list->lines[i].syntax = list->lines[i].syntax == source->syntax ? NULL : list->lines[i].syntax;
+    }
+
+    syntax_close(source->syntax);
+    source->syntax = syntax_open(written.language, source->text);
+    source->language = written.language;
+}
+
 void prepare_references(DrawOptions *options) {
     References *list = current_references();
     const View *view = &app.left.view;
     size_t first = (size_t)(view->scroll_y / (double)view->font.line_height);
     size_t rows = (size_t)(view->height / view->font.line_height) + 2;
     first -= first > 0;
+    bool project = list->project;
 
     for (size_t i = first; i < list->line_count && i <= first + rows; i++) {
         if (list->lines[i].number == 0 || list->lines[i].muted > 0) {
@@ -414,11 +453,14 @@ void prepare_references(DrawOptions *options) {
         Source *source = &list->sources[list->targets[i].source];
 
         if (!source->colored) {
-            source->syntax = syntax_open(language_in(source->path, source->text, NULL).language, source->text);
-            source->colored = true;
+            color(list, source);
         }
 
         list->lines[i].syntax = source->syntax;
+    }
+
+    if (list->project && !project) {
+        share_project();
     }
 
     options->lines = list->lines;

@@ -1,4 +1,5 @@
 #include "examples.h"
+#include "header_language.h"
 
 #include "language/syntax/syntax.c"
 #include "language/syntax/headers.h"
@@ -339,7 +340,7 @@ static void test_headers(void) {
         Buffer *buffer = buffer_new(strdup(text), length);
         const Language *wanted = cases[i].objc ? objc : c;
 
-        if (language_in_bytes("/folder/a.h", text, length) != wanted) {
+        if (header_language("/folder/a.h", text, length) != wanted) {
             fprintf(stderr, "should %sbe Objective-C:\n%s\n", cases[i].objc ? "" : "not ", text);
             CHECK(!"wrong language");
         }

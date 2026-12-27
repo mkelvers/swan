@@ -43,6 +43,7 @@ typedef struct {
     bool start_shown;
     char chosen_in[256];
     bool programs_missing;
+    bool work_waits; // What is in the background takes longer than fake_wait.
     int runs; // How often platform_run was used, which always fails.
     int programs_started;
     int programs_stopped;

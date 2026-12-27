@@ -2,6 +2,7 @@
 
 #include "closing.h"
 #include "editor/text/allocate.h"
+#include "language/project.h"
 #include "opening.h"
 #include "recovering.h"
 #include "sidebar/sidebar.h"
@@ -51,6 +52,7 @@ static void save_done(void *context) {
         }
 
         refresh_sidebar();
+        project_changed(NULL);
     } else {
         char title[ERROR_LIMIT];
         snprintf(title, sizeof title, "Couldn’t save “%.150s”", display_name(tab));

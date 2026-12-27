@@ -8,6 +8,10 @@
 typedef struct References References;
 void references_free(References *references);
 const char *references_name(const References *references);
+// The file that it was asked in, or NULL if no colours in it depend on what the project of that has.
+const char *references_from(const References *references);
+// Some of the files may be in another language now. It may be NULL.
+void references_headers_known(References *references);
 // Shows them in the tab for the name, or in a new one. The places are in the order of server_find_references, and those
 // that declare the name are left out.
 void show_references(const char *name, const Reference *places, size_t count);

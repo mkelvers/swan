@@ -161,7 +161,10 @@ void fake_wait(double seconds) {
     double end = now + seconds;
 
     for (;;) {
-        fake_finish_work();
+        if (!fake.work_waits) {
+            fake_finish_work();
+        }
+
         size_t next = timer_count;
 
         for (size_t i = 0; i < timer_count; i++) {

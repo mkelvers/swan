@@ -1,13 +1,19 @@
 #include "project.h"
 
+#include "documents/opening.h"
+#include "documents/tabs.h"
 #include "editor/text/allocate.h"
-#include "language/syntax/headers.h"
+#include "language/syntax/project_headers.h"
+#include "references.h"
 #include "sides.h"
 #include "workspace.h"
 
+#include <math.h>
 #include <string.h>
 
 enum { PATH_LIMIT = 20000, SIZE_LIMIT = 4 * 1024 * 1024, FOUND_LIMIT = 300, AHEAD_LIMIT = 2000 };
+#define REST_SECONDS 0.5
+#define REST_SHARE 20 // How much longer it rests than it worked.
 
 typedef struct {
     char **items;
@@ -21,21 +27,28 @@ typedef struct {
     char *name; // NULL if only the headers matter.
     Strings paths; // In the order of their names, without the folders.
     Strings includes; // Each begins with its quote or <.
-    Strings headers; // Options for the folders that an #include counts from.
+    Strings options; // For the folders that an #include counts from.
+    ProjectHeaders *headers;
     ServerFile *files; // Without their texts.
     size_t file_count;
     ProjectFile *found;
     size_t found_count;
+    double began;
 } Search;
 
 static struct {
+    Search *newest; // The one that is running, of those that weren't overtaken.
     Search *latest; // The one that somebody waits for.
     void (*found)(const ProjectFile *files, size_t count);
     char *folder; // The one that the headers are of.
     char *sought; // The one that they are being looked for in.
-    Strings headers;
+    Strings options;
+    ProjectHeaders *headers;
     ServerFile *files;
     size_t file_count;
+    bool outdated; // Files may have changed since the newest search began.
+    bool planned;
+    double rests; // Until then, so that files that keep changing don't keep it busy.
 } project;
 
 static void add(Strings *strings, char *item) {
@@ -250,50 +263,9 @@ static void read_includes(Strings *includes, const char *text, size_t length) {
     }
 }
 
-static size_t first_named(const Strings *paths, const char *name) {
-    size_t low = 0;
-    size_t high = paths->count;
-
-    while (low < high) {
-        size_t middle = (low + high) / 2;
-
-        if (strcmp(name_of(paths->items[middle]), name) < 0) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-
-    return low;
-}
-
-// A folder with a string.h of its own must not hide the one of the system.
-static bool hides_system(const Strings *paths, const char *folder, size_t length) {
-    static const char *const names[] = {"assert.h", "complex.h", "ctype.h", "errno.h",  "fcntl.h",  "float.h",
-                                        "limits.h", "locale.h",  "math.h",  "setjmp.h", "signal.h", "stdarg.h",
-                                        "stdbool.h", "stddef.h", "stdint.h", "stdio.h", "stdlib.h", "string.h",
-                                        "threads.h", "time.h",   "unistd.h", "wchar.h", "wctype.h"};
-
-    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
-        for (size_t j = first_named(paths, names[i]); j < paths->count; j++) {
-            const char *path = paths->items[j];
-
-            if (strcmp(name_of(path), names[i]) != 0) {
-                break;
-            }
-
-            if ((size_t)(name_of(path) - path) == length + 1 && memcmp(path, folder, length) == 0) {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
-static char *option_for(const Strings *paths, char quote, const char *folder, size_t length) {
+static char *option_for(const ProjectHeaders *headers, char quote, const char *folder, size_t length) {
     // clangd leaves out the uses of what is in a folder of the system, and -idirafter makes it one.
-    const char *option = quote == '"' ? "-iquote" : hides_system(paths, folder, length) ? "-idirafter" : "-I";
+    const char *option = quote == '"' ? "-iquote" : project_hides_system(headers, folder, length) ? "-idirafter" : "-I";
     size_t size = strlen(option) + length + 1;
     char *text = allocate(size);
     snprintf(text, size, "%s%.*s", option, (int)length, folder);
@@ -301,7 +273,7 @@ static char *option_for(const Strings *paths, char quote, const char *folder, si
     return text;
 }
 
-static void find_headers(Search *search) {
+static void find_folders(Search *search) {
     qsort(search->includes.items, search->includes.count, sizeof(char *), by_text);
     keep_different(&search->includes);
 
@@ -309,30 +281,31 @@ static void find_headers(Search *search) {
         char quote = *search->includes.items[i];
         const char *include = search->includes.items[i] + 1;
         const char *name = name_of(include);
+        const Strings *paths = &search->paths;
 
-        for (size_t j = first_named(&search->paths, name); j < search->paths.count; j++) {
-            const char *path = search->paths.items[j];
-            size_t length = strlen(path);
-            size_t size = strlen(include);
+        for (size_t j = first_named(search->headers, name); j < paths->count; j++) {
+            const char *path = paths->items[j];
+            size_t length = included_from(path, include);
 
             if (strcmp(name_of(path), name) != 0) {
                 break;
             }
 
-            if (length > size + 1 && path[length - size - 1] == '/' && strcmp(path + length - size, include) == 0) {
-                add(&search->headers, option_for(&search->paths, quote, path, length - size - 1));
+            if (length > 0) {
+                add(&search->options, option_for(search->headers, quote, path, length));
             }
         }
     }
 
-    qsort(search->headers.items, search->headers.count, sizeof(char *), by_depth);
-    keep_different(&search->headers);
+    qsort(search->options.items, search->options.count, sizeof(char *), by_depth);
+    keep_different(&search->options);
 }
 
 static void run(void *context) {
     Search *search = context;
     char error[ERROR_LIMIT];
     list_files(search);
+    search->headers = project_headers_new(search->folder, search->deep, search->paths.items, search->paths.count);
     search->files = allocate(search->paths.count * sizeof *search->files);
 
     for (size_t i = 0; i < search->paths.count; i++) {
@@ -343,20 +316,29 @@ static void run(void *context) {
             continue;
         }
 
-        search->files[search->file_count++] = (ServerFile){
-            .path = duplicate(path), .stamp = file.stamp, .language = language_in_bytes(path, file.bytes, file.length)};
+        search->files[search->file_count++] = (ServerFile){.path = duplicate(path), .stamp = file.stamp};
+        project_headers_add(search->headers, path, file.stamp, file.bytes, file.length);
         read_includes(&search->includes, file.bytes, file.length);
 
         if (search->name && search->found_count < FOUND_LIMIT && has_word(file.bytes, file.length, search->name)) {
             search->found = reallocate(search->found, (search->found_count + 1) * sizeof *search->found);
-            search->found[search->found_count++] = (ProjectFile){
-                duplicate(path), file, search->files[search->file_count - 1].language};
+            search->found[search->found_count++] = (ProjectFile){duplicate(path), file, NULL};
         } else {
             free(file.bytes);
         }
     }
 
-    find_headers(search);
+    project_headers_finish(search->headers);
+
+    for (size_t i = 0; i < search->file_count; i++) {
+        search->files[i].language = project_headers_language(search->headers, search->files[i].path);
+    }
+
+    for (size_t i = 0; i < search->found_count; i++) {
+        search->found[i].language = project_headers_language(search->headers, search->found[i].path);
+    }
+
+    find_folders(search);
 }
 
 static void free_search(Search *search) {
@@ -369,15 +351,15 @@ static void free_search(Search *search) {
     free_files(search->files, search->file_count);
     free_strings(&search->paths);
     free_strings(&search->includes);
-    free_strings(&search->headers);
+    free_strings(&search->options);
+    project_headers_free(search->headers);
     free(search->folder);
     free(search->name);
     free(search);
 }
 
 // Without a workspace it is the repository. A file in neither has only its own folder, as that can be the home folder.
-static char *folder_now(bool *deep) {
-    const char *path = app.left.path;
+static char *folder_of(const char *path, bool *deep) {
     *deep = true;
 
     if (workspace_folder() && holds(workspace_folder(), path)) {
@@ -407,10 +389,10 @@ static char *folder_now(bool *deep) {
 static void share_headers(void) {
     if (server_wants_headers(app.server) && app.left.path && project.folder) {
         bool deep;
-        char *folder = folder_now(&deep);
+        char *folder = folder_of(app.left.path, &deep);
 
         if (strcmp(folder, project.folder) == 0) {
-            server_use_headers(app.server, (const char *const *)project.headers.items, project.headers.count);
+            server_use_headers(app.server, (const char *const *)project.options.items, project.options.count);
 
             // It takes a while and a lot of memory in a large project, so there every file waits until it matters.
             if (project.file_count <= AHEAD_LIMIT) {
@@ -422,22 +404,91 @@ static void share_headers(void) {
     }
 }
 
+// NULL if nothing that shows depends on what the project has.
+static const char *dependent_path(void) {
+    References *references = current_references();
+
+    return references ? references_from(references) : app.left.written.project ? app.left.path : NULL;
+}
+
+static void look_again(void *unused) {
+    (void)unused;
+    project.planned = false;
+
+    if (project.outdated) {
+        headers_known();
+    }
+}
+
+static void plan_search(void) {
+    bool matters = dependent_path() || app.left.written.imports;
+
+    if (matters && !project.planned && !project.newest) {
+        project.planned = true;
+        platform_after(fmax(REST_SECONDS, project.rests - platform_time()), look_again, NULL);
+    }
+}
+
+// The language of a file can change without the file, and the server only looks at the files.
+static bool changes_language(const Search *search) {
+    size_t i = 0;
+
+    for (size_t j = 0; i < project.file_count && j < search->file_count;) {
+        const ServerFile *before = &project.files[i];
+        const ServerFile *now = &search->files[j];
+        int order = by_name(&before->path, &now->path);
+
+        if (order == 0 && before->language != now->language) {
+            return true;
+        }
+
+        i += order <= 0;
+        j += order >= 0;
+    }
+
+    return false;
+}
+
+static void accept(Search *search) {
+    // Other headers make the server read every file again, also if they are the same in the end.
+    if (server_wants_headers(app.server) && changes_language(search)) {
+        server_use_headers(app.server, NULL, 0);
+    }
+
+    headers_look_in(search->headers);
+    project_headers_free(project.headers);
+    project.headers = search->headers;
+    search->headers = NULL;
+    free(project.folder);
+    project.folder = duplicate(search->folder);
+    free_strings(&project.options);
+    project.options = search->options;
+    search->options = (Strings){0};
+    free_files(project.files, project.file_count);
+    project.files = search->files;
+    project.file_count = search->file_count;
+    search->files = NULL;
+    search->file_count = 0;
+    double now = platform_time();
+    project.rests = now + REST_SHARE * (now - search->began);
+    share_headers();
+
+    if (dependent_path()) {
+        headers_known();
+    }
+
+    if (project.outdated) {
+        plan_search();
+    }
+}
+
 static void done(void *context) {
     Search *search = context;
 
     // Swan may have stopped, or gone to another project.
-    if (project.sought && strcmp(project.sought, search->folder) == 0) {
-        free(project.folder);
-        project.folder = duplicate(search->folder);
-        free_strings(&project.headers);
-        project.headers = search->headers;
-        search->headers = (Strings){0};
-        free_files(project.files, project.file_count);
-        project.files = search->files;
-        project.file_count = search->file_count;
-        search->files = NULL;
-        search->file_count = 0;
-        share_headers();
+    if (project.newest == search) {
+        project.newest = NULL;
+        accept(search);
     }
 
     if (project.latest == search) {
@@ -450,17 +501,31 @@ static void done(void *context) {
 
 static Search *start(char *folder, bool deep, const char *name) {
     Search *search = allocate(sizeof *search);
-    *search = (Search){.folder = folder, .deep = deep, .name = name ? duplicate(name) : NULL};
+    *search = (Search){.folder = folder, .deep = deep, .name = name ? duplicate(name) : NULL, .began = platform_time()};
     free(project.sought);
     project.sought = duplicate(folder);
+    project.newest = search;
+    project.outdated = false;
     platform_background(run, done, search);
 
     return search;
 }
 
+void project_changed(const char *folder) {
+    const char *workspace = workspace_folder();
+
+    // What begins with a dot isn't part of it, and Git changes its own folder often.
+    if (folder && workspace && holds(workspace, folder) && strstr(folder + strlen(workspace), "/.")) {
+        return;
+    }
+
+    project.outdated = true;
+    plan_search();
+}
+
 void search_project(const char *name, void (*found)(const ProjectFile *files, size_t count)) {
     bool deep;
-    char *folder = folder_now(&deep);
+    char *folder = folder_of(app.left.path, &deep);
     project.found = found;
     project.latest = start(folder, deep, name);
 }
@@ -470,25 +535,36 @@ void forget_project_search(void) {
 }
 
 void share_project(void) {
-    if (!server_wants_headers(app.server)) {
+    const char *dependent = dependent_path();
+    const char *path = dependent ? dependent : app.left.path;
+
+    if (!path || (!dependent && !server_wants_headers(app.server))) {
         return;
     }
 
     bool deep;
-    char *folder = folder_now(&deep);
+    char *folder = folder_of(path, &deep);
+    bool sought = project.sought && strcmp(project.sought, folder) == 0;
 
-    if (project.sought && strcmp(project.sought, folder) == 0) {
-        free(folder);
-        share_headers();
-    } else {
+    if (!sought || (dependent && project.outdated && !project.newest && platform_time() >= project.rests)) {
         start(folder, deep, NULL);
+        return;
     }
+
+    if (project.outdated) {
+        plan_search();
+    }
+
+    free(folder);
+    share_headers();
 }
 
 void stop_project(void) {
+    headers_look_in(NULL);
+    project_headers_free(project.headers);
     free(project.folder);
     free(project.sought);
-    free_strings(&project.headers);
+    free_strings(&project.options);
     free_files(project.files, project.file_count);
     memset(&project, 0, sizeof project);
 }
