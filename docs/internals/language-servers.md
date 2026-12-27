@@ -1,113 +1,34 @@
 ---
 title: Language servers
-description: How Swan runs a language server and uses its answers.
+description: How Swan runs language servers without slowing down typing.
 ---
 
 # Language servers
 
-A language server is a separate program that understands one language. Swan tells it what is in the open file, and it answers with mistakes, suggestions and definitions. All of them speak the [Language Server Protocol](https://microsoft.github.io/language-server-protocol/), so Swan needs no code for a single language.
+Swan needs diagnostics, completion and go to definition for many languages without slowing down typing or carrying code for each one. So it runs every language server as a separate process and talks to it over LSP, in `src/language/server/`. To set one up, see [languages.md](languages.md#language-servers).
 
-## How it behaves
+Nothing waits for the server. Each edit sends only the changed range, and answers are used when they arrive. Diagnostics move along with edits until newer ones come. If the server crashes, Swan restarts it twice and then carries on without it.
 
-- You choose the server in `~/.swan/languages.toml`, as with the languages themselves. See [languages.md](languages.md#language-servers).
-- Swan downloads the servers of your languages by itself, and looks for newer ones once a day when it starts. Only for C does it use the one on your computer, because clangd comes with Apple's developer tools, which Swan needs anyway.
-- A line under the title bar fills up while something is installed. The server starts once it is there. A failure is a red dot in the corner, which has the message when the mouse is on it and goes away with a click. One to update a server that you have only goes to the terminal, unless you asked for the update.
-- A new version is started and has to answer before Swan uses it, so one that is broken changes nothing. A server that is running stays as it is until the next start.
-- A download is checked against its checksum before it is unpacked, and moves into place last. One that was interrupted starts over.
-- One server runs at a time. The next file keeps it if it is of the same project, or of none, such as a header of the system. Otherwise it stops, and the right one starts.
-- A file without a server, such as a text file, keeps the server running for as long as another tab needs it.
-- Without a server, or if it crashes, Swan stays a normal editor. It starts a crashed server again twice.
-- Nothing waits for the server. Typing sends only what changed, and the answers come when they are ready.
-- Files over 16 MB get no server.
+Only one server runs at a time. Switching to a file in the same project keeps it running. Switching to another project or language replaces it. A file without a server leaves the last one running while another tab needs it.
 
-## Errors
+## Installing
 
-- Some servers send mistakes by themselves, and others, such as the one for TypeScript, only when they are asked. Those are asked after every change, one question at a time.
-- Red is an error, orange a warning, and grey a hint. The line number gets the colour too, except for hints.
-- The message of the line that the cursor is on is shown next to the code. While you type, it waits for a second.
-- Rest the mouse on an underlined part, or press F8 and Shift F8 to go through all of them, to read the whole message.
-- After an edit, the lines under the code move along with it until the server has looked again.
+Swan installs the servers for the languages in your list and checks for updates once a day, at startup. A broken release must not take away a server that works, so a new version has to start and answer an `initialize` request before Swan switches to it. Until then, and if it fails, the old version stays.
 
-## Suggestions
+Downloads are checked against their checksum before they are unpacked. That catches a broken download, but not a malicious release.
 
-- The list opens while you type a word, or after a character that the server asks for, such as `.` in C. Control Space or Option Escape opens it anywhere.
-- Up and Down choose, Enter, Tab or a click takes one, and Escape closes the list. If the word is already complete, Enter starts a new line.
-- Those that begin with what you typed come first, and then the order is the server's.
-- A dot in front of a clangd suggestion means that it also adds the `#include` it needs. One undo takes back both.
-- Swan doesn't ask in comments and strings, or in numbers.
+## C without a build system
 
-## Information and definitions
+clangd normally needs a `compile_commands.json` to know the include paths and which files belong together. Many C projects don't have one, so `src/language/project.c` does that job.
 
-- Rest the mouse on a word, or press Command I, to see what it is. Mistakes come first. The popup leaves a line free next to the word. The mouse can cross it to the popup, and scroll the popup if it is long. Resting on a word in that line shows that word instead, if there is anything to say about it.
-- Swan asks for Markdown. It shows headings, lists, bold text and code, and leaves what it doesn't know, such as a table or a link, as it was written. Nothing is left out.
-- Code gets the colours of the language of the file. A block that doesn't say which language it is in stays plain.
-- clangd puts the code last. Swan moves it to the top, and what it says about types and parameters to the end. Other answers keep their order.
-- Drag, double-click or triple-click to select text in the popup, and press Command C to copy it. The popup stays open while something is selected.
-- Hold Command over a name to see whether it leads somewhere. It turns blue with a line under it, and the mouse becomes a hand. The name of a file, as in an `#include`, is one link.
-- F12 or a Command click goes to the definition of a name and selects it. A definition in another file opens in a tab of its own, or goes to its tab if it is open already. If only a declaration is known, as with `printf`, it goes there.
-- The same on a name where it is declared or defined opens a tab with every place that uses it, a few lines around each. Click a line to go there, or choose with Up and Down and press Enter. The text can be searched and copied, but not changed. Declarations aren't listed, and a name without uses is only selected.
-- This needs no `compile_commands.json`. See [Uses in all files](#uses-in-all-files).
-- While the cursor is on a name, all of its uses in the file are highlighted. They come from the server, so another variable with the same name isn’t one of them. An edit hides them until the cursor has rested for a moment.
-- Control minus goes back, also to a file that was closed since. It skips a closed tab with uses. Closing the workspace forgets the way.
-- What is built into a language, such as `sizeof` in C, has no source to show. Then the cursor stays where it is, and a note says so.
+It scans the workspace, or the Git repository if no workspace is open, and works out the include paths from the `#include` lines. Swan sends clangd a compile command for each file, which also makes clangd index the project in the background. Projects with more than 2,000 C files skip the index, because it takes too much time and memory.
 
-## Structure
+The scan can't know about flags such as `-D`. A project that needs those still needs a `compile_commands.json`. With one of those or a `.clangd`, Swan leaves everything to clangd. The scan also ignores symlinks that lead out of the project.
 
-```text
-src/language/server/
-  server.h, server.c        what the rest of Swan uses, and which files are open
-  connection.h, connection.c  starts the program, and handles its messages
-  messages.h, messages.c    finds the messages in what the program writes
-  releases.h, releases.c    finds the newest version of a server, and its checksum
-  download.h, download.c    downloads it, and knows which version is used
-  trial.h, trial.c          sees whether a new version works
-  protocol.h, protocol.c    writes messages
-  problems.h, problems.c    errors and warnings
-  completion.h, completion.c  asks for suggestions, and reads them
-  suggestions.h, suggestions.c  finds and sorts the suggestions that match
-  questions.h, questions.c  information, definitions and uses
-  references.h, references.c  the uses of a name in all files
-  ahead.h, ahead.c          has clangd read the project before anybody asks
-  paths.h, paths.c          the folder of the project, and paths as the protocol writes them
-  positions.h, positions.c  turns places in the text into the protocol's, and back
-src/platform/mac/process.c  runs the program
-src/language/markdown.c     reads the Markdown of an answer
-src/language/linking.c      what Command makes a link
-src/language/installing.c    installs what is missing, and starts it
-src/language/definitions.c  goes to definitions, and back
-src/language/references.c   the tab with the uses of a name in all files
-src/language/project.c      finds the files and headers of a project
-src/language/uses.c         finds the uses of the name at the cursor
-src/view/note.c             the text of a popup, and how each part of it looks
-src/view/popup.c            draws it
-```
+## Finding uses
 
-`src/language/server/` is the only folder that uses [yyjson](https://github.com/ibireme/yyjson), a small library that reads and writes JSON. It is pinned in the `justfile`.
+Command-clicking a definition lists its uses in all files. LSP doesn't say whether a place is a declaration, so Swan asks for the references twice, with and without declarations, and compares the two.
 
-## Uses in all files
+If clangd hasn't finished indexing, Swan searches the project for files that contain the name and opens those in clangd first. clangd then decides which matches really are the same symbol.
 
-The tab is a normal text that nobody can edit: `Editor.read_only` stops every change. `references.c` puts it together from the lines of the files, and `ListedLine` in `src/view/draw.h` says which line of which file each one is. So scrolling, searching and copying work as in any file, and only the colours and line numbers come from elsewhere. It shows how the files were when it opened.
-
-A server leads from a definition to its declaration and back, so the answer to where something is defined doesn't tell whether it was asked there. Swan asks for the references twice, with and without declarations. What only the first answer has is a declaration.
-
-By itself, clangd knows only the open file, unless the project has a `compile_commands.json`. So without a project, `src/language/project.c` reads the C files of the workspace in the background, or of the repository if there is no workspace, and finds those with the name in them. The server opens these too, and knows exactly which places mean the same name. They are closed again after the answer.
-
-Reading a file is what takes time, so three things keep it rare. Names in comments and strings don't count. `textDocument/symbolInfo`, which only clangd has, tells when a name can't be used in another file, such as a local variable, and then Swan doesn't look any further. And clangd remembers what it has read after a file is closed, so a file is read again only if it has changed since. It still tells about names that are gone from a changed file, so Swan leaves those out of the answer.
-
-clangd also reads the project before anybody asks, which it calls its background index. It does this for every file that it gets a compile command for, so `server_read_ahead` sends them all once `project.c` has found the files. Until clangd says that it is done, or if it never does, Swan opens the files as described above. clangd keeps what it learned in its own cache folder, so the next start is faster. Above 2,000 files Swan doesn't ask for it, as 10,000 took 25 seconds and 1 GB of memory.
-
-Those files can only be understood with their headers. `project.c` finds the folder that every `#include` counts from, and `send_command` tells clangd. This also helps with definitions, information and mistakes, and happens as soon as a file is open. Compiler options that change the code, such as `-D`, still need a `compile_commands.json`.
-
-The command also says whether a file is C or Objective-C, which clangd can't tell from the name of a header. [languages.md](languages.md#language-servers) has the rule.
-
-The scan resolves links and skips targets outside the project root. It visits each folder target once. It keeps the first path it saw so the server gets paths from the workspace. A link back to a parent therefore stops the scan at that link. The sidebar can still open links, including those pointing outside the workspace. A folder of headers that only a scan through such an outside link would find isn't given to clangd, so an `#include` that needs it stays unresolved without a `compile_commands.json`.
-
-It reads up to 20,000 files, skips those over 4 MB and what begins with a dot, and shows the server no more than 300 with the name. With a `compile_commands.json`, clangd reads the project itself, and right after the first start some uses can be missing.
-
-## Cost in a year
-
-The sites that servers come from can change how they answer, or a server can move its program. Then Swan says so and keeps the version it has, and `src/language/server/releases.c` or `languages/languages.toml` needs a fix. `just check-servers` shows whether all of them still install.
-
-The Markdown reader is our own, so an answer that looks wrong is ours to fix. Asking for `plaintext` in `connection.c` goes back to plain answers.
-
-The protocol is stable, and servers announce what they can do, so new versions of them should keep working. Taking it out again means deleting `src/language/server`, `src/platform/mac/process.c` and their few calls in the rest of Swan.
+The results are a read-only tab made of lines from the files. It shows them as they were when it opened.
