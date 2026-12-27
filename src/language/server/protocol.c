@@ -75,8 +75,16 @@ static void add_command(yyjson_mut_doc *message, yyjson_mut_val *commands, const
     yyjson_mut_obj_add_str(message, command, "workingDirectory", server->root);
     yyjson_mut_val *words = yyjson_mut_obj_add_arr(message, command, "compilationCommand");
     yyjson_mut_arr_add_str(message, words, "clang");
+    const Language *language = language_for(path);
+    const char *name = language ? language_for_clang(language) : NULL;
+    char option[32];
+    snprintf(option, sizeof option, "-x%s", name ? name : "c");
     // Otherwise clangd takes headers for another language, whose names are never the same as those in C.
-    yyjson_mut_arr_add_str(message, words, "-xc");
+    yyjson_mut_arr_add_strcpy(message, words, option);
+
+    if (name && strcmp(name, "c") != 0) {
+        yyjson_mut_arr_add_str(message, words, "-fobjc-arc");
+    }
 
     for (size_t i = 0; i < server->header_count; i++) {
         yyjson_mut_arr_add_str(message, words, server->headers[i]);

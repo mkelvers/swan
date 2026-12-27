@@ -68,7 +68,7 @@ bool server_has_project(const Server *server) {
 }
 
 bool server_wants_headers(const Server *server) {
-    return server && !server->in_project && server->edited.path && strcmp(server->language->name, "c") == 0;
+    return server && !server->in_project && server->edited.path && language_for_clang(server->language);
 }
 
 static void free_headers(Server *server) {

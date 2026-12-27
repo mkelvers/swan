@@ -54,6 +54,8 @@ const char *language_server_argument(const Language *language, int index);
 // Where to download it for this computer. Returns false unless everything about it is given.
 bool language_server_source(const Language *language, ServerSource *source);
 bool is_checksum(const char *text);
+// What clang calls the language, or NULL if clang isn't what compiles it.
+const char *language_for_clang(const Language *language);
 bool language_has(const Language *language, const char *name, const char *value);
 // Both return NULL and report the problem if it can't be done.
 const struct TSLanguage *language_load_grammar(const Language *language);

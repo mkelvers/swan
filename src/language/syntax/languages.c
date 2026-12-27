@@ -258,6 +258,10 @@ bool language_server_source(const Language *language, ServerSource *source) {
            (source->kind != DOWNLOAD_GITHUB || source->file);
 }
 
+const char *language_for_clang(const Language *language) {
+    return strcmp(language->name, "c") == 0 ? "c" : strcmp(language->name, "objc") == 0 ? "objective-c" : NULL;
+}
+
 bool language_has(const Language *language, const char *name, const char *value) {
     const char *found;
 

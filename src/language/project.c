@@ -115,10 +115,10 @@ static void keep_different(Strings *strings) {
     strings->count = kept;
 }
 
-static bool is_c(const char *path) {
+static bool is_for_clang(const char *path) {
     const Language *language = language_for(path);
 
-    return language && strcmp(language->name, "c") == 0;
+    return language && language_for_clang(language);
 }
 
 static bool first_visit(Strings *visited, const char *path) {
@@ -176,7 +176,7 @@ static void list_files(Search *search) {
 
             if (wanted && entries[j].folder && search->deep && folders.count < PATH_LIMIT && first_visit(&visited, path)) {
                 add(&folders, path);
-            } else if (wanted && !entries[j].folder && search->paths.count < PATH_LIMIT && is_c(path)) {
+            } else if (wanted && !entries[j].folder && search->paths.count < PATH_LIMIT && is_for_clang(path)) {
                 add(&search->paths, path);
             } else {
                 free(path);

@@ -1,0 +1,51 @@
+== colours
+#import <a.h>
+kkkkkkk sssss
+#define LIMIT 20
+kkkkkkk ccccc nn
+@class Canvas;
+kkkkkk ttttttp
+@protocol Drawing <NSObject>
+kkkkkkkkk ttttttt .tttttttt.
+@property(weak, getter=theParent) id<Drawing> parent;
+kkkkkkkkkpkkkkp kkkkkk.fffffffffp tt.ttttttt. ......p
+- (void)loadFrom:(NSURL *)url then:(Answer)answer;
+. pttttpffffffffppttttt .p... ffffppttttttp......p
+@end
+kkkk
+@implementation Shape
+kkkkkkkkkkkkkkk ttttt
++ (instancetype)shapeNamed:(NSString *)name {
+. pttttttttttttpffffffffffpptttttttt .p.... p
+    // [self alloc]
+    // ///// //////
+    Shape *shape = [[self alloc] init];
+    ttttt ...... . ppkkkk fffffp ffffpp
+    __weak id weak = [NSError errorWithDomain:@"shape" code:1];
+    kkkkkk tt .... . pttttttt fffffffffffffffpssssssss ffffpnpp
+    id options = @{@"limit" : @(LIMIT), @"on" : @YES};
+    tt ....... . .pssssssss p .pcccccpp sssss p .cccpp
+    run(^{ [weak perform:@selector(name)]; });
+    fffp.p p.... fffffffpkkkkkkkkkpffffppp ppp
+    self.name = nil;
+    kkkkp.... . cccp
+    return [super self];
+    kkkkkk pkkkkk ffffpp
+}
+p
+@end
+kkkk
+
+== inside a string or comment
+f(@"a", 'd', "e"); // it's
+   ^^^   ^^   ^^    ^^^^^^^
+#import <a.h>
+         ^^^^
+
+== pairs
+f(@"a (b", '(');
+f(@"a (b", '(');
+[a b:@"c
+[a b:@"c"]
+/* a */ [
+/* a */ []
