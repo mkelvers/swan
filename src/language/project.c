@@ -1,7 +1,7 @@
 #include "project.h"
 
 #include "editor/text/allocate.h"
-#include "language/syntax/headers.h"
+#include "language/syntax/languages.h"
 #include "sides.h"
 #include "workspace.h"
 
@@ -205,6 +205,39 @@ static void list_files(Search *search) {
     free_strings(&visited);
     free_strings(&folders);
     qsort(search->paths.items, search->paths.count, sizeof(char *), by_name);
+}
+
+static bool in_word(char byte) {
+    return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '_' ||
+           (unsigned char)byte >= 0x80;
+}
+
+// Where a comment, a string or a character that begins at the offset ends, or the offset itself.
+static size_t skip_quiet(const char *text, size_t length, size_t offset) {
+    char first = text[offset];
+    char second = offset + 1 < length ? text[offset + 1] : 0;
+    size_t i = offset;
+
+    if (first == '/' && second == '/') {
+        for (; i < length && text[i] != '\n'; i++) {
+            // A line that ends with a backslash goes on in the next one.
+            i += text[i] == '\\' && i + 1 < length;
+        }
+    } else if (first == '/' && second == '*') {
+        for (i += 2; i < length && !(text[i] == '/' && text[i - 1] == '*' && i > offset + 2);) {
+            i++;
+        }
+
+        i++;
+    } else if (first == '"' || first == '\'') {
+        for (i++; i < length && text[i] != first && text[i] != '\n'; i++) {
+            i += text[i] == '\\' && i + 1 < length;
+        }
+
+        i++;
+    }
+
+    return i < length ? i : length;
 }
 
 // What only comments and strings mention isn't used there. Common words are in most files that way.
