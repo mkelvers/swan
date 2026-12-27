@@ -235,53 +235,18 @@ static bool has_word(const char *text, size_t length, const char *word) {
     return false;
 }
 
-static const char *skip_spaces(const char *text, const char *end) {
-    while (text < end && (*text == ' ' || *text == '\t')) {
-        text++;
-    }
-
-    return text;
-}
-
-static bool begins_with(const char *text, const char *end, const char *word) {
-    size_t length = strlen(word);
-
-    return (size_t)(end - text) >= length && memcmp(text, word, length) == 0;
-}
-
 static void read_includes(Strings *includes, const char *text, size_t length) {
-    const char *end = text + length;
+    for (size_t line = 0; line < length; line++) {
+        const char *next = memchr(text + line, '\n', length - line);
+        size_t end = next ? (size_t)(next - text) : length;
+        size_t at = skip_spaces(text, end, line);
+        Import import;
 
-    for (const char *line = text; line < end; line++) {
-        const char *next = memchr(line, '\n', (size_t)(end - line));
-        const char *stop = next ? next : end;
-        const char *at = skip_spaces(line, stop);
-        line = stop;
-
-        if (at == stop || *at != '#') {
-            continue;
+        if (at < end && text[at] == '#' && read_import(text + at + 1, end - at - 1, &import) && import.length > 0) {
+            add(includes, part(import.name - 1, import.length + 1));
         }
 
-        at = skip_spaces(at + 1, stop);
-
-        // Objective-C has its own word for it.
-        const char *word = begins_with(at, stop, "import") ? "import" : "include";
-
-        if (!begins_with(at, stop, word)) {
-            continue;
-        }
-
-        at = skip_spaces(at + strlen(word), stop);
-
-        if (at == stop || (*at != '"' && *at != '<')) {
-            continue;
-        }
-
-        const char *close = memchr(at + 1, *at == '"' ? '"' : '>', (size_t)(stop - at - 1));
-
-        if (close && close > at + 1) {
-            add(includes, part(at, (size_t)(close - at)));
-        }
+        line = end;
     }
 }
 

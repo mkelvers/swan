@@ -3180,6 +3180,37 @@ static void test_headers(void) {
     stop();
 }
 
+// Whether a framework needs Objective-C is only known once its headers have been read in the background.
+static void test_frameworks(void) {
+    fake_file("/sdk/Needs.framework/Headers/Needs.h", "@class Need;\n");
+    fake_file("/sdk/Works.framework/Headers/Works.h", "#ifdef __OBJC__\n@class Work;\n#endif\n");
+    fake_file("/n.h", "#import \"needs.h\"\n");
+    fake_file("/needs.h", "#import <Needs/Needs.h>\nvoid need(void);\n");
+    fake_file("/works.h", "#import <Works/Works.h>\nvoid work(void);\n");
+    start("/works.h");
+    begin_server(extras);
+    fake_finish_work();
+    app_open("/n.h");
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/n.h", "-xc") && !has_option(&sent, "/works.h", "-xobjective-c"));
+    free_sent(&sent);
+    fake_finish_work();
+    sent = take_sent();
+    CHECK(was_told(&sent, "textDocument/didClose", "/n.h") && has_option(&sent, "/n.h", "-xobjective-c"));
+    free_sent(&sent);
+
+    // From then on it is known right away.
+    app_open("/needs.h");
+    sent = take_sent();
+    CHECK(has_option(&sent, "/needs.h", "-xobjective-c") && !has_option(&sent, "/needs.h", "-xc"));
+    free_sent(&sent);
+
+    // Swan can stop before it is known.
+    fake_file("/last.h", "#import <Last/Last.h>\n");
+    app_open("/last.h");
+    stop();
+}
+
 static void test_nowhere_to_go(void) {
     fake_file("/a.c", "int one = sizeof(int);\n\nstatic int two;\n");
     start("/a.c");
@@ -3888,6 +3919,7 @@ int main(int count, char **arguments) {
     test_index_linked_root();
     test_reading_ahead();
     test_headers();
+    test_frameworks();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

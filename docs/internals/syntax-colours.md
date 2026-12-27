@@ -56,6 +56,7 @@ src/language/syntax/
   rules.h, rules.c          reads the colour rules of a language
   languages.h, languages.c  reads languages.toml, and loads what is installed
   headers.h, headers.c      tells Objective-C headers from those in C
+  frameworks.h, .c          finds out which frameworks of Apple need Objective-C
   install.h, install.c      downloads and compiles what isn't
 languages/
   languages.toml            the languages that Swan knows

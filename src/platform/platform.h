@@ -91,6 +91,10 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
                     size_t *output_length);
 // Whether it can be started. It is a name to look for in the PATH, or a path. Call it in the background for git.
 bool platform_has_program(const char *name);
+enum { FRAMEWORK_FOLDERS = 4 };
+// The folders with the frameworks of Apple that programs can be made with here, and how many there are. The caller frees
+// each. They may not exist. It waits for a program, so call it in the background.
+int platform_frameworks(char *folders[FRAMEWORK_FOLDERS]);
 // The system and processor, as in languages.toml.
 const char *platform_name(void);
 typedef struct PlatformProcess PlatformProcess;

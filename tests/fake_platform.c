@@ -539,6 +539,12 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
     return *output_length > 0 ? 0 : 1;
 }
 
+int platform_frameworks(char *folders[FRAMEWORK_FOLDERS]) {
+    folders[0] = strdup("/sdk");
+
+    return 1;
+}
+
 bool platform_has_program(const char *name) {
     return !fake.programs_missing;
 }

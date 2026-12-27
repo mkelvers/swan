@@ -396,8 +396,9 @@ static void open_header(const char *folder, const char *name) {
     snprintf(open_path, sizeof open_path, "%s/%s", folder, name);
     size_t length;
     char *bytes = read_file(open_path, &length);
+    const Language *language = language_in_bytes(open_path, bytes, length);
     Buffer *text = buffer_new(bytes, length);
-    server = server_open(server, language_in(open_path, text, NULL).language, open_path, text);
+    server = server_open(server, language, open_path, text);
     buffer_free(text);
 }
 
@@ -410,6 +411,8 @@ static void test_clangd_headers(void) {
         {"view.h", view},
         {"window.h", "#import \"view.h\"\nView *window_view(void);\n"},
         {"menus.h", "#import <Foundation/Foundation.h>\nvoid build_menus(void);\n"},
+        {"framework.h", "#import <Speech/Speech.h>\nvoid hear_words(void);\n"},
+        {"plain_framework.h", "#import <CoreServices/CoreServices.h>\n#ifdef __OBJC__\n#error \"This is C.\"\n#endif\n"},
         {"both.h", "#ifdef __OBJC__\n@class NSString;\n#else\ntypedef struct NSString NSString;\n#endif\nint of(NSString *a);\n"},
         {"plain.h", "#import \"types.h\"\n#ifdef __OBJC__\n#error \"This is C.\"\n#endif\nNumber one(void);\n"},
         {"types.h", "typedef int Number;\n"},

@@ -33,14 +33,71 @@ double platform_time(void) {
     return now += seconds_per_look;
 }
 
+// What a few frameworks have in their headers.
+static const char *const sdk[][2] = {
+    {"/mac/Foundation.framework/Headers/Foundation.h", "#import <Foundation/NSObjCRuntime.h>\n"},
+    {"/mac/Foundation.framework/Headers/NSObjCRuntime.h", "#define NAME @\"\"\n@class NSString;\n"},
+    {"/mac/Macros.framework/Headers/Macros.h",
+     "#include <Foundation/Foundation.h>\nNS_ASSUME_NONNULL_BEGIN\nvoid one(void);\nNS_ASSUME_NONNULL_END\n"},
+    {"/mac/Umbrella.framework/Headers/Umbrella.h", "#import <Inner/Inner.h>\n"},
+    {"/mac/Umbrella.framework/Frameworks/Inner.framework/Headers/Inner.h", "#import <Beside/Beside.h>\n"},
+    {"/mac/Umbrella.framework/Frameworks/Beside.framework/Headers/Beside.h", "#import \"Own.h\"\n"},
+    {"/mac/Umbrella.framework/Frameworks/Beside.framework/Headers/Own.h", "@protocol Own;\n"},
+    {"/phone/PhoneKit.framework/Headers/PhoneKit.h", "@class Phone;\n"},
+    {"/mac/Plain.framework/Headers/Plain.h", "#include <Plain/Circle.h>\n#include <stdio.h>\n#include \"gone.h\"\n"},
+    {"/mac/Plain.framework/Headers/Circle.h", "/* @class A; */\n#import <Plain/Plain.h>\n#define A @\"\" \\\n @class\n"},
+    {"/mac/Plain.framework/Headers/Part.h", "@class Part;\n"},
+    {"/mac/Both.framework/Headers/Both.h",
+     "#ifdef __OBJC__\n#if ONE\n#import <Foundation/Foundation.h>\n#else\n@class A;\n#endif\n@class B;\n#else // C\n"
+     "typedef void *B;\n#endif\n"},
+    {"/mac/Guards.framework/Headers/Guards.h",
+     "#if defined(__OBJC__) && ONE\n@class A;\n#endif\n#ifndef __OBJC__\nint a;\n#else\n@class A;\n#endif\n"
+     "#if !__OBJC2__ // or 2 || 3\nint a;\n#elif ONE\n@class A;\n#else\n@class A;\n#endif\n# if (__OBJC__)\n@class A;\n"
+     "#endif\n#if TWO || __SOME_OBJC__\nint b;\n#elif __has_include(<a/b.h>) && __OBJC2__\n@class A;\n#endif\n"
+     "#if 0\n@class A;\n#endif\n"},
+    {"/mac/Else.framework/Headers/Else.h", "#if __OBJC__\nint a;\n#else\n@class A;\n#endif\n"},
+    {"/mac/Ended.framework/Headers/Ended.h", "#if __OBJC__\nint a;\n#endif\n@class A;\n"},
+};
+
+static const char *in_sdk(const char *path) {
+    for (size_t i = 0; i < sizeof sdk / sizeof *sdk; i++) {
+        if (strcmp(sdk[i][0], path) == 0) {
+            return sdk[i][1];
+        }
+    }
+
+    return NULL;
+}
+
+bool platform_is_folder(const char *path) {
+    for (size_t i = 0; i < sizeof sdk / sizeof *sdk; i++) {
+        size_t length = strlen(path);
+
+        if (strncmp(sdk[i][0], path, length) == 0 && sdk[i][0][length] == '/') {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+int platform_frameworks(char *folders[FRAMEWORK_FOLDERS]) {
+    folders[0] = strdup("/mac");
+    folders[1] = strdup("/phone");
+
+    return 2;
+}
+
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {
-    *bytes = read_file(path, length);
+    const char *header = in_sdk(path);
+    *bytes = header ? strdup(header) : read_file(path, length);
+    *length = header ? strlen(header) : *length;
 
     return true;
 }
 
 FileStamp platform_stamp(const char *path) {
-    return (FileStamp){.file = access(path, F_OK) == 0};
+    return (FileStamp){.file = in_sdk(path) || access(path, F_OK) == 0};
 }
 
 char *platform_resource(const char *name) {
@@ -216,16 +273,40 @@ static void test_languages(void) {
     buffer_free(text);
 }
 
+static int reports;
+
+static void heard_of_headers(void) {
+    reports++;
+}
+
+// The first look only starts reading the framework, and later ones know.
+static void test_frameworks_in_background(const Language *c, const Language *objc) {
+    static const char text[] = "#import <Else/Else.h>\n#import <Plain/Plain.h>";
+    Buffer *buffer = buffer_new(strdup(text), sizeof text - 1);
+    int started = background_count;
+    headers_report_to(heard_of_headers);
+    CHECK(language_in("a.h", buffer, NULL).language == c && language_in("a.h", buffer, NULL).language == c);
+    CHECK(background_count == started + 1 && reports == 0);
+
+    while (reports == 0) {
+        finish_one();
+    }
+
+    CHECK(language_in("a.h", buffer, NULL).language == objc && background_count == started + 1 && reports == 1);
+    headers_report_to(NULL);
+    buffer_free(buffer);
+}
+
 static void test_headers(void) {
     static const struct {
         const char *text;
         bool objc;
     } cases[] = {
         {"", false},
-        {"int one(void);\n#include <stdio.h>\n#import <CoreFoundation/CoreFoundation.h>\n#import \"no-such.h\"", false},
+        {"int one(void);\n#include <stdio.h>\n#import <Plain/Plain.h>\n#import \"no-such.h\"", false},
         {"// @interface\n/* @end\n@class A; */\n#define A \"@\\\"@protocol\" '@' '\\'' \"@class\"", false},
         {"#ifdef __ASSEMBLER__\n.type one, @function\nbl two@PLT @ class\n#endif", false},
-        {"#error Don't use @interface here\n/* #import <AppKit/AppKit.h> */", false},
+        {"#error Don't use @interface here\n/* #import <Foundation/Foundation.h> */", false},
         {"@interfaces @class_ @end_of @", false},
         {"#define CELL <Foundation/Foundation.h>\n#important <Foundation/Foundation.h>\n#import <Foundation", false},
         {"@interface A", true},
@@ -234,12 +315,23 @@ static void test_headers(void) {
         {"/* it's */ @protocol A", true},
         {"#define NAME @\"name\"", true},
         {"#ifdef __OBJC__\n@class A;\n#else\ntypedef struct A A;\n#endif", true},
-        {"  # import <AppKit/AppKit.h>\nvoid build(void);", true},
-        {"#include <Foundation/NSString.h>", true},
+        {"  # import <Foundation/Foundation.h>\nvoid build(void);", true},
+        {"#include <Foundation/NSObjCRuntime.h>", true},
+        {"#import <Plain/Plain.h>\n#import <Macros/Macros.h>", true},
+        {"#import <Umbrella/Umbrella.h>", true},
+        {"#import <Inner/Inner.h>", false},
+        {"#import <PhoneKit/PhoneKit.h>", true},
+        {"#import <Plain/Part.h>", true},
+        {"#import <Both/Both.h>", false},
+        {"#import <Guards/Guards.h>", false},
+        {"#import <Else/Else.h>", true},
+        {"#import <Ended/Ended.h>", true},
+        {"#import <Foundation/Gone.h>\n#import <sys/types.h>\n#import <Foundation>\n#import </a.h>", false},
     };
     const Language *objc = language_for("a.m");
     const Language *c = language_for("a.c");
     CHECK(objc && c && objc != c);
+    test_frameworks_in_background(c, objc);
 
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         const char *text = cases[i].text;

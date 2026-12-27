@@ -15,6 +15,7 @@
 #include "language/linking.h"
 #include "language/project.h"
 #include "language/suggesting.h"
+#include "language/syntax/headers.h"
 #include "language/uses.h"
 #include "mouse.h"
 #include "notice.h"
@@ -74,6 +75,7 @@ void app_start(const char *path) {
     app.height = 600;
     app.left.view = (View){.scale = 2, .font = platform_font(DEFAULT_FONT_SIZE, 2)};
     editor_open(&app.left.editor, NULL, 0);
+    headers_report_to(frameworks_known);
     start_searching();
     start_panel();
     place_sides();
@@ -97,6 +99,7 @@ void app_start(const char *path) {
 }
 
 void app_stop(void) {
+    headers_report_to(NULL);
     close_suggestions();
     server_close(app.server);
     stop_starting();

@@ -1,6 +1,7 @@
 #include "headers.h"
 
 #include "editor/text/allocate.h"
+#include "frameworks.h"
 #include "platform/platform.h"
 
 #include <string.h>
@@ -10,7 +11,17 @@ enum { SCAN_LIMIT = 256 * 1024, FILE_LIMIT = 4 * 1024 * 1024, IMPORT_LIMIT = 16 
 typedef struct {
     char *paths[IMPORT_LIMIT];
     size_t count;
+    char *unread[IMPORT_LIMIT]; // Headers of frameworks. If there are more, those come after these were read.
+    size_t unread_count;
 } Imports;
+
+typedef struct {
+    char *names[IMPORT_LIMIT];
+    size_t count;
+} Reading;
+
+static void (*heard_of_framework)(void);
+static bool reading;
 
 bool in_word(char byte) {
     return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '_' ||
@@ -50,7 +61,7 @@ static bool starts_with(const char *text, size_t length, const char *word) {
     return length >= size && memcmp(text, word, size) == 0;
 }
 
-static bool begins_objc(const char *text, size_t length) {
+bool begins_objc(const char *text, size_t length) {
     static const char *const words[] = {
         "autoreleasepool", "available", "class", "compatibility_alias", "encode", "implementation", "import",
         "interface", "property", "protocol", "selector", "synchronized", "throw", "try"
@@ -67,27 +78,7 @@ static bool begins_objc(const char *text, size_t length) {
     return length > 0 && *text && strchr("\"[{(", *text);
 }
 
-// The common ones of Apple whose own header is an error in C. Others, such as CoreFoundation, work in both.
-static bool is_objc_framework(const char *name, size_t length) {
-    static const char *const names[] = {
-        "AVFoundation", "AVKit", "AppKit", "AuthenticationServices", "CloudKit", "Cocoa", "CoreData", "CoreLocation",
-        "CoreML", "EventKit", "Foundation", "GameController", "GameKit", "LocalAuthentication", "MapKit", "Metal",
-        "MetalKit", "MetalPerformanceShaders", "PDFKit", "Photos", "Quartz", "SceneKit", "ScreenCaptureKit",
-        "SpriteKit", "StoreKit", "UIKit", "UniformTypeIdentifiers", "UserNotifications", "Vision", "WebKit"
-    };
-
-    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
-        size_t size = strlen(names[i]);
-
-        if (starts_with(name, length, names[i]) && length > size && name[size] == '/') {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-static size_t skip_spaces(const char *text, size_t length, size_t offset) {
+size_t skip_spaces(const char *text, size_t length, size_t offset) {
     while (offset < length && (text[offset] == ' ' || text[offset] == '\t')) {
         offset++;
     }
@@ -113,32 +104,73 @@ static void add_import(Imports *imports, const char *path, const char *name, siz
     imports->paths[imports->count++] = import;
 }
 
-// Returns true if what comes after the # needs Objective-C. If that depends on another header, it is added.
-static bool imports_objc(const char *path, const char *text, size_t length, Imports *imports) {
+bool read_import(const char *text, size_t length, Import *import) {
     size_t at = skip_spaces(text, length, 0);
-    bool import = starts_with(text + at, length - at, "import");
+    import->import = starts_with(text + at, length - at, "import");
 
-    if (!import && !starts_with(text + at, length - at, "include")) {
+    if (!import->import && !starts_with(text + at, length - at, "include")) {
         return false;
     }
 
-    at = skip_spaces(text, length, at + strlen(import ? "import" : "include"));
-    char quote = at < length ? text[at++] : 0;
-    const char *name = text + at;
-    size_t size = 0;
+    at = skip_spaces(text, length, at + strlen(import->import ? "import" : "include"));
 
-    while (at + size < length && name[size] != '\n' && name[size] != (quote == '<' ? '>' : quote)) {
-        size++;
+    if (at == length || (text[at] != '"' && text[at] != '<')) {
+        return false;
     }
 
-    bool closed = at + size < length && name[size] != '\n';
+    import->quote = text[at++];
+    import->name = text + at;
+    import->length = 0;
 
-    // In plain C it is #include, so only #import is worth reading another file for.
-    if (quote == '"' && closed && import && imports->count < IMPORT_LIMIT) {
-        add_import(imports, path, name, size);
+    while (at + import->length < length && import->name[import->length] != '\n') {
+        if (import->name[import->length] == (import->quote == '<' ? '>' : '"')) {
+            return true;
+        }
+
+        import->length++;
     }
 
-    return quote == '<' && closed && is_objc_framework(name, size);
+    return false;
+}
+
+static void add_unread(Imports *imports, const char *name, size_t length) {
+    if (imports->unread_count < IMPORT_LIMIT) {
+        char *copy = memcpy(allocate(length + 1), name, length);
+        copy[length] = 0;
+        imports->unread[imports->unread_count++] = copy;
+    }
+}
+
+// Returns true if what comes after the # needs Objective-C. If that depends on another header, it is added.
+static bool imports_objc(const char *path, const char *text, size_t length, Imports *imports) {
+    Import import;
+
+    if (!read_import(text, length, &import)) {
+        return false;
+    }
+
+    if (import.quote == '"') {
+        // In plain C it is #include, so only #import is worth reading another file for.
+        if (import.import && imports->count < IMPORT_LIMIT) {
+            add_import(imports, path, import.name, import.length);
+        }
+
+        return false;
+    }
+
+    const char *slash = memchr(import.name, '/', import.length);
+
+    if (!slash || slash == import.name) {
+        return false;
+    }
+
+    Framework framework = framework_known(import.name, import.length);
+
+    if (framework == FRAMEWORK_UNREAD) {
+        add_unread(imports, import.name, import.length);
+    }
+
+    return framework == FRAMEWORK_OBJC;
 }
 
 static bool has_objc(const char *path, const char *text, size_t length, Imports *imports) {
@@ -221,6 +253,47 @@ static void free_imports(Imports *imports) {
     for (size_t i = 0; i < imports->count; i++) {
         free(imports->paths[i]);
     }
+
+    for (size_t i = 0; i < imports->unread_count; i++) {
+        free(imports->unread[i]);
+    }
+}
+
+static void read_frameworks(void *context) {
+    const Reading *names = context;
+
+    for (size_t i = 0; i < names->count; i++) {
+        framework_read(names->names[i]);
+    }
+}
+
+static void free_names(Reading *names) {
+    for (size_t i = 0; i < names->count; i++) {
+        free(names->names[i]);
+    }
+}
+
+static void frameworks_read(void *context) {
+    free_names(context);
+    free(context);
+    reading = false;
+
+    if (heard_of_framework) {
+        heard_of_framework();
+    }
+}
+
+void headers_report_to(void (*heard)(void)) {
+    heard_of_framework = heard;
+}
+
+// Takes the names of those that weren't read yet.
+static Reading take_unread(Imports *imports) {
+    Reading names = {.count = imports->unread_count};
+    memcpy(names.names, imports->unread, sizeof names.names);
+    imports->unread_count = 0;
+
+    return names;
 }
 
 // The language that the header would be in with some Objective-C, or NULL if the name of the file is enough.
@@ -243,15 +316,20 @@ static Language *other_language(const char *path, const Language *language) {
 }
 
 static FileLanguage read_header(const char *path, const char *text, size_t length, Language *c, Language *objc,
-                                const FileLanguage *before) {
+                                const FileLanguage *before, Reading *unread) {
     Imports imports = {0};
     FileLanguage found = {c, 0};
+    *unread = (Reading){0};
 
     if (has_objc(path, text, length, &imports)) {
         found.language = objc;
     } else if (imports.count > 0) {
         found.imports = hash_of(&imports);
         found.language = before && before->imports == found.imports ? before->language : any_has_objc(&imports) ? objc : c;
+    }
+
+    if (found.language == c) {
+        *unread = take_unread(&imports);
     }
 
     free_imports(&imports);
@@ -270,8 +348,18 @@ FileLanguage language_in(const char *path, const Buffer *text, const FileLanguag
     size_t length = buffer_length(text) < SCAN_LIMIT ? buffer_length(text) : SCAN_LIMIT;
     char *bytes = allocate(length);
     buffer_read(text, 0, length, bytes);
-    FileLanguage found = read_header(path, bytes, length, language, objc, before);
+    Reading unread;
+    FileLanguage found = read_header(path, bytes, length, language, objc, before, &unread);
     free(bytes);
+
+    if (unread.count > 0 && !reading) {
+        reading = true;
+        Reading *names = allocate(sizeof *names);
+        *names = unread;
+        platform_background(read_frameworks, frameworks_read, names);
+    } else {
+        free_names(&unread);
+    }
 
     return found;
 }
@@ -279,6 +367,15 @@ FileLanguage language_in(const char *path, const Buffer *text, const FileLanguag
 Language *language_in_bytes(const char *path, const char *text, size_t length) {
     Language *language = language_for(path);
     Language *objc = other_language(path, language);
+    FileLanguage found = {language, 0};
+    Reading unread = {0};
 
-    return objc ? read_header(path, text, length, language, objc, NULL).language : language;
+    // What was read is known from then on, so there is less to read each time.
+    do {
+        read_frameworks(&unread);
+        free_names(&unread);
+        found = objc ? read_header(path, text, length, language, objc, NULL, &unread) : found;
+    } while (unread.count > 0);
+
+    return found.language;
 }

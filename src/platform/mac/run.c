@@ -43,14 +43,53 @@ static bool can_run(const char *path) {
     return stat(path, &status) == 0 && S_ISREG(status.st_mode) && access(path, X_OK) == 0;
 }
 
-// Without them, the git that comes with macOS only asks to install them, each time it runs.
-static bool has_developer_tools(void) {
+// Of Xcode or the Command Line Tools, or NULL without either.
+static char *developer_folder(void) {
     char *output;
     size_t length;
     int result = platform_filter((const char *const[]){"/usr/bin/xcode-select", "-p", NULL}, "", 0, &output, &length);
-    free(output);
 
-    return result == 0;
+    if (result != 0) {
+        free(output);
+        return NULL;
+    }
+
+    output[strcspn(output, "\n")] = 0;
+
+    return output;
+}
+
+// Without them, the git that comes with macOS only asks to install them, each time it runs.
+static bool has_developer_tools(void) {
+    char *folder = developer_folder();
+    bool found = folder;
+    free(folder);
+
+    return found;
+}
+
+int platform_frameworks(char *folders[FRAMEWORK_FOLDERS]) {
+    // The first two are in Xcode, and the last is in the Command Line Tools.
+    static const char *const places[] = {
+        "Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk",
+        "Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk",
+        "SDKs/MacOSX.sdk",
+    };
+    char *developer = developer_folder();
+    int count = 0;
+
+    for (size_t i = 0; developer && i < sizeof places / sizeof *places; i++) {
+        char path[PATH_MAX];
+        int length = snprintf(path, sizeof path, "%s/%s/System/Library/Frameworks", developer, places[i]);
+
+        if (length < (int)sizeof path) {
+            folders[count++] = duplicate(path);
+        }
+    }
+
+    free(developer);
+
+    return count;
 }
 
 bool platform_has_program(const char *name) {

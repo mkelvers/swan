@@ -118,6 +118,13 @@ void update_language(void) {
     server_update(app.server, app.left.editor.buffer);
 }
 
+void frameworks_known(void) {
+    if (app.left.path) {
+        show_language();
+        platform_redraw();
+    }
+}
+
 void language_installed(void) {
     if (!app.left.syntax) {
         open_syntax();
