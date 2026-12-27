@@ -61,14 +61,14 @@ static void open_syntax(void) {
 }
 
 void close_unneeded_server(void) {
-    if (server_exists(app.left.written.language, app.left.path, app.left.editor.buffer)) {
+    if (server_exists(app.left.path, app.left.editor.buffer)) {
         return;
     }
 
     for (size_t i = 0; i < tab_count(); i++) {
         const Side *side = side_of(tab_at(i));
 
-        if (server_fits(app.server, side->written.language, side->path, side->editor.buffer)) {
+        if (server_fits(app.server, side->path, side->editor.buffer)) {
             return;
         }
     }
@@ -85,8 +85,8 @@ static void use_language(FileLanguage written) {
         open_syntax();
     }
 
-    if (server_exists(app.left.written.language, app.left.path, app.left.editor.buffer)) {
-        app.server = server_open(app.server, app.left.written.language, app.left.path, app.left.editor.buffer);
+    if (server_exists(app.left.path, app.left.editor.buffer)) {
+        app.server = server_open(app.server, app.left.path, app.left.editor.buffer);
     } else {
         server_rest(app.server);
     }

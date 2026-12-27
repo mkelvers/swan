@@ -378,14 +378,12 @@ static void run(void *context) {
             continue;
         }
 
-        search->files[search->file_count++] = (ServerFile){
-            .path = duplicate(path), .stamp = file.stamp, .language = language_in_bytes(path, file.bytes, file.length)};
+        search->files[search->file_count++] = (ServerFile){.path = duplicate(path), .stamp = file.stamp};
         read_includes(&search->includes, file.bytes, file.length);
 
         if (search->name && search->found_count < FOUND_LIMIT && has_word(file.bytes, file.length, search->name)) {
             search->found = reallocate(search->found, (search->found_count + 1) * sizeof *search->found);
-            search->found[search->found_count++] = (ProjectFile){
-                duplicate(path), file, search->files[search->file_count - 1].language};
+            search->found[search->found_count++] = (ProjectFile){duplicate(path), file};
         } else {
             free(file.bytes);
         }
