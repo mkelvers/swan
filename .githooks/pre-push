@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+# Git sets GIT_DIR and friends for hooks, which would point the tests' own repositories at Swan.
+unset $(git rev-parse --local-env-vars)
+
+nothing=true
+
+while read -r _ commit _ _; do
+    # Deleting a branch pushes a commit of only zeros.
+    case $commit in
+        *[!0]*) nothing=false ;;
+    esac
+done
+
+if $nothing; then
+    exit
+fi
+
+just test
