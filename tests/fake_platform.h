@@ -7,6 +7,8 @@ void fake_reset(void);
 void fake_file(const char *path, const char *text);
 // Another path to the same file.
 void fake_link(const char *path, const char *target);
+// Another path to a folder, which can be the one that it is in.
+void fake_folder_link(const char *path, const char *target);
 void fake_file_bytes(const char *path, const char *bytes, size_t length);
 const char *fake_contents(const char *path);
 void fake_finish_work(void);
@@ -18,6 +20,8 @@ void fake_choose(const char *path);
 char *fake_program_read(size_t *length);
 bool fake_program_write(const char *bytes, size_t length);
 bool fake_program_end(void);
+// The system noticing that something directly in the folder changed.
+void fake_change(const char *folder);
 typedef struct {
     char title[1200];
     bool modified;
@@ -32,8 +36,10 @@ typedef struct {
     int recoveries;
     const char *folder; // One that is empty, unless files are in it.
     const char *unreadable; // A folder that can't be listed.
-    const char *loop; // A link to the folder that it is in.
+    char watched[256]; // Empty while nothing is watched.
     int lists; // How many folders were read.
+    const char *ignored; // What Git ignores in the workspace, such as ./out.
+    int filters; // How often platform_filter was used.
     bool start_shown;
     char chosen_in[256];
     bool programs_missing;

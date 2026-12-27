@@ -435,15 +435,16 @@ static void drag_back(float edge) {
 static NSString *make_project(NSString *folder) {
     NSString *project = [folder stringByAppendingPathComponent:@"lighthouse"];
     NSArray *names = @[
-        @".git/HEAD", @".gitignore", @"docs/guide.md", @"docs/plans/lamp.md", @"README.md", @"src/lamp/lamp.c",
+        @".gitignore", @"docs/guide.md", @"docs/plans/lamp.md", @"README.md", @"src/lamp/lamp.c",
         @"src/lamp/lamp.h", @"src/main.c", @"src/a much longer name than there is room for.c", @"tests/test_lamp.c",
-        @"justfile", @"Ærø 灯台.txt"
+        @"justfile", @"Ærø 灯台.txt", @"zig-out/lamp.o", @"trace.log"
     ];
 
     for (NSString *name in names) {
         NSString *path = [project stringByAppendingPathComponent:name];
         NSString *text = [name hasSuffix:@".h"] ? @"#pragma once\n\nvoid light(int turns);\n"
                                                 : @"#include \"lamp/lamp.h\"\n\nint main(void) {\n    light(3);\n}\n";
+        text = [name isEqualToString:@".gitignore"] ? @"/zig-out\n*.log\n" : text;
         CHECK([NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent
                                       withIntermediateDirectories:YES
                                                        attributes:nil
@@ -451,14 +452,37 @@ static NSString *make_project(NSString *folder) {
         CHECK([text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
     }
 
+    CHECK(platform_run((const char *const[]){"git", "init", "--quiet", project.fileSystemRepresentation, NULL}));
+
     return project;
+}
+
+static bool has_grey_row(void) {
+    const Frame *frame = app_draw();
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+
+        if (item->text_length > 0 && item->x < app.left.x && item->color == theme_for(false)->muted) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 static void test_sidebar(NSString *folder) {
     NSString *project = make_project(folder);
     app_open(project.fileSystemRepresentation);
     [window_view() syncWithWindow];
-    // The rows are docs, src and tests, and then the files.
+    app_set_dark(false);
+
+    for (int i = 0; i < 100 && !has_grey_row(); i++) {
+        wait_for(0.05);
+    }
+
+    CHECK(has_grey_row());
+    // The rows are docs, src, tests and zig-out, and then the files.
     float row = file_row_height(&app.left.view);
     click(30, FILE_LIST_PADDING + 1.5f * row);
     write_picture([folder stringByAppendingPathComponent:@"sidebar empty.png"], 900, 420, true);
@@ -491,6 +515,69 @@ static void test_sidebar(NSString *folder) {
     app_mouse_leave();
     write_picture([folder stringByAppendingPathComponent:@"sidebar narrow.png"], 360, 200, true);
 
+    app_open(folder.fileSystemRepresentation);
+    [window_view() syncWithWindow];
+}
+
+static bool lists_soon(const char *name, bool grey) {
+    for (int i = 0; i < 100; i++) {
+        const Frame *frame = app_draw();
+        uint32_t color = grey ? theme_for(false)->muted : theme_for(false)->file;
+        size_t length = strlen(name);
+
+        for (size_t j = 0; j + length <= frame->count; j++) {
+            size_t matched = 0;
+
+            while (matched < length && frame->items[j + matched].text_length == 1 &&
+                   frame->items[j + matched].color == color && frame->items[j + matched].x < app.left.x &&
+                   frame->text[frame->items[j + matched].text] == name[matched]) {
+                matched++;
+            }
+
+            if (matched == length) {
+                return true;
+            }
+        }
+
+        wait_for(0.05);
+    }
+
+    return false;
+}
+
+static void change(NSString *folder, const char *script) {
+    CHECK(platform_run((const char *const[]){"sh", "-c", script, "sh", folder.fileSystemRepresentation, NULL}));
+}
+
+// The changes come from another program, and Swan doesn't become active in between.
+static void test_watching(NSString *folder) {
+    NSString *project = [folder stringByAppendingPathComponent:@"wätched"];
+    NSString *link = [folder stringByAppendingPathComponent:@"link"];
+    change(project, "mkdir -p \"$1/sub\" && git init --quiet \"$1\" && touch \"$1/first\"");
+    CHECK([NSFileManager.defaultManager createSymbolicLinkAtPath:link withDestinationPath:project error:NULL]);
+
+    // A link to the workspace has other paths than the system reports.
+    for (NSString *path in @[ project, link ]) {
+        app_open(path.fileSystemRepresentation);
+        [window_view() syncWithWindow];
+        app_set_dark(false);
+        app_mouse_leave();
+        change(project, "rm -f \"$1/.gitignore\" \"$1/second\" \"$1/sub/third\"");
+        CHECK(lists_soon("first", false));
+        wait_for(0.5);
+        change(project, "touch \"$1/second\"");
+        CHECK(lists_soon("second", false));
+        change(project, "echo second > \"$1/.gitignore\"");
+        CHECK(lists_soon("second", true));
+        click(30, middle_of_row(0));
+        app_mouse_leave();
+        change(project, "touch \"$1/sub/third\"");
+        CHECK(lists_soon("third", false));
+    }
+
+    // The workspace goes away and comes back.
+    change(project, "rm -rf \"$1\" && sleep 0.3 && mkdir \"$1\" && touch \"$1/fourth\"");
+    CHECK(lists_soon("fourth", false));
     app_open(folder.fileSystemRepresentation);
     [window_view() syncWithWindow];
 }
@@ -602,6 +689,7 @@ int main(int count, char **arguments) {
         test_tab_clicks(folder);
         test_file_icons(folder);
         test_sidebar(folder);
+        test_watching(folder);
         app_open(path.fileSystemRepresentation);
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);
         write_picture([folder stringByAppendingPathComponent:@"light.png"], 760, 460, false);

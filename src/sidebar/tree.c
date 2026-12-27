@@ -5,11 +5,16 @@
 
 #include <string.h>
 
-// The paths of the folders to open, in the order of strcmp.
+// In the order of strcmp.
 typedef struct {
     char **paths;
     size_t count;
-} OpenFolders;
+} Paths;
+// What is known about the rows from before.
+typedef struct {
+    Paths open;
+    Paths ignored;
+} Known;
 
 // The ones that Zed hides.
 static bool is_hidden(const char *name) {
@@ -60,6 +65,18 @@ static int by_path(const void *a, const void *b) {
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
+static void add_path(Paths *paths, char *path) {
+    paths->paths[paths->count++] = path;
+}
+
+static void sort_paths(Paths *paths) {
+    qsort(paths->paths, paths->count, sizeof(char *), by_path);
+}
+
+static bool has_path(Paths paths, const char *path) {
+    return paths.count > 0 && bsearch(&path, paths.paths, paths.count, sizeof(char *), by_path);
+}
+
 static char *join(const char *folder, const char *name) {
     size_t length = strlen(folder);
     bool ends = length > 0 && folder[length - 1] == '/';
@@ -77,7 +94,8 @@ static void make_room(Tree *tree, size_t count) {
     }
 }
 
-static bool add_contents(Tree *tree, const char *folder, size_t depth, OpenFolders open, char error[ERROR_LIMIT]) {
+static bool add_contents(Tree *tree, const char *folder, size_t depth, Known known, bool *repository,
+                         char error[ERROR_LIMIT]) {
     FolderEntry *entries;
     size_t count;
 
@@ -86,20 +104,29 @@ static bool add_contents(Tree *tree, const char *folder, size_t depth, OpenFolde
     }
 
     qsort(entries, count, sizeof *entries, by_name);
+    *repository = false;
 
     for (size_t i = 0; i < count; i++) {
         FolderEntry entry = entries[i];
+        *repository |= strcmp(entry.name, ".git") == 0;
 
         if (!is_hidden(entry.name)) {
             char *path = join(folder, entry.name);
             size_t index = tree->count;
             make_room(tree, 1);
-            tree->rows[tree->count++] = (TreeRow){path, depth, entry.folder, false, entry.file};
+            tree->rows[tree->count++] = (TreeRow){.path = path,
+                                                    .depth = depth,
+                                                    .folder = entry.folder,
+                                                    .file = entry.file,
+                                                    .apart = entry.link,
+                                                    .ignored = has_path(known.ignored, path)};
 
-            if (entry.folder && open.count > 0 && bsearch(&path, open.paths, open.count, sizeof(char *), by_path)) {
+            if (entry.folder && has_path(known.open, path)) {
                 char ignored[ERROR_LIMIT];
-                bool opened = add_contents(tree, path, depth + 1, open, ignored);
+                bool inner = false;
+                bool opened = add_contents(tree, path, depth + 1, known, &inner, ignored);
                 tree->rows[index].open = opened;
+                tree->rows[index].apart |= inner;
             }
         }
 
@@ -112,17 +139,27 @@ static bool add_contents(Tree *tree, const char *folder, size_t depth, OpenFolde
 }
 
 bool tree_read(Tree *tree, const char *folder, char error[ERROR_LIMIT]) {
+    bool repository;
     tree_free(tree);
 
-    return add_contents(tree, folder, 0, (OpenFolders){0}, error);
+    return add_contents(tree, folder, 0, (Known){0}, &repository, error);
 }
 
 bool tree_open(Tree *tree, size_t index, char error[ERROR_LIMIT]) {
     Tree inside = {0};
     size_t after = index + 1;
+    TreeRow *row = &tree->rows[index];
+    bool repository;
 
-    if (!add_contents(&inside, tree->rows[index].path, tree->rows[index].depth + 1, (OpenFolders){0}, error)) {
+    if (!add_contents(&inside, row->path, row->depth + 1, (Known){0}, &repository, error)) {
         return false;
+    }
+
+    row->open = true;
+    row->apart |= repository;
+
+    for (size_t i = 0; i < inside.count; i++) {
+        inside.rows[i].ignored = row->ignored;
     }
 
     make_room(tree, inside.count);
@@ -133,7 +170,6 @@ bool tree_open(Tree *tree, size_t index, char error[ERROR_LIMIT]) {
     }
 
     tree->count += inside.count;
-    tree->rows[index].open = true;
     free(inside.rows);
 
     return true;
@@ -154,20 +190,38 @@ void tree_close(Tree *tree, size_t index) {
 
 void tree_refresh(Tree *tree, const char *folder) {
     Tree now = {0};
-    OpenFolders open = {.paths = allocate(tree->count * sizeof(char *))};
+    Known known = {{allocate(tree->count * sizeof(char *)), 0}, {allocate(tree->count * sizeof(char *)), 0}};
+    bool repository;
     char ignored[ERROR_LIMIT];
 
     for (size_t i = 0; i < tree->count; i++) {
         if (tree->rows[i].open) {
-            open.paths[open.count++] = tree->rows[i].path;
+            add_path(&known.open, tree->rows[i].path);
+        }
+
+        if (tree->rows[i].ignored) {
+            add_path(&known.ignored, tree->rows[i].path);
         }
     }
 
-    qsort(open.paths, open.count, sizeof(char *), by_path);
-    add_contents(&now, folder, 0, open, ignored);
-    free(open.paths);
+    sort_paths(&known.open);
+    sort_paths(&known.ignored);
+    add_contents(&now, folder, 0, known, &repository, ignored);
+    free(known.open.paths);
+    free(known.ignored.paths);
     tree_free(tree);
     *tree = now;
+}
+
+Tree tree_copy(const Tree *tree) {
+    Tree copy = {allocate(tree->count * sizeof *copy.rows), tree->count, tree->count};
+
+    for (size_t i = 0; i < tree->count; i++) {
+        copy.rows[i] = tree->rows[i];
+        copy.rows[i].path = duplicate(tree->rows[i].path);
+    }
+
+    return copy;
 }
 
 void tree_free(Tree *tree) {

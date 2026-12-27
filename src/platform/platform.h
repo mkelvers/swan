@@ -58,6 +58,7 @@ typedef struct {
     char *name;
     bool folder; // A link to one is one too.
     int64_t file; // As in its FileStamp.
+    bool link;
 } FolderEntry;
 // Everything in a folder, in any order.
 bool platform_list(const char *path, FolderEntry **entries, size_t *count, char error[ERROR_LIMIT]);
@@ -84,7 +85,11 @@ void platform_delete_folder(const char *path);
 bool platform_move(const char *from, const char *to);
 // Waits until the program is done, so call it in the background.
 bool platform_run(const char *const *arguments);
-// Whether platform_start would find it. It is a name to look for in the PATH, or a path.
+// Waits too. Gives the program input and collects its output, which the caller frees.
+// Returns what the program exits with, or -1 without output if it couldn't run to its end.
+int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
+                    size_t *output_length);
+// Whether it can be started. It is a name to look for in the PATH, or a path. Call it in the background for git.
 bool platform_has_program(const char *name);
 // The system and processor, as in languages.toml.
 const char *platform_name(void);
@@ -98,6 +103,12 @@ PlatformProcess *platform_start(const char *const *arguments, const char *folder
 void platform_send(PlatformProcess *process, char *bytes, size_t length);
 // The program can still read what was sent. If it doesn't stop by itself soon after, it is made to.
 void platform_stop(PlatformProcess *process);
+typedef struct PlatformWatch PlatformWatch;
+// Reports each folder in it, or itself, soon after something directly inside changed. If the system lost count, it
+// reports a folder that has all the changes in it. Changes behind links aren't noticed. Calls back on the main thread,
+// and never after platform_unwatch. Returns NULL if it can't watch.
+PlatformWatch *platform_watch(const char *folder, void (*changed)(void *context, const char *path), void *context);
+void platform_unwatch(PlatformWatch *watch);
 typedef void (*PlatformFunction)(void);
 // A library stays loaded until Swan quits.
 PlatformFunction platform_load(const char *path, const char *function, char error[ERROR_LIMIT]);
