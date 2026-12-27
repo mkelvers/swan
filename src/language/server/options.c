@@ -10,7 +10,10 @@ typedef struct {
     yyjson_mut_doc *message;
     const Language *language;
     const ServerCommand *command;
+    const char *lone_file;
 } Context;
+
+#define LONE_FILE "lone_file"
 
 // Takes the text. Returns NULL if it needs a place that isn't there.
 static char *fill_in(char *text, const char *name, const char *place) {
@@ -29,6 +32,7 @@ static char *fill_in(char *text, const char *name, const char *place) {
 
 static yyjson_mut_val *text_value(const Context *context, const char *pattern) {
     char *text = fill_in(duplicate(pattern), "folder", context->command->folder);
+    text = fill_in(text, LONE_FILE, context->lone_file);
     ServerSource need;
 
     for (int i = 0; language_server_need(context->language, i, &need); i++) {
@@ -78,12 +82,32 @@ static yyjson_mut_val *value_of(const Context *context, const toml_datum_t *opti
     }
 }
 
+static bool names_lone_file(const toml_datum_t *option) {
+    bool names = option->type == TOML_STRING && strstr(option->u.s, "{" LONE_FILE "}");
+
+    for (int i = 0; option->type == TOML_ARRAY && !names && i < option->u.arr.size; i++) {
+        names = names_lone_file(&option->u.arr.elem[i]);
+    }
+
+    for (int i = 0; option->type == TOML_TABLE && !names && i < option->u.tab.size; i++) {
+        names = names_lone_file(&option->u.tab.value[i]);
+    }
+
+    return names;
+}
+
+bool options_name_lone_file(const Language *language) {
+    const toml_datum_t *options = language_server_options(language);
+
+    return options && names_lone_file(options);
+}
+
 void add_options(yyjson_mut_doc *message, yyjson_mut_val *parameters, const Language *language,
-                 const ServerCommand *command) {
+                 const ServerCommand *command, const char *lone_file) {
     const toml_datum_t *options = language_server_options(language);
 
     if (options) {
-        Context context = {message, language, command};
+        Context context = {message, language, command, lone_file};
         yyjson_mut_obj_add_val(message, parameters, "initializationOptions", value_of(&context, options));
     }
 }

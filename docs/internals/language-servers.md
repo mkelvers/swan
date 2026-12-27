@@ -11,7 +11,7 @@ Nothing waits for the server. Each edit sends only the changed range, and answer
 
 Servers send mistakes by themselves, answer when they are asked, or do both. rust-analyzer does both and finds different ones each way: what Cargo says only comes by itself. Swan keeps the two lists apart, so that one doesn't take the place of the other, and shows both without repeats.
 
-Only one server runs at a time. Switching to a file in the same project keeps it running. Switching to another project or language replaces it. A file without a server leaves the last one running while another tab needs it.
+Only one server runs at a time. Switching to a file in the same project keeps it running. Switching to another project or language replaces it. A file without a server leaves the last one running while another tab needs it. A file in no project joins the server that is running, but rust-analyzer has to hear about such a file when it starts, so there each one gets its own.
 
 ## Installing
 

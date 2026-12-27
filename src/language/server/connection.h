@@ -55,6 +55,7 @@ struct Server {
     const Language *language;
     char *root;
     bool in_project;
+    char *lone_file; // The one that it was started for, if that is in no project.
     bool knows_headers;
     char **headers; // The options that say where they are.
     size_t header_count;
