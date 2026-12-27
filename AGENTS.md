@@ -24,4 +24,4 @@ Every file in `docs/` starts with `title` and `description` front matter.
 
 ## Running Swan
 
-Use `just app` for compilation checks. Before launching Swan, stop any previous instance and verify it has exited. Never run multiple instances without permission. Use the guarded `just test`, `just check-servers` and `just bench` recipes. Give other automated commands a timeout and clean up their entire process group on exit.
+Use `just app` for compilation checks. Before launching Swan, stop any previous instance and verify it has exited. Never run multiple instances without permission. Use the guarded `just test`, `just check-servers`, `just check-frameworks` and `just bench` recipes. Give other automated commands a timeout and clean up their entire process group on exit.

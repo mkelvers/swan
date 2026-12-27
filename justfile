@@ -96,6 +96,14 @@ test-servers: install-languages (compile "check_servers" memory_checks server ma
     printf '%s\n' a.c a.json a.svelte a.svg a.ts | xargs -P 5 -I{} sh -c \
         'build/check_servers $(mktemp -d -t swan-servers) {} || { echo "FAILED: {}"; exit 255; }'
 
+# Compare which frameworks need Objective-C with clang, in the SDK of macOS and of the iPhone if it is there
+check-frameworks: guard
+    build/guard 600 3072 just test-frameworks
+
+[private]
+test-frameworks: recipes compile-libraries (compile "check_frameworks" "-O2" syntax mac_files "tests/check_frameworks.c" libraries)
+    build/check_frameworks $(mktemp -d -t swan-frameworks)
+
 # Measure speed and memory, which opens real windows for a moment
 bench: guard
     build/guard 600 6144 just measure
