@@ -13,6 +13,14 @@ The whole file is parsed, but colours are only looked up near the screen, in blo
 
 Files over 64 MB get no colours. A syntax tree takes about 30 times the memory of its text, so a 64 MB file already needs about 2 GB.
 
+## Code inside other code
+
+HTML has CSS and JavaScript in it, and Markdown can have any language. The colour rules mark such code, and Swan parses it with a grammar of its own.
+
+Most of it is short. Swan parses that again each time it looks up the colours of a block, so there is no second tree to keep up to date. Longer code would make this slow, so it gets its own tree, which follows edits in the same way as the file's. Pairs, comments and strings follow the language at the cursor.
+
+Code can be inside code that is inside code, such as CSS in HTML in Markdown. Swan limits the depth, because a file could go on for ever.
+
 ## Finding the change
 
 Tree-sitter has to know which range changed, but undo swaps in an older version of the text and has no edit to report. Swan stores text as a tree, and versions share the parts that are the same. Comparing two versions skips those parts and finds the range in about a microsecond, even in a 1 GB file. Typing, pasting and undo all work this way.

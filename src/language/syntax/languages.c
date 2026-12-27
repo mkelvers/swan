@@ -123,6 +123,11 @@ static void add_listed(const char *data, toml_datum_t name) {
 
     if (settings && !language_named(name.u.s)) {
         add_language(data, name.u.s, settings, true);
+        toml_datum_t needs = toml_get(*settings, "needs");
+
+        for (int i = 0; needs.type == TOML_ARRAY && i < needs.u.arr.size; i++) {
+            add_listed(data, needs.u.arr.elem[i]);
+        }
     } else if (!settings && !(name.type == TOML_STRING && language_named(name.u.s))) {
         char problem[ERROR_LIMIT];
         snprintf(problem, sizeof problem, "Swan doesn't know the language “%.100s”.",
@@ -151,7 +156,9 @@ static void read_languages(void) {
     toml_datum_t list = toml_get(own, "languages");
     int count = table.type == TOML_TABLE ? table.u.tab.size : 0;
     int listed = list.type == TOML_ARRAY ? list.u.arr.size : 0;
-    languages = allocate((size_t)(count + listed) * sizeof *languages);
+    toml_datum_t known_table = toml_get(recipes, "language");
+    int most = known_table.type == TOML_TABLE ? known_table.u.tab.size : 0;
+    languages = allocate((size_t)(count + most) * sizeof *languages);
 
     for (int i = 0; i < count; i++) {
         add_language(data, table.u.tab.key[i], &table.u.tab.value[i], false);
@@ -188,11 +195,20 @@ const char *language_setting(const Language *language, const char *name, int ind
     return text_at(toml_get(*language->settings, name), index);
 }
 
-static toml_datum_t server_settings(const Language *language) {
-    const char *name = text_in(*language->settings, "server");
+const char *language_id(const Language *language) {
+    const char *id = text_in(*language->settings, "id");
+
+    return id ? id : language->name;
+}
+
+static toml_datum_t server_named(const char *name) {
     toml_datum_t settings = name ? toml_get(toml_get(own, "server"), name) : (toml_datum_t){0};
 
     return settings.type == TOML_TABLE || !name ? settings : toml_get(toml_get(recipes, "server"), name);
+}
+
+static toml_datum_t server_settings(const Language *language) {
+    return server_named(text_in(*language->settings, "server"));
 }
 
 const char *language_server_program(const Language *language) {
@@ -218,7 +234,7 @@ bool is_checksum(const char *text) {
     return (length == 64 || length == 128) && strspn(text, "0123456789abcdefABCDEF") == length;
 }
 
-bool language_server_source(const Language *language, ServerSource *source) {
+static bool find_source(const char *name, ServerSource *source) {
     static const struct {
         const char *key;
         DownloadKind kind;
@@ -227,14 +243,14 @@ bool language_server_source(const Language *language, ServerSource *source) {
         {"github", DOWNLOAD_GITHUB},
         {"npm", DOWNLOAD_NPM},
         {"extension", DOWNLOAD_EXTENSION},
+        {"go", DOWNLOAD_GO},
     };
-    const char *name = language_server(language);
 
     if (!name) {
         return false;
     }
 
-    toml_datum_t server = server_settings(language);
+    toml_datum_t server = server_named(name);
     toml_datum_t download = toml_get(server, "download");
     toml_datum_t here = toml_get(download, platform_name());
     download = here.type == TOML_TABLE ? here : download;
@@ -256,6 +272,26 @@ bool language_server_source(const Language *language, ServerSource *source) {
 
     return source->place && (source->kind != DOWNLOAD_FIXED || fixed) &&
            (source->kind != DOWNLOAD_GITHUB || source->file);
+}
+
+bool language_server_source(const Language *language, ServerSource *source) {
+    return find_source(language_server(language), source);
+}
+
+bool language_server_need(const Language *language, int index, ServerSource *source) {
+    return find_source(text_at(toml_get(server_settings(language), "needs"), index), source);
+}
+
+const toml_datum_t *language_server_options(const Language *language) {
+    toml_datum_t settings = server_settings(language);
+
+    return find(&settings, "options");
+}
+
+bool language_server_wants_snippets(const Language *language) {
+    toml_datum_t snippets = toml_get(server_settings(language), "snippets");
+
+    return snippets.type == TOML_BOOLEAN && snippets.u.boolean;
 }
 
 const char *language_for_clang(const Language *language) {
@@ -304,6 +340,20 @@ Language *language_for(const char *path) {
     }
 
     return NULL;
+}
+
+Language *language_called(const char *name) {
+    Language *language = language_named(name);
+
+    if (language) {
+        return language;
+    }
+
+    char *path = join("a", ".", name);
+    language = language_for(path);
+    free(path);
+
+    return language;
 }
 
 void language_report(const Language *language, const char *problem) {

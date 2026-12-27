@@ -131,7 +131,11 @@ static void job_done(void *context) {
         syntax->tree = job->result;
         job->result = NULL;
         finished = !move_tree(syntax->tree, job->text, syntax->text);
-        forget_blocks(syntax);
+
+        for (Syntax *file = syntax; file; file = file->around) {
+            forget_blocks(file);
+        }
+
         platform_redraw();
     }
 
