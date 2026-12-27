@@ -161,6 +161,85 @@ static void check_problem(Server *server, size_t index, size_t start, size_t end
     CHECK(strcmp(problems[index].message, message) == 0);
 }
 
+static void expect_question(int count) {
+    Sent sent = take_sent();
+    int asked = 0;
+
+    for (size_t i = 0; i < sent.count; i++) {
+        asked += is_call(sent_at(&sent, i), "textDocument/diagnostic");
+    }
+
+    free_sent(&sent);
+    CHECK(asked == count);
+}
+
+static size_t problem_count(Server *server) {
+    size_t count;
+    server_problems(server, "/a b.c", &count);
+
+    return count;
+}
+
+#define PULLED(message) \
+    "{\"kind\":\"full\",\"items\":[{\"range\":{\"start\":{\"line\":0,\"character\":4},\"end\":{\"line\":0,\"character\":5}}," \
+    "\"severity\":1,\"message\":\"" message "\"}]}"
+
+// Some servers only tell problems when they are asked.
+static void test_pulled_problems(void) {
+    Buffer *text = text_of("int a;\n");
+    Server *server = server_open(NULL, "/a b.c", text);
+    begin_server("{\"textDocumentSync\":2,\"diagnosticProvider\":{\"interFileDependencies\":true}}");
+    CHECK(say_result("textDocument/diagnostic", PULLED("first")));
+    check_problem(server, 0, 4, 5, "first");
+
+    // They may also say that there are none, without having been asked.
+    say_problems("file:///a%20b.c", 1, (const SaidProblem[]){{0}});
+    CHECK(problem_count(server) == 1);
+
+    // While it is busy with one question it gets no other, and an answer about an older text isn't used.
+    change(server, text, 0, 0, "x");
+    Sent sent = take_sent();
+    int id = request_id(sent_at(&sent, sent.count - 1));
+    free_sent(&sent);
+    change(server, text, 0, 0, "y");
+    change(server, text, 0, 0, "z");
+    expect_question(0);
+    char answer[400];
+    snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":%s}", id, PULLED("old"));
+    say(answer);
+    check_problem(server, 0, 7, 8, "first");
+    CHECK(say_result("textDocument/diagnostic", "{\"kind\":\"full\",\"items\":[]}"));
+    CHECK(problem_count(server) == 0);
+    expect_question(0);
+
+    // Saving can change what other files mean.
+    server_saved(server);
+    CHECK(say_result("textDocument/diagnostic", PULLED("saved")));
+    CHECK(problem_count(server) == 1);
+
+    // One that gives up is asked again, but not for ever.
+    server_saved(server);
+    int tries = 0;
+
+    for (;; tries++) {
+        sent = take_sent();
+        id = sent.count ? request_id(sent_at(&sent, sent.count - 1)) : 0;
+        free_sent(&sent);
+
+        if (!id) {
+            break;
+        }
+
+        snprintf(answer, sizeof answer, "{\"id\":%d,\"error\":{\"code\":-32802}}", id);
+        say(answer);
+    }
+
+    CHECK(tries == 4 && problem_count(server) == 1);
+    server_close(server);
+    buffer_free(text);
+    fake_reset();
+}
+
 static void test_problems(void) {
     Buffer *text = text_of("int \xF0\x9F\x98\x80 = one;\nint b = two;\n");
     Server *server = server_open(NULL, "/a b.c", text);
@@ -652,6 +731,7 @@ int main(int count, char **arguments) {
         test_positions();
         test_conversation();
         test_problems();
+        test_pulled_problems();
         test_suggestions();
         test_filter();
         test_questions();

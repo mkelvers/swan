@@ -1,0 +1,15 @@
+== colours
+<p class="a {b} c">d &amp; e</p><!-- f -->
+pt kkkkkpss p.p ssp. ccccc .pptp//// / ///
+{#if a}x{:else}y{/if}
+ppkk .p.ppkkkkp.ppkkp
+{#each a as b}{@html b}{/each}
+ppkkkk . kk .pppkkkk .pppkkkkp
+
+== inside a string or comment
+<p class="a b" id=""><!-- c -->
+          ^^^^     ^  ^^^^^^^^^
+
+== pairs
+<p class="(
+<p class="("

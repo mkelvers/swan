@@ -15,9 +15,9 @@
 #include "language/linking.h"
 #include "language/project.h"
 #include "language/suggesting.h"
-#include "language/syntax/install.h"
 #include "language/uses.h"
 #include "mouse.h"
+#include "notice.h"
 #include "searching.h"
 #include "sidebar/sidebar.h"
 #include "typing.h"
@@ -92,7 +92,7 @@ void app_start(const char *path) {
         app_open(path);
     }
 
-    install_languages(language_installed);
+    start_installing();
 }
 
 void app_stop(void) {
@@ -107,6 +107,7 @@ void app_stop(void) {
     stop_defining();
     stop_project();
     stop_installing();
+    stop_notice();
     stop_linking();
     stop_uses();
     stop_informing();

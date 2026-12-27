@@ -36,9 +36,10 @@ static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters) {
     yyjson_mut_obj_add_bool(message, definition, "linkSupport", false);
     yyjson_mut_obj_add_obj(message, document, "documentHighlight");
     yyjson_mut_obj_add_obj(message, document, "references");
+    yyjson_mut_obj_add_obj(message, document, "diagnostic");
 }
 
-static void send_initialize(Server *server) {
+void send_initialize(Server *server) {
     yyjson_mut_val *parameters;
     yyjson_mut_doc *message = new_call("initialize", &parameters);
     char *root = uri_for(server->root);
@@ -58,24 +59,33 @@ static void send_initialize(Server *server) {
 static void receive(void *context, const char *bytes, size_t length);
 static void ended(void *context);
 
-void start_program(Server *server) {
-    const char *arguments[ARGUMENT_LIMIT + 1] = {0};
+PlatformProcess *start_command(const Language *language, const ServerCommand *command, const char *folder,
+                               void (*output)(void *context, const char *bytes, size_t length),
+                               void (*stopped)(void *context), void *context) {
+    const char *arguments[ARGUMENT_LIMIT + 1] = {command->program, command->script};
+    int count = command->script ? 2 : 1;
 
-    for (int i = 0; i < ARGUMENT_LIMIT && (arguments[i] = language_server(server->language, i)); i++) {
+    for (int i = 0; count < ARGUMENT_LIMIT && (arguments[count] = language_server_argument(language, i)); i++) {
+        count++;
     }
 
-    const char *wanted = arguments[0];
-    char *program = server_program(server->language);
-    arguments[0] = program;
+    return platform_start(arguments, folder, output, stopped, context);
+}
+
+void start_program(Server *server) {
+    ServerCommand command;
+    ServerSource source;
+    bool found = server_command(server->language, &command);
     server->starts++;
-    server->process = program ? platform_start(arguments, server->root, receive, ended, server) : NULL;
-    free(program);
+    server->process = found ? start_command(server->language, &command, server->root, receive, ended, server) : NULL;
+    free_command(&command);
 
     if (server->process) {
         send_initialize(server);
-    } else {
+    } else if (found || !language_server_source(server->language, &source)) {
+        // One that is only missing is downloaded.
         char problem[ERROR_LIMIT];
-        snprintf(problem, sizeof problem, "Couldn't start its language server, %s.", wanted);
+        snprintf(problem, sizeof problem, "Couldn't start its language server, %s.", language_server(server->language));
         language_report(server->language, problem);
     }
 }
@@ -93,6 +103,7 @@ static void forget_program(Server *server) {
     server->process = NULL;
     server->ready = false;
     forget_answers(server);
+    forget_pull(server);
     forget_read(server, NULL);
     server->reads_ahead = false;
     server->ahead_begun = false;
@@ -151,12 +162,14 @@ static void initialized(Server *server, yyjson_val *result) {
     server->defines = is_offered(abilities, "definitionProvider");
     server->finds_uses = is_offered(abilities, "documentHighlightProvider");
     server->finds_references = is_offered(abilities, "referencesProvider");
+    server->pulls = is_offered(abilities, "diagnosticProvider");
     yyjson_mut_val *parameters;
     send_message(server, new_call("initialized", &parameters));
     server->ready = true;
 
     if (server->edited.path) {
         send_opened(server, &server->edited);
+        ask_problems(server);
         ask_waiting(server);
     }
 
@@ -204,7 +217,10 @@ static bool handle(Server *server, yyjson_doc *document) {
 
     if (method) {
         if (strcmp(method, "textDocument/publishDiagnostics") == 0) {
-            read_problems(server, parameters);
+            // One that also answers questions may say here that there are none.
+            if (!server->pulls) {
+                read_problems(server, parameters);
+            }
         } else if (strcmp(method, "$/progress") == 0) {
             read_progress(server, parameters);
         }
@@ -225,6 +241,8 @@ static bool handle(Server *server, yyjson_doc *document) {
     } else if (request == server->ahead_request) {
         server->ahead_request = 0;
         server->ahead_begun = true;
+    } else if (request == server->pull_request) {
+        read_pulled(server, message);
     } else if (request == server->suggest_request) {
         read_suggestions(server, document);
         return true;

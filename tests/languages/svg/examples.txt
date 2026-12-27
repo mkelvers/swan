@@ -1,0 +1,11 @@
+== colours
+<svg width="24" fill="red"><!-- a --><b/>&amp;</svg>
+pttt kkkkkpsnns kkkkpsssssppppp / pppptppssssspptttp
+
+== inside a string or comment
+<svg class="c d" fill=""><!-- e --></svg>
+            ^^^^       ^  ^^^^^^^^^
+
+== pairs
+<svg width="(
+<svg width="("

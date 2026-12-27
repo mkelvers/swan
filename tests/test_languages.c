@@ -1,6 +1,7 @@
 #include "examples.h"
 
 #include "language/syntax/install.h"
+#include "language/syntax/languages.h"
 #include "language/syntax/syntax.h"
 
 #include <copyfile.h>
@@ -12,6 +13,13 @@ static char home[PATH_MAX];
 static int installed_count;
 
 void platform_redraw(void) {
+}
+
+char *platform_resource(const char *name) {
+    char path[64];
+    snprintf(path, sizeof path, "build/%s", name);
+
+    return strdup(path);
 }
 
 void platform_background(void (*work)(void *), void (*done)(void *), void *context) {
@@ -82,20 +90,23 @@ static void count_installed(void) {
     installed_count++;
 }
 
+static void ignore(size_t current, size_t count) {
+}
+
 static void test_no_home(void) {
     CHECK(unsetenv("HOME") == 0);
-    install_languages(count_installed);
+    install_languages(count_installed, ignore);
     check_plain();
 }
 
 static void test_no_file(void) {
-    install_languages(count_installed);
+    install_languages(count_installed, ignore);
     check_plain();
 }
 
 static void test_wrong_file(void) {
     configure("[language.c\n");
-    install_languages(count_installed);
+    install_languages(count_installed, ignore);
     check_plain();
 }
 
@@ -113,7 +124,7 @@ static void test_works(void) {
     add("c");
     configure(ENTRY("c"));
     const char *parser = in_home("Library/Application Support/Swan/Languages/c-1/parser.so");
-    install_languages(count_installed);
+    install_languages(count_installed, ignore);
     CHECK(installed_count == 0);
     CHECK(first_kind("a.txt") == KIND_TEXT && !dlopen(parser, RTLD_NOLOAD));
     CHECK(first_kind("/b/a.test") == KIND_KEYWORD && dlopen(parser, RTLD_NOLOAD));
@@ -222,31 +233,44 @@ static void test_rules_of_others(void) {
     check_rules("(\"return\" @string (#set! \"priority\" 90))\n", KIND_STRING);
 }
 
-// Without any rules of your own, those that came with each grammar do.
 static void test_rules_of_grammars(void) {
     link_folder("build/languages", home, "Library/Application Support/Swan/Languages");
     size_t length;
+    // As entries of your own, they don't get Swan's rules.
     char *text = read_file("languages/languages.toml", &length);
     configure(text);
     free(text);
-    glob_t samples = find_samples();
+    char *code = read_file("tests/languages/c/sample.c", &length);
+    Buffer *buffer = buffer_new(code, length);
+    Syntax *syntax = syntax_open("sample.c", buffer);
+    size_t kinds[KIND_COUNT] = {0};
 
-    for (size_t i = 0; i < samples.gl_pathc; i++) {
-        char *code = read_file(samples.gl_pathv[i], &length);
-        Buffer *buffer = buffer_new(code, length);
-        Syntax *syntax = syntax_open(samples.gl_pathv[i], buffer);
-        size_t kinds[KIND_COUNT] = {0};
-
-        for (size_t j = 0; j < length; j++) {
-            kinds[syntax_kind_at(syntax, j)]++;
-        }
-
-        CHECK(kinds[KIND_KEYWORD] > 0 && kinds[KIND_TYPE] + kinds[KIND_FUNCTION] > 0);
-        syntax_close(syntax);
-        buffer_free(buffer);
+    for (size_t i = 0; i < length; i++) {
+        kinds[syntax_kind_at(syntax, i)]++;
     }
 
-    globfree(&samples);
+    CHECK(kinds[KIND_KEYWORD] > 0 && kinds[KIND_TYPE] + kinds[KIND_FUNCTION] > 0);
+    syntax_close(syntax);
+    buffer_free(buffer);
+}
+
+// Naming one is enough, and an entry of your own takes its place.
+static void test_listed(void) {
+    link_folder("build/languages", home, "Library/Application Support/Swan/Languages");
+    configure("languages = [\"json\", \"c\", \"c\"]\n[language.json]\nfiles = [\"*.own\"]\n"
+              "grammar = { git = \"nowhere\", rev = \"1\" }\n[server.clangd]\nrun = [\"my-clangd\", \"--fast\"]\n");
+    size_t count;
+    languages_all(&count);
+    CHECK(count == 2 && first_kind("a.c") == KIND_KEYWORD);
+    CHECK(language_for("a.own") && !language_for("a.json") && !language_for("a.svelte"));
+    const Language *c = language_for("a.c");
+    CHECK(strcmp(language_server(c), "clangd") == 0 && strcmp(language_server_program(c), "my-clangd") == 0);
+    CHECK(strcmp(language_server_argument(c, 0), "--fast") == 0 && !language_server_argument(c, 1));
+}
+
+static void test_unknown_language(void) {
+    configure("languages = [\"klingon\"]\n");
+    check_plain();
 }
 
 static void test_broken_beside_working(void) {
@@ -302,26 +326,26 @@ static void test_install(void) {
 
     // Swan can be the editor that git opens, and must leave that project alone.
     CHECK(setenv("GIT_DIR", in_home("other"), 1) == 0);
-    install_languages(count_installed);
+    install_languages(count_installed, ignore);
     CHECK(installed_count == 2 && !exists(in_home("other")));
     CHECK(exists(in_home("Library/Application Support/Swan/Languages/future-1/highlights.scm")));
     CHECK(exists(in_home("Library/Application Support/Swan/Languages/future_head-HEAD/parser.so")));
 
     // They stay installed, so nothing happens the next time.
-    install_languages(count_installed);
+    install_languages(count_installed, ignore);
     CHECK(installed_count == 2);
     check_plain();
 }
 
 static void test_empty_grammar(void) {
     make_grammar(".", "const void *tree_sitter_future(void) { return 0; }\n");
-    install_languages(count_installed);
+    install_languages(count_installed, ignore);
     check_plain();
 }
 
 static void test_not_found(void) {
     configure(ENTRY("nothing"));
-    install_languages(count_installed);
+    install_languages(count_installed, ignore);
     CHECK(installed_count == 0 && !exists(INSTALLED("nothing")));
     check_plain();
 }
@@ -332,7 +356,7 @@ static void test_does_not_compile(void) {
     snprintf(text, sizeof text, "[language.c]\nfiles = [\"*.test\"]\ngrammar = { git = \"%s\", rev = \"1\" }\n",
              in_home("source"));
     configure(text);
-    install_languages(count_installed);
+    install_languages(count_installed, ignore);
     CHECK(installed_count == 0 && !exists(in_home("Library/Application Support/Swan/Languages/c-1/parser.so")));
     check_plain();
 }
@@ -344,19 +368,19 @@ static void test_rules_not_copied(void) {
     configure(text);
     const char *rules = in_home("Library/Application Support/Swan/Languages/future-1/highlights.scm");
     CHECK(platform_make_folder(rules));
-    install_languages(count_installed);
+    install_languages(count_installed, ignore);
     CHECK(installed_count == 0 && !exists(in_home("Library/Application Support/Swan/Languages/future-1/parser.so")));
 
     // Nothing is in the way the next time.
     CHECK(rmdir(rules) == 0);
-    install_languages(count_installed);
+    install_languages(count_installed, ignore);
     CHECK(installed_count == 1 && exists(rules));
 }
 
 static void test_no_git(void) {
     configure(ENTRY("c"));
     CHECK(setenv("PATH", home, 1) == 0);
-    install_languages(count_installed);
+    install_languages(count_installed, ignore);
     check_plain();
 }
 
@@ -417,6 +441,8 @@ int main(int count, char **arguments) {
         {test_own_rules, NULL},
         {test_rules_of_others, NULL},
         {test_rules_of_grammars, NULL},
+        {test_listed, NULL},
+        {test_unknown_language, "doesn't know the language “klingon”"},
         {test_broken_beside_working, "tree_sitter_other"},
         {test_install, "another version of Tree-sitter"},
         {test_empty_grammar, "grammar is empty"},

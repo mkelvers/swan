@@ -8,6 +8,7 @@ struct toml_datum_t;
 typedef struct {
     const char *name;
     const struct toml_datum_t *settings;
+    bool recipe; // Swan's own, and not from your languages.toml.
     char *folder; // Where it is installed.
     bool installed;
     bool prepared;
@@ -20,12 +21,22 @@ typedef struct {
     const char *revision;
     const char *path;
 } GrammarSource;
+typedef enum {
+    DOWNLOAD_FIXED,     // Always the same version, from a link.
+    DOWNLOAD_GITHUB,    // A file of the newest release.
+    DOWNLOAD_NPM,       // A single package, without those that it needs.
+    DOWNLOAD_EXTENSION, // For VS Code, from open-vsx.org.
+    DOWNLOAD_NODE,
+} DownloadKind;
 typedef struct {
     const char *name;
-    const char *version;
-    const char *url;
+    DownloadKind kind;
+    const char *place; // The link, repository, package or extension.
+    const char *file; // In a release. {version} stands for the version, as in the program.
+    const char *version; // Only of a fixed one, as is the checksum.
     const char *checksum;
     const char *program; // Where it is inside the download.
+    bool needs_node;
 } ServerSource;
 #define PARSER_FILE "parser.so"
 #define RULES_FILE "highlights.scm"
@@ -34,13 +45,20 @@ Language *language_for(const char *path);
 bool language_source(const Language *language, GrammarSource *source);
 // Returns NULL when the setting has no more values.
 const char *language_setting(const Language *language, const char *name, int index);
-// The program that understands the language, and then its arguments. Returns NULL when there are no more.
-const char *language_server(const Language *language, int index);
+// The name of the program that understands the language, or NULL if there is none.
+const char *language_server(const Language *language);
+// Where that program may be on this computer already, or NULL if only a download will do.
+const char *language_server_program(const Language *language);
+// Returns NULL when there are no more.
+const char *language_server_argument(const Language *language, int index);
 // Where to download it for this computer. Returns false unless everything about it is given.
 bool language_server_source(const Language *language, ServerSource *source);
+bool is_checksum(const char *text);
 bool language_has(const Language *language, const char *name, const char *value);
 // Both return NULL and report the problem if it can't be done.
 const struct TSLanguage *language_load_grammar(const Language *language);
 char *language_read_rules(const Language *language, size_t *length);
 void language_report(const Language *language, const char *problem);
+// Also tells somebody else about every problem, and not only the terminal. NULL ends that.
+void languages_report_to(void (*heard)(const char *name, const char *problem));
 char *path_join(const char *folder, const char *name);

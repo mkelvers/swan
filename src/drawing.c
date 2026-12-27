@@ -10,6 +10,7 @@
 #include "language/linking.h"
 #include "language/suggesting.h"
 #include "language/uses.h"
+#include "notice.h"
 #include "searching.h"
 #include "sidebar/sidebar.h"
 #include "view/draw.h"
@@ -70,6 +71,7 @@ const Frame *app_draw(void) {
         frame_rectangle(&drawing.frame, 0, 0, app.width, 1, theme->border);
     }
 
+    draw_notice(&drawing.frame, theme);
     draw_open_panel(&drawing.frame, theme, cursor_visible());
 
     return &drawing.frame;

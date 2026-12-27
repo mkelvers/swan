@@ -42,6 +42,13 @@ FileStamp platform_stamp(const char *path) {
     return (FileStamp){.file = access(path, F_OK) == 0};
 }
 
+char *platform_resource(const char *name) {
+    char path[64];
+    snprintf(path, sizeof path, "build/%s", name);
+
+    return strdup(path);
+}
+
 void platform_redraw(void) {
     redraws++;
 }

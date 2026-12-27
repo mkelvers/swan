@@ -4,6 +4,13 @@
 #include <stdbool.h>
 #include <tree_sitter/api.h>
 
+char *platform_resource(const char *name) {
+    char path[64];
+    snprintf(path, sizeof path, "build/%s", name);
+
+    return strdup(path);
+}
+
 static int report_errors(const char *path, TSNode node) {
     if (ts_node_is_error(node) || ts_node_is_missing(node)) {
         TSPoint start = ts_node_start_point(node);

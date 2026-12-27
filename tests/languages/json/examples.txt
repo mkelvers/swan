@@ -1,0 +1,13 @@
+== colours
+{"a": 1.5, "b": [true, null, "c"]}
+.sss. nnn. sss. .cccc. cccc. sss..
+
+== inside a string or comment
+{"a b": "c", "": ""}
+  ^^^^   ^^   ^   ^
+
+== pairs
+{"a": [
+{"a": []}
+{"a (
+{"a ("}

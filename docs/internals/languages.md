@@ -5,37 +5,32 @@ description: How to add a language, and what each setting does.
 
 # Languages
 
-Swan comes without any languages. You list the ones you want in a file, and Swan installs them the next time it starts. Without any, it is a plain text editor.
+Name the languages that you want in `~/.swan/languages.toml`, and start Swan:
 
-## Add one
+```toml
+languages = ["c", "json", "just", "svelte", "svg", "typescript"]
+```
 
-1. Put it in `~/.swan/languages.toml`:
-
-   ```toml
-   [language.python]
-   files = ["*.py"]
-   line_comments = ["#"]
-   grammar = { git = "https://github.com/tree-sitter/tree-sitter-python", rev = "v0.25.0" }
-   ```
-
-2. Start Swan again. It downloads and compiles the grammar in the background, and colours the open file when it's done.
+That is the whole list of what Swan knows. It gets the colours and the language server of each one by itself and keeps the servers up to date. Without the file, Swan is a plain text editor.
 
 This needs `git` and a C compiler. On a Mac, `xcode-select --install` gives you both.
 
-The languages stay in `~/Library/Application Support/Swan/Languages`, so later starts don't need the internet. To update one, change its `rev`. To install one again, delete its folder there.
+Languages and servers go in `~/Library/Application Support/Swan`, so later starts don't need the internet. To install one again, delete its folder there.
 
-**Only add grammars you trust.** They are programs that run inside Swan, so a bad one can crash it or do anything that Swan can.
+## Add one that Swan doesn't know
 
-## Ready to copy
+Describe it in the same file, below the list:
 
-[`languages/`](../../languages) has C, with colour rules of our own. To use it, from this repository:
-
-```sh
-mkdir -p ~/.swan
-cp -Rn languages/ ~/.swan/
+```toml
+[language.python]
+files = ["*.py"]
+line_comments = ["#"]
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-python", rev = "v0.25.0" }
 ```
 
-`-n` keeps the files you already have.
+An entry with the name of a language or server that Swan knows takes the place of Swan's. [`languages/languages.toml`](../../languages/languages.toml) has all of those, as examples.
+
+**Only add grammars you trust.** They are programs that run inside Swan, so a bad one can crash it or do anything that Swan can.
 
 ## Settings
 
@@ -64,52 +59,45 @@ server = "clangd"
 run = ["clangd"]
 ```
 
-`run` is the program and then its arguments. Swan looks for the program in your `PATH`, or you can give its full path. An app that is opened from the Finder only gets a short `PATH`: `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. 
-Swan can download a server that you don't have, if you say where it is:
+`run` is the program and then its arguments. Swan looks for the program in your `PATH`, or you can give its full path. An app that is opened from the Finder only gets a short `PATH`: `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`.
+
+Swan can also download a server. It uses that one if `run` isn't on your computer, or if there is no `run`. In that case, `arguments` has the arguments:
 
 ```toml
-[server.clangd]
-version = "23.1.0"
-run = ["clangd"]
+[server.svelte]
+arguments = ["--stdio"]
 
-[server.clangd.download.mac-arm64]
-url = "https://github.com/clangd/clangd/releases/download/23.1.0/clangd-mac-23.1.0.zip"
-program = "clangd_23.1.0/bin/clangd"
-sha256 = "1082e6638223b785ca2daf0939f13afcd0bb95c84ee9a4bbaff4745365159253"
+[server.svelte.download]
+extension = "svelte/svelte-vscode"
+program = "extension/node_modules/svelte-language-server/bin/server.js"
+node = true
 ```
 
-- `mac-arm64` is a Mac with Apple silicon, and `mac-x64` one with an Intel processor.
-- `program` is where the program is after unpacking. Leave it out if the download is only the program.
-- `sha256` is what `shasum -a 256` says about the download. Without it, or without a version, Swan doesn't download anything.
-- `.zip`, `.tar.gz`, `.tgz`, `.tar.xz` and `.gz` are unpacked. Anything else counts as the program itself.
+One of these says where it comes from:
 
-Then start Swan again, press Command Shift P and choose “language: install servers”. It downloads every server that is missing, which can take a while for a big one, and starts the one for the open file. Swan never does this by itself. It shows nothing meanwhile; if a server doesn't start, [see what went wrong](#if-something-is-missing).
+| Setting | Where it comes from |
+|---|---|
+| `github` | The latest release of a repository. `file` is the name of the file in it. |
+| `npm` | The newest version of one package from npm's website. It has to be complete by itself, as Swan doesn't get the others that it needs. |
+| `extension` | The newest version of an extension for VS Code, from [open-vsx.org](https://open-vsx.org). |
+| `url` | Always the same file. It needs a `version` in `[server.<name>]`, and a `sha256`. |
 
-Servers that need Node, such as the one for JSON, can't be downloaded this way. Install those yourself, for example with Homebrew:
+- `program` is where the program is after unpacking. Leave it out if the download is only the program. In `program` and `file`, `{version}` stands for the version.
+- `node` says that the program needs Node. Swan downloads the newest version of Node with long-term support, and all servers share it. It never uses yours.
+- If the download isn't the same for every Mac, put it in `[server.<name>.download.mac-arm64]` for Apple silicon, and `mac-x64` for Intel.
+- `.zip`, `.vsix`, `.tar.gz`, `.tgz`, `.tar.xz` and `.gz` are unpacked. Anything else counts as the program itself.
 
-```sh
-brew install vscode-langservers-extracted
-```
+When Swan starts, it looks for newer servers if it hasn't for a day. To look right away, press Command Shift P and choose “language: install servers”. A new version is only used after it has started and answered. Otherwise the one before stays.
 
-```toml
-[language.json]
-server = "json"
-
-[server.json]
-run = ["/opt/homebrew/bin/vscode-json-language-server", "--stdio"]
-```
-
-They go in `~/Library/Application Support/Swan/Servers`. For a newer version, change `version`, `url` and `sha256`. The old one stays until you delete it.
-
-**Only add servers you trust.** They can do anything that you can. The checksum proves that you got the file you chose, and not that it is safe.
+**Only add servers you trust.** They can do anything that you can, and so can their next versions. The checksum proves that the download is complete, and not that it is safe.
 
 For C, Swan tells clangd where your headers are. If your project needs other compiler options, such as `-D`, clangd may report mistakes that aren't there without a `compile_commands.json`. See [its guide](https://clangd.llvm.org/installation#project-setup).
 
 ## Colours
 
-Most grammars bring colour rules, and Swan uses those. It skips the rules with conditions such as `#match?`, and some grammars leave out what they share with another, so the result can be sparse.
+Swan has rules of its own for the languages that it knows. Other grammars mostly bring theirs, and Swan uses those. It skips the rules with conditions such as `#match?`, and some grammars leave out what they share with another, so the result can be sparse.
 
-For your own rules, write `~/.swan/queries/python/highlights.scm`. They replace those of the grammar. Each rule is a [Tree-sitter query](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html) that gives a part of the code one of these names:
+For your own rules, write `~/.swan/queries/python/highlights.scm`. They replace all others. Each rule is a [Tree-sitter query](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html) that gives a part of the code one of these names:
 
 - `@keyword`, `@string`, `@comment`, `@number`, `@function`, `@type`, `@constant` and `@punctuation`
 - `@text` for normal text, also for code inside a string
@@ -120,7 +108,7 @@ The last rule that matches wins. Swan reads the rules when it starts.
 
 ## If something is missing
 
-Start Swan from a terminal, and it says what went wrong:
+A red dot in the corner of the window means that something went wrong. Rest the mouse on it to read what, and click it to make it go away. Started from a terminal, Swan also says it there:
 
 ```sh
 /Applications/Swan.app/Contents/MacOS/Swan file.py
@@ -133,4 +121,4 @@ Add the entry to `languages/languages.toml` and the rules to `languages/queries/
 - `sample.<ending>` is code that uses many parts of the language. It has to parse without mistakes.
 - `examples.txt` has pairs of lines under three headings. Under `colours`, the second line has a letter for each character: `k`eyword, `s`tring, `/` comment, `n`umber, `f`unction, `t`ype, `c`onstant, `p`unctuation or `.` for text. Under `inside a string or comment`, it has a `^` for each such place. Under `pairs`, it is what typing the first line gives.
 
-`just test` finds them by itself. Nothing else changes.
+`just test` finds them by itself. If it has a server, add a file with a mistake to `tests/check_servers.c` and its name to the `justfile`. `just check-servers` installs every server for real and sees whether it finds the mistake.

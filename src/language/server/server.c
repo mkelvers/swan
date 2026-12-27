@@ -34,11 +34,13 @@ static void open_document(Server *server, const Language *language, const char *
 
     if (server->ready) {
         send_opened(server, document);
+        ask_problems(server);
     }
 }
 
 static void close_document(Server *server) {
     forget_answers(server);
+    forget_pull(server);
 
     if (server->edited.path && server->ready) {
         send_about_document(server, &server->edited, "textDocument/didClose");
@@ -58,7 +60,7 @@ void server_rest(Server *server) {
 static const Language *served_language(const char *path, const Buffer *text) {
     const Language *language = path && *path == '/' ? language_for(path) : NULL;
 
-    return language && language_server(language, 0) && buffer_length(text) <= TEXT_LIMIT ? language : NULL;
+    return language && language_server(language) && buffer_length(text) <= TEXT_LIMIT ? language : NULL;
 }
 
 bool server_has_project(const Server *server) {
@@ -109,9 +111,8 @@ bool server_exists(const char *path, const Buffer *text) {
     return served_language(path, text);
 }
 
-// Languages with the same server share its settings, and so the text itself.
 static bool fits(const Server *server, const Language *language, const char *root, bool in_project) {
-    return language_server(server->language, 0) == language_server(language, 0) &&
+    return strcmp(language_server(server->language), language_server(language)) == 0 &&
            (!in_project || strcmp(server->root, root) == 0);
 }
 
@@ -201,12 +202,22 @@ void server_update(Server *server, const Buffer *text) {
     move_problems(&server->edited, change);
     buffer_free(server->edited.text);
     server->edited.text = buffer_copy(text);
+
+    if (server->sync != SYNC_NONE) {
+        ask_problems(server);
+    }
 }
 
 void server_saved(Server *server) {
-    if (server && server->edited.path && server->ready && server->wants_saves) {
+    if (!server || !server->edited.path || !server->ready) {
+        return;
+    }
+
+    if (server->wants_saves) {
         send_about_document(server, &server->edited, "textDocument/didSave");
     }
+
+    ask_problems(server);
 }
 
 void server_close(Server *server) {

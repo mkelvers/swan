@@ -31,6 +31,7 @@ static void type(const char *text) {
 }
 
 static bool shows(const char *wanted);
+static bool server_runs(void);
 
 // The title has the name of the workspace, so it doesn't say which file is current.
 static const char *current_path(void) {
@@ -68,32 +69,81 @@ static void install_servers(void) {
     CHECK(shows("language: install servers") && app_key(KEY_ENTER, 0));
 }
 
+// How far the line at the top is, from 0 to 1.
+static float progress(void) {
+    const Frame *frame = app_draw();
+    uint32_t color = theme_for(false)->accent;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+
+        if (item->x == 0 && item->y == 0 && item->height == 2 && item->color == color) {
+            return item->width / app.width;
+        }
+    }
+
+    return 0;
+}
+
 // The programs that download are missing here too, so every download fails.
 static void test_missing_server(void) {
     fake.programs_missing = true;
     fake_file("/a.c", "int a;");
     start("/a.c");
+    CHECK(progress() > 0 && progress() < 1 && !shows("●"));
+    // Using the command meanwhile changes nothing.
+    install_servers();
     fake_finish_work();
     int runs = fake.runs;
-    fake_wait(1);
-    CHECK(fake.runs == runs);
+    CHECK(runs > 0 && fake.programs_started == 0 && progress() == 0);
 
-    // Nothing is downloaded until the command is used, and using it again meanwhile changes nothing.
-    install_servers();
+    // The mark says nothing until the mouse is on it.
+    float x = app.width - 25;
+    float y = app.height - 18;
+    CHECK(shows("●") && !shows("Couldn’t"));
+    app_mouse_move(x, y);
+    CHECK(shows("c: Couldn’t install its language server.") && shows("json: Couldn’t install Node."));
+    // Without Node there is no point in trying the others that need it.
+    CHECK(!shows("svelte:"));
+    app_mouse_move(x - 200, y - 200);
+    CHECK(shows("●") && !shows("Couldn’t"));
+    app_mouse_move(x, y);
+    app_mouse_leave();
+    CHECK(shows("●") && !shows("Couldn’t"));
+
+    // It stays until it is clicked, and typing goes on.
+    fake_wait(60);
+    type("x");
+    CHECK(shows("●") && fake.runs == runs);
+    CHECK(!app_over_text(x, y));
+    app_mouse_down(x, y, 1, false);
+    app_mouse_up();
+    CHECK(!shows("●") && app_over_text(x, y));
+
+    // It can be tried again.
     install_servers();
     fake_finish_work();
-    CHECK(fake.runs == runs + 1 && fake.programs_started == 0);
+    CHECK(fake.runs == 2 * runs && shows("●"));
+    app_command(COMMAND_UNDO);
+    stop();
+}
 
-    // After a failure it can be tried again.
-    install_servers();
+static void test_servers_there(void) {
+    fake_file("/a.c", "int a;");
+    start("/a.c");
     fake_finish_work();
-    CHECK(fake.runs == runs + 2);
+    // They were checked less than a day ago.
+    CHECK(fake.runs == 0 && progress() == 0 && !shows("●"));
 
-    // With the server there, nothing is left to download.
-    fake.programs_missing = false;
+    // With older ones there, only somebody who asks hears that there was no connection.
     install_servers();
+    CHECK(progress() > 0);
     fake_finish_work();
-    CHECK(fake.runs == runs + 2 && fake.questions == 0);
+    CHECK(fake.runs > 0 && progress() == 0 && shows("●") && fake.questions == 0);
+    app_mouse_move(app.width - 25, app.height - 18);
+    CHECK(shows("svelte: Couldn’t update its language server."));
+    // The one for C comes with the developer tools.
+    CHECK(!shows("c: Couldn’t") && server_runs());
     stop();
 }
 
@@ -3332,6 +3382,7 @@ int main(int count, char **arguments) {
     test_missing_language();
     use_languages("build/home");
     test_missing_server();
+    test_servers_there();
     test_open_edit_save();
     test_start_view();
     test_workspace();

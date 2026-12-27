@@ -34,20 +34,8 @@ Document *find_document(Server *server, const char *path) {
     return open ? &server->edited : NULL;
 }
 
-void read_problems(Server *server, yyjson_val *parameters) {
-    char *path = path_in(yyjson_get_str(yyjson_obj_get(parameters, "uri")));
-    Document *document = find_document(server, path);
-    yyjson_val *version = yyjson_obj_get(parameters, "version");
-    file_was_read(server, path);
-    free(path);
-
-    // The places are those of an older text, and newer ones are on their way.
-    if (!document || (yyjson_is_int(version) && yyjson_get_sint(version) != document->version)) {
-        return;
-    }
-
+static void use_problems(Document *document, yyjson_val *list) {
     clear_problems(document);
-    yyjson_val *list = yyjson_obj_get(parameters, "diagnostics");
     document->problems = allocate(yyjson_arr_size(list) * sizeof *document->problems);
     yyjson_arr_iter items = yyjson_arr_iter_with(list);
 
@@ -71,6 +59,67 @@ void read_problems(Server *server, yyjson_val *parameters) {
 
     qsort(document->problems, document->problem_count, sizeof *document->problems, by_start);
     platform_redraw();
+}
+
+void read_problems(Server *server, yyjson_val *parameters) {
+    char *path = path_in(yyjson_get_str(yyjson_obj_get(parameters, "uri")));
+    Document *document = find_document(server, path);
+    yyjson_val *version = yyjson_obj_get(parameters, "version");
+    file_was_read(server, path);
+    free(path);
+
+    // The places are those of an older text, and newer ones are on their way.
+    if (!document || (yyjson_is_int(version) && yyjson_get_sint(version) != document->version)) {
+        return;
+    }
+
+    use_problems(document, yyjson_obj_get(parameters, "diagnostics"));
+}
+
+void ask_problems(Server *server) {
+    if (!server->ready || !server->pulls || !server->edited.path) {
+        return;
+    }
+
+    if (server->pull_request) {
+        server->pull_again = true;
+        return;
+    }
+
+    yyjson_mut_val *parameters;
+    yyjson_mut_val *document;
+    yyjson_mut_doc *message = new_document_call(&server->edited, "textDocument/diagnostic", &parameters, &document);
+    server->pulled_version = server->edited.version;
+    server->pull_again = false;
+    server->pull_request = send_request(server, message);
+}
+
+void read_pulled(Server *server, yyjson_val *message) {
+    enum { TRY_LIMIT = 3 };
+    yyjson_val *result = yyjson_obj_get(message, "result");
+    server->pull_request = 0;
+
+    if (yyjson_equals_str(yyjson_obj_get(result, "kind"), "full")) {
+        server->pull_tries = 0;
+
+        if (server->pulled_version == server->edited.version) {
+            use_problems(&server->edited, yyjson_obj_get(result, "items"));
+        }
+    } else if (yyjson_obj_get(message, "error") && server->pull_tries < TRY_LIMIT) {
+        // A server that is still reading the project may give up on the question.
+        server->pull_tries++;
+        server->pull_again = true;
+    }
+
+    if (server->pull_again) {
+        ask_problems(server);
+    }
+}
+
+void forget_pull(Server *server) {
+    server->pull_request = 0;
+    server->pull_tries = 0;
+    server->pull_again = false;
 }
 
 void move_problems(Document *document, Change change) {

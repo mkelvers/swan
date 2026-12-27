@@ -1,0 +1,27 @@
+== colours
+import { a, type B } from "c"; // d
+kkkkkk p .p kkkk c p kkkk sssp // /
+export const go = async (x: number): Promise<B[]> => {
+kkkkkk kkkkk ff . kkkkk p.p ttttttpp tttttttptppp .. p
+    if (x === MAX_2 && !this.b?.run(null)) return `a ${x + "b"} c`;
+    kk p. ... ccccc .. .kkkkp.ppfffpccccpp kkkkkk ss pp. . sssp ssp
+    /* e */ const y = new Map<string, B>([["f", /"g/i]]);
+    // / // kkkkk . . kkk tttpttttttp tppppsssp ssssnpppp
+};
+pp
+@Sealed class A extends B { #n = 0x1F; get size() { return 1.5; } }
+ktttttt kkkkk t kkkkkkk c p .. . nnnnp kkk ffffpp p kkkkkk nnnp p p
+type T = `h-${B}` | keyof typeof y;
+kkkk t . ssspptps . kkkkk kkkkkk .p
+
+== inside a string or comment
+f(`a${b("c")}d`, /"/);
+   ^^    ^^  ^^   ^^
+// it's
+ ^^^^^^^
+
+== pairs
+`a (${[f("(
+`a (${[f("(")]}`
+`${a + (b)} (`
+`${a + (b)} (`
