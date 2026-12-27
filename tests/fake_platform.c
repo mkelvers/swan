@@ -736,6 +736,27 @@ char *platform_compose(const char *path) {
 }
 
 // Git, with one thing to ignore.
+// Every object is the committed text.
+static int print_objects(bool texts, const char *input, size_t length, char **output, size_t *output_length) {
+    const char *text = fake.committed ? fake.committed : "";
+    size_t size = strlen(text);
+    size_t count = 0;
+
+    for (size_t i = 0; i < length; i++) {
+        count += input[i] == '\n';
+    }
+
+    *output = calloc(count * (size + 64) + 1, 1);
+    *output_length = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        char *end = *output + *output_length;
+        *output_length += (size_t)sprintf(end, texts ? "object blob %zu\n%s\n" : "object blob %zu\n", size, text);
+    }
+
+    return 0;
+}
+
 int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
                     size_t *output_length) {
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
@@ -744,6 +765,28 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
     if (has_argument(arguments, "--absolute-git-dir")) {
         print(fake.git_folder ? fake.git_folder : "", '\n', output, output_length);
         return fake.git_folder ? 0 : 128;
+    }
+
+    if (has_argument(arguments, "--batch-check") || has_argument(arguments, "--batch")) {
+        return print_objects(has_argument(arguments, "--batch"), input, length, output, output_length);
+    }
+
+    if (has_argument(arguments, "diff")) {
+        return print(fake.compared ? fake.compared : "", 0, output, output_length);
+    }
+
+    if (has_argument(arguments, "ls-files")) {
+        return print(fake.fresh ? fake.fresh : "", 0, output, output_length);
+    }
+
+    if (has_argument(arguments, "--verify") || has_argument(arguments, "merge-base")) {
+        print("commit\n", '\n', output, output_length);
+        return fake.main_missing && !has_argument(arguments, "HEAD^{commit}") ? 1 : 0;
+    }
+
+    if (has_argument(arguments, "symbolic-ref")) {
+        print("", 0, output, output_length);
+        return 1;
     }
 
     if (has_argument(arguments, "cat-file")) {

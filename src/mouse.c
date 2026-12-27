@@ -9,7 +9,6 @@
 #include "language/definitions.h"
 #include "language/information.h"
 #include "language/linking.h"
-#include "language/references.h"
 #include "language/suggesting.h"
 #include "notice.h"
 #include "searching.h"
@@ -80,7 +79,7 @@ static void hover_tick(void *unused) {
 
     size_t offset;
 
-    if (is_active() && !has_panel() && !has_menu() && !current_references() && !mouse.clicked && !popup_blocks(mouse.x, mouse.y) && !is_asking() && !suggestions_visible() &&
+    if (is_active() && !has_panel() && !has_menu() && !current_listing() && !mouse.clicked && !popup_blocks(mouse.x, mouse.y) && !is_asking() && !suggestions_visible() &&
         mouse.drag == DRAG_NONE && !over_notice(mouse.x, mouse.y) && !over_find_bar(mouse.x, mouse.y) &&
         character_at(mouse.x, mouse.y, &offset)) {
         describe_at(offset, true);
@@ -110,7 +109,7 @@ bool app_over_text(float x, float y) {
 
     const Side *side = &app.left;
 
-    return over_find_bar(x, y) || (!current_references() && y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
+    return over_find_bar(x, y) || (!current_listing() && y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
 }
 
 bool app_over_edge(float x, float y) {
@@ -319,8 +318,8 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 
     leave_find_field();
 
-    if (current_references()) {
-        click_reference(x, y);
+    if (current_listing()) {
+        click_listed(x, y);
         return;
     }
 
@@ -510,11 +509,11 @@ bool app_over_link(void) {
 }
 
 // While something is searched for, the match stays selected.
-static void point_in_references(void) {
+static void point_in_listing(void) {
     bool may_select = mouse.inside && mouse.drag == DRAG_NONE && !has_panel() && !has_menu() && !is_finding();
 
-    if (current_references() && may_select && !over_popup(mouse.x, mouse.y)) {
-        select_reference_at(mouse.x, mouse.y);
+    if (current_listing() && may_select && !over_popup(mouse.x, mouse.y)) {
+        select_listed_at(mouse.x, mouse.y);
     }
 }
 
@@ -532,7 +531,7 @@ void app_mouse_move(float x, float y) {
     move_over_notice(x, y);
     move_near_popup(x, y);
     update_link();
-    point_in_references();
+    point_in_listing();
     select_in_panel(x, y);
     select_in_menu(x, y);
 
@@ -589,7 +588,7 @@ void app_scroll(float x, float y) {
     close_suggestions();
     scroll_by(&app.left.view, &app.left.editor, (double)x, (double)y);
     update_link();
-    point_in_references();
+    point_in_listing();
     platform_redraw();
 }
 

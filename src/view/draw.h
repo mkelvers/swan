@@ -7,6 +7,12 @@
 #include "layout.h"
 #include "theme.h"
 
+typedef enum {
+    LINE_SAME,
+    LINE_ADDED,
+    LINE_CHANGED,
+    LINE_REMOVED,
+} LineState;
 // A line of a text that is put together from several files.
 typedef struct {
     Syntax *syntax; // Of its file. NULL if it has none.
@@ -14,6 +20,8 @@ typedef struct {
     size_t number;  // 0 if none is shown.
     size_t muted;   // The first so many bytes.
     bool strong;
+    bool name; // Of a file.
+    LineState state; // Colors the name, or what is behind another line.
 } ListedLine;
 typedef struct {
     Syntax *syntax;

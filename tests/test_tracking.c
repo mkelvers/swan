@@ -1,6 +1,7 @@
 #include "test.h"
 
 #include "git/committed.h"
+#include "git/comparison.h"
 #include "sidebar/tracking.h"
 
 #include <limits.h>
@@ -349,6 +350,85 @@ static void test_committed(void) {
     check_committed("plain/a", NULL);
 }
 
+static const ComparedFile *compared(const Comparison *comparison, const char *name) {
+    for (size_t i = 0; i < comparison->count; i++) {
+        if (strcmp(comparison->files[i].path, in_folder(name)) == 0) {
+            return &comparison->files[i];
+        }
+    }
+
+    return NULL;
+}
+
+static bool was(const ComparedFile *file, const char *text) {
+    return file && file->old.there && file->old.length == strlen(text) &&
+           memcmp(file->old.text, text, file->old.length) == 0;
+}
+
+static void test_comparison(void) {
+    Comparison since;
+    CHECK(compare_files(in_folder("plain"), SINCE_COMMIT, &since) == NO_REPOSITORY && since.count == 0);
+    comparison_free(&since);
+    GIT(".", "init", "--quiet", "--initial-branch=main", in_folder("compared"));
+    write_text("compared/src/a b.c", "one\n");
+    CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &since) == COMPARED && since.count == 1);
+    CHECK(!compared(&since, "compared/src/a b.c")->old.there);
+    comparison_free(&since);
+
+    write_text("compared/src/gone.c", "\xEF\xBB\xBFgone");
+    write_text("compared/src/blåbær\n.c", "");
+    write_text("compared/src/forgotten.c", "old");
+    write_text("compared/same.c", "same");
+    write_text("compared/.gitignore", "*.o\n");
+    COMMIT("compared");
+    GIT("compared", "checkout", "--quiet", "-b", "other");
+    write_text("compared/src/a b.c", "two\n");
+    COMMIT("compared");
+    write_text("compared/src/a b.c", "three\n");
+    write_text("compared/src/blåbær\n.c", "blue");
+    write_text("compared/src/new.c", "new");
+    write_text("compared/src/a.o", "");
+    GIT("compared", "rm", "--quiet", "--cached", "src/forgotten.c");
+    CHECK(unlink(in_folder("compared/src/gone.c")) == 0);
+    CHECK(symlink("a b.c", in_folder("compared/src/link.c")) == 0);
+    GIT("compared", "add", "src/link.c");
+
+    CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &since) == COMPARED && !since.branch);
+    CHECK(since.count == 6 && was(compared(&since, "compared/src/a b.c"), "two\n"));
+    CHECK(was(compared(&since, "compared/src/gone.c"), "gone") && compared(&since, "compared/src/gone.c")->gone);
+    CHECK(was(compared(&since, "compared/src/blåbær\n.c"), ""));
+    CHECK(was(compared(&since, "compared/src/forgotten.c"), "old"));
+    CHECK(!compared(&since, "compared/src/forgotten.c")->gone);
+    CHECK(!compared(&since, "compared/src/new.c")->old.there && compared(&since, "compared/src/link.c")->opaque);
+    comparison_free(&since);
+
+    // A folder inside the repository has only its own files.
+    write_text("compared/top.c", "");
+    CHECK(compare_files(in_folder("compared/src"), SINCE_COMMIT, &since) == COMPARED && since.count == 6);
+    comparison_free(&since);
+
+    // What the branch has committed counts, but not what the main one has got since.
+    COMMIT("compared");
+    GIT("compared", "checkout", "--quiet", "main");
+    write_text("compared/later.c", "");
+    COMMIT("compared");
+    GIT("compared", "checkout", "--quiet", "other");
+    CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &since) == COMPARED && since.count == 0);
+    comparison_free(&since);
+    CHECK(compare_files(in_folder("compared"), SINCE_BRANCH, &since) == COMPARED && strcmp(since.branch, "main") == 0);
+    CHECK(was(compared(&since, "compared/src/a b.c"), "one\n") && !compared(&since, "compared/later.c"));
+    comparison_free(&since);
+    GIT("compared", "update-ref", "refs/remotes/origin/trunk", "other");
+    GIT("compared", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+    CHECK(compare_files(in_folder("compared"), SINCE_BRANCH, &since) == COMPARED && since.count == 0);
+    CHECK(strcmp(since.branch, "origin/trunk") == 0);
+    comparison_free(&since);
+    GIT("compared", "symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
+    GIT("compared", "branch", "--quiet", "-m", "main", "unusual");
+    CHECK(compare_files(in_folder("compared"), SINCE_BRANCH, &since) == NO_MAIN_BRANCH);
+    comparison_free(&since);
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
@@ -360,6 +440,7 @@ int main(int count, char **arguments) {
     test_filters_of_repository();
     test_no_repository();
     test_committed();
+    test_comparison();
     test_program_of_repository();
     printf("tracking: passed\n");
 }

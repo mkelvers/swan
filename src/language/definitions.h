@@ -7,7 +7,7 @@
 void define_at(size_t offset, size_t from);
 // For a definition that is known already.
 void go_to_definition(size_t offset, const char *path, Position start, Position end);
-// From the references in the current tab.
+// From the list in the current tab.
 void go_to_reference(const char *path, Position start, Position end);
 void go_back(void);
 void forget_visits(void);

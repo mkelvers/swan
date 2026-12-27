@@ -1,0 +1,326 @@
+#include "comparison.h"
+
+#include "editor/text/allocate.h"
+#include "git.h"
+
+#include <inttypes.h>
+
+// All the old texts together.
+#define TOTAL_LIMIT ((size_t)64 * 1024 * 1024)
+#define HASH_LIMIT 65
+
+typedef struct {
+    ComparedFile file;
+    char old[HASH_LIMIT]; // What Git has it as, or empty.
+} Entry;
+typedef struct {
+    Entry *entries;
+    size_t count;
+    size_t capacity;
+} Entries;
+
+static void add_entry(Entries *entries, Entry entry) {
+    if (entries->count == entries->capacity) {
+        entries->capacity = entries->capacity * 2 + 64;
+        entries->entries = reallocate(entries->entries, entries->capacity * sizeof *entries->entries);
+    }
+
+    entries->entries[entries->count++] = entry;
+}
+
+static char *full_path(const char *folder, const char *path) {
+    size_t length = strlen(folder);
+    size_t size = length + strlen(path) + 2;
+    char *full = allocate(size);
+    snprintf(full, size, "%s%s%s", folder, length > 0 && folder[length - 1] == '/' ? "" : "/", path);
+
+    return full;
+}
+
+static bool is_commit(const char *folder, const char *name) {
+    size_t size = strlen(name) + sizeof "^{commit}";
+    char *object = allocate(size);
+    snprintf(object, size, "%s^{commit}", name);
+    char *found = git_line(folder, (const char *const[]){"rev-parse", "--verify", "--quiet", object, NULL});
+    free(object);
+    free(found);
+
+    return found;
+}
+
+// The branch that the others are made from, with its full name.
+static char *find_main(const char *folder) {
+    static const char *const usual[] = {"refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main",
+                                        "refs/heads/master"};
+    // What the server that it was cloned from calls it.
+    char *own = git_line(folder, (const char *const[]){"symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", NULL});
+
+    if (own && is_commit(folder, own)) {
+        return own;
+    }
+
+    free(own);
+
+    for (size_t i = 0; i < sizeof usual / sizeof *usual; i++) {
+        if (is_commit(folder, usual[i])) {
+            return duplicate(usual[i]);
+        }
+    }
+
+    return NULL;
+}
+
+static const char *short_name(const char *branch) {
+    static const char *const starts[] = {"refs/remotes/", "refs/heads/"};
+
+    for (size_t i = 0; i < sizeof starts / sizeof *starts; i++) {
+        if (strncmp(branch, starts[i], strlen(starts[i])) == 0) {
+            return branch + strlen(starts[i]);
+        }
+    }
+
+    return branch;
+}
+
+static CompareResult find_start(const char *folder, Since since, char **commit, char **branch) {
+    if (since == SINCE_COMMIT) {
+        // Without any commit, everything is new.
+        *commit = is_commit(folder, "HEAD")
+                      ? duplicate("HEAD")
+                      : git_line(folder, (const char *const[]){"hash-object", "-t", "tree", "--stdin", NULL});
+        return *commit ? COMPARED : NO_REPOSITORY;
+    }
+
+    char *found = find_main(folder);
+    *commit = found ? git_line(folder, (const char *const[]){"merge-base", "HEAD", found, NULL}) : NULL;
+    *branch = *commit ? duplicate(short_name(found)) : NULL;
+    free(found);
+
+    return *commit ? COMPARED : NO_MAIN_BRANCH;
+}
+
+static bool is_file_mode(unsigned mode) {
+    return mode == 0100644 || mode == 0100755 || mode == 0;
+}
+
+// Each has a line about it, and then its path.
+static void read_changed(Entries *entries, const char *folder, const char *output, size_t length) {
+    for (const char *line = output, *end = output + length; line < end;) {
+        const char *path = line + strlen(line) + 1;
+        unsigned old_mode;
+        unsigned mode;
+        char old[HASH_LIMIT];
+        char status;
+
+        if (path >= end || sscanf(line, ":%o %o %64s %*s %c", &old_mode, &mode, old, &status) != 4) {
+            return;
+        }
+
+        line = path + strlen(path) + 1;
+
+        // A file with a conflict comes a second time without anything to compare it with.
+        if (status == 'U') {
+            continue;
+        }
+
+        Entry entry = {.file = {.path = full_path(folder, path),
+                                .old = {.there = old_mode != 0},
+                                .gone = mode == 0,
+                                .opaque = !is_file_mode(old_mode) || !is_file_mode(mode)}};
+        snprintf(entry.old, sizeof entry.old, "%s", old_mode != 0 ? old : "");
+        add_entry(entries, entry);
+    }
+}
+
+static void read_new(Entries *entries, const char *folder, const char *output, size_t length) {
+    for (const char *path = output; path < output + length; path += strlen(path) + 1) {
+        // A folder is a repository of its own.
+        bool inner = *path && path[strlen(path) - 1] == '/';
+        add_entry(entries, (Entry){.file = {.path = full_path(folder, path), .opaque = inner}});
+    }
+}
+
+static int by_path(const void *a, const void *b) {
+    return strcmp(((const Entry *)a)->file.path, ((const Entry *)b)->file.path);
+}
+
+// A file that Git was told to forget, but that is still there, has two.
+static void join_same(Entries *entries) {
+    size_t kept = 0;
+
+    for (size_t i = 0; i < entries->count; i++) {
+        Entry *entry = &entries->entries[i];
+        Entry *last = kept > 0 ? &entries->entries[kept - 1] : NULL;
+
+        if (!last || strcmp(last->file.path, entry->file.path) != 0) {
+            entries->entries[kept++] = *entry;
+            continue;
+        }
+
+        if (entry->file.old.there) {
+            last->file.old = entry->file.old;
+            memcpy(last->old, entry->old, sizeof last->old);
+        }
+
+        last->file.gone &= entry->file.gone;
+        last->file.opaque |= entry->file.opaque;
+        free(entry->file.path);
+    }
+
+    entries->count = kept;
+}
+
+static bool has_old_text(const Entry *entry) {
+    return entry->file.old.there && !entry->file.opaque;
+}
+
+// Asks about all the old texts at once.
+static bool ask_about(const char *folder, const Entries *entries, const char *how, char **output, size_t *length) {
+    char *question = allocate(entries->count * HASH_LIMIT);
+    size_t used = 0;
+
+    for (size_t i = 0; i < entries->count; i++) {
+        if (has_old_text(&entries->entries[i])) {
+            used += (size_t)snprintf(question + used, HASH_LIMIT + 1, "%s\n", entries->entries[i].old);
+        }
+    }
+
+    bool found = git_ask(folder, (const char *const[]){"cat-file", how, NULL}, question, used, output, length) == 0;
+    free(question);
+
+    return found;
+}
+
+// Reads the size at the end of a line, and goes to the next one. It is SIZE_MAX if Git doesn't have the text.
+static size_t read_size(const char **next, const char *end) {
+    const char *line = *next;
+    const char *stop = memchr(line, '\n', (size_t)(end - line));
+    *next = stop ? stop + 1 : end;
+    uintmax_t size;
+
+    return stop && sscanf(line, "%*s blob %ju", &size) == 1 ? (size_t)size : SIZE_MAX;
+}
+
+// A file of any size can have changed, so the sizes come first.
+static void leave_out_large(const char *folder, Entries *entries) {
+    char *output;
+    size_t length;
+    size_t total = 0;
+    bool found = ask_about(folder, entries, "--batch-check", &output, &length);
+    const char *next = output;
+
+    for (size_t i = 0; i < entries->count; i++) {
+        Entry *entry = &entries->entries[i];
+
+        if (has_old_text(entry)) {
+            size_t size = found ? read_size(&next, output + length) : SIZE_MAX;
+            entry->file.opaque = size > COMPARED_LIMIT || size > TOTAL_LIMIT - total;
+            total += entry->file.opaque ? 0 : size;
+        }
+    }
+
+    free(output);
+}
+
+static void read_old_texts(const char *folder, Entries *entries) {
+    leave_out_large(folder, entries);
+    char *output;
+    size_t length;
+    bool found = ask_about(folder, entries, "--batch", &output, &length);
+    const char *next = output;
+    const char *end = output + length;
+
+    for (size_t i = 0; i < entries->count; i++) {
+        Entry *entry = &entries->entries[i];
+
+        if (!has_old_text(entry)) {
+            continue;
+        }
+
+        size_t size = found ? read_size(&next, end) : SIZE_MAX;
+
+        if (size > (size_t)(end - next)) {
+            entry->file.opaque = true;
+            continue;
+        }
+
+        size_t mark = size >= 3 && memcmp(next, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+        entry->file.old.text = memcpy(allocate(size - mark), next + mark, size - mark);
+        entry->file.old.length = size - mark;
+        // Git ends it with a line break of its own.
+        next += size < (size_t)(end - next) ? size + 1 : size;
+    }
+
+    free(output);
+}
+
+CompareResult compare_files(const char *folder, Since since, Comparison *comparison) {
+    *comparison = (Comparison){0};
+    char *commit = NULL;
+
+    if (!platform_has_program("git")) {
+        return NO_REPOSITORY;
+    }
+
+    char *inside = git_line(folder, (const char *const[]){"rev-parse", "--show-prefix", NULL});
+    CompareResult result = inside ? find_start(folder, since, &commit, &comparison->branch) : NO_REPOSITORY;
+    free(inside);
+
+    if (result != COMPARED) {
+        return result;
+    }
+
+    const char *const changed[] = {"diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-ext-diff", "--relative",
+                                   "--ignore-submodules=dirty", commit, "--", ".", NULL};
+    const char *const fresh[] = {"ls-files", "-z", "--others", "--exclude-standard", "--", ".", NULL};
+    char *output;
+    size_t length;
+    Entries entries = {0};
+    bool compared = git_ask_unfiltered(folder, changed, &output, &length) == 0;
+
+    if (compared) {
+        read_changed(&entries, folder, output, length);
+    }
+
+    free(output);
+
+    if (compared) {
+        compared = git_ask(folder, fresh, "", 0, &output, &length) == 0;
+
+        if (compared) {
+            read_new(&entries, folder, output, length);
+        }
+
+        free(output);
+    }
+
+    free(commit);
+
+    if (entries.count > 0) {
+        qsort(entries.entries, entries.count, sizeof *entries.entries, by_path);
+        join_same(&entries);
+        read_old_texts(folder, &entries);
+    }
+
+    comparison->files = allocate(entries.count * sizeof *comparison->files);
+    comparison->count = entries.count;
+
+    for (size_t i = 0; i < entries.count; i++) {
+        comparison->files[i] = entries.entries[i].file;
+    }
+
+    free(entries.entries);
+
+    return compared ? COMPARED : NO_REPOSITORY;
+}
+
+void comparison_free(Comparison *comparison) {
+    for (size_t i = 0; i < comparison->count; i++) {
+        free(comparison->files[i].path);
+        free(comparison->files[i].old.text);
+    }
+
+    free(comparison->files);
+    free(comparison->branch);
+    *comparison = (Comparison){0};
+}
