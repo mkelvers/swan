@@ -8,6 +8,7 @@
 #include "documents/opening.h"
 #include "documents/tabs.h"
 #include "editor/text/allocate.h"
+#include "dragging.h"
 #include "ignored.h"
 #include "language/information.h"
 #include "language/suggesting.h"
@@ -563,10 +564,56 @@ static void open_listed(const char *path) {
     }
 }
 
-void click_sidebar(float x, float y) {
+bool press_sidebar(float x, float y) {
     size_t index;
 
     if (!row_at(x, y, &index)) {
+        leave_rows();
+        return false;
+    }
+
+    press_file(sidebar.tree.rows[index].path, x, y);
+
+    return true;
+}
+
+void select_for_drag(const char *path) {
+    size_t index = index_of(path);
+
+    if (index != SIZE_MAX && !sidebar.tree.rows[index].selected) {
+        select_row(index);
+    }
+}
+
+char *folder_at(float x, float y) {
+    size_t index;
+
+    if (!inside(list_box(), x, y)) {
+        return NULL;
+    }
+
+    if (!row_at(x, y, &index)) {
+        return duplicate(workspace_folder());
+    }
+
+    const TreeRow *row = &sidebar.tree.rows[index];
+
+    return row->folder ? duplicate(row->path) : folder_of(row->path);
+}
+
+void open_folder(const char *path) {
+    size_t index = index_of(path);
+    char ignored[ERROR_LIMIT];
+
+    if (index != SIZE_MAX && !sidebar.tree.rows[index].open && tree_open(&sidebar.tree, index, ignored)) {
+        rows_changed();
+    }
+}
+
+void click_file(const char *pressed) {
+    size_t index = index_of(pressed);
+
+    if (index == SIZE_MAX) {
         return;
     }
 
@@ -780,6 +827,30 @@ static size_t current_row(void) {
     return sidebar.found;
 }
 
+// Everything that is in the folder, so that it is clear where the files go.
+static void draw_drop_folder(Frame *frame, const Theme *theme, Box list) {
+    if (!drop_folder()) {
+        return;
+    }
+
+    size_t first = index_of(drop_folder());
+    float top = list.y;
+    float bottom = list.y + list.height;
+
+    if (first != SIZE_MAX) {
+        size_t end = first + 1;
+
+        while (end < sidebar.tree.count && sidebar.tree.rows[end].depth > sidebar.tree.rows[first].depth) {
+            end++;
+        }
+
+        top = view_snap(&app.left.view, row_top(first));
+        bottom = view_snap(&app.left.view, row_top(end));
+    }
+
+    frame_rectangle(frame, 0, top, list.width - 1, bottom - top, (theme->accent & 0xFFFFFF00) | 0x30);
+}
+
 static void draw_rows(Frame *frame, const Theme *theme, Box list) {
     const View *view = &app.left.view;
     size_t name = name_row();
@@ -788,9 +859,11 @@ static void draw_rows(Frame *frame, const Theme *theme, Box list) {
     size_t under = SIZE_MAX;
 
     // Rows may have moved under a mouse that didn't.
-    if (sidebar.has_mouse && !has_panel() && !has_menu() && !over_sidebar_edge(sidebar.x, sidebar.y)) {
+    if (sidebar.has_mouse && !drop_folder() && !has_panel() && !has_menu() && !over_sidebar_edge(sidebar.x, sidebar.y)) {
         row_at(sidebar.x, sidebar.y, &under);
     }
+
+    draw_drop_folder(frame, theme, list);
 
     // One more, for the space above the first row.
     for (size_t i = sidebar.scroll < 1 ? 0 : (size_t)sidebar.scroll - 1; i < sidebar.tree.count + added; i++) {

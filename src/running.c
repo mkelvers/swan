@@ -150,7 +150,7 @@ bool app_allows(Command command) {
 }
 
 static void run_command(Command command, bool extend) {
-    if (command == COMMAND_CANCEL && cancel_tab_drag()) {
+    if (command == COMMAND_CANCEL && cancel_drag()) {
         return;
     }
 

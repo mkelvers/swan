@@ -1625,6 +1625,95 @@ static void test_renaming_files(void) {
     stop();
 }
 
+static bool is_drop_shown(void) {
+    const Frame *frame = app_draw();
+
+    for (size_t i = 0; i < frame->count; i++) {
+        if (frame->items[i].x == 0 && frame->items[i].color == ((theme_for(false)->accent & 0xFFFFFF00) | 0x30)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void drag_name(const char *name, float x, float y) {
+    Word word = listed(name);
+    CHECK(word.x >= 0);
+    app_mouse_move(word.x + 1, word.y + 1);
+    app_mouse_down(word.x + 1, word.y + 1, 1, false);
+    app_mouse_drag(word.x + 20, word.y + 10);
+    app_mouse_drag(x, y);
+}
+
+static void test_dragging_files(void) {
+    fake_file("/project/a/one.txt", "1");
+    fake_file("/project/b/deep/two.txt", "2");
+    fake_file("/project/c.txt", "c");
+    fake_file("/project/d.txt", "d");
+    start("/project");
+
+    // A press that hardly moves is a click, and only counts when it ends.
+    Word word = listed("a");
+    app_mouse_down(word.x + 1, word.y + 1, 1, false);
+    CHECK(!is_listed("one.txt"));
+    app_mouse_drag(word.x + 2, word.y + 2);
+    app_mouse_up();
+    CHECK(is_listed("one.txt"));
+
+    // The folder that is under the mouse shows, and a file in it counts for it.
+    word = listed("one.txt");
+    drag_name("c.txt", word.x, word.y + 1);
+    CHECK(is_drop_shown() && is_selected("c.txt") && tab_count() == 0);
+    app_mouse_up();
+    CHECK(!is_drop_shown() && is_there("/project/a/c.txt") && !is_there("/project/c.txt") && is_selected("c.txt"));
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(is_there("/project/c.txt"));
+
+    // Everything that is selected goes along.
+    command_click("d.txt");
+    word = listed("b");
+    drag_name("c.txt", word.x, word.y + 1);
+    app_mouse_up();
+    CHECK(is_there("/project/b/c.txt") && is_there("/project/b/d.txt") && is_listed("deep"));
+
+    // The space below the list is the workspace.
+    drag_name("c.txt", 30, 550);
+    app_mouse_up();
+    CHECK(is_there("/project/c.txt") && is_there("/project/d.txt"));
+
+    // Nothing happens beside the list, in the folder that it is in, or in itself.
+    drag_name("c.txt", 700, 300);
+    CHECK(!is_drop_shown());
+    app_mouse_up();
+    drag_name("c.txt", 30, 550);
+    CHECK(!is_drop_shown());
+    app_mouse_up();
+    word = listed("deep");
+    drag_name("b", word.x, word.y + 1);
+    CHECK(!is_drop_shown());
+    app_mouse_up();
+    CHECK(is_there("/project/c.txt") && is_there("/project/b/deep") && fake.questions == 0);
+
+    // Escape puts them back.
+    word = listed("a");
+    drag_name("c.txt", word.x, word.y + 1);
+    CHECK(app_key(KEY_ESCAPE, 0) && !is_drop_shown());
+    app_mouse_up();
+    CHECK(is_there("/project/c.txt"));
+
+    // A folder that they are held over opens.
+    word = listed("deep");
+    drag_name("c.txt", word.x, word.y + 1);
+    fake_wait(1);
+    CHECK(is_listed("two.txt"));
+    word = listed("two.txt");
+    app_mouse_drag(word.x, word.y + 1);
+    app_mouse_up();
+    CHECK(is_there("/project/b/deep/c.txt"));
+    stop();
+}
+
 static bool is_grey(const char *name) {
     return listed(name).color == theme_for(false)->muted;
 }
@@ -4902,6 +4991,7 @@ int main(int count, char **arguments) {
     test_menu();
     test_naming_files();
     test_renaming_files();
+    test_dragging_files();
     test_ignored();
     test_saving_ignore_rules();
     test_watching();

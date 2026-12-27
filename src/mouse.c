@@ -13,6 +13,7 @@
 #include "language/suggesting.h"
 #include "notice.h"
 #include "searching.h"
+#include "sidebar/dragging.h"
 #include "sidebar/menu.h"
 #include "sidebar/naming.h"
 #include "sidebar/sidebar.h"
@@ -29,6 +30,7 @@ typedef enum {
     DRAG_NONE,
     DRAG_TEXT,
     DRAG_FIELD,
+    DRAG_FILES,
     DRAG_NAME,
     DRAG_PANEL,
     DRAG_POPUP,
@@ -162,8 +164,8 @@ static void drag_tick(void *unused) {
         return;
     }
 
-    if (mouse.drag == DRAG_TAB) {
-        if (scroll_dragged_tab()) {
+    if (mouse.drag == DRAG_TAB || mouse.drag == DRAG_FILES) {
+        if (mouse.drag == DRAG_TAB ? scroll_dragged_tab() : keep_dragging_files()) {
             mouse.drag_ticking = true;
             platform_after(1.0 / 60, drag_tick, NULL);
         }
@@ -185,7 +187,7 @@ static void drag_tick(void *unused) {
     platform_after(1.0 / 60, drag_tick, NULL);
 }
 
-static bool press_sidebar(float x, float y, bool extend) {
+static bool press_beside_text(float x, float y, bool extend) {
     if (over_sidebar_edge(x, y)) {
         mouse.drag = DRAG_SIDEBAR;
         mouse.drag_offset = x - sidebar_space();
@@ -198,8 +200,8 @@ static bool press_sidebar(float x, float y, bool extend) {
 
     if (extend) {
         extend_in_sidebar(x, y);
-    } else {
-        click_sidebar(x, y);
+    } else if (press_sidebar(x, y)) {
+        mouse.drag = DRAG_FILES;
     }
 
     return true;
@@ -252,7 +254,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
     }
 
     if (!current_tab()) {
-        press_sidebar(x, y, extend);
+        press_beside_text(x, y, extend);
         return;
     }
 
@@ -276,7 +278,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 
     close_suggestions();
 
-    if (press_sidebar(x, y, extend)) {
+    if (press_beside_text(x, y, extend)) {
         return;
     }
 
@@ -410,7 +412,12 @@ void app_mouse_drag(float x, float y) {
         drag_sidebar_edge(x - mouse.drag_offset);
         return;
     case DRAG_TAB:
-        drag_tab(x, y);
+    case DRAG_FILES:
+        if (mouse.drag == DRAG_TAB) {
+            drag_tab(x, y);
+        } else {
+            drag_files(x, y);
+        }
 
         if (!mouse.drag_ticking) {
             mouse.drag_ticking = true;
@@ -450,10 +457,20 @@ void app_mouse_up(void) {
         drop_tab(true);
     }
 
+    bool files = mouse.drag == DRAG_FILES;
     mouse.drag = DRAG_NONE;
+
+    if (files) {
+        release_files();
+    }
 }
 
-bool cancel_tab_drag(void) {
+bool cancel_drag(void) {
+    if (mouse.drag == DRAG_FILES) {
+        mouse.drag = DRAG_NONE;
+        return cancel_files();
+    }
+
     if (mouse.drag != DRAG_TAB) {
         return false;
     }
@@ -464,7 +481,7 @@ bool cancel_tab_drag(void) {
 }
 
 void stop_dragging(void) {
-    cancel_tab_drag();
+    cancel_drag();
     mouse.drag = DRAG_NONE;
 }
 
@@ -503,7 +520,7 @@ static void point_in_references(void) {
 
 void app_mouse_move(float x, float y) {
     // No button is down, so its release went elsewhere, such as to a dialog.
-    cancel_tab_drag();
+    cancel_drag();
     mouse.x = x;
     mouse.y = y;
     mouse.inside = true;

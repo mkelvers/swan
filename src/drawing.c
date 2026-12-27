@@ -12,6 +12,7 @@
 #include "language/uses.h"
 #include "notice.h"
 #include "searching.h"
+#include "sidebar/dragging.h"
 #include "sidebar/menu.h"
 #include "sidebar/sidebar.h"
 #include "view/draw.h"
@@ -73,6 +74,7 @@ const Frame *app_draw(void) {
     }
 
     draw_notice(&drawing.frame, theme);
+    draw_dragged_files(&drawing.frame, theme);
     draw_open_menu(&drawing.frame, theme);
     draw_open_panel(&drawing.frame, theme, cursor_visible());
 

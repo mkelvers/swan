@@ -22,6 +22,7 @@
 #include "searching.h"
 #include "settings/applying.h"
 #include "settings/settings.h"
+#include "sidebar/dragging.h"
 #include "sidebar/menu.h"
 #include "sidebar/sidebar.h"
 #include "typing.h"
@@ -62,7 +63,7 @@ void app_set_active(bool active) {
         check_settings();
         refresh_sidebar();
     } else {
-        cancel_tab_drag();
+        cancel_drag();
         app_mouse_leave();
     }
 
@@ -110,6 +111,7 @@ void app_stop(void) {
     server_close(app.server);
     stop_starting();
     stop_workspace();
+    cancel_files();
     stop_sidebar();
     stop_settings();
     stop_file_icons();

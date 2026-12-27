@@ -37,7 +37,15 @@ void leave_rows(void);
 // Returns false if the command isn't for the files.
 bool run_in_sidebar(Command command, bool extend);
 bool over_sidebar(float x, float y);
-void click_sidebar(float x, float y);
+// Opens it, or closes it if it is an open folder.
+void click_file(const char *path);
+// Whether a press there is on a file or a folder, which can be dragged from there.
+bool press_sidebar(float x, float y);
+// Leaves the selection as it is if the path is part of it.
+void select_for_drag(const char *path);
+// The folder that something goes to when it is dropped there. It is owned, and NULL beside the list.
+char *folder_at(float x, float y);
+void open_folder(const char *path);
 // Selects what is there, unless it already is, and opens the menu for it.
 void open_sidebar_menu(float x, float y);
 // Selects the row that is there too, or not any more.
