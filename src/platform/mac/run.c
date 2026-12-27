@@ -124,11 +124,32 @@ static char *read_all(FILE *file, size_t *length) {
     return bytes;
 }
 
+// Not with tmpfile, which blocks signals for a moment. If two threads do that at once, they can stay blocked.
+static FILE *open_temporary(void) {
+    char path[PATH_MAX];
+    size_t length = confstr(_CS_DARWIN_USER_TEMP_DIR, path, sizeof path);
+    bool fits = length > 0 && length <= sizeof path && strlcat(path, "swan-XXXXXX", sizeof path) < sizeof path;
+    int file = fits ? mkostemp(path, O_CLOEXEC) : -1;
+
+    if (file < 0) {
+        return NULL;
+    }
+
+    unlink(path);
+    FILE *stream = fdopen(file, "w+");
+
+    if (!stream) {
+        close(file);
+    }
+
+    return stream;
+}
+
 // Pipes would have to be written and read at the same time, which files don't need.
 int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
                     size_t *output_length) {
-    FILE *given = tmpfile();
-    FILE *answered = tmpfile();
+    FILE *given = open_temporary();
+    FILE *answered = open_temporary();
     int result = -1;
     *output = NULL;
     *output_length = 0;

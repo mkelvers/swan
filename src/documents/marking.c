@@ -48,14 +48,18 @@ static void forget_committed(Committed *committed) {
 }
 
 static void find_marks(void *context) {
+    size_t length = buffer_length(job.text);
+
+    if (length > SIZE_LIMIT) {
+        return;
+    }
+
     if (!job.committed.known) {
         job.committed.there = committed_text(job.path, &job.committed.text, &job.committed.length);
         job.committed.known = true;
     }
 
-    size_t length = buffer_length(job.text);
-
-    if (!job.committed.there || job.committed.length > SIZE_LIMIT || length > SIZE_LIMIT) {
+    if (!job.committed.there || job.committed.length > SIZE_LIMIT) {
         return;
     }
 
