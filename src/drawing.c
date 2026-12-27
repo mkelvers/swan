@@ -12,6 +12,7 @@
 #include "language/uses.h"
 #include "notice.h"
 #include "searching.h"
+#include "sidebar/menu.h"
 #include "sidebar/sidebar.h"
 #include "view/draw.h"
 
@@ -52,7 +53,7 @@ static void draw_document(const Theme *theme) {
     // So do tabs that are scrolled to the side.
     draw_sidebar(&drawing.frame, theme);
     draw_open_popup(&drawing.frame, theme);
-    draw_find(&drawing.frame, theme, cursor_visible() && !has_panel());
+    draw_find(&drawing.frame, theme, cursor_visible() && focused() == find_field() && !in_sidebar());
     draw_visible_suggestions(&drawing.frame, theme);
 }
 
@@ -72,6 +73,7 @@ const Frame *app_draw(void) {
     }
 
     draw_notice(&drawing.frame, theme);
+    draw_open_menu(&drawing.frame, theme);
     draw_open_panel(&drawing.frame, theme, cursor_visible());
 
     return &drawing.frame;

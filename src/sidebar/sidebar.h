@@ -2,6 +2,7 @@
 
 #include "editor/commands.h"
 #include "view/frame.h"
+#include "view/layout.h"
 #include "view/theme.h"
 
 // The files of the workspace. It isn't there without one.
@@ -22,6 +23,13 @@ char **selected_paths(size_t *count);
 void free_paths(char **paths, size_t count);
 // The folder that new things go in, which is owned.
 char *selected_folder(void);
+// Shows the field for a name where the new one will be, or in place of the old name.
+void name_new_in_sidebar(const char *in, bool folder);
+void rename_in_sidebar(const char *path);
+bool over_name(float x, float y);
+void click_name(float x, int clicks, bool extend);
+void drag_in_name(float x);
+Box name_cursor(void);
 // Whether keys go to the files and not to the text. Nothing is selected otherwise.
 bool in_sidebar(void);
 void enter_sidebar(void);
@@ -30,6 +38,8 @@ void leave_rows(void);
 bool run_in_sidebar(Command command, bool extend);
 bool over_sidebar(float x, float y);
 void click_sidebar(float x, float y);
+// Selects what is there, unless it already is, and opens the menu for it.
+void open_sidebar_menu(float x, float y);
 // Selects the row that is there too, or not any more.
 void toggle_in_sidebar(float x, float y);
 // Selects everything up to the row that is there.

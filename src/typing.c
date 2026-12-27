@@ -14,6 +14,8 @@
 #include "language/suggesting.h"
 #include "language/uses.h"
 #include "searching.h"
+#include "sidebar/menu.h"
+#include "sidebar/naming.h"
 #include "sidebar/sidebar.h"
 #include "view/scroll.h"
 
@@ -43,6 +45,15 @@ void refresh(uint64_t revision_before) {
 void app_text(const char *text, size_t length, size_t start, size_t end) {
     if (has_panel()) {
         type_in_panel(text, length, start, end);
+        return;
+    }
+
+    if (has_menu()) {
+        return;
+    }
+
+    if (is_naming()) {
+        type_in_name(text, length, start, end);
         return;
     }
 
@@ -99,6 +110,15 @@ void app_compose(const char *text, size_t length, size_t cursor) {
         return;
     }
 
+    if (has_menu()) {
+        return;
+    }
+
+    if (is_naming()) {
+        compose_in_name(text, length, cursor);
+        return;
+    }
+
     leave_rows();
 
     if (!current_tab()) {
@@ -143,6 +163,10 @@ InputContext app_input_context(void) {
 Box app_cursor_box(void) {
     if (has_panel()) {
         return panel_cursor();
+    }
+
+    if (is_naming()) {
+        return name_cursor();
     }
 
     Box cursor = in_find_field() ? find_cursor() : view_cursor(&app.left.view, &app.left.editor);

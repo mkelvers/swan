@@ -13,6 +13,8 @@
 #include "language/suggesting.h"
 #include "notice.h"
 #include "searching.h"
+#include "sidebar/menu.h"
+#include "sidebar/naming.h"
 #include "sidebar/sidebar.h"
 #include "typing.h"
 #include "view/scroll.h"
@@ -27,6 +29,7 @@ typedef enum {
     DRAG_NONE,
     DRAG_TEXT,
     DRAG_FIELD,
+    DRAG_NAME,
     DRAG_PANEL,
     DRAG_POPUP,
     DRAG_SCROLLBAR,
@@ -75,7 +78,7 @@ static void hover_tick(void *unused) {
 
     size_t offset;
 
-    if (is_active() && !has_panel() && !current_references() && !mouse.clicked && !popup_blocks(mouse.x, mouse.y) && !is_asking() && !suggestions_visible() &&
+    if (is_active() && !has_panel() && !has_menu() && !current_references() && !mouse.clicked && !popup_blocks(mouse.x, mouse.y) && !is_asking() && !suggestions_visible() &&
         mouse.drag == DRAG_NONE && !over_notice(mouse.x, mouse.y) && !over_find_bar(mouse.x, mouse.y) &&
         character_at(mouse.x, mouse.y, &offset)) {
         describe_at(offset, true);
@@ -87,7 +90,11 @@ bool app_over_text(float x, float y) {
         return over_panel_field(x, y);
     }
 
-    if (over_popup(x, y)) {
+    if (has_menu()) {
+        return false;
+    }
+
+    if (over_popup(x, y) || over_name(x, y)) {
         return true;
     }
 
@@ -105,7 +112,7 @@ bool app_over_text(float x, float y) {
 }
 
 bool app_over_edge(float x, float y) {
-    return over_sidebar_edge(x, y) && !has_panel() && !over_popup(x, y) && !over_suggestions(x, y);
+    return over_sidebar_edge(x, y) && !has_panel() && !has_menu() && !over_popup(x, y) && !over_suggestions(x, y);
 }
 
 static Match unit_at(size_t offset, int clicks) {
@@ -217,6 +224,27 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
         return;
     }
 
+    if (has_menu()) {
+        keep_quiet(x, y);
+        click_menu(x, y);
+        return;
+    }
+
+    if (over_name(x, y)) {
+        mouse.drag = DRAG_NAME;
+        click_name(x, clicks, extend);
+        return;
+    }
+
+    if (is_naming()) {
+        cancel_name();
+
+        // The rows may have moved since the click.
+        if (over_sidebar(x, y)) {
+            return;
+        }
+    }
+
     if (over_notice(x, y)) {
         keep_quiet(x, y);
         click_notice();
@@ -310,7 +338,30 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
     refresh(app.left.editor.revision);
 }
 
+void app_right_click(float x, float y) {
+    if (has_panel()) {
+        return;
+    }
+
+    stop_dragging();
+    close_menu();
+    cancel_name();
+
+    if (over_sidebar(x, y) && !over_notice(x, y)) {
+        keep_quiet(x, y);
+        leave_link();
+        close_popup();
+        close_suggestions();
+        open_sidebar_menu(x, y);
+    }
+}
+
 void app_follow(float x, float y) {
+    if (has_menu() || is_naming()) {
+        app_mouse_down(x, y, 1, false);
+        return;
+    }
+
     if (over_sidebar(x, y) && !over_sidebar_edge(x, y) && !has_panel()) {
         keep_quiet(x, y);
         toggle_in_sidebar(x, y);
@@ -351,6 +402,9 @@ void app_mouse_drag(float x, float y) {
         break;
     case DRAG_PANEL:
         drag_in_panel_field(x);
+        return;
+    case DRAG_NAME:
+        drag_in_name(x);
         return;
     case DRAG_SIDEBAR:
         drag_sidebar_edge(x - mouse.drag_offset);
@@ -418,7 +472,7 @@ static void update_link(void) {
     float x = mouse.x;
     float y = mouse.y;
     size_t offset;
-    bool may_link = mouse.command && mouse.inside && mouse.drag == DRAG_NONE && !has_panel() && !over_popup(x, y);
+    bool may_link = mouse.command && mouse.inside && mouse.drag == DRAG_NONE && !has_panel() && !has_menu() && !over_popup(x, y);
 
     if (may_link && app_over_text(x, y) && !over_find_bar(x, y) && character_at(x, y, &offset)) {
         point_at_link(offset);
@@ -440,7 +494,7 @@ bool app_over_link(void) {
 
 // While something is searched for, the match stays selected.
 static void point_in_references(void) {
-    bool may_select = mouse.inside && mouse.drag == DRAG_NONE && !has_panel() && !is_finding();
+    bool may_select = mouse.inside && mouse.drag == DRAG_NONE && !has_panel() && !has_menu() && !is_finding();
 
     if (current_references() && may_select && !over_popup(mouse.x, mouse.y)) {
         select_reference_at(mouse.x, mouse.y);
@@ -463,6 +517,7 @@ void app_mouse_move(float x, float y) {
     update_link();
     point_in_references();
     select_in_panel(x, y);
+    select_in_menu(x, y);
 
     if (!mouse.hover_ticking) {
         mouse.hover_ticking = true;
@@ -488,7 +543,7 @@ static long scrolled_rows(float y) {
 }
 
 void app_scroll(float x, float y) {
-    if (has_panel()) {
+    if (has_panel() || has_menu()) {
         return;
     }
 

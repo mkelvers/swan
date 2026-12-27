@@ -2,8 +2,10 @@
 
 #include <stdbool.h>
 
-// What can be done with the selected files.
+// What can be done with the selected files, or in the folder that they are in.
 typedef enum {
+    ACT_NEW_FILE,
+    ACT_NEW_FOLDER,
     ACT_CUT,
     ACT_COPY,
     ACT_PASTE,

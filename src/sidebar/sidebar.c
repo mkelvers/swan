@@ -11,7 +11,10 @@
 #include "ignored.h"
 #include "language/information.h"
 #include "language/suggesting.h"
+#include "menu.h"
+#include "naming.h"
 #include "tree.h"
+#include "view/draw.h"
 #include "view/file_list.h"
 #include "workspace.h"
 
@@ -100,9 +103,44 @@ static Box list_box(void) {
     return (Box){0, 0, sidebar_space(), app.height};
 }
 
+static size_t index_of(const char *path) {
+    for (size_t i = 0; path && i < sidebar.tree.count; i++) {
+        if (strcmp(sidebar.tree.rows[i].path, path) == 0) {
+            return i;
+        }
+    }
+
+    return SIZE_MAX;
+}
+
+// Where the field for a name is, or SIZE_MAX. The one for a new name moves the rows from there on down.
+static size_t name_row(void) {
+    if (!is_naming() || old_name_path()) {
+        return is_naming() ? index_of(old_name_path()) : SIZE_MAX;
+    }
+
+    size_t folder = index_of(new_name_folder());
+
+    if (folder != SIZE_MAX) {
+        return sidebar.tree.rows[folder].open ? folder + 1 : SIZE_MAX;
+    }
+
+    return strcmp(new_name_folder(), workspace_folder()) == 0 ? 0 : SIZE_MAX;
+}
+
+static size_t name_depth(void) {
+    size_t index = index_of(old_name_path() ? old_name_path() : new_name_folder());
+
+    return index == SIZE_MAX ? 0 : sidebar.tree.rows[index].depth + (new_name_folder() != NULL);
+}
+
+static bool has_new_name(void) {
+    return new_name_folder() && name_row() != SIZE_MAX;
+}
+
 static void scroll_to(double scroll) {
     double visible = (double)((list_box().height - 2 * FILE_LIST_PADDING) / file_row_height(&app.left.view));
-    sidebar.scroll = fmax(0, fmin(scroll, (double)sidebar.tree.count - visible));
+    sidebar.scroll = fmax(0, fmin(scroll, (double)(sidebar.tree.count + has_new_name()) - visible));
 }
 
 static size_t current_row(void);
@@ -110,6 +148,13 @@ static size_t current_row(void);
 static void rows_changed(void) {
     free(sidebar.found_for);
     sidebar.found_for = NULL;
+
+    // Its folder may be gone.
+    if (is_naming() && name_row() == SIZE_MAX) {
+        cancel_name();
+    }
+
+    check_name();
     ask_what_is_ignored();
     platform_redraw();
 }
@@ -157,6 +202,8 @@ static void folder_changed(void *context, const char *path) {
 
 void restart_sidebar(void) {
     leave_rows();
+    cancel_name();
+    close_menu();
     forget_changes();
     const char *folder = workspace_folder();
     char error[ERROR_LIMIT];
@@ -200,23 +247,17 @@ static bool row_at(float x, float y, size_t *index) {
 
     double row = floor((double)((y - list.y - FILE_LIST_PADDING) / file_row_height(&app.left.view)) + sidebar.scroll);
 
-    if (row < 0 || row >= (double)sidebar.tree.count) {
+    if (row < 0 || row == (double)name_row()) {
         return false;
     }
 
-    *index = (size_t)row;
+    *index = (size_t)row - (has_new_name() && row > (double)name_row());
 
-    return true;
-}
-
-static size_t index_of(const char *path) {
-    for (size_t i = 0; path && i < sidebar.tree.count; i++) {
-        if (strcmp(sidebar.tree.rows[i].path, path) == 0) {
-            return i;
-        }
+    if (*index >= sidebar.tree.count) {
+        return false;
     }
 
-    return SIZE_MAX;
+    return true;
 }
 
 static void set_path(char **place, const char *path) {
@@ -336,6 +377,78 @@ void select_place(size_t place) {
     if (place != SIZE_MAX && sidebar.tree.count > 0) {
         select_row(place < sidebar.tree.count ? place : sidebar.tree.count - 1);
     }
+}
+
+static double row_top(size_t row) {
+    return (double)(list_box().y + FILE_LIST_PADDING) +
+           ((double)row - sidebar.scroll) * (double)file_row_height(&app.left.view);
+}
+
+static Box name_text(void) {
+    return name_text_box(&app.left.view, view_snap(&app.left.view, row_top(name_row())), list_box().width, name_depth());
+}
+
+void name_new_in_sidebar(const char *in, bool folder) {
+    size_t index = index_of(in);
+    char error[ERROR_LIMIT];
+
+    if (index != SIZE_MAX && !sidebar.tree.rows[index].open && !tree_open(&sidebar.tree, index, error)) {
+        tell_unopened(in, error);
+        return;
+    }
+
+    name_new(in, folder);
+    rows_changed();
+
+    if (is_naming()) {
+        reveal_row(name_row());
+    }
+}
+
+void rename_in_sidebar(const char *path) {
+    size_t index = index_of(path);
+
+    if (index != SIZE_MAX) {
+        name_again(path);
+        reveal_row(index);
+    }
+}
+
+bool over_name(float x, float y) {
+    if (!is_naming() || !inside(list_box(), x, y)) {
+        return false;
+    }
+
+    double top = row_top(name_row());
+
+    return (double)y >= top && (double)y < top + (double)file_row_height(&app.left.view);
+}
+
+void click_name(float x, int clicks, bool extend) {
+    click_name_field(name_text(), x, clicks, extend);
+}
+
+void drag_in_name(float x) {
+    drag_in_name_field(name_text(), x);
+}
+
+Box name_cursor(void) {
+    return field_cursor(&app.left.view, name_field(), name_text());
+}
+
+void open_sidebar_menu(float x, float y) {
+    size_t index;
+
+    if (!row_at(x, y, &index)) {
+        leave_rows();
+    } else if (!sidebar.tree.rows[index].selected) {
+        select_row(index);
+    } else {
+        // New things go where the click was.
+        set_path(&sidebar.cursor, sidebar.tree.rows[index].path);
+    }
+
+    open_menu(x, y);
 }
 
 char **selected_paths(size_t *count) {
@@ -669,30 +782,38 @@ static size_t current_row(void) {
 
 static void draw_rows(Frame *frame, const Theme *theme, Box list) {
     const View *view = &app.left.view;
-    float height = file_row_height(view);
+    size_t name = name_row();
+    bool added = has_new_name();
     size_t current = current_row();
     size_t under = SIZE_MAX;
 
     // Rows may have moved under a mouse that didn't.
-    if (sidebar.has_mouse && !has_panel() && !over_sidebar_edge(sidebar.x, sidebar.y)) {
+    if (sidebar.has_mouse && !has_panel() && !has_menu() && !over_sidebar_edge(sidebar.x, sidebar.y)) {
         row_at(sidebar.x, sidebar.y, &under);
     }
 
     // One more, for the space above the first row.
-    for (size_t i = sidebar.scroll < 1 ? 0 : (size_t)sidebar.scroll - 1; i < sidebar.tree.count; i++) {
-        double top = (double)(list.y + FILE_LIST_PADDING) + ((double)i - sidebar.scroll) * (double)height;
+    for (size_t i = sidebar.scroll < 1 ? 0 : (size_t)sidebar.scroll - 1; i < sidebar.tree.count + added; i++) {
+        double top = row_top(i);
+        size_t index = i - (added && i > name);
 
         if (top >= (double)(list.y + list.height)) {
             break;
         }
 
-        const TreeRow *row = &sidebar.tree.rows[i];
+        if (i == name) {
+            bool open = !added && sidebar.tree.rows[i].open;
+            draw_name(frame, view, theme, view_snap(view, top), list.width, name_depth(), open);
+            continue;
+        }
+
+        const TreeRow *row = &sidebar.tree.rows[index];
         FileRow shown = {.name = name_of(row->path),
                          .depth = row->depth,
                          .folder = row->folder,
                          .open = row->open,
-                         .current = i == current,
-                         .under_mouse = i == under,
+                         .current = index == current,
+                         .under_mouse = index == under,
                          .selected = row->selected,
                          .ignored = row->ignored};
         draw_file_row(frame, view, theme, view_snap(view, top), list.width, shown);
@@ -717,6 +838,8 @@ void stop_sidebar(void) {
     free(sidebar.found_for);
     free(sidebar.cursor);
     free(sidebar.anchor);
+    cancel_name();
+    close_menu();
     forget_changes();
     memset(&sidebar, 0, sizeof sidebar);
     question.outdated = question.running;

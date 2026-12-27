@@ -1,5 +1,6 @@
 #include "file_list.h"
 
+#include "draw.h"
 #include "file_icons.h"
 #include "words.h"
 
@@ -19,12 +20,43 @@ void draw_file_list(Frame *frame, const Theme *theme, float width, float height)
     frame_rectangle(frame, width - 1, 0, 1, height, theme->border);
 }
 
-void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, float width, FileRow row) {
-    float cell = view->font.cell_width;
-    float height = file_row_height(view);
-    float room = floorf((width - 2 * FILE_LIST_SIDE) / cell);
+static float columns_across(const View *view, float width) {
+    return floorf((width - 2 * FILE_LIST_SIDE) / view->font.cell_width);
+}
+
+static float indent_of(const View *view, float width, size_t depth) {
     // Names that are very deep stay in sight.
-    float indent = fmaxf(0, fminf((float)(INDENT_COLUMNS * row.depth), room - NAME_COLUMN - SHORTEST_NAME));
+    return fmaxf(0, fminf((float)(INDENT_COLUMNS * depth), columns_across(view, width) - NAME_COLUMN - SHORTEST_NAME));
+}
+
+static void draw_row_icon(Frame *frame, const View *view, float y, float width, FileRow row, uint32_t color) {
+    const char *icon = row.folder ? row.open ? "arrow_down.svg" : "arrow_right.svg" : file_icon(row.name);
+    uint32_t icon_color = row.folder ? color : (color & 0xFFFFFF00) | icon_opacity;
+    float x = FILE_LIST_SIDE + indent_of(view, width, row.depth) * view->font.cell_width;
+    frame_icon(frame, view_snap(view, (double)x), y + 2, ICON_COLUMNS * view->font.cell_width, view->font.line_height,
+               icon_color, icon);
+}
+
+Box name_text_box(const View *view, float y, float width, size_t depth) {
+    float x = FILE_LIST_SIDE + (indent_of(view, width, depth) + NAME_COLUMN) * view->font.cell_width;
+
+    return (Box){x, y + 2, fmaxf(width - FILE_LIST_SIDE - x, view->font.cell_width), view->font.line_height};
+}
+
+void draw_name_row(Frame *frame, const View *view, const Theme *theme, float y, float width, FileRow row,
+                   const Editor *field, bool wrong, bool cursor_visible) {
+    float height = file_row_height(view);
+    Theme own = *theme;
+    own.kinds[KIND_TEXT] = wrong ? theme->danger : theme->text;
+    frame_rectangle(frame, 0, y, width - 1, height, wrong ? theme->danger : theme->accent);
+    frame_rectangle(frame, 1, y + 1, width - 3, height - 2, theme->background);
+    draw_row_icon(frame, view, y, width, row, theme->text);
+    draw_field(frame, view, field, &own, name_text_box(view, y, width, row.depth), "", cursor_visible);
+}
+
+void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, float width, FileRow row) {
+    float height = file_row_height(view);
+    float room = columns_across(view, width);
 
     // It covers the line beside the list, so that the current file and its text are one surface.
     if (row.selected) {
@@ -38,12 +70,8 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
     uint32_t color = row.ignored                                      ? theme->muted
                      : row.selected || row.current || row.under_mouse ? theme->text
                                                                       : theme->file;
-    const char *icon = row.folder ? row.open ? "arrow_down.svg" : "arrow_right.svg" : file_icon(row.name);
-    uint32_t icon_color = row.folder ? color : (color & 0xFFFFFF00) | icon_opacity;
-    float x = FILE_LIST_SIDE + indent * cell;
-    float used = indent + NAME_COLUMN;
-    frame_icon(frame, view_snap(view, (double)x), y + 2, ICON_COLUMNS * cell, view->font.line_height, icon_color,
-               icon);
-    draw_words(frame, view, FILE_LIST_SIDE + used * cell, y + 2, row.name, room > used ? (size_t)(room - used) : 0,
-               color);
+    float used = indent_of(view, width, row.depth) + NAME_COLUMN;
+    draw_row_icon(frame, view, y, width, row, color);
+    draw_words(frame, view, FILE_LIST_SIDE + used * view->font.cell_width, y + 2, row.name,
+               room > used ? (size_t)(room - used) : 0, color);
 }

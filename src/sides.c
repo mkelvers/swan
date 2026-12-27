@@ -6,6 +6,7 @@
 #include "editor/text/allocate.h"
 #include "searching.h"
 #include "settings/settings.h"
+#include "sidebar/naming.h"
 #include "sidebar/sidebar.h"
 #include "view/scroll.h"
 
@@ -67,6 +68,10 @@ bool character_at(float x, float y, size_t *offset) {
 Editor *focused(void) {
     if (has_panel()) {
         return panel_field();
+    }
+
+    if (is_naming()) {
+        return name_field();
     }
 
     return in_find_field() ? find_field() : &app.left.editor;

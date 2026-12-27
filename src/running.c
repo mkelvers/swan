@@ -16,6 +16,8 @@
 #include "settings/applying.h"
 #include "settings/settings.h"
 #include "sidebar/acting.h"
+#include "sidebar/menu.h"
+#include "sidebar/naming.h"
 #include "sidebar/sidebar.h"
 #include "typing.h"
 #include "view/scroll.h"
@@ -144,12 +146,28 @@ bool app_allows(Command command) {
 
     return current_tab() || command == COMMAND_OPEN || command == COMMAND_NEW || command == COMMAND_PANEL ||
            (has_panel() && command_edits(command)) ||
-           (in_sidebar() && (command_edits(command) || command == COMMAND_CANCEL));
+           ((in_sidebar() || is_naming()) && (command_edits(command) || command == COMMAND_CANCEL));
 }
 
 static void run_command(Command command, bool extend) {
     if (command == COMMAND_CANCEL && cancel_tab_drag()) {
         return;
+    }
+
+    if (has_menu()) {
+        if (run_in_menu(command)) {
+            return;
+        }
+
+        close_menu();
+    }
+
+    if (is_naming()) {
+        if (run_in_name(command, extend)) {
+            return;
+        }
+
+        cancel_name();
     }
 
     if (command == COMMAND_PANEL) {
@@ -232,6 +250,16 @@ bool app_key(uint32_t key, unsigned modifiers) {
     if (has_panel() && (key == KEY_ENTER || key == KEY_TAB)) {
         if (key == KEY_ENTER) {
             run_selected();
+        }
+
+        return true;
+    }
+
+    if ((has_menu() || is_naming()) && (key == KEY_ENTER || key == KEY_TAB)) {
+        if (key == KEY_ENTER && has_menu()) {
+            choose_in_menu();
+        } else if (key == KEY_ENTER) {
+            finish_name();
         }
 
         return true;

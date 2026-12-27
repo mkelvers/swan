@@ -1374,6 +1374,257 @@ static void test_deleting_files(void) {
     stop();
 }
 
+static void right_click(const char *name) {
+    Word word = listed(name);
+    CHECK(word.x >= 0);
+    app_mouse_move(word.x + 1, word.y + 1);
+    app_right_click(word.x + 1, word.y + 1);
+}
+
+// Where a word is drawn last, as the menu is on top.
+static Word drawn_word(const char *name) {
+    const Frame *frame = app_draw();
+    size_t length = strlen(name);
+    Word word = {-1, -1, 0};
+
+    for (size_t i = 0; i + length <= frame->count; i++) {
+        size_t matched = 0;
+
+        for (size_t j = i; j < frame->count && matched < length; j++) {
+            const DrawItem *item = &frame->items[j];
+
+            while (name[matched] == ' ') {
+                matched++;
+            }
+
+            if (item->text_length != 1 || item->icon || item->y != frame->items[i].y ||
+                frame->text[item->text] != name[matched]) {
+                break;
+            }
+
+            matched++;
+        }
+
+        if (matched == length) {
+            word = (Word){frame->items[i].x, frame->items[i].y, frame->items[i].color};
+        }
+    }
+
+    return word;
+}
+
+static void choose(const char *row) {
+    Word word = drawn_word(row);
+    CHECK(word.x >= 0);
+    click(word.x + 1, word.y + 1);
+}
+
+static bool may_choose(const char *row) {
+    return drawn_word(row).color == theme_for(false)->text;
+}
+
+static bool is_red(void) {
+    const Frame *frame = app_draw();
+
+    for (size_t i = 0; i < frame->count; i++) {
+        if (frame->items[i].x == 0 && frame->items[i].color == theme_for(false)->danger) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void retype(const char *name) {
+    app_command(COMMAND_SELECT_ALL);
+    app_command(COMMAND_DELETE_LEFT);
+    type(name);
+}
+
+static void test_menu(void) {
+    fake_file("/project/a/one.txt", "1");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+
+    // Without a selection it is about the workspace.
+    app_right_click(30, 500);
+    CHECK(shows("New FileNew FolderPaste") || (drawn_word("New File").x >= 0 && drawn_word("Paste").x >= 0));
+    CHECK(drawn_word("Rename").x < 0 && !may_choose("Paste") && may_choose("New File") && !may_choose("Undo"));
+    CHECK(!app_over_text(app.left.x + 50, 100));
+    click(700, 500);
+    CHECK(drawn_word("New File").x < 0);
+
+    // On a row it is about that row, or all that are selected.
+    right_click("b.txt");
+    CHECK(is_selected("b.txt") && tab_count() == 0 && may_choose("Rename") && may_choose("Delete"));
+    CHECK(app_key(KEY_ESCAPE, 0) && drawn_word("Delete").x < 0 && is_selected("b.txt"));
+    command_click("a");
+    right_click("b.txt");
+    CHECK(is_selected("a") && is_selected("b.txt") && !may_choose("Rename") && may_choose("Delete"));
+    choose("Rename");
+    CHECK(drawn_word("Delete").x >= 0);
+    choose("Copy");
+    CHECK(platform_has_files() && fake.pasted_count == 2 && drawn_word("Delete").x < 0);
+    app_right_click(30, 500);
+    CHECK(may_choose("Paste") && !is_selected("a"));
+
+    // The keys skip what can't be done, and go around.
+    CHECK(app_key(KEY_UP, 0) && app_key(KEY_ENTER, 0));
+    fake_finish_work();
+    CHECK(is_there("/project/a copy/one.txt") && is_there("/project/b copy.txt"));
+    app_right_click(30, 500);
+    choose("Undo");
+    CHECK(!is_there("/project/b copy.txt"));
+    app_right_click(30, 500);
+    choose("Redo");
+    CHECK(is_there("/project/b copy.txt"));
+
+    // It fits into a window that is lower than it is, and closes with it.
+    right_click("b.txt");
+    app_resize(360, 100, 2);
+    CHECK(drawn_word("Delete").x < 0);
+    app_right_click(30, 90);
+    app_key(KEY_UP, 0);
+    CHECK(drawn_word("Paste").x >= 0);
+    app_set_active(false);
+    CHECK(drawn_word("Paste").x < 0);
+    stop();
+}
+
+static void test_naming_files(void) {
+    fake_icons("material-icons.json");
+    fake_icons("more.json");
+    fake_file("/project/a/one.txt", "1");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+
+    // The field is at the top of the folder, which opens. The icon is that of the name so far.
+    right_click("a");
+    choose("New File");
+    CHECK(is_listed("one.txt"));
+    type("hello");
+    CHECK(has_icon("hello", "file") && listed("hello").y > listed("a").y && listed("hello").y < listed("one.txt").y);
+    CHECK(listed("hello").x == listed("one.txt").x && !is_there("/project/a/hello"));
+    type(".c");
+    CHECK(has_icon("hello.c", "c"));
+    CHECK(app_cursor_box().y == listed("hello.c").y && app_over_text(listed("hello.c").x, listed("hello.c").y + 1));
+    CHECK(app_key(KEY_ENTER, 0) && is_there("/project/a/hello.c"));
+    CHECK(strcmp(current_path(), "/project/a/hello.c") == 0 && is_highlighted("hello.c"));
+    type("int a;");
+    CHECK(text_is("int a;"));
+
+    // Names that can't be used are red, and Enter does nothing.
+    static const char *const wrong[] = {"one.txt", " a", "a ", ".", "..", "x/y", " "};
+    static const char *const right[] = {".gitignore", "a b", "...", ".env", "æ漢字"};
+    right_click("one.txt");
+    choose("New File");
+    int files = fake.questions;
+
+    for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
+        retype(wrong[i]);
+        CHECK(is_red() && app_key(KEY_ENTER, 0) && is_red());
+    }
+
+    for (size_t i = 0; i < sizeof right / sizeof *right; i++) {
+        retype(right[i]);
+        CHECK(!is_red());
+    }
+
+    // It stays while the list is read again, and what others made in the meantime counts.
+    retype("late.txt");
+    fake_file("/project/a/late.txt", "");
+    app_set_active(false);
+    app_set_active(true);
+    CHECK(is_red() && listed("late.txt").x >= 0 && fake.questions == files);
+
+    // Going away drops it. So does an empty name.
+    CHECK(app_key(KEY_ESCAPE, 0) && !is_red());
+    app_right_click(30, 500);
+    choose("New Folder");
+    type("new");
+    CHECK(has_icon("new", "arrow_right") && listed("new").y < listed("a").y);
+    click(app.left.x + 50, 200);
+    CHECK(!is_listed("new") && !is_there("/project/new"));
+    app_right_click(30, 500);
+    choose("New Folder");
+    app_key(KEY_ENTER, 0);
+    CHECK(app_key(KEY_ESCAPE, 0) && is_listed("a"));
+
+    // A click in the list only drops it, as the rows move under the mouse.
+    app_right_click(30, 500);
+    choose("New Folder");
+    size_t open = tab_count();
+    click_name("b.txt");
+    CHECK(tab_count() == open);
+
+    app_right_click(30, 500);
+    choose("New Folder");
+    type("new");
+    app_key(KEY_ENTER, 0);
+    CHECK(platform_is_folder("/project/new") && is_selected("new"));
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(!platform_is_folder("/project/new"));
+
+    // What can't be made says so, and the name stays.
+    fake.changes_fail = true;
+    app_right_click(30, 500);
+    choose("New Folder");
+    type("no");
+    app_key(KEY_ENTER, 0);
+    CHECK(strstr(fake.last_question, "Couldn’t create “no”") && is_listed("no"));
+    fake.changes_fail = false;
+
+    // Its folder can go away.
+    app_key(KEY_ESCAPE, 0);
+    right_click("one.txt");
+    choose("New File");
+    type("lost");
+    platform_delete("/project/a/one.txt");
+    platform_delete("/project/a/late.txt");
+    platform_delete("/project/a/hello.c");
+    app_set_active(true);
+    CHECK(!is_listed("lost") && !is_listed("a"));
+    type("x");
+    CHECK(text_is("xint a;") || text_is("int a;x"));
+    stop();
+    stop_file_icons();
+}
+
+static void test_renaming_files(void) {
+    fake_file("/project/a/one.txt", "1");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    click_name("a");
+    app_open("/project/a/one.txt");
+    type("my ");
+
+    // Only what comes before the ending is selected.
+    right_click("one.txt");
+    choose("Rename");
+    type("two");
+    CHECK(is_listed("two.txt") && app_key(KEY_ENTER, 0) && is_there("/project/a/two.txt"));
+    CHECK(!is_there("/project/a/one.txt") && strcmp(current_path(), "/project/a/two.txt") == 0 && fake.modified);
+    CHECK(text_is("my 1") && is_selected("two.txt"));
+
+    // A folder keeps what is open in it. The same name, or none, changes nothing.
+    command_click("two.txt");
+    command_click("a");
+    CHECK(app_key(KEY_ENTER, 0) && app_key(KEY_ENTER, 0) && is_selected("a") && !is_red());
+    app_key(KEY_ENTER, 0);
+    type("zoo");
+    app_key(KEY_ENTER, 0);
+    CHECK(is_there("/project/zoo/two.txt") && is_listed("two.txt") && is_selected("zoo"));
+    CHECK(strcmp(current_path(), "/project/zoo/two.txt") == 0);
+    app_key(KEY_ENTER, 0);
+    type("b.txt");
+    CHECK(is_red() && app_key(KEY_ENTER, 0) && is_there("/project/zoo"));
+    app_key(KEY_ESCAPE, 0);
+    app_key('z', MODIFIER_COMMAND);
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(is_there("/project/a/one.txt") && strcmp(current_path(), "/project/a/one.txt") == 0 && text_is("my 1"));
+    stop();
+}
+
 static bool is_grey(const char *name) {
     return listed(name).color == theme_for(false)->muted;
 }
@@ -2809,7 +3060,24 @@ static void fuzz_sidebar(uint64_t seed) {
         float y = (float)(random_number(&random) % 300) - 10;
         fake_answer(random_number(&random) % 2 ? DONT_SAVE : CANCEL);
 
-        switch (random_number(&random) % 11) {
+        switch (random_number(&random) % 16) {
+        case 11:
+            app_right_click(x, y);
+            break;
+        case 12:
+            app_command((Command)(COMMAND_LEFT + random_number(&random) % COMMAND_GO_BACK));
+            break;
+        case 13:
+            app_key(random_number(&random) % 2 ? KEY_ENTER : KEY_ESCAPE, 0);
+            break;
+        case 14:
+            app_follow(x, y);
+            break;
+        case 15:
+            app_mouse_down(x, y, 1, random_number(&random) % 2);
+            app_mouse_drag(x, 3 * y);
+            app_mouse_up();
+            break;
         case 0:
             fake_file(path, "text");
             break;
@@ -4631,6 +4899,9 @@ int main(int count, char **arguments) {
     test_moving_saved_file();
     test_copying_files();
     test_deleting_files();
+    test_menu();
+    test_naming_files();
+    test_renaming_files();
     test_ignored();
     test_saving_ignore_rules();
     test_watching();

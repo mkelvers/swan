@@ -347,7 +347,19 @@ FileStamp platform_stamp(const char *path) {
         return (FileStamp){.file = access(path, F_OK) == 0};
     }
 
-    return file ? file->stamp : (FileStamp){.file = platform_is_folder(path) ? -1 : 0};
+    if (file || !platform_is_folder(path)) {
+        return file ? file->stamp : (FileStamp){0};
+    }
+
+    char folder[256];
+    follow_folders(path, folder);
+    int64_t number = 1;
+
+    for (const char *c = folder; *c; c++) {
+        number = (number * 31 + (unsigned char)*c) % 1000000007;
+    }
+
+    return (FileStamp){.file = -1 - number};
 }
 
 // Returns what comes after the folder in the path of something in it, or NULL.

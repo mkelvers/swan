@@ -7,12 +7,23 @@
 
 #include <stdlib.h>
 
+static bool has_one(void) {
+    size_t count;
+    char **paths = selected_paths(&count);
+    free_paths(paths, count);
+
+    return count == 1;
+}
+
 bool can_act(Act what) {
     if (!workspace_folder()) {
         return false;
     }
 
     switch (what) {
+    case ACT_NEW_FILE:
+    case ACT_NEW_FOLDER:
+        return true;
     case ACT_PASTE:
         return platform_has_files();
     case ACT_CUT:
@@ -21,7 +32,7 @@ bool can_act(Act what) {
     case ACT_DELETE:
         return selected_place() != SIZE_MAX;
     case ACT_RENAME:
-        return false;
+        return has_one();
     case ACT_UNDO:
         return can_undo_change();
     case ACT_REDO:
@@ -41,6 +52,10 @@ void act(Act what) {
     char *folder = selected_folder();
 
     switch (what) {
+    case ACT_NEW_FILE:
+    case ACT_NEW_FOLDER:
+        name_new_in_sidebar(folder, what == ACT_NEW_FOLDER);
+        break;
     case ACT_CUT:
     case ACT_COPY:
         platform_copy_files((const char *const *)paths, count, what == ACT_CUT);
@@ -52,6 +67,7 @@ void act(Act what) {
         duplicate_files(paths, count);
         break;
     case ACT_RENAME:
+        rename_in_sidebar(paths[0]);
         break;
     case ACT_DELETE:
         delete_files(paths, count);
