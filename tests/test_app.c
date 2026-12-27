@@ -2298,7 +2298,7 @@ static void test_panel(void) {
     CHECK(app_key('p', MODIFIER_COMMAND | MODIFIER_SHIFT));
     const Frame *frame = app_draw();
     DrawItem box = frame->items[0];
-    CHECK(shows("Execute") && shows("settings: open") && shows("workspace: reload"));
+    CHECK(shows("Execute") && shows("settings: open") && shows("workspace: close"));
     CHECK(box.color == theme_for(false)->raised);
     CHECK(box.x + box.width / 2 == 400 && box.y > 0 && box.y < 100);
 
@@ -2370,6 +2370,7 @@ static void test_reload(void) {
     // A click runs the option that is there, which is the last one here.
     fake_file("/a.txt", "newer");
     app_command(COMMAND_PANEL);
+    type("workspace");
     DrawItem box = {0};
     const Frame *frame = app_draw();
 
@@ -2426,9 +2427,9 @@ static void test_reload(void) {
     app_command(COMMAND_PANEL);
     CHECK(shows("git: compare to main") && !shows("git: show changes"));
     app_key(KEY_DOWN, 0);
-    CHECK(!shows("git: compare to main") && shows("git: show changes"));
+    CHECK(!shows("git: compare to main") && shows("git: restore"));
     app_resize(400, 600, 2);
-    CHECK(shows("git: show changes") && shows("workspace: reload"));
+    CHECK(shows("git: show changes") && shows("workspace: close"));
     stop();
 }
 
@@ -2594,6 +2595,142 @@ static bool lists(const char *start) {
     CHECK(length <= sizeof text);
 
     return buffer_read(app.left.editor.buffer, 0, length, text) == length && memcmp(text, start, length) == 0;
+}
+
+static bool has_text(const char *text) {
+    return buffer_length(app.left.editor.buffer) == strlen(text) && lists(text);
+}
+
+static void click_bar(size_t line) {
+    app_mouse_down(app.left.x + 2, app.left.y + view_line_top(&app.left.view, line) + 2, 1, false);
+    app_mouse_up();
+}
+
+static size_t old_rows(void) {
+    app_draw();
+
+    return app.left.view.gap_rows;
+}
+
+static void test_old_lines(void) {
+    fake_file("/project/a.txt", "one\ntwo\nthree\nfour\nnew\n");
+    fake_file("/project/b.txt", "b\n");
+    fake.committed = "one\nTWO\nAND\nthree\ngone\nfour\n";
+    start("/project");
+    click_name("a.txt");
+    app_draw();
+    fake_finish_work();
+    const Theme *theme = theme_for(false);
+    float line_height = app.left.view.font.line_height;
+
+    // A click shows the old lines above the new one, and leaves the text alone.
+    float below = view_line_top(&app.left.view, 2);
+    click_bar(1);
+    CHECK(old_rows() == 2 && cursor_line() == 1 && shows("TWO") && shows("AND") && !fake.modified);
+    CHECK(view_line_top(&app.left.view, 2) == below + 2 * line_height && bar_at(1) == theme->changed);
+    CHECK(!app_over_text(app.left.x + 2, app.left.y + view_line_top(&app.left.view, 1) + 2));
+    app_mouse_move(app.left.x + 2, app.left.y + view_line_top(&app.left.view, 1) + 2);
+    CHECK(app_over_link());
+    CHECK(!app_over_edge(app.left.x + 2, app.left.y + view_line_top(&app.left.view, 1) + 2));
+    CHECK(app_over_edge(app.left.x + 2, app.left.y + view_line_top(&app.left.view, 0) + 2));
+    app_mouse_move(app.left.x + 100, app.left.y + 2);
+    CHECK(!app_over_link());
+
+    // The mouse finds the right line around them, and the first one below them when it is on them.
+    float text = app.left.x + view_text_left(&app.left.view, &app.left.editor) + 1;
+    app_mouse_down(text, app.left.y + view_line_top(&app.left.view, 3) + 2, 1, false);
+    app_mouse_up();
+    CHECK(cursor_line() == 3);
+    app_mouse_down(text, app.left.y + view_line_top(&app.left.view, 1) - line_height, 1, false);
+    app_mouse_up();
+    CHECK(cursor_line() == 1);
+
+    // They follow what is typed above them.
+    app_command(COMMAND_DOCUMENT_START);
+    type("x\ny\n");
+    app_draw();
+    fake_finish_work();
+    CHECK(old_rows() == 2 && app.left.view.gap_line == 3);
+    app_command(COMMAND_UNDO);
+    app_draw();
+    fake_finish_work();
+    CHECK(old_rows() == 2 && app.left.view.gap_line == 1);
+
+    // Another click closes them, and one on another bar opens those instead. New lines have no old ones.
+    click_bar(1);
+    CHECK(old_rows() == 0 && !shows("TWO"));
+    click_bar(1);
+    click_bar(3);
+    CHECK(old_rows() == 1 && shows("gone") && !shows("TWO") && bar_at(3) == 0);
+    click_bar(3);
+    CHECK(old_rows() == 1);
+    click_bar(4);
+    CHECK(old_rows() == 0 && !shows("gone") && cursor_line() == 4);
+
+    // Another tab has none.
+    click_bar(1);
+    click_name("b.txt");
+    CHECK(old_rows() == 0);
+    app_open("/project/a.txt");
+    app_draw();
+    fake_finish_work();
+
+    // Restoring takes the change at the cursor, before the bars have caught up too, and undo brings it back.
+    click_bar(1);
+    run_action("git: restore");
+    CHECK(has_text("one\nTWO\nAND\nthree\nfour\nnew\n") && fake.modified && old_rows() == 0 && cursor_line() == 1);
+    app_command(COMMAND_UNDO);
+    CHECK(has_text("one\ntwo\nthree\nfour\nnew\n") && !fake.modified);
+
+    // It takes all changes that are selected, as one edit.
+    app_command(COMMAND_SELECT_ALL);
+    run_action("git: restore");
+    CHECK(has_text(fake.committed));
+    fake_finish_work();
+    app_draw();
+    run_action("git: restore");
+    CHECK(has_text(fake.committed));
+    app_command(COMMAND_UNDO);
+    CHECK(has_text("one\ntwo\nthree\nfour\nnew\n"));
+
+    // After a commit there is nothing to show any more.
+    app_draw();
+    fake_finish_work();
+    click_bar(1);
+    CHECK(old_rows() == 2);
+    fake.committed = "one\ntwo\nthree\nfour\nnew\n";
+    fake_change("/project/.git");
+    fake_wait(5);
+    CHECK(old_rows() == 0);
+    stop();
+}
+
+// The breaks at the ends of both texts are what they were, too.
+static void test_restoring_ends(void) {
+    static const char *const texts[][2] = {
+        {"a", "a\nb"}, {"a", "a\nb\n"}, {"a\n", "a\nb"}, {"a\nb", "a"},       {"a\nb\n", "a"},
+        {"a\nb", "a\n"}, {"", "a\n"},     {"a\n", ""},    {"a\nb\nc", "a\nc"}, {"a\nb", "c\n"},
+        {"a\r\nb\r\n", "a\r\nc\r\n"},
+    };
+
+    for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
+        fake.committed = texts[i][0];
+        fake_file("/project/a.txt", texts[i][1]);
+        start("/project/a.txt");
+        app_draw();
+        fake_finish_work();
+        app_command(COMMAND_SELECT_ALL);
+        run_action("git: restore");
+
+        // Without a line that differs, a break at the end isn't a change.
+        if (!has_text(texts[i][0])) {
+            fprintf(stderr, "case %zu\n", i);
+            CHECK(false);
+        }
+
+        fake_answer(DONT_SAVE);
+        stop();
+    }
 }
 
 static LineState state_of(size_t line) {
@@ -5454,6 +5591,8 @@ int main(int count, char **arguments) {
     test_changed_on_disk();
     test_live_file();
     test_changes();
+    test_old_lines();
+    test_restoring_ends();
     test_new_document();
     test_recovery();
     test_recovering_tabs();

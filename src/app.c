@@ -6,6 +6,7 @@
 #include "documents/choosing.h"
 #include "documents/closing.h"
 #include "documents/marking.h"
+#include "documents/old_lines.h"
 #include "documents/opening.h"
 #include "documents/recovering.h"
 #include "documents/starting.h"
@@ -133,6 +134,7 @@ void app_stop(void) {
     stop_closing();
     stop_tabs();
     stop_marking();
+    stop_old_lines();
     stop_changes();
     stop_typing();
     stop_mouse();

@@ -23,6 +23,12 @@ typedef struct {
     bool name; // Of a file.
     LineState state; // Colors the name, or what is behind another line.
 } ListedLine;
+// A change with its old lines above the new ones. They are in the gap of the view.
+typedef struct {
+    LineChange change;
+    const Buffer *text; // The old one.
+    Syntax *syntax;     // Of the old text.
+} OpenChange;
 typedef struct {
     Syntax *syntax;
     const ListedLine *lines; // One for each line, instead of the syntax. NULL for a file.
@@ -37,6 +43,7 @@ typedef struct {
     const Match *link; // NULL if there is none.
     const LineChange *changes; // In order.
     size_t change_count;
+    const OpenChange *open_change; // NULL if there is none.
 } DrawOptions;
 void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *theme, DrawOptions options);
 typedef struct {

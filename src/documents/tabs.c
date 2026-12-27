@@ -8,6 +8,7 @@
 #include "language/suggesting.h"
 #include "language/uses.h"
 #include "mouse.h"
+#include "old_lines.h"
 #include "opening.h"
 #include "recovering.h"
 #include "searching.h"
@@ -91,6 +92,7 @@ static size_t index_of(const Tab *tab) {
 }
 
 static void leave_left(void) {
+    close_old_lines();
     leave_link();
     clear_uses();
     close_suggestions();

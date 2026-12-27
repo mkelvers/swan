@@ -323,13 +323,18 @@ static uint32_t change_color(const Theme *theme, const LineChange *change) {
     return change->count == 0 ? theme->danger : change->old_count == 0 ? theme->added : theme->changed;
 }
 
+static float gap_height(const View *view) {
+    return (float)view->gap_rows * view->font.line_height;
+}
+
 // The bars at the left edge, beside the line numbers.
 static void draw_changes(Frame *frame, const View *view, const Theme *theme, DrawOptions options) {
     enum { BAR = 4, GAP_WIDTH = 10, GAP_HEIGHT = 4 };
 
     for (size_t i = 0; i < options.change_count; i++) {
         const LineChange *change = &options.changes[i];
-        float top = view_line_top(view, change->start);
+        bool open = options.open_change && options.open_change->change.start == change->start;
+        float top = view_line_top(view, change->start) - (open ? gap_height(view) : 0);
         float bottom = view_line_top(view, change->start + change->count);
 
         if (top - GAP_HEIGHT > view->height) {
@@ -340,7 +345,7 @@ static void draw_changes(Frame *frame, const View *view, const Theme *theme, Dra
             continue;
         }
 
-        if (change->count == 0) {
+        if (change->count == 0 && !open) {
             // Between the lines where the old ones were.
             frame_rectangle(frame, 0, top - GAP_HEIGHT / 2, GAP_WIDTH, GAP_HEIGHT, theme->danger);
             continue;
@@ -375,6 +380,16 @@ static void draw_change_map(Frame *frame, const View *view, const Editor *editor
     }
 }
 
+static void draw_tint(Frame *frame, const View *view, const Theme *theme, LineState state, float y, size_t rows,
+                      float width) {
+    float top = fmaxf(y, 0);
+    float bottom = fminf(y + (float)rows * view->font.line_height, view->height);
+
+    if (bottom > top) {
+        frame_rectangle(frame, 0, top, width, bottom - top, (state_color(theme, state) & 0xFFFFFF00) | 0x24);
+    }
+}
+
 // What is behind the lines that were added or removed.
 static void draw_states(Frame *frame, const View *view, const Theme *theme, DrawOptions options, size_t first,
                         size_t last, float width) {
@@ -382,10 +397,43 @@ static void draw_states(Frame *frame, const View *view, const Theme *theme, Draw
         const ListedLine *listed = &options.lines[line];
 
         if (!listed->name && listed->state != LINE_SAME) {
-            uint32_t color = (state_color(theme, listed->state) & 0xFFFFFF00) | 0x24;
-            frame_rectangle(frame, 0, view_line_top(view, line), width, view->font.line_height, color);
+            draw_tint(frame, view, theme, listed->state, view_line_top(view, line), 1, width);
         }
     }
+
+    if (options.open_change) {
+        const LineChange *change = &options.open_change->change;
+        float top = view_line_top(view, change->start);
+        draw_tint(frame, view, theme, LINE_REMOVED, top - gap_height(view), change->old_count, width);
+        draw_tint(frame, view, theme, LINE_ADDED, top, change->count, width);
+    }
+}
+
+static void draw_old_lines(const Row *row, View *view, const OpenChange *open) {
+    float line_height = view->font.line_height;
+    float top = view_line_top(view, open->change.start) - gap_height(view);
+    size_t i = top < 0 ? (size_t)(-top / line_height) : 0;
+    Editor old = {.buffer = (Buffer *)open->text, .selection_count = 1, .tab_width = row->editor->tab_width};
+    Row old_row = *row;
+    old_row.editor = &old;
+    old_row.syntax = open->syntax;
+    old_row.lines = NULL;
+    old_row.link = NULL;
+
+    for (; i < view->gap_rows; i++) {
+        float y = view_snap(view, (double)top + (double)i * (double)line_height);
+
+        if (y > view->height) {
+            break;
+        }
+
+        size_t reached = draw_text(&old_row, open->change.old_start + i, y);
+        view->widest = reached > view->widest ? reached : view->widest;
+    }
+}
+
+static bool is_new(const OpenChange *open, size_t line) {
+    return open && line >= open->change.start && line < open->change.start + open->change.count;
 }
 
 void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *theme, DrawOptions options) {
@@ -398,8 +446,9 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
 
     double top = fmax(0, view->scroll_y - (double)VIEW_TOP);
     size_t last_line = buffer_line_count(buffer) - 1;
-    size_t first = (size_t)(top / (double)line_height);
-    size_t last = first + (size_t)(view->height / line_height) + 1;
+    size_t first_row = (size_t)(top / (double)line_height);
+    size_t first = view_line_in(view, first_row);
+    size_t last = view_line_in(view, first_row + (size_t)(view->height / line_height) + 1);
     first = first > last_line ? last_line : first;
     last = last > last_line ? last_line : last;
 
@@ -442,6 +491,10 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         view->widest = length > view->widest ? length : view->widest;
     }
 
+    if (options.open_change) {
+        draw_old_lines(&row, view, options.open_change);
+    }
+
     draw_problems(&row, first, last, options);
 
     if (options.link) {
@@ -466,6 +519,7 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         bool strong = options.lines ? options.lines[line].strong : line == current;
         uint32_t color = strong ? theme->text : theme->muted;
         color = options.lines && options.lines[line].state == LINE_ADDED ? theme->added : color;
+        color = !strong && is_new(options.open_change, line) ? theme->added : color;
         color = problem && problem->severity <= PROBLEM_WARNING ? severity_color(theme, problem->severity) : color;
         draw_line_number(&row, options.lines ? options.lines[line].number : line + 1, view_line_top(view, line), text_left, color);
     }
@@ -490,6 +544,7 @@ static const char missing_label[] = "No results";
 static View field_view(const View *view, const Editor *field, Box text) {
     View inner = *view;
     inner.scroll_y = 0;
+    inner.gap_rows = 0;
     inner.widest = 0;
 
     // Keep the cursor in sight when the text is wider than the field.

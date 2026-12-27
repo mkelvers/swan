@@ -4,6 +4,7 @@
 #include "app.h"
 #include "blinking.h"
 #include "documents/choosing.h"
+#include "documents/old_lines.h"
 #include "documents/tabs.h"
 #include "editor/text/walk.h"
 #include "language/definitions.h"
@@ -86,6 +87,11 @@ static void hover_tick(void *unused) {
     }
 }
 
+// The bars beside changed lines are right at the edge of the sidebar.
+static bool over_edge(float x, float y) {
+    return over_sidebar_edge(x, y) && !over_change(x, y);
+}
+
 bool app_over_text(float x, float y) {
     if (has_panel()) {
         return over_panel_field(x, y);
@@ -103,17 +109,17 @@ bool app_over_text(float x, float y) {
         return false;
     }
 
-    if (!current_tab() || over_suggestions(x, y) || over_sidebar(x, y) || over_sidebar_edge(x, y)) {
+    if (!current_tab() || over_suggestions(x, y) || over_sidebar(x, y) || over_edge(x, y)) {
         return false;
     }
 
     const Side *side = &app.left;
 
-    return over_find_bar(x, y) || (!current_listing() && y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
+    return over_find_bar(x, y) || (!current_listing() && !over_change(x, y) && y >= side->y && x - side->x < side->view.width - SCROLLBAR_WIDTH);
 }
 
 bool app_over_edge(float x, float y) {
-    return over_sidebar_edge(x, y) && !has_panel() && !has_menu() && !over_popup(x, y) && !over_suggestions(x, y);
+    return over_edge(x, y) && !has_panel() && !has_menu() && !over_popup(x, y) && !over_suggestions(x, y);
 }
 
 static Match unit_at(size_t offset, int clicks) {
@@ -187,7 +193,7 @@ static void drag_tick(void *unused) {
 }
 
 static bool press_beside_text(float x, float y, bool extend) {
-    if (over_sidebar_edge(x, y)) {
+    if (over_edge(x, y)) {
         mouse.drag = DRAG_SIDEBAR;
         mouse.drag_offset = x - sidebar_space();
         return true;
@@ -323,6 +329,15 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
         return;
     }
 
+    if (over_change(x, y)) {
+        // The second click of two would undo the first.
+        if (clicks == 1) {
+            click_change(x, y);
+        }
+
+        return;
+    }
+
     mouse.drag = DRAG_TEXT;
     mouse.clicks = clicks;
     mouse.revision = app.left.editor.revision;
@@ -363,7 +378,7 @@ void app_follow(float x, float y) {
         return;
     }
 
-    if (over_sidebar(x, y) && !over_sidebar_edge(x, y) && !has_panel()) {
+    if (over_sidebar(x, y) && !over_edge(x, y) && !has_panel()) {
         keep_quiet(x, y);
         toggle_in_sidebar(x, y);
         return;
@@ -505,7 +520,12 @@ void app_hold_command(bool held) {
 }
 
 bool app_over_link(void) {
-    return visible_link();
+    float x = mouse.x;
+    float y = mouse.y;
+    bool covered = has_panel() || has_menu() || over_popup(x, y) || over_suggestions(x, y) || over_notice(x, y) ||
+                   over_find_bar(x, y) || over_sidebar(x, y) || over_edge(x, y);
+
+    return visible_link() || (mouse.inside && mouse.drag == DRAG_NONE && !covered && over_change(x, y));
 }
 
 // While something is searched for, the match stays selected.
