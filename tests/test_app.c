@@ -709,6 +709,42 @@ static void test_dragging_tabs(void) {
 
     CHECK(is_drawn("c") && app_key(KEY_ESCAPE, 0) && !is_drawn("c") && item_of("a", 0)->x == end);
     app_mouse_up();
+
+    // A tab that is wider than the bar follows the mouse too, and scrolls only while the mouse is at an edge.
+    fake_file("/wwwwwwwwwwwwwwwwwwwwwwwwwwwwww", "4");
+    app_key('1', MODIFIER_COMMAND);
+    app_open("/wwwwwwwwwwwwwwwwwwwwwwwwwwwwww");
+    app_resize(200, 300, 2);
+    float wide = item_of("w", 0)->x;
+    CHECK(tab_at(1) == current_tab());
+    app_mouse_down(80, y, 1, false);
+    app_mouse_drag(110, y);
+
+    for (int i = 0; i < 30; i++) {
+        fake_wait(1.0 / 60);
+    }
+
+    CHECK(item_of("w", 0)->x == wide + 30);
+    app_mouse_up();
+    CHECK(tab_at(1) == current_tab());
+    app_mouse_down(80, y, 1, false);
+    app_mouse_drag(199, y);
+
+    for (int i = 0; i < 400; i++) {
+        fake_wait(1.0 / 60);
+    }
+
+    app_mouse_up();
+    CHECK(tab_at(tab_count() - 1) == current_tab());
+    app_mouse_down(80, y, 1, false);
+    app_mouse_drag(0, y);
+
+    for (int i = 0; i < 400; i++) {
+        fake_wait(1.0 / 60);
+    }
+
+    app_mouse_up();
+    CHECK(tab_at(0) == current_tab());
     stop();
 }
 

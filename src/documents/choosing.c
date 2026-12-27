@@ -10,6 +10,7 @@
 
 // A hand is never quite still when it clicks.
 #define DRAG_DISTANCE 5.0f
+#define EDGE_WIDTH 20.0f
 #define SLOWEST_SCROLL 2.0f
 #define FASTEST_SCROLL 12.0f
 
@@ -126,10 +127,27 @@ static float held_at(void) {
     return bar.drag_x - app.left.x - bar.grabbed;
 }
 
+static bool dragged_fits(void) {
+    return width_of(current_tab()) <= bar_width();
+}
+
 static float dragged_left(void) {
     float latest = bar_width() - width_of(current_tab());
+    float left = dragged_fits() ? fmaxf(0, fminf(held_at(), latest)) : held_at();
 
-    return view_snap(&app.left.view, (double)fmaxf(0, fminf(held_at(), latest)));
+    return view_snap(&app.left.view, (double)left);
+}
+
+// How far the tab is held past an edge of the bar, which is less than 0 on the left.
+static float held_past_edge(void) {
+    if (dragged_fits()) {
+        return held_at() - dragged_left();
+    }
+
+    // The tab itself is always past an edge, so the mouse has to be at one.
+    float x = bar.drag_x - app.left.x;
+
+    return x < EDGE_WIDTH ? x - EDGE_WIDTH : fmaxf(0, x - (bar_width() - EDGE_WIDTH));
 }
 
 // The place that is nearest to the dragged tab.
@@ -171,7 +189,7 @@ bool scroll_dragged_tab(void) {
         return false;
     }
 
-    float over = held_at() - dragged_left();
+    float over = held_past_edge();
 
     // Less is only the rounding to whole pixels.
     if (fabsf(over) < 1) {
