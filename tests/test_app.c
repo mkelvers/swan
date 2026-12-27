@@ -1465,6 +1465,13 @@ static void test_menu(void) {
     click(700, 500);
     CHECK(drawn_word("New File").x < 0);
 
+    // The space above the first row belongs to it.
+    app_right_click(30, 100);
+    click(31, 101);
+    type("new.c");
+    CHECK(is_listed("new.c") && drawn_word("New File").x < 0);
+    app_key(KEY_ESCAPE, 0);
+
     // On a row it is about that row, or all that are selected.
     right_click("b.txt");
     CHECK(is_selected("b.txt") && tab_count() == 0 && may_choose("Rename") && may_choose("Delete"));

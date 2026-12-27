@@ -45,17 +45,21 @@ Box menu_box(const View *view, const Menu *menu) {
     return (Box){view_snap(view, (double)left), view_snap(view, (double)top), width, height};
 }
 
+// The first and the last row reach the edges of the menu.
+static Box row_box(const View *view, const Menu *menu, Box box, size_t row) {
+    float top = row == 0 ? 0 : row_top(view, row);
+    float bottom = row + 1 == menu->count ? box.height : row_top(view, row + 1);
+
+    return (Box){box.x, box.y + top, box.width, bottom - top};
+}
+
 bool menu_row_at(const View *view, const Menu *menu, float x, float y, size_t *row) {
     Box box = menu_box(view, menu);
 
-    if (x < box.x || x >= box.x + box.width) {
-        return false;
-    }
-
     for (size_t i = 0; i < menu->count; i++) {
-        float top = box.y + row_top(view, i);
+        Box own = row_box(view, menu, box, i);
 
-        if (y >= top && y < top + row_height(view)) {
+        if (x >= own.x && x < own.x + own.width && y >= own.y && y < own.y + own.height) {
             *row = i;
             return true;
         }
@@ -74,7 +78,8 @@ void draw_menu(Frame *frame, const View *view, const Theme *theme, const Menu *m
         float y = box.y + row_top(view, i);
 
         if (i == menu->selected && row->enabled) {
-            frame_rectangle(frame, box.x, y, box.width, row_height(view), theme->selection);
+            Box own = row_box(view, menu, box, i);
+            frame_rectangle(frame, own.x, own.y, own.width, own.height, theme->selection);
         }
 
         draw_words(frame, view, box.x + side, y + 2, row->name, strlen(row->name), row->enabled ? theme->text : theme->muted);
