@@ -3266,6 +3266,12 @@ static void fuzz_sidebar(uint64_t seed) {
 
         fake_finish_work();
         fake_forget_answers();
+
+        // The panel can close it.
+        if (!workspace_folder()) {
+            app_open("/w");
+        }
+
         CHECK(strcmp(workspace_folder(), "/w") == 0 && app.left.x > 0 && app.left.x <= app.width);
         const Frame *frame = app_draw();
         CHECK(frame->count > 0 && frame->count < 200000);

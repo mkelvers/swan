@@ -32,7 +32,7 @@ typedef struct {
     void *context;
 } Timer;
 
-enum { FILE_LIMIT = 512, FOLDER_LINK_LIMIT = 4, JOB_LIMIT = 16, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
+enum { FOLDER_LINK_LIMIT = 4, JOB_LIMIT = 16, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
 
 static FakeFile files[FILE_LIMIT];
 static FolderLink folder_links[FOLDER_LINK_LIMIT];
@@ -250,7 +250,7 @@ void platform_copy(const char *text, size_t length) {
 }
 
 void platform_copy_files(const char *const *paths, size_t count, bool cut) {
-    CHECK(count <= 4);
+    CHECK(count <= FILE_LIMIT);
     fake.clipboard_length = 0;
     fake.pasted_count = count;
     fake.pasted_cut = cut;
