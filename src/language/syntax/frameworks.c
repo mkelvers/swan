@@ -170,6 +170,7 @@ typedef struct {
     const char *text;
     size_t length;
     size_t at;
+    int nested;
 } Condition;
 
 static bool read_sign(Condition *condition, const char *sign) {
@@ -211,14 +212,25 @@ static Branch branch_for(const char *word, size_t length) {
 static Branch read_condition(Condition *condition);
 
 static Branch read_part(Condition *condition) {
-    if (read_sign(condition, "!")) {
-        return BRANCH_TAKEN - read_part(condition);
-    }
-
     Branch found;
 
+    if (condition->nested == DEPTH_LIMIT) {
+        condition->at = condition->length;
+        return BRANCH_POSSIBLE;
+    }
+
+    if (read_sign(condition, "!")) {
+        condition->nested++;
+        found = BRANCH_TAKEN - read_part(condition);
+        condition->nested--;
+
+        return found;
+    }
+
     if (read_sign(condition, "(")) {
+        condition->nested++;
         found = read_condition(condition);
+        condition->nested--;
         read_sign(condition, ")");
     } else {
         const char *word;
@@ -277,7 +289,7 @@ static Branch read_condition(Condition *condition) {
 
 // Goes into or out of a condition. Returns false for any other directive.
 static bool branch(const char *text, size_t length, Branch *branches, size_t *depth) {
-    Condition condition = {text, length, 0};
+    Condition condition = {text, length, 0, 0};
     const char *word;
     size_t size = read_word(&condition, &word);
     Branch *now = &branches[*depth];

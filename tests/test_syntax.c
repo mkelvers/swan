@@ -1,6 +1,7 @@
 #include "examples.h"
 
 #include "language/syntax/syntax.c"
+#include "language/syntax/frameworks.h"
 #include "language/syntax/headers.h"
 
 #include <pthread.h>
@@ -71,7 +72,13 @@ static const char *const sdk[][2] = {
     {"/mac/Further.framework/Headers/Further.h", "#import \\\n<Foundation/Foundation.h>\n"},
 };
 
+static char *deep_header;
+
 static const char *in_sdk(const char *path) {
+    if (strcmp(path, "/mac/Deep.framework/Headers/Deep.h") == 0) {
+        return deep_header;
+    }
+
     for (size_t i = 0; i < sizeof sdk / sizeof *sdk; i++) {
         if (strcmp(sdk[i][0], path) == 0) {
             return sdk[i][1];
@@ -82,6 +89,10 @@ static const char *in_sdk(const char *path) {
 }
 
 bool platform_is_folder(const char *path) {
+    if (strcmp(path, "/mac/Deep.framework/Headers") == 0) {
+        return true;
+    }
+
     for (size_t i = 0; i < sizeof sdk / sizeof *sdk; i++) {
         size_t length = strlen(path);
 
@@ -309,7 +320,23 @@ static void test_frameworks_in_background(const Language *c, const Language *obj
     buffer_free(buffer);
 }
 
+static void test_deep_conditions(void) {
+    enum { DEPTH = 1000000 };
+    Framework framework = framework_known("Deep/Deep.h", 11);
+    CHECK(framework == FRAMEWORK_UNREAD);
+    deep_header = malloc(DEPTH + 32);
+    memcpy(deep_header, "#if ", 4);
+    memset(deep_header + 4, '(', DEPTH / 2);
+    memset(deep_header + 4 + DEPTH / 2, '!', DEPTH / 2);
+    strcpy(deep_header + 4 + DEPTH, "\n#endif\n@class A;\n");
+    framework_read("Deep/Deep.h");
+    CHECK(framework_known("Deep/Deep.h", 11) == FRAMEWORK_OBJC);
+    free(deep_header);
+    deep_header = NULL;
+}
+
 static void test_headers(void) {
+    test_deep_conditions();
     static const struct {
         const char *text;
         bool objc;
