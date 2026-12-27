@@ -21,7 +21,7 @@ Name the ones you want in `~/.swan/languages.toml`, and start Swan again:
 ```toml
 languages = [
     "bash", "c", "css", "go", "html", "javascript", "json", "just", "markdown", "objc",
-    "python", "rust", "svelte", "svg", "toml", "tsx", "typescript", "yaml",
+    "python", "rust", "svelte", "svg", "toml", "tsx", "typescript", "yaml", "zsh",
 ]
 ```
 

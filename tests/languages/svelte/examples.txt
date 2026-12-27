@@ -5,11 +5,25 @@ pt kkkkkpss p.p ssp. ccccc .pptp//// / ///
 ppkk .p.ppkkkkp.ppkkp
 {#each a as b}{@html b}{/each}
 ppkkkk . kk .pppkkkk .pppkkkkp
+<script>const a = "b"; // c</script>
+pttttttpkkkkk . . sssp // /ppttttttp
+<style>.a { color: #fff; }</style>
+ptttttppf p .....p pcccp ppptttttp
+<b on:click={() => f("a", 1)}>{a ? 1 : null}</b>
+pt kkkkkkkkpppp .. fpsssp npppp. . n p ccccppptp
+{#each f(a) as { b }, i (b)}{@const c = 1}{/each}
+ppkkkk fp.p kk . . .. . ...pppkkkkk . . npppkkkkp
 
 == inside a string or comment
+<script>f("a", `b${c}`); /* d */</script>
+           ^^   ^^   ^    ^^^^^^
+<p a={f("b")} c="d {e} f">it's</p>
+         ^^      ^^^  ^^^
 <p class="a b" id=""><!-- c -->
           ^^^^     ^  ^^^^^^^^^
 
 == pairs
 <p class="(
 <p class="("
+<script>// (
+<script>// (

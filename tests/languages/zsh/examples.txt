@@ -1,0 +1,31 @@
+== colours
+export A="b $C ${D:-e} $(date +%Y)" # f
+kkkkkk c.ss pc ppcsssp ppffff ...ps / /
+if [[ -n $a && $b == c* ]]; then print -r 'd'; fi
+kk pp .. pc .. pc .. .. ppp kkkk fffff .. sssp kk
+for f in *.txt(.N) $files; do rm $f 2> /dev/null; done
+kkk c kk .....pkkp pcccccp kk ff pc n. .........p kkkk
+stop() { local i=${(U)name}; (( i++ )); return 1 }
+ffffpp p kkkkk c.ppkkkccccpp pp ... ppp ffffff n p
+typeset -A map=(a 1)
+kkkkkkk .. ccc.p. np
+repeat 3 echo $'a\t'
+kkkkkk n ffff ssssss
+
+== inside a string or comment
+echo "a b" 'c' "d $(e "f") g" $'h'
+      ^^^^  ^^  ^^^    ^^ ^^^  ^^^
+echo ''
+      ^
+# it's
+ ^^^^^^
+
+== pairs
+a "(
+a "("
+a $(
+a $()
+# (
+# (
+a '(
+a '('

@@ -289,6 +289,38 @@ static void test_start_settings(void) {
         fake_reset();
     }
 
+    // Rust files in no project have to be named when the server starts, so each gets its own.
+    fake_file("/work/Cargo.toml", "");
+    static const struct {
+        const char *path;
+        const char *lone;
+        int started;
+    } files[] = {
+        {"/a.rs", "/a.rs", 1}, {"/b.rs", "/b.rs", 2}, {"/work/a.rs", NULL, 3}, {"/work/b.rs", NULL, 3}, {"/b.rs", "/b.rs", 4},
+    };
+    Buffer *rust = text_of("");
+    Server *kept = NULL;
+
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+        kept = server_open(kept, files[i].path, rust);
+        CHECK(server_fits(kept, files[i].path, rust) && fake.programs_started == files[i].started);
+
+        if (i > 0 && files[i].started == files[i - 1].started) {
+            continue;
+        }
+
+        Sent sent = take_sent();
+        yyjson_val *lone = at(sent_at(&sent, sent.count - 1), "params.initializationOptions.detachedFiles");
+        CHECK(yyjson_arr_size(lone) == (files[i].lone ? 1 : 0));
+        CHECK(!files[i].lone || yyjson_equals_str(yyjson_arr_get(lone, 0), files[i].lone));
+        free_sent(&sent);
+    }
+
+    CHECK(!server_fits(kept, "/a.rs", rust) && !server_fits(kept, "/work/a.rs", rust));
+    server_close(kept);
+    buffer_free(rust);
+    fake_reset();
+
     // These servers have no suggestions for an editor without snippets.
     static const char *const paths[] = {"/a.css", "/a.html", "/a.c"};
 

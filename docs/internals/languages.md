@@ -10,13 +10,13 @@ Name the languages that you want in `~/.swan/languages.toml`, and start Swan:
 ```toml
 languages = [
     "bash", "c", "css", "go", "html", "javascript", "json", "just", "markdown", "objc",
-    "python", "rust", "svelte", "svg", "toml", "tsx", "typescript", "yaml",
+    "python", "rust", "svelte", "svg", "toml", "tsx", "typescript", "yaml", "zsh",
 ]
 ```
 
 That is the whole list of what Swan knows. It gets the colours and the language server of each one by itself and keeps the servers up to date. Without the file, Swan is a plain text editor.
 
-`javascript` is also for `.jsx`. `bash` is for `sh` too, but not for zsh, whose own syntax its server takes for mistakes.
+`javascript` is also for `.jsx`. `bash` is for `sh` too. `zsh` is a language of its own, because the server for Bash takes its syntax for mistakes. The code in Svelte files gets its colours from `typescript` and `css`.
 
 This needs `git` and a C compiler. On a Mac, `xcode-select --install` gives you both.
 
@@ -103,7 +103,7 @@ These go in `[server.<name>]` too:
 | Setting | Meaning |
 |---|---|
 | `needs` | Other entries in `[server]` that this one runs, such as `shellcheck`. Swan downloads them first. |
-| `options` | What the server is told when it starts, as `initializationOptions`. `{folder}` becomes the folder of its download, and `{shellcheck}` the program of that need. An option is left out if its program is missing. |
+| `options` | What the server is told when it starts, as `initializationOptions`. `{folder}` becomes the folder of its download, `{shellcheck}` the program of that need, and `{lone_file}` the open file if it is in no project. An option is left out if there is nothing to put there. |
 | `snippets` | `true` if the server only makes suggestions for editors with snippets. Swan puts the cursor in the first open place, and doesn't move through the others. |
 
 `{version}` in `file` and `program` becomes the version. If Apple silicon and Intel need different downloads, use `[server.<name>.download.mac-arm64]` and `[server.<name>.download.mac-x64]`.
@@ -120,7 +120,7 @@ Swan finds your include paths by itself. If your project needs other compiler fl
 
 ## Go and Rust
 
-Their servers use your own tools, so install Go or Rust first. rust-analyzer only finds mistakes in a project with a `Cargo.toml`.
+Their servers use your own tools, so install Go or Rust first. In a Rust file without a `Cargo.toml`, rust-analyzer finds mistakes such as wrong types, but not those that only the compiler knows, such as borrowing.
 
 ## Colours
 
