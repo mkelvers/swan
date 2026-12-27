@@ -45,10 +45,3 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
     draw_words(frame, view, FILE_LIST_SIDE + used * cell, y + 2, row.name, room > used ? (size_t)(room - used) : 0,
                color);
 }
-
-void draw_file_scroll(Frame *frame, const View *view, const Theme *theme, Box list, float above, float visible) {
-    float height = fminf(list.height, fmaxf(28, list.height * visible));
-    float y = list.y + (list.height - height) * (visible < 1 ? above / (1 - visible) : 0);
-    frame_rectangle(frame, list.x + list.width - 5, view_snap(view, (double)y), 3, view_snap(view, (double)height),
-                    theme->scrollbar);
-}
