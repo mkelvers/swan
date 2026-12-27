@@ -9,6 +9,7 @@
 void clear_suggestions(Server *server) {
     for (size_t i = 0; i < server->suggestion_count; i++) {
         free(server->suggestions[i].edits);
+        free(server->suggestions[i].plain);
     }
 
     free(server->suggestions);
@@ -89,11 +90,56 @@ static size_t word_start(const Buffer *text, size_t offset) {
     return offset;
 }
 
+static bool is_digit(char letter) {
+    return letter >= '0' && letter <= '9';
+}
+
+#define NAME_LETTERS "0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+// Swan tells servers that it doesn't fill in snippets, but some send them anyway. This leaves what they show at first.
+static char *without_snippets(const char *text) {
+    char *plain = allocate(strlen(text) + 1);
+    size_t length = 0;
+    size_t open = 0;
+
+    while (*text) {
+        if (*text == '\\' && text[1] && strchr("\\$}", text[1])) {
+            plain[length++] = text[1];
+            text += 2;
+        } else if (*text == '}' && open > 0) {
+            open--;
+            text++;
+        } else if (*text == '$' && (text[1] == '{' || is_digit(text[1]))) {
+            bool braces = text[1] == '{';
+            text += braces ? 2 : 1;
+            text += strspn(text, braces ? NAME_LETTERS : "0123456789");
+            open += braces;
+
+            if (braces && *text == '|') {
+                // The first choice stands for all of them.
+                size_t choice = strcspn(++text, ",|");
+                memcpy(plain + length, text, choice);
+                length += choice;
+                text += strcspn(text, "}");
+            } else if (braces && *text == ':') {
+                text++;
+            }
+        } else {
+            plain[length++] = *text++;
+        }
+    }
+
+    plain[length] = 0;
+
+    return plain;
+}
+
 static bool is_edit(const Buffer *text, TextEdit edit) {
     return edit.text && edit.start <= edit.end && edit.end <= buffer_length(text);
 }
 
 static bool read_suggestion(const Server *server, yyjson_val *item, size_t start_of_word, Suggestion *suggestion) {
+    enum { SNIPPET = 2 };
     const Buffer *text = server->suggest_text;
     const char *label = yyjson_get_str(yyjson_obj_get(item, "label"));
     const char *filter = yyjson_get_str(yyjson_obj_get(item, "filterText"));
@@ -120,6 +166,12 @@ static bool read_suggestion(const Server *server, yyjson_val *item, size_t start
                                .kind = kind_of(yyjson_get_int(yyjson_obj_get(item, "kind"))),
                                .edits = allocate((yyjson_arr_size(others) + 1) * sizeof(TextEdit)),
                                .edit_count = 1};
+
+    if (yyjson_get_int(yyjson_obj_get(item, "insertTextFormat")) == SNIPPET) {
+        suggestion->plain = without_snippets(main.text);
+        main.text = suggestion->plain;
+    }
+
     suggestion->edits[0] = main;
     yyjson_arr_iter edits = yyjson_arr_iter_with(others);
 
@@ -169,14 +221,25 @@ bool server_triggers(const Server *server, char typed) {
     return server && server->edited.path && server->ready && typed && strchr(server->triggers, typed);
 }
 
-TextEdit server_edit_now(const Server *server, TextEdit edit) {
+// A place at the cursor can stay before what was typed since, or move after it.
+static size_t place_now(const Server *server, size_t place, bool after) {
     size_t length = buffer_length(server->edited.text);
     size_t head = server->answer_offset + length - server->answer_length;
-    edit.start = edit.start >= server->answer_offset ? edit.start + length - server->answer_length : edit.start;
-    edit.end = edit.end >= server->answer_offset ? edit.end + length - server->answer_length : edit.end;
-    edit.start = edit.start > head && edit.end <= head ? head : edit.start;
 
-    return edit;
+    if (place > server->answer_offset || (place == server->answer_offset && after)) {
+        return place + length - server->answer_length;
+    }
+
+    return place < head ? place : head;
+}
+
+TextEdit server_edit_now(const Server *server, const Suggestion *suggestion, size_t index) {
+    TextEdit edit = suggestion->edits[index];
+    bool main = index == 0;
+    // Only the edit at the cursor replaces what was typed. Another one can end or begin there.
+    bool after = main || edit.start >= server->answer_offset;
+
+    return (TextEdit){place_now(server, edit.start, !main), place_now(server, edit.end, after), edit.text};
 }
 
 void server_forget_suggestions(Server *server) {

@@ -141,7 +141,7 @@ static const Suggestion *selected_suggestion(void) {
 // Then Enter should start a new line, as if the list weren't there.
 static bool already_typed(const Suggestion *suggestion) {
     size_t length = strlen(suggestion->edits[0].text);
-    TextEdit edit = server_edit_now(app.server, suggestion->edits[0]);
+    TextEdit edit = server_edit_now(app.server, suggestion, 0);
 
     if (suggestion->edit_count > 1 || edit.end - edit.start != length) {
         return false;
@@ -162,7 +162,7 @@ static void accept_suggestion(void) {
     TextEdit *edits = allocate(suggestion->edit_count * sizeof *edits);
 
     for (size_t i = 0; i < suggestion->edit_count; i++) {
-        edits[i] = server_edit_now(app.server, suggestion->edits[i]);
+        edits[i] = server_edit_now(app.server, suggestion, i);
     }
 
     const char *text = edits[0].text;

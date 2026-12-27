@@ -1,0 +1,23 @@
+== colours
+a.b = "c" # d
+.p. . sss ///
+[a."b".c]
+ptpsssptp
+[[a]]
+pptpp
+"a" = [1, -2.5e3, true]
+sss . pnp nnnnnnp ccccp
+a = { b = 'c', d = 1979-05-27 }
+. . p . . sssp . . nnnnnnnnnn p
+
+== inside a string or comment
+"a b" = "c" # d
+ ^^^^    ^^  ^^^
+a = ['b', ""]
+      ^^   ^
+
+== pairs
+a = [{ b = "
+a = [{ b = ""}]
+# it's (
+# it's (

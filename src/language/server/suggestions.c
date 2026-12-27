@@ -68,7 +68,9 @@ void suggestions_filter(SuggestionList *list, const Suggestion *suggestions, siz
     suggestions_clear(list);
 
     for (size_t i = 0; i < count; i++) {
-        Match found = match(suggestions[i].filter, typed, length);
+        // What was typed is a word, which begins after the quote.
+        const char *filter = suggestions[i].filter + strspn(suggestions[i].filter, "\"'");
+        Match found = match(filter, typed, length);
 
         if (found != MATCH_NONE) {
             candidates[list->count++] = (Candidate){&suggestions[i], i, found};

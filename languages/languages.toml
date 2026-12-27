@@ -39,6 +39,13 @@ files = ["*.svg"]
 server = "svg"
 grammar = { git = "https://github.com/kjanat/svg", rev = "36d50f594e212092c5e01349c50747180466fd45", path = "grammars/tree-sitter-svg" }
 
+[language.toml]
+files = ["*.toml"]
+line_comments = ["#"]
+roots = ["tombi.toml"]
+server = "tombi"
+grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-toml", rev = "64b56832c2cffe41758f28e05c756a3a98d16f41" }
+
 [language.typescript]
 files = ["*.ts", "*.mts", "*.cts"]
 line_comments = ["//"]
@@ -80,6 +87,19 @@ program = "svg-language-server"
 github = "kjanat/svg"
 file = "svg-v{version}-x86_64-apple-darwin.tar.gz"
 program = "svg-language-server"
+
+[server.tombi]
+arguments = ["lsp"]
+
+[server.tombi.download.mac-arm64]
+github = "tombi-toml/tombi"
+file = "tombi-cli-{version}-aarch64-apple-darwin.tar.gz"
+program = "tombi-cli-{version}-aarch64-apple-darwin/tombi"
+
+[server.tombi.download.mac-x64]
+github = "tombi-toml/tombi"
+file = "tombi-cli-{version}-x86_64-apple-darwin.tar.gz"
+program = "tombi-cli-{version}-x86_64-apple-darwin/tombi"
 
 [server.typescript]
 arguments = ["--lsp", "--stdio"]
