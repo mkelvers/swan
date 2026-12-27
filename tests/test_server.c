@@ -314,6 +314,9 @@ static void test_suggestions(void) {
         "\"print\",\"range\":{\"start\":{\"line\":0,\"character\":4},\"end\":{\"line\":0,\"character\":6}}},"
         "\"additionalTextEdits\":[{\"newText\":\"x\",\"range\":{\"start\":{\"line\":0,\"character\":7},"
         "\"end\":{\"line\":0,\"character\":7}}}]},{\"label\":\"probe\",\"insertText\":\"probe()\"},{\"kind\":1},"
+        "{\"label\":\"\\\"value\\\"\",\"insertTextFormat\":2,\"textEdit\":{\"newText\":\" = {${1:a$2}, ${3|b,c|}}\\\\$5$0\",\"range\":"
+        "{\"start\":{\"line\":0,\"character\":6},\"end\":{\"line\":0,\"character\":6}}},\"additionalTextEdits\":[{\"newText\":"
+        "\"\",\"range\":{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":6}}}]},"
         "{\"label\":\"far\",\"textEdit\":{\"newText\":\"\",\"range\":{\"start\":{\"line\":1,\"character\":0},"
         "\"end\":{\"line\":1,\"character\":0}}}}]}";
     snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":[]}", id - 1);
@@ -322,18 +325,30 @@ static void test_suggestions(void) {
     snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":%s}", id, items);
     say(answer);
     const Suggestion *found = server_suggestions(server, &count, &incomplete);
-    CHECK(answers == 1 && count == 2 && incomplete);
+    CHECK(answers == 1 && count == 3 && incomplete);
     CHECK(strcmp(found[0].label, "print") == 0 && strcmp(found[0].detail, "int") == 0 && found[0].kind == KIND_FUNCTION);
-    TextEdit edit = server_edit_now(server, found[0].edits[0]);
+    TextEdit edit = server_edit_now(server, &found[0], 0);
     CHECK(edit.start == 4 && edit.end == 8);
-    CHECK(found[0].edit_count == 2 && server_edit_now(server, found[0].edits[1]).start == 9);
-    edit = server_edit_now(server, found[1].edits[0]);
+    CHECK(found[0].edit_count == 2 && server_edit_now(server, &found[0], 1).start == 9);
+    edit = server_edit_now(server, &found[1], 0);
     CHECK(edit.start == 4 && edit.end == 8 && strcmp(edit.text, "probe()") == 0);
+
+    // What was typed is replaced once, although two edits meet at the cursor. A snippet becomes plain text.
+    edit = server_edit_now(server, &found[2], 0);
+    CHECK(edit.start == 6 && edit.end == 8 && strcmp(edit.text, " = {a, b}$5") == 0);
+    edit = server_edit_now(server, &found[2], 1);
+    CHECK(edit.start == 3 && edit.end == 6);
+    change(server, text, 5, 8, "");
+    edit = server_edit_now(server, &found[2], 0);
+    CHECK(edit.start == 5 && edit.end == 5);
+    edit = server_edit_now(server, &found[2], 1);
+    CHECK(edit.start == 3 && edit.end == 5);
+    change(server, text, 5, 5, "rin");
 
     // The old ones stay until new ones come, but not when the server is gone.
     CHECK(server_suggest(server, 8, 0, answered));
     server_suggestions(server, &count, &incomplete);
-    CHECK(count == 2 && fake_program_end() && answers == 2);
+    CHECK(count == 3 && fake_program_end() && answers == 2);
     server_suggestions(server, &count, &incomplete);
     CHECK(count == 0);
     server_close(server);
@@ -581,16 +596,18 @@ static void test_resting(void) {
 }
 
 static void check_order(const char *typed, const char *wanted) {
-    static const char *const names[] = {"print", "sprint", "PRINT_ALL", "makePrint", "to_print", "pint", "zero"};
-    Suggestion suggestions[7];
+    static const char *const names[] = {"print", "sprint", "PRINT_ALL", "makePrint", "to_print", "pint", "zero",
+                                        "\"quoted\""};
+    enum { COUNT = sizeof names / sizeof *names };
+    Suggestion suggestions[COUNT];
     SuggestionList list = {0};
     char order[256] = "";
 
-    for (size_t i = 0; i < 7; i++) {
+    for (size_t i = 0; i < COUNT; i++) {
         suggestions[i] = (Suggestion){.filter = names[i], .order = "same"};
     }
 
-    suggestions_filter(&list, suggestions, 7, typed, strlen(typed), 10);
+    suggestions_filter(&list, suggestions, COUNT, typed, strlen(typed), 10);
 
     for (size_t i = 0; i < list.count; i++) {
         snprintf(order + strlen(order), sizeof order - strlen(order), "%s ", names[list.shown[i]]);
@@ -608,8 +625,9 @@ static void test_filter(void) {
     check_order("pri", "print PRINT_ALL makePrint to_print ");
     check_order("PRI", "PRINT_ALL print makePrint to_print ");
     check_order("pnt", "print PRINT_ALL makePrint to_print pint ");
-    check_order("q", "");
-    check_order("", "print sprint PRINT_ALL makePrint to_print pint zero ");
+    check_order("q", "\"quoted\" ");
+    check_order("x", "");
+    check_order("", "print sprint PRINT_ALL makePrint to_print pint zero \"quoted\" ");
 
     SuggestionList list = {.count = 25, .rows = 10};
     suggestions_move(&list, -1);

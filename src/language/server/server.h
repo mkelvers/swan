@@ -64,7 +64,7 @@ bool server_triggers(const Server *server, char typed);
 // Incomplete means that asking again after more typing can give others.
 const Suggestion *server_suggestions(const Server *server, size_t *count, bool *incomplete);
 // Where an edit of a suggestion goes now, after more was typed at the cursor.
-TextEdit server_edit_now(const Server *server, TextEdit edit);
+TextEdit server_edit_now(const Server *server, const Suggestion *suggestion, size_t index);
 void server_forget_suggestions(Server *server);
 // All of these return false if the server can't help. An edit makes them forget the question, and the answer never comes.
 // The text is NULL if there is nothing to say, and so is the path if there is no definition.

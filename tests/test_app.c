@@ -2237,6 +2237,35 @@ static void test_suggestions(void) {
     stop();
 }
 
+// The value may bring its own quotes and the space before it, which an edit of its own then takes away.
+static void test_suggested_values(void) {
+    static const char after_space[] =
+        "[{\"label\":\"\\\"light\\\"\",\"textEdit\":{\"newText\":\" = \\\"light\\\"\",\"range\":{\"start\":{\"line\":0,"
+        "\"character\":8},\"end\":{\"line\":0,\"character\":8}}},\"additionalTextEdits\":[{\"newText\":\"\",\"range\":"
+        "{\"start\":{\"line\":0,\"character\":5},\"end\":{\"line\":0,\"character\":8}}}]},{\"label\":\"\\\"dark\\\"\"}]";
+    static const char in_quotes[] =
+        "[{\"label\":\"\\\"dark\\\"\",\"textEdit\":{\"newText\":\"\\\"dark\\\"\",\"range\":{\"start\":{\"line\":0,"
+        "\"character\":8},\"end\":{\"line\":0,\"character\":10}}}}]";
+    fake_file("/a.toml", "");
+    start("/a.toml");
+    begin_server("{\"textDocumentSync\":1,\"completionProvider\":{\"triggerCharacters\":[\" \",\"\\\"\"]}}");
+    type("theme");
+    type(" ");
+    type("=");
+    type(" ");
+    CHECK(say_suggestions(after_space) && shows("light") && shows("dark"));
+    type("l");
+    CHECK(shows("light") && !shows("dark") && app_key(KEY_ENTER, 0));
+    CHECK(holds("theme = \"light\""));
+
+    type("theme = ");
+    type("\"");
+    CHECK(say_suggestions(in_quotes) && shows("dark"));
+    type("d");
+    CHECK(shows("dark") && app_key(KEY_ENTER, 0) && holds("theme = \"dark\""));
+    stop();
+}
+
 // The first Objective-C in a header must not change what the open list is for.
 static void test_suggestions_in_header(void) {
     static const char items[] = "[{\"label\":\"classes\"}]";
@@ -3841,6 +3870,7 @@ int main(int count, char **arguments) {
     test_problems();
     test_suggestions();
     test_suggestions_in_header();
+    test_suggested_values();
     test_information();
     test_information_nearby();
     test_markdown();
