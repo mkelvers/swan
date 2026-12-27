@@ -15,6 +15,8 @@
 #include "searching.h"
 #include "settings/applying.h"
 #include "settings/settings.h"
+#include "sidebar/acting.h"
+#include "sidebar/sidebar.h"
 #include "typing.h"
 #include "view/scroll.h"
 #include "workspace.h"
@@ -141,7 +143,8 @@ bool app_allows(Command command) {
     }
 
     return current_tab() || command == COMMAND_OPEN || command == COMMAND_NEW || command == COMMAND_PANEL ||
-           (has_panel() && command_edits(command));
+           (has_panel() && command_edits(command)) ||
+           (in_sidebar() && (command_edits(command) || command == COMMAND_CANCEL));
 }
 
 static void run_command(Command command, bool extend) {
@@ -164,6 +167,14 @@ static void run_command(Command command, bool extend) {
 
     if (!app_allows(command)) {
         return;
+    }
+
+    if (in_sidebar()) {
+        if (run_in_sidebar(command, extend)) {
+            return;
+        }
+
+        leave_rows();
     }
 
     uint64_t before = app.left.editor.revision;
@@ -231,7 +242,12 @@ bool app_key(uint32_t key, unsigned modifiers) {
         return true;
     }
 
-    bool in_field = in_find_field();
+    if (in_sidebar() && key == KEY_ENTER && modifiers == 0) {
+        act(ACT_RENAME);
+        return true;
+    }
+
+    bool in_field = !in_sidebar() && in_find_field();
 
     if (in_field && key == KEY_ENTER) {
         run_command(modifiers & MODIFIER_SHIFT ? COMMAND_FIND_PREVIOUS : COMMAND_FIND_NEXT, false);

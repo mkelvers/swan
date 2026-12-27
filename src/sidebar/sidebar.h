@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/commands.h"
 #include "view/frame.h"
 #include "view/theme.h"
 
@@ -9,8 +10,30 @@ float sidebar_space(void);
 void restart_sidebar(void);
 // Reads them again.
 void refresh_sidebar(void);
+// Before a refresh, after a file or a folder has moved.
+void move_in_sidebar(const char *from, const char *to);
+// Opens the folders that they are in, and selects them.
+void show_in_sidebar(const char *const *paths, size_t count);
+// Where the first selected row is, or SIZE_MAX. Selecting that place later selects what has come there since.
+size_t selected_place(void);
+void select_place(size_t place);
+// Without what is in a selected folder. Both the list and its paths are owned.
+char **selected_paths(size_t *count);
+void free_paths(char **paths, size_t count);
+// The folder that new things go in, which is owned.
+char *selected_folder(void);
+// Whether keys go to the files and not to the text. Nothing is selected otherwise.
+bool in_sidebar(void);
+void enter_sidebar(void);
+void leave_rows(void);
+// Returns false if the command isn't for the files.
+bool run_in_sidebar(Command command, bool extend);
 bool over_sidebar(float x, float y);
 void click_sidebar(float x, float y);
+// Selects the row that is there too, or not any more.
+void toggle_in_sidebar(float x, float y);
+// Selects everything up to the row that is there.
+void extend_in_sidebar(float x, float y);
 void scroll_sidebar(float y);
 void move_over_sidebar(float x, float y);
 void leave_sidebar(void);

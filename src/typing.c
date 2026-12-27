@@ -14,6 +14,7 @@
 #include "language/suggesting.h"
 #include "language/uses.h"
 #include "searching.h"
+#include "sidebar/sidebar.h"
 #include "view/scroll.h"
 
 static char *input_text;
@@ -44,6 +45,8 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
         type_in_panel(text, length, start, end);
         return;
     }
+
+    leave_rows();
 
     if (!current_tab()) {
         return;
@@ -95,6 +98,8 @@ void app_compose(const char *text, size_t length, size_t cursor) {
         compose_in_panel(text, length, cursor);
         return;
     }
+
+    leave_rows();
 
     if (!current_tab()) {
         return;

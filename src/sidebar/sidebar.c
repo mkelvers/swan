@@ -1,11 +1,16 @@
 #include "sidebar.h"
 
+#include "acting.h"
 #include "actions/commanding.h"
 #include "app.h"
+#include "blinking.h"
+#include "changing.h"
 #include "documents/opening.h"
 #include "documents/tabs.h"
 #include "editor/text/allocate.h"
 #include "ignored.h"
+#include "language/information.h"
+#include "language/suggesting.h"
 #include "tree.h"
 #include "view/file_list.h"
 #include "workspace.h"
@@ -30,6 +35,10 @@ static struct {
     // The row of the current file, as long as the current tab has this path.
     char *found_for;
     size_t found;
+    bool focused;
+    // The row that the arrows move from, and the other end of what is selected with Shift. NULL if there is none.
+    char *cursor;
+    char *anchor;
     PlatformWatch *watch;
     bool refresh_planned;
     double refreshed;
@@ -96,6 +105,8 @@ static void scroll_to(double scroll) {
     sidebar.scroll = fmax(0, fmin(scroll, (double)sidebar.tree.count - visible));
 }
 
+static size_t current_row(void);
+
 static void rows_changed(void) {
     free(sidebar.found_for);
     sidebar.found_for = NULL;
@@ -145,6 +156,8 @@ static void folder_changed(void *context, const char *path) {
 }
 
 void restart_sidebar(void) {
+    leave_rows();
+    forget_changes();
     const char *folder = workspace_folder();
     char error[ERROR_LIMIT];
     sidebar.scroll = 0;
@@ -196,6 +209,212 @@ static bool row_at(float x, float y, size_t *index) {
     return true;
 }
 
+static size_t index_of(const char *path) {
+    for (size_t i = 0; path && i < sidebar.tree.count; i++) {
+        if (strcmp(sidebar.tree.rows[i].path, path) == 0) {
+            return i;
+        }
+    }
+
+    return SIZE_MAX;
+}
+
+static void set_path(char **place, const char *path) {
+    char *own = path ? duplicate(path) : NULL;
+    free(*place);
+    *place = own;
+}
+
+static void select_nothing(void) {
+    for (size_t i = 0; i < sidebar.tree.count; i++) {
+        sidebar.tree.rows[i].selected = false;
+    }
+}
+
+bool in_sidebar(void) {
+    return sidebar.focused;
+}
+
+static void focus(void) {
+    close_popup();
+    close_suggestions();
+    sidebar.focused = true;
+    platform_redraw();
+}
+
+void leave_rows(void) {
+    if (sidebar.focused) {
+        sidebar.focused = false;
+        select_nothing();
+        restart_blink();
+        platform_redraw();
+    }
+}
+
+static void reveal_row(size_t index) {
+    double visible = (double)((list_box().height - 2 * FILE_LIST_PADDING) / file_row_height(&app.left.view));
+    double row = (double)index;
+
+    if (row < sidebar.scroll) {
+        scroll_to(row);
+    } else if (row + 1 > sidebar.scroll + visible) {
+        scroll_to(row + 1 - visible);
+    }
+}
+
+static void select_row(size_t index) {
+    select_nothing();
+    sidebar.tree.rows[index].selected = true;
+    set_path(&sidebar.cursor, sidebar.tree.rows[index].path);
+    set_path(&sidebar.anchor, sidebar.tree.rows[index].path);
+    focus();
+}
+
+static void select_up_to(size_t index) {
+    size_t from = index_of(sidebar.anchor);
+
+    if (!sidebar.focused || from == SIZE_MAX) {
+        size_t current = current_row();
+        from = current == SIZE_MAX ? index : current;
+        set_path(&sidebar.anchor, sidebar.tree.rows[from].path);
+    }
+
+    select_nothing();
+
+    for (size_t i = from < index ? from : index; i <= (from < index ? index : from); i++) {
+        sidebar.tree.rows[i].selected = true;
+    }
+
+    set_path(&sidebar.cursor, sidebar.tree.rows[index].path);
+    focus();
+}
+
+void toggle_in_sidebar(float x, float y) {
+    size_t index;
+
+    if (row_at(x, y, &index)) {
+        TreeRow *row = &sidebar.tree.rows[index];
+        row->selected = !row->selected;
+        set_path(&sidebar.cursor, row->path);
+        set_path(&sidebar.anchor, row->path);
+        focus();
+    }
+}
+
+void extend_in_sidebar(float x, float y) {
+    size_t index;
+
+    if (row_at(x, y, &index)) {
+        select_up_to(index);
+    }
+}
+
+void enter_sidebar(void) {
+    size_t cursor = index_of(sidebar.cursor);
+    size_t current = current_row();
+    size_t index = current != SIZE_MAX ? current : cursor != SIZE_MAX ? cursor : 0;
+
+    if (index < sidebar.tree.count) {
+        select_row(index);
+        reveal_row(index);
+    } else if (workspace_folder()) {
+        focus();
+    }
+}
+
+size_t selected_place(void) {
+    for (size_t i = 0; i < sidebar.tree.count; i++) {
+        if (sidebar.tree.rows[i].selected) {
+            return i;
+        }
+    }
+
+    return SIZE_MAX;
+}
+
+void select_place(size_t place) {
+    if (place != SIZE_MAX && sidebar.tree.count > 0) {
+        select_row(place < sidebar.tree.count ? place : sidebar.tree.count - 1);
+    }
+}
+
+char **selected_paths(size_t *count) {
+    char **paths = allocate(sidebar.tree.count * sizeof *paths);
+    const TreeRow *inside_of = NULL;
+    *count = 0;
+
+    for (size_t i = 0; i < sidebar.tree.count; i++) {
+        const TreeRow *row = &sidebar.tree.rows[i];
+        inside_of = inside_of && row->depth > inside_of->depth ? inside_of : NULL;
+
+        if (row->selected && !inside_of) {
+            paths[(*count)++] = duplicate(row->path);
+            inside_of = row;
+        }
+    }
+
+    return paths;
+}
+
+void free_paths(char **paths, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        free(paths[i]);
+    }
+
+    free(paths);
+}
+
+char *selected_folder(void) {
+    size_t index = index_of(sidebar.cursor);
+
+    if (index == SIZE_MAX || !sidebar.tree.rows[index].selected) {
+        index = selected_place();
+    }
+
+    if (index == SIZE_MAX) {
+        return duplicate(workspace_folder());
+    }
+
+    const TreeRow *row = &sidebar.tree.rows[index];
+
+    return row->folder ? duplicate(row->path) : folder_of(row->path);
+}
+
+void move_in_sidebar(const char *from, const char *to) {
+    tree_move(&sidebar.tree, from, to);
+}
+
+void show_in_sidebar(const char *const *paths, size_t count) {
+    char ignored[ERROR_LIMIT];
+    select_nothing();
+
+    for (size_t i = 0; i < count; i++) {
+        for (size_t row = 0; row < sidebar.tree.count; row++) {
+            const TreeRow *found = &sidebar.tree.rows[row];
+            const char *rest = rest_of_path(found->path, paths[i]);
+
+            if (rest && *rest && found->folder && !found->open) {
+                tree_open(&sidebar.tree, row, ignored);
+            }
+        }
+    }
+
+    rows_changed();
+
+    for (size_t i = count; i-- > 0;) {
+        size_t row = index_of(paths[i]);
+
+        if (row != SIZE_MAX) {
+            sidebar.tree.rows[row].selected = true;
+            set_path(&sidebar.cursor, paths[i]);
+            set_path(&sidebar.anchor, paths[i]);
+            reveal_row(row);
+        }
+    }
+
+    focus();
+}
+
 static void toggle_folder(size_t index) {
     char error[ERROR_LIMIT];
     bool readable = true;
@@ -239,13 +458,142 @@ void click_sidebar(float x, float y) {
     }
 
     if (sidebar.tree.rows[index].folder) {
+        select_row(index);
+        toggle_folder(index);
+        return;
+    }
+
+    leave_rows();
+    char *path = duplicate(sidebar.tree.rows[index].path);
+    open_listed(path);
+    free(path);
+}
+
+static void go_to_row(size_t index, bool extend) {
+    if (index >= sidebar.tree.count) {
+        return;
+    }
+
+    if (extend) {
+        select_up_to(index);
+    } else {
+        select_row(index);
+    }
+
+    reveal_row(index);
+}
+
+static void go_out(size_t index) {
+    const TreeRow *row = &sidebar.tree.rows[index];
+
+    if (row->folder && row->open) {
+        toggle_folder(index);
+        return;
+    }
+
+    for (size_t i = index; i-- > 0;) {
+        if (sidebar.tree.rows[i].depth < row->depth) {
+            go_to_row(i, false);
+            return;
+        }
+    }
+}
+
+static void go_in(size_t index) {
+    const TreeRow *row = &sidebar.tree.rows[index];
+
+    if (row->folder && !row->open) {
+        toggle_folder(index);
+    } else if (row->folder && index + 1 < sidebar.tree.count && sidebar.tree.rows[index + 1].depth > row->depth) {
+        go_to_row(index + 1, false);
+    }
+}
+
+static void open_row(size_t index) {
+    if (sidebar.tree.rows[index].folder) {
         toggle_folder(index);
         return;
     }
 
     char *path = duplicate(sidebar.tree.rows[index].path);
+    leave_rows();
     open_listed(path);
     free(path);
+}
+
+static bool move_in_rows(Command command, bool extend) {
+    size_t last = sidebar.tree.count - 1;
+    size_t cursor = index_of(sidebar.cursor);
+    bool lost = cursor == SIZE_MAX;
+    cursor = lost ? 0 : cursor;
+
+    switch (command) {
+    case COMMAND_UP:
+        go_to_row(cursor > 0 ? cursor - 1 : 0, extend);
+        return true;
+    case COMMAND_DOWN:
+        go_to_row(lost ? 0 : cursor < last ? cursor + 1 : last, extend);
+        return true;
+    case COMMAND_LEFT:
+        go_out(cursor);
+        return true;
+    case COMMAND_RIGHT:
+        go_in(cursor);
+        return true;
+    case COMMAND_LINE_START:
+    case COMMAND_DOCUMENT_START:
+        go_to_row(0, extend);
+        return true;
+    case COMMAND_LINE_END:
+        go_to_row(last, extend);
+        return true;
+    case COMMAND_DOCUMENT_END:
+        open_row(cursor);
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool run_in_sidebar(Command command, bool extend) {
+    if (sidebar.tree.count > 0 && move_in_rows(command, extend)) {
+        return true;
+    }
+
+    switch (command) {
+    case COMMAND_CANCEL:
+        leave_rows();
+        return true;
+    case COMMAND_SELECT_ALL:
+        for (size_t i = 0; i < sidebar.tree.count; i++) {
+            sidebar.tree.rows[i].selected = true;
+        }
+
+        platform_redraw();
+        return true;
+    case COMMAND_CUT:
+        act(ACT_CUT);
+        return true;
+    case COMMAND_COPY:
+        act(ACT_COPY);
+        return true;
+    case COMMAND_PASTE:
+        act(ACT_PASTE);
+        return true;
+    case COMMAND_DELETE_LINE_LEFT:
+    case COMMAND_DELETE_LINE_RIGHT:
+        act(ACT_DELETE);
+        return true;
+    case COMMAND_UNDO:
+        act(ACT_UNDO);
+        return true;
+    case COMMAND_REDO:
+        act(ACT_REDO);
+        return true;
+    default:
+        // The other keys would change the text, which doesn't have the cursor now.
+        return command_edits(command);
+    }
 }
 
 void scroll_sidebar(float y) {
@@ -345,6 +693,7 @@ static void draw_rows(Frame *frame, const Theme *theme, Box list) {
                          .open = row->open,
                          .current = i == current,
                          .under_mouse = i == under,
+                         .selected = row->selected,
                          .ignored = row->ignored};
         draw_file_row(frame, view, theme, view_snap(view, top), list.width, shown);
     }
@@ -366,6 +715,9 @@ void stop_sidebar(void) {
     platform_unwatch(sidebar.watch);
     tree_free(&sidebar.tree);
     free(sidebar.found_for);
+    free(sidebar.cursor);
+    free(sidebar.anchor);
+    forget_changes();
     memset(&sidebar, 0, sizeof sidebar);
     question.outdated = question.running;
 }

@@ -27,15 +27,17 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
     float indent = fmaxf(0, fminf((float)(INDENT_COLUMNS * row.depth), room - NAME_COLUMN - SHORTEST_NAME));
 
     // It covers the line beside the list, so that the current file and its text are one surface.
-    if (row.current) {
+    if (row.selected) {
+        frame_rectangle(frame, 0, y, width - 1, height, theme->selection);
+    } else if (row.current) {
         frame_rectangle(frame, 0, y, width, height, theme->background);
     } else if (row.under_mouse) {
         frame_rectangle(frame, 0, y, width - 1, height, (theme->border & 0xFFFFFF00) | 0x80);
     }
 
-    uint32_t color = row.ignored                      ? theme->muted
-                     : row.current || row.under_mouse ? theme->text
-                                                      : theme->file;
+    uint32_t color = row.ignored                                      ? theme->muted
+                     : row.selected || row.current || row.under_mouse ? theme->text
+                                                                      : theme->file;
     const char *icon = row.folder ? row.open ? "arrow_down.svg" : "arrow_right.svg" : file_icon(row.name);
     uint32_t icon_color = row.folder ? color : (color & 0xFFFFFF00) | icon_opacity;
     float x = FILE_LIST_SIDE + indent * cell;

@@ -11,6 +11,7 @@ typedef struct {
     bool open;
     bool current;
     bool under_mouse;
+    bool selected;
     bool ignored;
 } FileRow;
 // The space above the first row and below the last one.

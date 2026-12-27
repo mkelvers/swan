@@ -33,7 +33,7 @@ static void draw_document(const Theme *theme) {
     size_t length;
     char *query = visible_query(&length);
     DrawOptions options = {.syntax = side->syntax, .query = query, .query_length = length};
-    options.cursor_visible = cursor_visible() && focused() == &side->editor;
+    options.cursor_visible = cursor_visible() && focused() == &side->editor && !in_sidebar();
     options.problems = server_problems(app.server, side->path, &options.problem_count);
     options.message_visible = !is_typing() && !has_popup() && !suggestions_visible();
     options.uses = visible_uses(&options.use_count);

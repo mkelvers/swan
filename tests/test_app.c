@@ -1101,6 +1101,279 @@ static void test_sidebar_links(void) {
     stop();
 }
 
+static bool is_selected(const char *name) {
+    const Frame *frame = app_draw();
+    Word word = listed(name);
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+
+        if (item->x == 0 && item->width == app.left.x - 1 && item->color == theme_for(false)->selection &&
+            item->y <= word.y && item->y + item->height > word.y) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void command_click(const char *name) {
+    Word word = listed(name);
+    CHECK(word.x >= 0);
+    app_follow(word.x + 1, word.y + 1);
+    app_mouse_up();
+}
+
+static void shift_click(const char *name) {
+    Word word = listed(name);
+    CHECK(word.x >= 0);
+    app_mouse_down(word.x + 1, word.y + 1, 1, true);
+    app_mouse_up();
+}
+
+// Unlike holds, it leaves the selection and the clipboard alone.
+static bool text_is(const char *text) {
+    size_t length = buffer_length(app.left.editor.buffer);
+    char *own = malloc(length + 1);
+    buffer_read(app.left.editor.buffer, 0, length, own);
+    bool same = length == strlen(text) && memcmp(own, text, length) == 0;
+    free(own);
+
+    return same;
+}
+
+static void test_selecting_files(void) {
+    fake_file("/project/a/one.txt", "1");
+    fake_file("/project/a/two.txt", "2");
+    fake_file("/project/b/", "");
+    fake_file("/project/x.txt", "x");
+    fake_file("/project/y.txt", "y");
+    start("/project");
+
+    // A folder is selected when it opens. A file that opens takes the keys to its text.
+    click_name("a");
+    CHECK(is_selected("a") && is_listed("one.txt"));
+    click_name("x.txt");
+    CHECK(!is_selected("a") && !is_selected("x.txt"));
+    type("my ");
+    CHECK(text_is("my x"));
+
+    command_click("one.txt");
+    command_click("y.txt");
+    CHECK(is_selected("one.txt") && is_selected("y.txt") && !is_selected("b") && strcmp(current_path(), "/project/x.txt") == 0);
+    command_click("one.txt");
+    CHECK(!is_selected("one.txt") && is_selected("y.txt"));
+    command_click("one.txt");
+    shift_click("b");
+    CHECK(is_selected("one.txt") && is_selected("two.txt") && is_selected("b") && !is_selected("a") && !is_selected("y.txt"));
+
+    // It stays after a refresh, and typing goes back to the text.
+    app_set_active(true);
+    CHECK(is_selected("two.txt") && !is_selected("x.txt"));
+    type("own ");
+    CHECK(text_is("my own x") && !is_selected("two.txt"));
+
+    // The arrows go through the rows.
+    click_name("a");
+    CHECK(!is_listed("one.txt") && app_key(KEY_RIGHT, 0) && is_listed("one.txt") && is_selected("a"));
+    CHECK(app_key(KEY_RIGHT, 0) && is_selected("one.txt") && app_key(KEY_DOWN, MODIFIER_SHIFT));
+    CHECK(is_selected("one.txt") && is_selected("two.txt") && app_key(KEY_LEFT, 0) && is_selected("a"));
+    CHECK(app_key(KEY_LEFT, 0) && !is_listed("one.txt") && app_key(KEY_UP, 0) && is_selected("a"));
+    CHECK(app_key(KEY_END, 0) && is_selected("y.txt") && app_key(KEY_DOWN, MODIFIER_COMMAND));
+    CHECK(strcmp(current_path(), "/project/y.txt") == 0 && !is_selected("y.txt"));
+    command_click("b");
+    CHECK(app_key('a', MODIFIER_COMMAND) && is_selected("a") && is_selected("y.txt") && text_is("y"));
+    CHECK(app_key(KEY_BACKSPACE, 0) && text_is("y") && app_key(KEY_ESCAPE, 0) && !is_selected("a"));
+    app_command(COMMAND_SELECT_ALL);
+    type("z");
+    CHECK(text_is("z"));
+    stop();
+}
+
+static void copy_and_paste(const char *name, const char *folder, bool cut) {
+    command_click(name);
+    app_command(cut ? COMMAND_CUT : COMMAND_COPY);
+    app_key(KEY_ESCAPE, 0);
+    command_click(folder);
+    app_command(COMMAND_PASTE);
+    fake_finish_work();
+}
+
+static bool is_there(const char *path) {
+    return exists(platform_stamp(path)) || platform_is_folder(path);
+}
+
+static void test_moving_files(void) {
+    fake_file("/project/a/one.c", "int one;\n");
+    fake_file("/project/a/deep/two.txt", "2");
+    fake_file("/project/b/one.c", "other");
+    fake_file("/project/c.txt", "c");
+    start("/project");
+    click_name("a");
+    click_name("deep");
+    click_name("two.txt");
+    type("my ");
+    app_open("/project/a/one.c");
+
+    // Its tabs go along, with what isn't saved. What is there already stays.
+    copy_and_paste("a", "b", true);
+    CHECK(is_there("/project/b/a/one.c") && !is_there("/project/a") && fake.questions == 0);
+    CHECK(strcmp(current_path(), "/project/b/a/one.c") == 0 && is_selected("a"));
+    app_command(COMMAND_FIRST_TAB);
+    CHECK(strcmp(current_path(), "/project/b/a/deep/two.txt") == 0 && text_is("my 2") && fake.modified);
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(strcmp(fake_contents("/project/b/a/deep/two.txt"), "my 2") == 0 && !is_there("/project/a/deep/two.txt"));
+
+    // The clipboard is empty after that, and undoing brings everything back.
+    CHECK(!platform_has_files());
+    command_click("c.txt");
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(is_there("/project/a/one.c") && !is_there("/project/b/a") && is_there("/project/b/one.c"));
+    CHECK(strcmp(current_path(), "/project/a/deep/two.txt") == 0 && text_is("my 2"));
+    app_key('z', MODIFIER_COMMAND | MODIFIER_SHIFT);
+    CHECK(is_there("/project/b/a/one.c") && !is_there("/project/a"));
+    app_key('z', MODIFIER_COMMAND);
+
+    // A taken name gets another, and a folder can't go into itself.
+    app_key(KEY_ESCAPE, 0);
+    click_name("a");
+    app_key(KEY_ESCAPE, 0);
+    copy_and_paste("one.c", "b", true);
+    CHECK(strcmp(fake_contents("/project/b/one copy.c"), "int one;\n") == 0 && !is_there("/project/a/one.c"));
+    CHECK(strcmp(fake_contents("/project/b/one.c"), "other") == 0);
+    app_key(KEY_ESCAPE, 0);
+    int questions = fake.questions;
+    copy_and_paste("a", "deep", true);
+    CHECK(fake.questions == questions + 1 && strstr(fake.last_detail, "into itself") && is_there("/project/a/deep"));
+
+    // What fails says so, and leaves everything as it was.
+    fake.changes_fail = true;
+    app_key(KEY_ESCAPE, 0);
+    copy_and_paste("c.txt", "b", true);
+    CHECK(fake.questions == questions + 2 && strstr(fake.last_question, "Couldn’t move “c.txt”"));
+    CHECK(is_there("/project/c.txt") && platform_has_files());
+    fake.changes_fail = false;
+    stop();
+}
+
+// The save must not bring the file back to where it was.
+static void test_moving_saved_file(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b/", "");
+    start("/project");
+    click_name("a.txt");
+    type("my ");
+    fake.busy = true;
+    app_command(COMMAND_SAVE);
+    copy_and_paste("a.txt", "b", true);
+    CHECK(is_there("/project/a.txt") && !is_there("/project/b/a.txt"));
+    fake.busy = false;
+    fake_wait(0.2);
+    CHECK(!is_there("/project/a.txt") && strcmp(fake_contents("/project/b/a.txt"), "my a") == 0);
+    CHECK(strcmp(current_path(), "/project/b/a.txt") == 0 && !fake.modified);
+    stop();
+}
+
+static void test_copying_files(void) {
+    fake_file("/project/a/one.txt", "1");
+    fake_file("/project/b/", "");
+    fake_file("/project/.env", "e");
+    fake_file("/far/file.txt", "far");
+    start("/project");
+    click_name("a");
+    app_key(KEY_ESCAPE, 0);
+    copy_and_paste("one.txt", "b", false);
+    CHECK(is_there("/project/a/one.txt") && is_there("/project/b/one.txt"));
+    app_command(COMMAND_PASTE);
+    fake_finish_work();
+    app_command(COMMAND_PASTE);
+    fake_finish_work();
+    CHECK(is_there("/project/b/one copy.txt") && is_there("/project/b/one copy 2.txt"));
+
+    // The copy of a copy only counts on, and a name that is all ending stays whole.
+    app_command(COMMAND_COPY);
+    app_command(COMMAND_PASTE);
+    fake_finish_work();
+    CHECK(is_there("/project/b/one copy 3.txt"));
+    app_key(KEY_ESCAPE, 0);
+    copy_and_paste(".env", ".env", false);
+    CHECK(is_there("/project/.env copy"));
+
+    // A folder that is copied onto itself goes beside itself.
+    app_key(KEY_ESCAPE, 0);
+    copy_and_paste("a", "a", false);
+    CHECK(is_there("/project/a copy/one.txt") && !is_there("/project/a/a"));
+
+    // Undoing takes the copies to the trash, and doing it again brings them back.
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(!is_there("/project/a copy") && fake.questions == 0);
+    app_key('z', MODIFIER_COMMAND | MODIFIER_SHIFT);
+    CHECK(is_there("/project/a copy/one.txt"));
+
+    // Another program can have copied files too.
+    const char *const far[] = {"/far/file.txt", "/far/gone.txt"};
+    platform_copy_files(far, 2, false);
+    app_command(COMMAND_PASTE);
+    fake_finish_work();
+    CHECK(is_there("/project/a copy/file.txt") && strstr(fake.last_question, "Couldn’t copy “gone.txt”"));
+
+    // One that is still running when the workspace closes does no harm.
+    app_command(COMMAND_PASTE);
+    run_action("workspace: close");
+    fake_finish_work();
+    stop();
+}
+
+static void test_deleting_files(void) {
+    fake_file("/project/a/one.txt", "1");
+    fake_file("/project/a/two.txt", "2");
+    fake_file("/project/b.txt", "b");
+    fake_file("/project/c.txt", "c");
+    start("/project");
+    app_open("/project/a/one.txt");
+    app_open("/project/c.txt");
+    click_name("b.txt");
+    command_click("a");
+    command_click("b.txt");
+    fake_answer(1);
+    app_key(KEY_BACKSPACE, MODIFIER_COMMAND);
+    CHECK(is_there("/project/a") && is_there("/project/b.txt") && tab_count() == 3);
+    CHECK(strcmp(fake.last_question, "Move 2 items to the Trash?") == 0 && strstr(fake.last_detail, "b.txt"));
+    fake_answer(0);
+    app_key(KEY_BACKSPACE, MODIFIER_COMMAND);
+    CHECK(!is_there("/project/a") && !is_there("/project/b.txt") && tab_count() == 1 && is_selected("c.txt"));
+    CHECK(strcmp(current_path(), "/project/c.txt") == 0);
+
+    // It all comes back at once, and can go again without a question.
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(is_there("/project/a/two.txt") && is_there("/project/b.txt") && is_selected("a") && is_selected("b.txt"));
+    int questions = fake.questions;
+    app_key('z', MODIFIER_COMMAND | MODIFIER_SHIFT);
+    CHECK(!is_there("/project/a") && fake.questions == questions);
+    app_key('z', MODIFIER_COMMAND);
+
+    // Changes that aren't saved are worth a question every time.
+    app_open("/project/a/one.txt");
+    type("my ");
+    command_click("c.txt");
+    fake_answer(1);
+    app_key('z', MODIFIER_COMMAND | MODIFIER_SHIFT);
+    CHECK(is_there("/project/a/one.txt") && strstr(fake.last_detail, "Unsaved") && text_is("my 1"));
+    fake_answer(0);
+    app_key('z', MODIFIER_COMMAND | MODIFIER_SHIFT);
+    CHECK(!is_there("/project/a/one.txt") && tab_count() == 1);
+
+    // What can't come back says so, and doesn't keep older changes from being undone.
+    fake.changes_fail = true;
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(strstr(fake.last_question, "Couldn’t bring back") && !is_there("/project/a"));
+    fake.changes_fail = false;
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(!is_there("/project/a"));
+    stop();
+}
+
 static bool is_grey(const char *name) {
     return listed(name).color == theme_for(false)->muted;
 }
@@ -4353,6 +4626,11 @@ int main(int count, char **arguments) {
     test_sidebar();
     test_sidebar_changes();
     test_sidebar_links();
+    test_selecting_files();
+    test_moving_files();
+    test_moving_saved_file();
+    test_copying_files();
+    test_deleting_files();
     test_ignored();
     test_saving_ignore_rules();
     test_watching();

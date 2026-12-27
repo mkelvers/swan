@@ -178,7 +178,7 @@ static void drag_tick(void *unused) {
     platform_after(1.0 / 60, drag_tick, NULL);
 }
 
-static bool press_sidebar(float x, float y) {
+static bool press_sidebar(float x, float y, bool extend) {
     if (over_sidebar_edge(x, y)) {
         mouse.drag = DRAG_SIDEBAR;
         mouse.drag_offset = x - sidebar_space();
@@ -189,7 +189,11 @@ static bool press_sidebar(float x, float y) {
         return false;
     }
 
-    click_sidebar(x, y);
+    if (extend) {
+        extend_in_sidebar(x, y);
+    } else {
+        click_sidebar(x, y);
+    }
 
     return true;
 }
@@ -220,7 +224,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
     }
 
     if (!current_tab()) {
-        press_sidebar(x, y);
+        press_sidebar(x, y, extend);
         return;
     }
 
@@ -244,9 +248,11 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 
     close_suggestions();
 
-    if (press_sidebar(x, y)) {
+    if (press_sidebar(x, y, extend)) {
         return;
     }
+
+    leave_rows();
 
     if (over_tab_bar(x, y)) {
         if (click_tab_bar(x)) {
@@ -305,6 +311,12 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 }
 
 void app_follow(float x, float y) {
+    if (over_sidebar(x, y) && !over_sidebar_edge(x, y) && !has_panel()) {
+        keep_quiet(x, y);
+        toggle_in_sidebar(x, y);
+        return;
+    }
+
     if (has_panel() || over_find_bar(x, y) || over_popup(x, y) || !app_over_text(x, y)) {
         app_mouse_down(x, y, 1, false);
         return;
