@@ -1,5 +1,6 @@
 #include "server.h"
 
+#include "borrowing.h"
 #include "completion.h"
 #include "editor/text/allocate.h"
 #include "paths.h"
@@ -34,6 +35,7 @@ static void open_document(Server *server, const Language *language, const char *
 
     if (server->ready) {
         send_opened(server, document);
+        borrow_command(server);
         ask_problems(server);
     }
 }
@@ -233,6 +235,7 @@ void server_close(Server *server) {
     free(server->root);
     free_headers(server);
     forget_read(server, NULL);
+    forget_borrowed(server);
 
     if (server->receiving) {
         server->closed = true;

@@ -68,6 +68,8 @@ src/language/server/
   questions.h, questions.c  information, definitions and uses
   references.h, references.c  the uses of a name in all files
   ahead.h, ahead.c          has clangd read the project before anybody asks
+  borrowing.h, borrowing.c  gives a header the command of a file in its language
+  database.h, database.c    finds that command in compile_commands.json
   paths.h, paths.c          the folder of the project, and paths as the protocol writes them
   positions.h, positions.c  turns places in the text into the protocol's, and back
 src/platform/mac/process.c  runs the program
@@ -104,10 +106,26 @@ The scan resolves links and skips targets outside the project root. It visits ea
 
 It reads up to 20,000 files, skips those over 4 MB and what begins with a dot, and shows the server no more than 300 with the name. With a `compile_commands.json`, clangd reads the project itself, and right after the first start some uses can be missing.
 
+## Headers in a project
+
+A `compile_commands.json` rarely has headers in it. clangd uses the command of the file with the most similar name and folder, or of an open file that includes the header. Neither looks at the language, so with C and Objective-C in one project a header can be read in the wrong one.
+
+So in such a project, `database.c` looks for the most similar file among those in the language of the header, and `send_borrowed` sends clangd its command, unchanged except that a wrapper such as `ccache` is taken off. clangd fits it to the header itself: it takes off the file and its output, and adds the language. What the project's `.clangd` says is still applied on top. Nothing is written into the project.
+
+- It only happens for the open header, if `objc` is in your list, and if the project has both Objective-C and C or C++. Everything else is left to clangd.
+- A header with an entry of its own keeps that.
+- A header without Objective-C can still be C++. Files in C++ and Objective-C++ count for it too, so only the command of a plain Objective-C file is ruled out.
+- An open file that includes the header no longer decides its options in a mixed project. The most similar file does.
+- The file is read in the background when the header is shown. clangd may already be reading the header with its own guess by then, so Swan closes it there and opens it again as a new version, which leaves out late mistakes from the guess. 48 MB take about 40 ms. If only one language is in it, Swan reads it again only after it has changed.
+- clangd never gives up a command that it was sent. If the project changes later, Swan sends the latest one when that header is shown again.
+- Swan looks for the file in the same folders as clangd, and where `CompilationDatabase` in a `.clangd` says. It leaves the header to clangd if that is said more than once or depends on an `If`, or if `run` has `--compile-commands-dir`. It doesn't read clangd's settings for your whole account.
+
 ## Cost in a year
 
 The sites that servers come from can change how they answer, or a server can move its program. Then Swan says so and keeps the version it has, and `src/language/server/releases.c` or `languages/languages.toml` needs a fix. `just check-servers` shows whether all of them still install.
 
 The Markdown reader is our own, so an answer that looks wrong is ours to fix. Asking for `plaintext` in `connection.c` goes back to plain answers.
+
+Lending a header a command relies on `compilationDatabaseChanges`, which clangd [documents](https://clangd.llvm.org/extensions#compilation-commands), and on clangd fitting a command to another file, which it doesn't. `test_clangd_mixed` in `tests/test_programs.c` shows if that changes. Taking it out means deleting `borrowing.c` and `database.c` and their few calls.
 
 The protocol is stable, and servers announce what they can do, so new versions of them should keep working. Taking it out again means deleting `src/language/server`, `src/platform/mac/process.c` and their few calls in the rest of Swan.

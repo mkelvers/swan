@@ -103,7 +103,11 @@ Everything else is C, also with `#import`. A header for both languages, with Obj
 
 To know which frameworks need Objective-C, Swan reads their own headers in the SDK of macOS, or of the iPhone if macOS doesn't have the framework. It looks for `@interface` and the like in the header and in all that it imports, and leaves out what is only for Objective-C, such as inside `#ifdef __OBJC__`. Every macro with `OBJC` in its name counts as that. The SDK comes from the Xcode or Command Line Tools that `xcode-select -p` names. Swan reads a framework in the background when a header first imports it, and remembers the answer until it quits. Until then the header can be C for a moment. Without an SDK, or if the framework isn't in it, the import says nothing and the header is C unless something else in it needs Objective-C.
 
-Swan can't tell if the only sign is a header in another folder that is imported by its name alone, or a framework that isn't from Apple. Such a header stays C. With a `compile_commands.json` or `.clangd`, Swan only decides the colours. clangd then guesses the language of a header from the file with the most similar name, and can be wrong in a project that has both.
+Swan can't tell if the only sign is a header in another folder that is imported by its name alone, or a framework that isn't from Apple. Such a header stays C.
+
+With a `compile_commands.json` that has both C and Objective-C, clangd reads a header like the file most similar to it in the header's own language, with the options of that file. A header with an entry of its own keeps that. See [language-servers.md](language-servers.md#headers-in-a-project).
+
+If there is only a `.clangd`, or a `compile_flags.txt` next to it, Swan only decides the colours. With only a `.clangd`, clangd reads every header as Objective-C++, unless the `.clangd` has an option such as `-xc` under `CompileFlags: Add`.
 
 For C and Objective-C, Swan tells clangd where your headers are, and that Objective-C uses automatic reference counting. If your project needs other compiler options, such as `-D`, clangd may report mistakes that aren't there without a `compile_commands.json`. See [its guide](https://clangd.llvm.org/installation#project-setup).
 

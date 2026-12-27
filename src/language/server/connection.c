@@ -1,6 +1,7 @@
 #include "connection.h"
 
 #include "ahead.h"
+#include "borrowing.h"
 #include "completion.h"
 #include "download.h"
 #include "paths.h"
@@ -105,6 +106,7 @@ static void forget_program(Server *server) {
     forget_answers(server);
     forget_pull(server);
     forget_read(server, NULL);
+    forget_borrowed(server);
     server->reads_ahead = false;
     server->ahead_begun = false;
     server->ahead_request = 0;
@@ -169,6 +171,7 @@ static void initialized(Server *server, yyjson_val *result) {
 
     if (server->edited.path) {
         send_opened(server, &server->edited);
+        borrow_command(server);
         ask_problems(server);
         ask_waiting(server);
     }
