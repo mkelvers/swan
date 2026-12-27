@@ -52,6 +52,8 @@ typedef struct {
 #define ERROR_LIMIT 256
 FileStamp platform_stamp(const char *path);
 bool platform_is_folder(const char *path);
+// An owned path with links resolved, or NULL if it cannot be resolved.
+char *platform_resolve(const char *path);
 typedef struct {
     char *name;
     bool folder; // A link to one is one too.

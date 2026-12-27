@@ -50,6 +50,10 @@ FileStamp platform_stamp(const char *path) {
     return stat(path, &status) == 0 ? stamp_of(&status) : (FileStamp){0};
 }
 
+char *platform_resolve(const char *path) {
+    return realpath(path, NULL);
+}
+
 bool platform_is_folder(const char *path) {
     struct stat status;
 

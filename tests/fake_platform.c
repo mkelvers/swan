@@ -289,6 +289,13 @@ static const char *inside_folder(const char *folder, const char *path) {
     return strncmp(path, folder, length) == 0 && path[length] == '/' ? path + length + 1 : NULL;
 }
 
+char *platform_resolve(const char *path) {
+    char target[256];
+    follow_loop(path, target);
+
+    return strdup(target);
+}
+
 bool platform_is_folder(const char *path) {
     char folder[256];
     follow_loop(path, folder);
