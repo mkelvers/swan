@@ -22,19 +22,19 @@ static View whole_window(void) {
     return view;
 }
 
-static void add(Act what, const char *name, bool divided) {
+static void add(Act what, const char *name) {
     shown.acts[shown.menu.count] = what;
-    shown.rows[shown.menu.count++] = (MenuRow){name, can_act(what), divided};
+    shown.rows[shown.menu.count++] = (MenuRow){name, can_act(what)};
 }
 
 void open_menu(float x, float y) {
     shown.menu = (Menu){.x = x, .y = y, .rows = shown.rows, .selected = SIZE_MAX};
-    add(ACT_NEW_FILE, "New File", false);
-    add(ACT_NEW_FOLDER, "New Folder", false);
+    add(ACT_NEW_FILE, "New File");
+    add(ACT_NEW_FOLDER, "New Folder");
 
     if (selected_place() != SIZE_MAX) {
-        add(ACT_RENAME, "Rename", true);
-        add(ACT_DELETE, "Delete", false);
+        add(ACT_RENAME, "Rename");
+        add(ACT_DELETE, "Delete");
     }
 
     shown.open = true;

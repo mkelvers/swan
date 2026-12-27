@@ -8,20 +8,13 @@
 static const float side = 12;
 static const float edge = 4;
 static const float margin = 4;
-static const float divider = 9;
 
 static float row_height(const View *view) {
     return ceilf(view->font.line_height) + 4;
 }
 
-static float row_top(const View *view, const Menu *menu, size_t row) {
-    float top = edge;
-
-    for (size_t i = 0; i < row; i++) {
-        top += row_height(view) + (i + 1 < menu->count && menu->rows[i + 1].divided ? divider : 0);
-    }
-
-    return top;
+static float row_top(const View *view, size_t row) {
+    return edge + (float)row * row_height(view);
 }
 
 Box menu_box(const View *view, const Menu *menu) {
@@ -33,7 +26,7 @@ Box menu_box(const View *view, const Menu *menu) {
     }
 
     float width = ceilf((float)columns * view->font.cell_width) + 4 * side;
-    float height = row_top(view, menu, menu->count - 1) + row_height(view) + edge;
+    float height = row_top(view, menu->count - 1) + row_height(view) + edge;
     float left = fmaxf(0, fminf(menu->x, view->width - margin - width));
     float room = view->height - margin - height;
     float top = menu->y;
@@ -45,7 +38,7 @@ Box menu_box(const View *view, const Menu *menu) {
 
     // In a window that is lower than the menu, the selected row has to stay in sight.
     if (room < margin && menu->selected < menu->count) {
-        float bottom = row_top(view, menu, menu->selected) + row_height(view) + edge;
+        float bottom = row_top(view, menu->selected) + row_height(view) + edge;
         top = fminf(margin, view->height - margin - bottom);
     }
 
@@ -60,7 +53,7 @@ bool menu_row_at(const View *view, const Menu *menu, float x, float y, size_t *r
     }
 
     for (size_t i = 0; i < menu->count; i++) {
-        float top = box.y + row_top(view, menu, i);
+        float top = box.y + row_top(view, i);
 
         if (y >= top && y < top + row_height(view)) {
             *row = i;
@@ -78,11 +71,7 @@ void draw_menu(Frame *frame, const View *view, const Theme *theme, const Menu *m
 
     for (size_t i = 0; i < menu->count; i++) {
         const MenuRow *row = &menu->rows[i];
-        float y = box.y + row_top(view, menu, i);
-
-        if (row->divided) {
-            frame_rectangle(frame, box.x, view_snap(view, (double)(y - divider / 2)), box.width, 1, theme->border);
-        }
+        float y = box.y + row_top(view, i);
 
         if (i == menu->selected && row->enabled) {
             frame_rectangle(frame, box.x, y, box.width, row_height(view), theme->selection);
