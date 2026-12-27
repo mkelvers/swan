@@ -49,7 +49,7 @@ The name, `python` above, has to be the grammar's own: the one in `tree_sitter_p
 
 ## Language servers
 
-A language server finds mistakes, suggests what to type, and knows where things are defined. Name one for the language, and say how to run it:
+To give a language a server, name it and say how to run it:
 
 ```toml
 [language.c]
@@ -59,9 +59,9 @@ server = "clangd"
 run = ["clangd"]
 ```
 
-`run` is the program and then its arguments. Swan looks for the program in your `PATH`, or you can give its full path. An app that is opened from the Finder only gets a short `PATH`: `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`.
+`run` is the program and its arguments. Use a full path if the program isn't in `/usr/bin`, `/bin`, `/usr/sbin` or `/sbin`, because apps opened from the Finder don't get your shell's `PATH`.
 
-Swan can also download a server. It uses that one if `run` isn't on your computer, or if there is no `run`. In that case, `arguments` has the arguments:
+Swan can also download the server and keep it up to date. It does that if `run` is missing or its program isn't installed:
 
 ```toml
 [server.svelte]
@@ -73,63 +73,69 @@ program = "extension/node_modules/svelte-language-server/bin/server.js"
 node = true
 ```
 
-One of these says where it comes from:
+Set one source:
 
-| Setting | Where it comes from |
+| Source | What it downloads |
 |---|---|
-| `github` | The latest release of a repository. `file` is the name of the file in it. |
-| `npm` | The newest version of one package from npm's website. It has to be complete by itself, as Swan doesn't get the others that it needs. |
-| `extension` | The newest version of an extension for VS Code, from [open-vsx.org](https://open-vsx.org). |
-| `url` | Always the same file. It needs a `version` in `[server.<name>]`, and a `sha256`. |
+| `github` | The latest release of a repository. Also set `file` to the name of the file in it. |
+| `npm` | The latest version of one package. Swan doesn't install its dependencies. |
+| `extension` | The latest version of a VS Code extension from [open-vsx.org](https://open-vsx.org). |
+| `url` | A fixed file. Also set `version` and `sha256` in `[server.<name>]`. |
 
-- `program` is where the program is after unpacking. Leave it out if the download is only the program. In `program` and `file`, `{version}` stands for the version.
-- `node` says that the program needs Node. Swan downloads the newest version of Node with long-term support, and all servers share it. It never uses yours.
-- If the download isn't the same for every Mac, put it in `[server.<name>.download.mac-arm64]` for Apple silicon, and `mac-x64` for Intel.
-- `.zip`, `.vsix`, `.tar.gz`, `.tgz`, `.tar.xz` and `.gz` are unpacked. Anything else counts as the program itself.
+Then say how to run it:
 
-When Swan starts, it looks for newer servers if it hasn't for a day. To look right away, press Command Shift P and choose “language: install servers”. A new version is only used after it has started and answered. Otherwise the one before stays.
+| Setting | Meaning |
+|---|---|
+| `program` | Path of the program inside the archive. Leave it out if the download is the program itself. |
+| `node` | `true` if it runs on Node. Swan downloads its own copy of Node. |
+| `arguments` | Goes in `[server.<name>]`, and is used when there is no `run`. |
 
-**Only add servers you trust.** They can do anything that you can, and so can their next versions. The checksum proves that the download is complete, and not that it is safe.
+`{version}` in `file` and `program` becomes the version. If Apple silicon and Intel need different downloads, use `[server.<name>.download.mac-arm64]` and `[server.<name>.download.mac-x64]`.
 
-`objc` is Objective-C, for `.m` files and all headers. Objective-C++ (`.mm`) isn't included.
+Swan checks for updates once a day, at startup. To check now, run `language: install servers` from the command panel.
 
-C and Objective-C share the ending `.h`. With both in your list, every header is Objective-C, for the colours and for clangd. Without `objc`, every header is C. Swan never looks into a header to decide, because nearly all C is also Objective-C, while a single `@class` is an error in C.
+**Only add servers you trust.** They can do anything that you can, and so can their updates.
 
-This has a few limits in headers that are only C:
+## C and Objective-C
 
-- A type of your own that is called `id` or `Protocol` is a mistake for clangd, as Objective-C already has those. Variables with these names are fine.
-- A variable that is called `id` or `self` can get the colour of a type or a keyword.
+Both use `.h`. If `objc` is in your list, every header is Objective-C. Otherwise every header is C. Nearly all C is valid Objective-C, but not the other way around, so this is the safer guess. The downside is that a C type called `id` or `Protocol` in a header is reported as a mistake. Objective-C++ (`.mm`) isn't supported.
 
-With a `compile_commands.json` or `.clangd`, Swan only decides the colours. clangd then guesses the language of a header from the file with the most similar name, and can be wrong in a project that has both.
-
-For C and Objective-C, Swan tells clangd where your headers are, and that Objective-C uses automatic reference counting. If your project needs other compiler options, such as `-D`, clangd may report mistakes that aren't there without a `compile_commands.json`. See [its guide](https://clangd.llvm.org/installation#project-setup).
+Swan finds your include paths by itself. If your project needs other compiler flags, such as `-D`, add a [`compile_commands.json`](https://clangd.llvm.org/installation#project-setup). clangd then also decides the language of each header.
 
 ## Colours
 
-Swan has rules of its own for the languages that it knows. Other grammars mostly bring theirs, and Swan uses those. It checks the conditions `#eq?`, `#any-of?` and their opposites when they compare with a text. It skips the rules with any other condition, such as `#match?`, and some grammars leave out what they share with another, so the result can be sparse.
+Swan has its own colour rules for the languages it knows, and uses the grammar's rules for the rest. To replace them, write `~/.swan/queries/<language>/highlights.scm` with [Tree-sitter queries](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html) and restart Swan.
 
-For your own rules, write `~/.swan/queries/python/highlights.scm`. They replace all others. Each rule is a [Tree-sitter query](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html) that gives a part of the code one of these names:
+Use these captures:
 
 - `@keyword`, `@string`, `@comment`, `@number`, `@function`, `@type`, `@constant` and `@punctuation`
 - `@text` for normal text, also for code inside a string
-- `@code` for text that is code of the same language, but that the grammar doesn't look into
-- `@constant_if_uppercase` and `@type_if_capitalized`, which look at how a name is written
+- `@code` for text that Swan should parse again as the same language, such as the body of a `#define`
+- `@constant_if_uppercase` and `@type_if_capitalized`, which depend on how the name is written
 
-The last rule that matches wins. Swan reads the rules when it starts.
+The last match wins. Swan supports `#eq?`, `#any-of?` and their opposites when they compare with a text, and skips rules with any other predicate, such as `#match?`. That is why some grammars' own rules give few colours.
 
 ## If something is missing
 
-A red dot in the corner of the window means that something went wrong. Rest the mouse on it to read what, and click it to make it go away. Started from a terminal, Swan also says it there:
+A red dot in the corner of the window means that something failed. Rest the mouse on it to read the error. To see all errors, start Swan from a terminal:
 
 ```sh
 /Applications/Swan.app/Contents/MacOS/Swan file.py
 ```
 
-## Add one to this repository
+## Add a language to this repository
 
-Add the entry to `languages/languages.toml` and the rules to `languages/queries/<name>/highlights.scm`. For the tests, add two files to `tests/languages/<name>/`:
+1. Add the entry to `languages/languages.toml`.
+2. Write the colour rules in `languages/queries/<name>/highlights.scm`.
+3. Add `tests/languages/<name>/sample.<ending>`, with code that uses many parts of the language. It has to parse without errors.
+4. Add `tests/languages/<name>/examples.txt`. Copy the one from `c` and change the examples.
+5. If it has a server, add a file with a mistake to `tests/check_servers.c`, and its name to `test-servers` in the `justfile`.
+6. Run `just test`, and `just check-servers` if it has a server.
 
-- `sample.<ending>` is code that uses many parts of the language. It has to parse without mistakes.
-- `examples.txt` has pairs of lines under three headings. Under `colours`, the second line has a letter for each character: `k`eyword, `s`tring, `/` comment, `n`umber, `f`unction, `t`ype, `c`onstant, `p`unctuation or `.` for text. Under `inside a string or comment`, it has a `^` for each such place. Under `pairs`, it is what typing the first line gives.
+`examples.txt` has pairs of lines under three headings. The first line of a pair is code, and the second is what to expect:
 
-`just test` finds them by itself. If it has a server, add a file with a mistake to `tests/check_servers.c` and its name to the `justfile`. `just check-servers` installs every server for real and sees whether it finds the mistake.
+| Heading | Second line |
+|---|---|
+| `colours` | A letter for each character: `k`eyword, `s`tring, `/` comment, `n`umber, `f`unction, `t`ype, `c`onstant, `p`unctuation, or `.` for text. |
+| `inside a string or comment` | A `^` under each character that is inside one. |
+| `pairs` | The text you get after typing the first line. |
