@@ -1,6 +1,7 @@
-#include "ignored.h"
+#include "tracking.h"
 
 #include "editor/text/allocate.h"
+#include "git/git.h"
 
 #include <string.h>
 
@@ -18,10 +19,8 @@ static const char *path_inside(const char *folder, const char *path) {
 }
 
 // Keeps only those of the ignored rows that Git agrees with.
-static void ask_git(Group group, bool heed_tracked) {
-    // Git may otherwise run a program that the repository chose.
-    const char *const arguments[] = {"git", "-c", "core.fsmonitor=false", "-C", group.folder,
-                                     "check-ignore", "-z", "--stdin", heed_tracked ? NULL : "--no-index", NULL};
+static void ask_if_ignored(Group group, bool heed_tracked) {
+    const char *const arguments[] = {"check-ignore", "-z", "--stdin", heed_tracked ? NULL : "--no-index", NULL};
     size_t size = 0;
 
     for (size_t i = 0; i < group.count; i++) {
@@ -45,7 +44,7 @@ static void ask_git(Group group, bool heed_tracked) {
 
     char *answer;
     size_t answer_length;
-    bool answered = platform_filter(arguments, question, length, &answer, &answer_length) == 0;
+    bool answered = git_ask(group.folder, arguments, question, length, &answer, &answer_length) == 0;
     const char *next = answer;
     const char *end = answered ? answer + answer_length : answer;
 
@@ -63,23 +62,35 @@ static void ask_git(Group group, bool heed_tracked) {
     free(question);
 }
 
-static void find_in_group(Group group) {
+static void find_ignored(Group group) {
     for (size_t i = 0; i < group.count; i++) {
         group.rows[i]->ignored = true;
     }
 
     // Comparing a path with all the tracked files is slow, so that is only for the few that a rule matches.
-    ask_git(group, false);
-    ask_git(group, true);
+    ask_if_ignored(group, false);
+    ask_if_ignored(group, true);
+}
+
+static void find_states(Group group) {
+    GitChanges *changes = changes_find(group.folder);
+
+    for (size_t i = 0; i < group.count; i++) {
+        TreeRow *row = group.rows[i];
+        row->state = changes ? changes_state(changes, path_inside(group.folder, row->path)) : GIT_SAME;
+    }
+
+    changes_free(changes);
 }
 
 static void clear(Tree *tree) {
     for (size_t i = 0; i < tree->count; i++) {
         tree->rows[i].ignored = false;
+        tree->rows[i].state = GIT_SAME;
     }
 }
 
-void find_ignored(Tree *tree, const char *folder) {
+void track_rows(Tree *tree, const char *folder) {
     if (!platform_has_program("git")) {
         clear(tree);
         return;
@@ -118,12 +129,14 @@ void find_ignored(Tree *tree, const char *folder) {
         }
 
         if (!top || !top->ignored) {
-            find_in_group(inside);
+            find_ignored(inside);
+            find_states(inside);
             continue;
         }
 
         for (size_t i = 0; i < inside.count; i++) {
             rows[i]->ignored = true;
+            rows[i]->state = GIT_SAME;
         }
     }
 

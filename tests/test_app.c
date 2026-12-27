@@ -1868,6 +1868,51 @@ static void test_ignored(void) {
     stop();
 }
 
+static void test_git_states(void) {
+    const Theme *theme = theme_for(false);
+    fake_file("/project/src/a.c", "a");
+    fake_file("/project/new.c", "");
+    fake_file("/project/same.c", "");
+    fake_file("/project/out/a.o", "");
+    fake.ignored = "./out";
+    fake.git_folder = "/repository/.git/worktrees/project";
+    fake.status = "? new.c\n1 .M N... 1 1 1 a b src/a.c\n";
+    start("/project");
+    CHECK(listed("new.c").color == theme->file);
+    fake_wait(5);
+    CHECK(listed("new.c").color == theme->added && listed("same.c").color == theme->file);
+    CHECK(listed("src").color == theme->changed);
+
+    // It stays in color under the mouse and as the current file.
+    click_name("new.c");
+    CHECK(is_highlighted("new.c") && listed("new.c").color == theme->added);
+    click_name("src");
+    fake_wait(5);
+    CHECK(listed("a.c").color == theme->changed);
+
+    // A commit from the terminal changes only what Git keeps for itself, here outside the workspace.
+    int lists = fake.lists;
+    fake.status = "u UU N... 1 1 1 1 a b c src/a.c\n";
+    fake_change("/repository/.git/worktrees/project/logs");
+    fake_wait(5);
+    CHECK(listed("new.c").color == theme->added);
+    fake_change("/repository/.git/worktrees/project");
+    fake_wait(5);
+    CHECK(listed("new.c").color == theme->text && listed("src").color == theme->danger && fake.lists == lists);
+    click_name("src");
+    fake_wait(5);
+
+    // So does another program in a folder that isn't open, but not in one that is ignored.
+    fake.status = "";
+    fake_change("/project/out/deep");
+    fake_wait(5);
+    CHECK(listed("src").color == theme->danger);
+    fake_change("/project/src");
+    fake_wait(5);
+    CHECK(listed("src").color == theme->text && fake.lists == lists);
+    stop();
+}
+
 static void test_saving_ignore_rules(void) {
     fake_file("/project/out.o", "");
     fake_file("/project/.gitignore", "");
@@ -1920,12 +1965,18 @@ static void test_watching(void) {
     fake_wait(5);
     lists = fake.lists;
     int filters = fake.filters;
-    fake_change("/project/a");
-    fake_change("/project/a/b");
-    fake_change("/project/.git");
     fake_change("/project/.git/objects/00");
     fake_change("/project/a/.git/info");
     fake_wait(5);
+    CHECK(fake.lists == lists && fake.filters == filters);
+
+    // But Git may have another answer.
+    fake_change("/project/a");
+    fake_change("/project/a/b");
+    fake_change("/project/.git");
+    fake_wait(5);
+    CHECK(fake.lists == lists && fake.filters > filters);
+    filters = fake.filters;
     CHECK(fake.lists == lists && fake.filters == filters);
     fake_change("/project/.git/info");
     fake_wait(1);
@@ -5094,6 +5145,7 @@ int main(int count, char **arguments) {
     test_dragging_files();
     test_sidebar_shortcuts();
     test_ignored();
+    test_git_states();
     test_saving_ignore_rules();
     test_watching();
     test_long_sidebar();

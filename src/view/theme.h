@@ -16,6 +16,8 @@ typedef struct {
     uint32_t accent;
     uint32_t danger;
     uint32_t warning;
+    uint32_t added;
+    uint32_t changed;
     uint32_t current_line;
     uint32_t selection;
     uint32_t use;

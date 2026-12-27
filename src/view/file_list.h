@@ -2,6 +2,7 @@
 
 #include "editor/editor.h"
 #include "frame.h"
+#include "git/changes.h"
 #include "layout.h"
 #include "theme.h"
 
@@ -14,6 +15,7 @@ typedef struct {
     bool under_mouse;
     bool selected;
     bool ignored;
+    GitState state;
 } FileRow;
 // The space above the first row and below the last one.
 #define FILE_LIST_PADDING 4.0f

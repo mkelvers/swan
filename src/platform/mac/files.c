@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <iconv.h>
 #include <limits.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -62,6 +63,42 @@ FileStamp platform_stamp(const char *path) {
 
 char *platform_resolve(const char *path) {
     return realpath(path, NULL);
+}
+
+static bool is_ascii(const char *text) {
+    while (*text && (unsigned char)*text < 0x80) {
+        text++;
+    }
+
+    return !*text;
+}
+
+char *platform_compose(const char *path) {
+    // Git converts paths in the same way.
+    iconv_t converter = is_ascii(path) ? (iconv_t)-1 : iconv_open("UTF-8", "UTF-8-MAC");
+
+    if (converter == (iconv_t)-1) {
+        return duplicate(path);
+    }
+
+    size_t left = strlen(path);
+    size_t room = 3 * left;
+    char *composed = allocate(room + 1);
+    char *in = (char *)path;
+    char *out = composed;
+    // It holds back the last letter, in case an accent follows.
+    bool converted = iconv(converter, &in, &left, &out, &room) != (size_t)-1 &&
+                     iconv(converter, NULL, NULL, &out, &room) != (size_t)-1;
+    iconv_close(converter);
+
+    if (!converted) {
+        free(composed);
+        return duplicate(path);
+    }
+
+    *out = 0;
+
+    return composed;
 }
 
 bool platform_is_folder(const char *path) {

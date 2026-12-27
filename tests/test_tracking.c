@@ -1,6 +1,6 @@
 #include "test.h"
 
-#include "sidebar/ignored.h"
+#include "sidebar/tracking.h"
 
 #include <limits.h>
 #include <sys/stat.h>
@@ -60,7 +60,7 @@ static Tree open_all(const char *name, const char *const *folders) {
         CHECK(tree_open(&tree, row_of(&tree, in_folder(*folders++)), error));
     }
 
-    find_ignored(&tree, in_folder(name));
+    track_rows(&tree, in_folder(name));
 
     return tree;
 }
@@ -107,7 +107,7 @@ static void test_rules(void) {
 
     // Other rules, with the same rows.
     write_text("one/.gitignore", "a.o\n");
-    find_ignored(&tree, in_folder("one"));
+    track_rows(&tree, in_folder("one"));
     CHECK(!is_ignored(&tree, "one/out") && !is_ignored(&tree, "one/a.tmp") && is_ignored(&tree, "one/a.o"));
     tree_free(&tree);
 
@@ -150,8 +150,99 @@ static void test_repositories_inside(void) {
     write_text("two/b.c", "");
     tree_refresh(&tree, in_folder("two"));
     CHECK(is_ignored(&tree, "two/a.c") && is_ignored(&tree, "two/module/b.log") && !is_ignored(&tree, "two/b.c"));
-    find_ignored(&tree, in_folder("two"));
+    track_rows(&tree, in_folder("two"));
     CHECK(is_ignored(&tree, "two/b.c") && is_ignored(&tree, "two/module/b.log"));
+    tree_free(&tree);
+}
+
+static GitState state(const Tree *tree, const char *name) {
+    return tree->rows[row_of(tree, in_folder(name))].state;
+}
+
+#define COMMIT(name) GIT(name, "add", "--all"); GIT(name, "commit", "--quiet", "--message=test")
+
+static void test_states(void) {
+    GIT(".", "init", "--quiet", in_folder("state"));
+    write_text("state/.gitignore", "*.log\n");
+    write_text("state/src/same.c", "same");
+    write_text("state/src/changed.c", "before");
+    write_text("state/src/staged.c", "before");
+    write_text("state/gone/a.c", "gone");
+    write_text("state/gone/b.c", "here");
+    write_text("state/calm/a.c", "calm");
+    write_text("state/calm-not/a.c", "before");
+    write_text("state/old name.c", "one\ntwo\nthree\n");
+    write_text("state/untracked.c", "tracked");
+    COMMIT("state");
+
+    write_text("state/src/changed.c", "after");
+    write_text("state/src/staged.c", "after!");
+    write_text("state/src/new.c", "");
+    write_text("state/src/added.c", "");
+    GIT("state", "add", "src/staged.c", "src/added.c");
+    write_text("state/src/added.c", "more");
+    CHECK(unlink(in_folder("state/gone/a.c")) == 0);
+    write_text("state/calm-not/a.c", "after");
+    GIT("state", "mv", "old name.c", "new name.c");
+    GIT("state", "rm", "--quiet", "--cached", "untracked.c");
+    write_text("state/fresh/deep/line\nbreak ærø.c", "");
+    write_text("state/blåbær/a.c", "");
+    // The same letters, but with the ring as a character of its own.
+    write_text("state/bla\u030A/a\u030A.c", "");
+    write_text("state/a.log", "");
+    CHECK(platform_make_folder(in_folder("state/empty")));
+    write_text("state/kept/.gitkeep", "");
+
+    Tree tree = OPEN("state", "state/src", "state/gone", "state/calm", "state/fresh", "state/fresh/deep",
+                     "state/bla\u030A");
+    CHECK(state(&tree, "state/src/same.c") == GIT_SAME && state(&tree, "state/src/changed.c") == GIT_CHANGED);
+    CHECK(state(&tree, "state/src/staged.c") == GIT_CHANGED && state(&tree, "state/src/new.c") == GIT_NEW);
+    CHECK(state(&tree, "state/src/added.c") == GIT_NEW && state(&tree, "state/new name.c") == GIT_NEW);
+    CHECK(state(&tree, "state/untracked.c") == GIT_CHANGED);
+    CHECK(state(&tree, "state/a.log") == GIT_SAME && is_ignored(&tree, "state/a.log"));
+
+    // Folders have the state of what is in them. Git doesn't know about an empty one.
+    CHECK(state(&tree, "state/src") == GIT_CHANGED && state(&tree, "state/gone") == GIT_CHANGED);
+    CHECK(state(&tree, "state/gone/b.c") == GIT_SAME && state(&tree, "state/calm") == GIT_SAME);
+    CHECK(state(&tree, "state/fresh") == GIT_NEW && state(&tree, "state/fresh/deep") == GIT_NEW);
+    CHECK(state(&tree, "state/fresh/deep/line\nbreak ærø.c") == GIT_NEW && state(&tree, "state/blåbær") == GIT_NEW);
+    CHECK(state(&tree, "state/bla\u030A") == GIT_NEW && state(&tree, "state/bla\u030A/a\u030A.c") == GIT_NEW);
+    CHECK(state(&tree, "state/empty") == GIT_SAME && state(&tree, "state/kept") == GIT_NEW);
+
+    // Rows keep their state when they are read again.
+    write_text("state/later.c", "");
+    tree_refresh(&tree, in_folder("state"));
+    CHECK(state(&tree, "state/src/changed.c") == GIT_CHANGED && state(&tree, "state/later.c") == GIT_SAME);
+    tree_free(&tree);
+
+    // A workspace inside the repository, also one that Git doesn't have yet.
+    tree = OPEN("state/src", NULL);
+    CHECK(state(&tree, "state/src/changed.c") == GIT_CHANGED && state(&tree, "state/src/new.c") == GIT_NEW);
+    tree_free(&tree);
+    tree = OPEN("state/fresh", "state/fresh/deep");
+    CHECK(state(&tree, "state/fresh/deep") == GIT_NEW);
+    tree_free(&tree);
+
+    COMMIT("state");
+    tree = OPEN("state", "state/src");
+    CHECK(state(&tree, "state/src") == GIT_SAME && state(&tree, "state/src/new.c") == GIT_SAME);
+    tree_free(&tree);
+
+    // Another folder with the same repository.
+    GIT("state", "worktree", "add", "--quiet", in_folder("tree"));
+    write_text("tree/src/changed.c", "again");
+    tree = OPEN("tree", "tree/src");
+    CHECK(state(&tree, "tree/src/changed.c") == GIT_CHANGED && state(&tree, "tree/src/new.c") == GIT_SAME);
+    COMMIT("tree");
+    write_text("state/src/changed.c", "differently");
+    COMMIT("state");
+    const char *const merge[] = {"git", "-C", in_folder("state"), "-c", "user.name=test", "-c",
+                                 "user.email=test@example.com", "merge", "--quiet", "tree", NULL};
+    CHECK(!platform_run(merge));
+    tree_free(&tree);
+    tree = OPEN("state", "state/src");
+    CHECK(state(&tree, "state/src/changed.c") == GIT_CONFLICT && state(&tree, "state/src") == GIT_CONFLICT);
+    CHECK(state(&tree, "state/src/same.c") == GIT_SAME);
     tree_free(&tree);
 }
 
@@ -166,10 +257,46 @@ static void test_no_repository(void) {
 
     char *path = strdup(getenv("PATH"));
     CHECK(setenv("PATH", "/nowhere", 1) == 0);
-    find_ignored(&tree, in_folder("plain"));
+    track_rows(&tree, in_folder("plain"));
     CHECK(!is_ignored(&tree, "plain/repository/b"));
     CHECK(setenv("PATH", path, 1) == 0);
     free(path);
+    tree_free(&tree);
+}
+
+static bool has_run(void) {
+    return platform_stamp(in_folder("filters/ran")).file != 0;
+}
+
+static void test_filters_of_repository(void) {
+    write_text("filters/.gitattributes", "a filter=one\nb filter=two\nc filter=user\n");
+    write_text("filters/a", "1");
+    write_text("filters/b", "1");
+    write_text("filters/c", "1");
+    write_text("filters/program", "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\ncat\n");
+    CHECK(chmod(in_folder("filters/program"), 0700) == 0);
+    GIT("filters", "init", "--quiet");
+    COMMIT("filters");
+    write_text("filters/a", "2");
+    write_text("filters/b", "2");
+    write_text("filters/c", "2");
+    GIT("filters", "config", "filter.one.clean", in_folder("filters/program"));
+    GIT("filters", "config", "filter.one.required", "true");
+    GIT("filters", "config", "filter.two.process", in_folder("filters/program"));
+    Tree tree = OPEN("filters", NULL);
+    CHECK(!has_run() && state(&tree, "filters/a") == GIT_CHANGED && state(&tree, "filters/b") == GIT_CHANGED);
+
+    // One that can't be turned off means that Git isn't asked.
+    GIT("filters", "config", "filter.x=y.clean", in_folder("filters/program"));
+    track_rows(&tree, in_folder("filters"));
+    CHECK(!has_run() && state(&tree, "filters/a") == GIT_SAME);
+    GIT("filters", "config", "--unset", "filter.x=y.clean");
+
+    // The user's own does run.
+    GIT("filters", "config", "--global", "filter.user.clean", in_folder("filters/program"));
+    track_rows(&tree, in_folder("filters"));
+    CHECK(has_run() && state(&tree, "filters/c") == GIT_CHANGED);
+    GIT("filters", "config", "--global", "--unset", "filter.user.clean");
     tree_free(&tree);
 }
 
@@ -200,7 +327,9 @@ int main(int count, char **arguments) {
     CHECK(setenv("GIT_DIR", "/nowhere", 1) == 0);
     test_rules();
     test_repositories_inside();
+    test_states();
+    test_filters_of_repository();
     test_no_repository();
     test_program_of_repository();
-    printf("ignored: passed\n");
+    printf("tracking: passed\n");
 }

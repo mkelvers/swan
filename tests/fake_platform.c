@@ -61,7 +61,7 @@ struct PlatformWatch {
     void *context;
 };
 
-static PlatformWatch watches[2];
+static PlatformWatch watches[3];
 static PlatformProcess *program;
 static int64_t next_stamp = 1;
 
@@ -73,7 +73,7 @@ void fake_reset(void) {
     memset(files, 0, sizeof files);
     folder_link_count = 0;
     CHECK(job_count == 0);
-    CHECK(!fake.watched[0] && !watches[0].changed && !watches[1].changed);
+    CHECK(!fake.watched[0] && !watches[0].changed && !watches[1].changed && !watches[2].changed);
     timer_count = 0;
     answer_count = 0;
     chosen_path = NULL;
@@ -664,12 +664,13 @@ double platform_time(void) {
 }
 
 PlatformWatch *platform_watch(const char *folder, void (*changed)(void *context, const char *path), void *context) {
-    PlatformWatch *watch = &watches[in_home(folder)];
+    // The workspace, the home folder, and where Git keeps its files.
+    PlatformWatch *watch = &watches[in_home(folder) ? 1 : fake.git_folder && strcmp(folder, fake.git_folder) == 0 ? 2 : 0];
     CHECK(!watch->changed);
     *watch = (PlatformWatch){.changed = changed, .context = context};
     snprintf(watch->folder, sizeof watch->folder, "%s", folder);
 
-    if (!in_home(folder)) {
+    if (watch == &watches[0]) {
         snprintf(fake.watched, sizeof fake.watched, "%s", folder);
     }
 
@@ -690,7 +691,7 @@ void platform_unwatch(PlatformWatch *watch) {
 }
 
 void fake_change(const char *folder) {
-    for (size_t i = 0; i < 2; i++) {
+    for (size_t i = 0; i < 3; i++) {
         size_t length = strlen(watches[i].folder);
 
         if (watches[i].changed && strncmp(folder, watches[i].folder, length) == 0 &&
@@ -711,11 +712,53 @@ bool platform_run(const char *const *arguments) {
     return false;
 }
 
+static bool has_argument(const char *const *arguments, const char *wanted) {
+    while (*arguments && strcmp(*arguments, wanted) != 0) {
+        arguments++;
+    }
+
+    return *arguments;
+}
+
+static int print(const char *text, char line_end, char **output, size_t *length) {
+    *output = strdup(text);
+    *length = strlen(text);
+
+    for (char *c = *output; *c; c++) {
+        *c = *c == '\n' ? line_end : *c;
+    }
+
+    return 0;
+}
+
+char *platform_compose(const char *path) {
+    return strdup(path);
+}
+
 // Git, with one thing to ignore.
 int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
                     size_t *output_length) {
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
     fake.filters++;
+
+    if (has_argument(arguments, "--absolute-git-dir")) {
+        print(fake.git_folder ? fake.git_folder : "", '\n', output, output_length);
+        return fake.git_folder ? 0 : 128;
+    }
+
+    if (has_argument(arguments, "--show-prefix")) {
+        return print("\n", '\n', output, output_length);
+    }
+
+    if (has_argument(arguments, "status")) {
+        return print(fake.status ? fake.status : "", 0, output, output_length);
+    }
+
+    if (has_argument(arguments, "config")) {
+        print("", 0, output, output_length);
+        return 1;
+    }
+
     *output = calloc(length + 1, 1);
     *output_length = 0;
 

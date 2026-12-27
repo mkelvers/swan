@@ -14,8 +14,9 @@ tree_sitter_flags := "-I" + tree_sitter + "/lib/include -I" + tree_sitter + "/li
 yyjson_flags := "-DYYJSON_DISABLE_UTILS=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_INCR_READER=1 -DYYJSON_DISABLE_FILE=1"
 
 mac := "-mmacosx-version-min=14.0"
+mac_libraries := "-liconv"
 frameworks := "-framework AppKit -framework CoreServices -framework Metal -framework QuartzCore -framework CoreText"
-cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Isrc " + mac + " " + library_headers
+cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Isrc " + mac + " " + mac_libraries + " " + library_headers
 memory_checks := "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 thread_checks := "-g -O1 -fsanitize=thread"
 # Tiny pieces put a boundary almost everywhere.
@@ -26,7 +27,7 @@ text := "src/editor/text/*.c"
 syntax := text + " src/language/syntax/*.c"
 server := syntax + " src/language/server/*.c"
 editor := text + " src/editor/*.c"
-core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/documents/*.c src/sidebar/*.c src/settings/*.c src/language/*.c src/editor/*.c " + server
+core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/documents/*.c src/git/*.c src/sidebar/*.c src/settings/*.c src/language/*.c src/editor/*.c " + server
 mac_files := "src/platform/mac/*.c"
 mac_view := mac_files + " src/platform/mac/menus.m src/platform/mac/watching.m src/platform/mac/trash.m src/platform/mac/window/*.m"
 # The tests with a platform of their own load real languages too.
@@ -83,7 +84,7 @@ test-all: compile-libraries compile-tests install-languages file-icons recipes
         echo "build/languages_test $(mktemp -d -t swan-languages)"
         echo build/settings
         echo "build/programs $(mktemp -d -t swan-programs)"
-        echo "build/ignored $(mktemp -d -t swan-ignored)"
+        echo "build/tracking $(mktemp -d -t swan-tracking)"
         echo "build/mac_files $(mktemp -d -t swan-files)"
         echo "build/mac_view tests/data/sample.c $(mktemp -d -t swan-view)"
     } | xargs -P 3 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
@@ -148,7 +149,7 @@ compile-tests: \
     (compile "server" memory_checks small server fake_platform "tests/test_server.c" libraries) \
     (compile "programs" memory_checks server mac_files "tests/test_programs.c" libraries "-framework CoreFoundation") \
     (compile "mac_files" memory_checks text mac_files "tests/test_mac_files.c") \
-    (compile "ignored" memory_checks text mac_files "src/sidebar/tree.c src/sidebar/ignored.c tests/test_ignored.c") \
+    (compile "tracking" memory_checks text mac_files "src/git/*.c src/sidebar/tree.c src/sidebar/tracking.c tests/test_tracking.c") \
     (compile "mac_view" memory_checks "-fobjc-arc" core mac_view "tests/test_mac_view.m" libraries frameworks "-framework Carbon")
 
 # The tests use the languages that Swan itself installs from languages/languages.toml.
