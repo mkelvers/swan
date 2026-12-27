@@ -262,6 +262,11 @@ static void refresh_as_planned(void *context) {
 }
 
 static void folder_changed(void *context, const char *path) {
+    // It may be in a folder that doesn't show. Its stamp tells whether it is the one that changed.
+    if (current_tab() && app.left.path && rest_of_path(path, app.left.path)) {
+        reload_if_changed();
+    }
+
     static const char rules[] = "/.git/info";
     size_t length = strlen(path);
     size_t rules_length = strlen(rules);

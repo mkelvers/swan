@@ -332,3 +332,20 @@ LineChange *lines_compare(const char *old, size_t old_length, const char *text, 
 
     return changes;
 }
+
+size_t lines_follow(const LineChange *changes, size_t count, size_t line) {
+    size_t followed = line;
+
+    for (size_t i = 0; i < count && changes[i].old_start <= line; i++) {
+        LineChange change = changes[i];
+        size_t inside = line - change.old_start;
+
+        if (inside < change.old_count) {
+            return change.start + (inside < change.count ? inside : change.count > 0 ? change.count - 1 : 0);
+        }
+
+        followed = change.start + change.count + (inside - change.old_count);
+    }
+
+    return followed;
+}

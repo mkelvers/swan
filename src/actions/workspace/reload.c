@@ -35,6 +35,7 @@ static void reload(void) {
     }
 
     show_newer(file);
+    open_language();
 }
 
 ACTION(reload);

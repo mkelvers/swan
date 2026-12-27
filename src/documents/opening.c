@@ -4,17 +4,21 @@
 #include "blinking.h"
 #include "closing.h"
 #include "editor/text/allocate.h"
+#include "git/lines.h"
 #include "language/information.h"
 #include "language/linking.h"
 #include "language/project.h"
 #include "language/suggesting.h"
 #include "language/uses.h"
+#include "recovering.h"
 #include "searching.h"
 #include "sidebar/sidebar.h"
 #include "starting.h"
 #include "tabs.h"
+#include "typing.h"
 #include "view/scroll.h"
 
+#include <math.h>
 #include <string.h>
 
 void tell(const char *title, const char *detail) {
@@ -172,20 +176,123 @@ void new_document(void) {
     set_document(NULL, 0, NULL, (FileStamp){0}, false);
 }
 
+#define FOLLOW_LIMIT ((size_t)4 * 1024 * 1024)
+
+static char *text_of(const Buffer *buffer, size_t start, size_t end) {
+    char *text = allocate(end - start);
+    buffer_read(buffer, start, end - start, text);
+
+    return text;
+}
+
+static bool same_line(const Buffer *old, size_t old_line, const Buffer *now, size_t line) {
+    size_t old_start = buffer_line_start(old, old_line);
+    size_t old_end = buffer_line_end(old, old_line);
+
+    if (line >= buffer_line_count(now)) {
+        return false;
+    }
+
+    size_t start = buffer_line_start(now, line);
+    size_t end = buffer_line_end(now, line);
+
+    if (end - start != old_end - old_start) {
+        return false;
+    }
+
+    char *old_text = text_of(old, old_start, old_end);
+    char *text = text_of(now, start, end);
+    bool same = memcmp(old_text, text, end - start) == 0;
+    free(old_text);
+    free(text);
+
+    return same;
+}
+
+// Where the lines went that were at the top of the window and at the cursor.
+static void follow_lines(const Buffer *old, const Buffer *now, size_t *top, size_t *cursor) {
+    size_t old_length = buffer_length(old);
+    size_t length = buffer_length(now);
+
+    // Reading so much would hold up the window.
+    if (old_length > FOLLOW_LIMIT || length > FOLLOW_LIMIT) {
+        return;
+    }
+
+    char *old_text = text_of(old, 0, old_length);
+    char *text = text_of(now, 0, length);
+    size_t count;
+    LineChange *changes = lines_compare(old_text, old_length, text, length, &count);
+    *top = lines_follow(changes, count, *top);
+    *cursor = lines_follow(changes, count, *cursor);
+    free(changes);
+    free(old_text);
+    free(text);
+}
+
 void show_newer(LoadedFile file) {
-    double scroll_y = app.left.view.scroll_y;
-    size_t line = buffer_line_at(app.left.editor.buffer, app.left.editor.selections[0].head);
-    set_document(file.bytes, file.length, duplicate(app.left.path), file.stamp, file.byte_order_mark);
-    size_t last = buffer_line_count(app.left.editor.buffer) - 1;
-    size_t head = buffer_line_start(app.left.editor.buffer, line < last ? line : last);
-    editor_select(&app.left.editor, head, head);
-    scroll_by(&app.left.view, &app.left.editor, 0, scroll_y);
+    Editor *editor = &app.left.editor;
+    View *view = &app.left.view;
+    Buffer *newer = buffer_new(file.bytes, file.length);
+    Change change;
+    Tab *tab = current_tab();
+    uint64_t before = editor->revision;
+    app.left.stamp = file.stamp;
+    tab->byte_order_mark = file.byte_order_mark;
+
+    // It is an edit like any other, so that the colors stay and undo can bring the old text back.
+    if (buffer_difference(editor->buffer, newer, &change)) {
+        leave_link();
+        clear_uses();
+        close_suggestions();
+        close_popup();
+        double line_height = (double)view->font.line_height;
+        size_t old_top = (size_t)(view->scroll_y / line_height);
+        size_t top = old_top;
+        size_t old_cursor = buffer_line_at(editor->buffer, editor->selections[0].head);
+        size_t cursor = old_cursor;
+        follow_lines(editor->buffer, newer, &top, &cursor);
+        Selection selection = editor->selections[0];
+        size_t start = buffer_line_start(editor->buffer, old_cursor);
+        bool one_line = selection_start(&selection) >= start &&
+                        selection_end(&selection) <= buffer_line_end(editor->buffer, old_cursor);
+        bool kept = same_line(editor->buffer, old_cursor, newer, cursor);
+        size_t anchor = selection.anchor - start;
+        size_t head = selection.head - start;
+        char *text = text_of(newer, change.start, change.new_end);
+        editor_checkpoint(editor, EDIT_OTHER, change.start);
+        editor_change(editor, change.start, change.old_end, text, change.new_end - change.start);
+        free(text);
+
+        // A selection of several lines moves with the text around it.
+        if (one_line) {
+            size_t last = buffer_line_count(editor->buffer) - 1;
+            cursor = cursor < last ? cursor : last;
+            start = buffer_line_start(editor->buffer, cursor);
+            editor_select(editor, kept ? start + anchor : start, kept ? start + head : start);
+        }
+
+        // At the very top, what is added there comes into sight.
+        if (view->scroll_y > 0) {
+            view->scroll_y = fmax(0, view->scroll_y + ((double)top - (double)old_top) * line_height);
+        }
+
+        scroll_by(view, editor, 0, 0);
+    }
+
+    buffer_free(newer);
+    tab->saved = editor->revision;
+    refresh(before);
+    server_saved(app.server);
+    drop_recovery(tab);
+    set_typing(false);
 }
 
 void reload_if_changed(void) {
     Tab *tab = current_tab();
 
-    if (!app.left.path || tab->save || is_modified(tab)) {
+    // What an input method is still writing would end up somewhere else.
+    if (!app.left.path || tab->save || is_modified(tab) || app.left.editor.composition.length > 0) {
         return;
     }
 
