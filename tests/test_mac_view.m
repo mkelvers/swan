@@ -487,6 +487,27 @@ static void drag_back(float edge) {
     app_mouse_up();
 }
 
+static void test_undo_during_drag(void) {
+    EditorView *view = window_view();
+    app_command(COMMAND_NEW);
+    [view syncWithWindow];
+    [view insertText:@"abcdefgh" replacementRange:NSMakeRange(NSNotFound, 0)];
+    CHECK([line_before_cursor() isEqualToString:@"abcdefgh"]);
+    Box box = app_cursor_box();
+    float y = box.y + box.height / 2;
+    [view mouseDown:mouse_event(NSEventTypeLeftMouseDown, box.x + 1, y)];
+    [view keyDown:key(@"z", kVK_ANSI_Z, NSEventModifierFlagCommand)];
+    CHECK([line_before_cursor() isEqualToString:@""]);
+    [view mouseDragged:mouse_event(NSEventTypeLeftMouseDragged, box.x - 20, y)];
+    [view mouseDragged:mouse_event(NSEventTypeLeftMouseDragged, box.x - 20, 5000)];
+    wait_for(0.1);
+    [view insertText:@"x" replacementRange:NSMakeRange(NSNotFound, 0)];
+    CHECK([line_before_cursor() isEqualToString:@"x"]);
+    [view mouseUp:mouse_event(NSEventTypeLeftMouseUp, box.x - 20, y)];
+    app_command(COMMAND_UNDO);
+    CHECK(app_close_tab());
+}
+
 static NSString *make_project(NSString *folder) {
     NSString *project = [folder stringByAppendingPathComponent:@"lighthouse"];
     NSArray *names = @[
@@ -743,6 +764,7 @@ int main(int count, char **arguments) {
         test_window_draws();
         test_language_loads();
         test_tab_clicks(folder);
+        test_undo_during_drag();
         test_file_icons(folder);
         test_sidebar(folder);
         test_watching(folder);
