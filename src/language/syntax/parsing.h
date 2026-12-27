@@ -17,7 +17,7 @@
 #define BLOCK_LINES 50
 #define LONG_LINE_BYTES (BLOCK_BYTES / 2)
 
-enum { BLOCK_LIMIT = 64 };
+enum { BLOCK_LIMIT = 64, PART_LIMIT = 16, DEPTH_LIMIT = 4 };
 
 typedef struct {
     Syntax *syntax; // NULL once the file is closed.
@@ -44,7 +44,17 @@ typedef struct {
     size_t end;
     uint32_t rule;
     int kind;
+    int depth; // How much code it is inside of.
+    const Language *language; // Of the code, if that is its kind.
 } Match;
+
+// Code in another language that is too long to be parsed while drawing.
+typedef struct {
+    Syntax *syntax;
+    size_t start;
+    size_t end;
+    bool current; // Its text is that of the file.
+} Part;
 
 struct Syntax {
     TSParser *parser;
@@ -52,12 +62,17 @@ struct Syntax {
     Buffer *text;
     Job *job;
     const Language *language;
-    TSQueryCursor *cursor;
+    TSQueryCursor *cursors[DEPTH_LIMIT]; // One for each depth, as the outer ones wait for those inside.
     TSParser *code_parser; // The other one may be busy in the background.
+    Syntax *around; // Of the file that this is a part of, or NULL.
+    int depth;
+    Part parts[PART_LIMIT];
+    size_t part_count;
     Block blocks[BLOCK_LIMIT];
     size_t block_count;
     size_t latest_block;
     Match *matches;
+    size_t match_count;
     size_t match_capacity;
 };
 
@@ -68,3 +83,5 @@ void stop_parsing(Syntax *syntax);
 void delete_tree(TSTree *tree);
 // Returns false if the texts are the same.
 bool move_tree(TSTree *tree, const Buffer *before, const Buffer *after);
+// Code that is a part of another text, whose colours are looked up again once it is parsed.
+Syntax *open_code(Syntax *around, const Language *language, const Buffer *text, int depth);

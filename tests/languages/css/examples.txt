@@ -1,0 +1,27 @@
+== colours
+@import "a.css"; /* b */
+kkkkkkk sssssssp // / //
+.card > a#top:hover::before, [href^="b"] {
+pffff . tpfffpkkkkkppkkkkkkp pkkkk..sssp p
+    margin: -1.5em 0 !important;
+    ......p nnnnnn n kkkkkkkkkkp
+    color: var(--c) #fff;
+    .....p fffp...p pcccp
+}
+p
+@media screen and (min-width: 40em) { p { content: "d"; } }
+kkkkkk ...... kkk p.........p nnnnp p t p .......p sssp p p
+
+== inside a string or comment
+a { b: "c d" 'e'; } /* f */
+        ^^^^  ^^     ^^^^^^
+@import url("g");
+             ^^
+a { b: ''; c: ""; }
+        ^      ^
+
+== pairs
+a { b: "(
+a { b: "("}
+/* a */ (
+/* a */ ()

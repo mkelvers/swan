@@ -1,6 +1,12 @@
 # The languages that Swan knows. Yours are the ones that ~/.swan/languages.toml lists.
 # See docs/internals/languages.md.
 
+[language.bash]
+files = ["*.sh", "*.bash", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"]
+line_comments = ["#"]
+server = "bash"
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-bash", rev = "a06c2e4415e9bc0346c6b86d401879ffb44058f7" }
+
 [language.c]
 files = ["*.c", "*.h"]
 line_comments = ["//"]
@@ -8,6 +14,34 @@ empty_strings = ["''"]
 roots = ["compile_commands.json", ".clangd"]
 server = "clangd"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-c", rev = "b780e47fc780ddc8da13afa35a3f4ed5c157823d" }
+
+[language.css]
+files = ["*.css"]
+roots = ["package.json"]
+server = "css"
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-css", rev = "dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f" }
+
+[language.go]
+files = ["*.go"]
+line_comments = ["//"]
+empty_strings = ["''"]
+roots = ["go.mod", "go.work"]
+server = "gopls"
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-go", rev = "2346a3ab1bb3857b48b29d779a1ef9799a248cd7" }
+
+[language.html]
+files = ["*.html", "*.htm"]
+roots = ["package.json"]
+server = "html"
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-html", rev = "73a3947324f6efddf9e17c0ea58d454843590cc0" }
+
+[language.javascript]
+files = ["*.js", "*.mjs", "*.cjs", "*.jsx"]
+line_comments = ["//"]
+code_in_strings = ["${"]
+roots = ["tsconfig.json", "jsconfig.json", "package.json"]
+server = "typescript"
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-javascript", rev = "58404d8cf191d69f2674a8fd507bd5776f46cb11" }
 
 [language.json]
 files = ["*.json"]
@@ -20,6 +54,16 @@ files = ["justfile", "Justfile", "JUSTFILE", "*.just"]
 line_comments = ["#"]
 grammar = { git = "https://github.com/casey/tree-sitter-just", rev = "5685543a6e64f66335e25518c9ae8ffa1dae3d01" }
 
+[language.markdown]
+files = ["*.md", "*.markdown"]
+needs = ["markdown_inline"]
+roots = [".marksman.toml", ".git"]
+server = "marksman"
+grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-markdown", rev = "41ff24a6c775492c543b09228aeb98d1cd2b3a0f", path = "tree-sitter-markdown" }
+
+[language.markdown_inline]
+grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-markdown", rev = "41ff24a6c775492c543b09228aeb98d1cd2b3a0f", path = "tree-sitter-markdown-inline" }
+
 [language.objc]
 files = ["*.m"]
 line_comments = ["//"]
@@ -27,6 +71,21 @@ empty_strings = ["''"]
 roots = ["compile_commands.json", ".clangd"]
 server = "clangd"
 grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-objc", rev = "181a81b8f23a2d593e7ab4259981f50122909fda" }
+
+[language.python]
+files = ["*.py", "*.pyi", "*.pyw"]
+line_comments = ["#"]
+roots = ["ty.toml", "pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", ".venv"]
+server = "ty"
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-python", rev = "26855eabccb19c6abf499fbc5b8dc7cc9ab8bc64" }
+
+[language.rust]
+files = ["*.rs"]
+line_comments = ["//"]
+unpaired = ["'"]
+roots = ["Cargo.toml"]
+server = "rust-analyzer"
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-rust", rev = "77a3747266f4d621d0757825e6b11edcbf991ca5" }
 
 [language.svelte]
 files = ["*.svelte"]
@@ -46,6 +105,15 @@ roots = ["tombi.toml"]
 server = "tombi"
 grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-toml", rev = "64b56832c2cffe41758f28e05c756a3a98d16f41" }
 
+[language.tsx]
+files = ["*.tsx"]
+id = "typescriptreact"
+line_comments = ["//"]
+code_in_strings = ["${"]
+roots = ["tsconfig.json", "package.json"]
+server = "typescript"
+grammar = { git = "https://github.com/tree-sitter/tree-sitter-typescript", rev = "75b3874edb2dc714fb1fd77a32013d0f8699989f", path = "tsx" }
+
 [language.typescript]
 files = ["*.ts", "*.mts", "*.cts"]
 line_comments = ["//"]
@@ -53,6 +121,23 @@ code_in_strings = ["${"]
 roots = ["tsconfig.json", "package.json"]
 server = "typescript"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-typescript", rev = "75b3874edb2dc714fb1fd77a32013d0f8699989f", path = "typescript" }
+
+[language.yaml]
+files = ["*.yaml", "*.yml", ".clang-format", ".clang-tidy", ".clangd"]
+line_comments = ["#"]
+server = "yaml"
+# Later ones lose the colours below a line that is still being typed. See pull request 51 there.
+grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-yaml", rev = "7708026449bed86239b1cd5bce6e3c34dbca6415" }
+
+[server.bash]
+arguments = ["start"]
+needs = ["shellcheck"]
+options = { shellcheckPath = "{shellcheck}", backgroundAnalysisMaxFiles = 0 }
+
+[server.bash.download]
+extension = "mads-hartmann/bash-ide-vscode"
+program = "extension/node_modules/bash-language-server/out/cli.js"
+node = true
 
 [server.clangd]
 run = ["clangd"]
@@ -62,6 +147,28 @@ github = "clangd/clangd"
 file = "clangd-mac-{version}.zip"
 program = "clangd_{version}/bin/clangd"
 
+[server.css]
+arguments = ["--stdio"]
+snippets = true
+
+[server.css.download]
+extension = "vscode/css-language-features"
+program = "extension/server/dist/node/cssServerMain.js"
+node = true
+
+[server.gopls.download]
+go = "golang.org/x/tools/gopls"
+program = "gopls"
+
+[server.html]
+arguments = ["--stdio"]
+snippets = true
+
+[server.html.download]
+extension = "vscode/html-language-features"
+program = "extension/server/dist/node/htmlServerMain.js"
+node = true
+
 [server.json]
 arguments = ["--stdio"]
 
@@ -69,6 +176,34 @@ arguments = ["--stdio"]
 extension = "vscode/json-language-features"
 program = "extension/server/dist/node/jsonServerMain.js"
 node = true
+
+[server.marksman]
+arguments = ["server"]
+
+[server.marksman.download]
+github = "artempyanykh/marksman"
+file = "marksman-macos"
+program = "marksman-macos"
+
+[server.rust-analyzer.download.mac-arm64]
+github = "rust-lang/rust-analyzer"
+file = "rust-analyzer-aarch64-apple-darwin.gz"
+program = "rust-analyzer-aarch64-apple-darwin"
+
+[server.rust-analyzer.download.mac-x64]
+github = "rust-lang/rust-analyzer"
+file = "rust-analyzer-x86_64-apple-darwin.gz"
+program = "rust-analyzer-x86_64-apple-darwin"
+
+[server.shellcheck.download.mac-arm64]
+github = "koalaman/shellcheck"
+file = "shellcheck-v{version}.darwin.aarch64.tar.gz"
+program = "shellcheck-v{version}/shellcheck"
+
+[server.shellcheck.download.mac-x64]
+github = "koalaman/shellcheck"
+file = "shellcheck-v{version}.darwin.x86_64.tar.gz"
+program = "shellcheck-v{version}/shellcheck"
 
 [server.svelte]
 arguments = ["--stdio"]
@@ -101,6 +236,19 @@ github = "tombi-toml/tombi"
 file = "tombi-cli-{version}-x86_64-apple-darwin.tar.gz"
 program = "tombi-cli-{version}-x86_64-apple-darwin/tombi"
 
+[server.ty]
+arguments = ["server"]
+
+[server.ty.download.mac-arm64]
+github = "astral-sh/ty"
+file = "ty-aarch64-apple-darwin.tar.gz"
+program = "ty-aarch64-apple-darwin/ty"
+
+[server.ty.download.mac-x64]
+github = "astral-sh/ty"
+file = "ty-x86_64-apple-darwin.tar.gz"
+program = "ty-x86_64-apple-darwin/ty"
+
 [server.typescript]
 arguments = ["--lsp", "--stdio"]
 
@@ -111,3 +259,12 @@ program = "package/lib/tsc"
 [server.typescript.download.mac-x64]
 npm = "@typescript/typescript-darwin-x64"
 program = "package/lib/tsc"
+
+[server.yaml]
+arguments = ["--stdio"]
+options = { l10nPath = "{folder}/extension/dist/l10n" }
+
+[server.yaml.download]
+extension = "redhat/vscode-yaml"
+program = "extension/dist/languageserver.js"
+node = true

@@ -1,0 +1,33 @@
+== colours
+#!/bin/sh
+/////////
+export A="b $C ${D:-e} $(date +%Y)" # f
+kkkkkk c.ss pc ppcsssp ppffff ...ps / /
+if [ -f "$1" ] && ! test -e 'g'; then
+kk p .. spcs p .. . ffff .. sssp kkkk
+    greet --all $? 2>&1 | sort > out
+    fffff ..... pc n..n . ffff . ...
+fi
+kk
+stop() { local i=$((i + 1)); return 1; }
+ffffpp p kkkkk c.pppc . nppp ffffff np p
+for x in *.txt; do echo; done
+kkk c kk .....p kk ffffp kkkk
+
+== inside a string or comment
+echo "a b" 'c' "d $(e "f") g"
+      ^^^^  ^^  ^^^    ^^ ^^^
+echo ''
+      ^
+# it's
+ ^^^^^^
+
+== pairs
+a "(
+a "("
+a $(
+a $()
+# (
+# (
+a '(
+a '('

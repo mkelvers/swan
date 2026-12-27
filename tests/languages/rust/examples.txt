@@ -1,0 +1,43 @@
+== colours
+use std::io::{self, Read}; // a
+kkk ...pp..pppkkkkp ttttpp // /
+#[derive(Debug)]
+ppkkkkkkptttttpp
+pub struct Shape<'a> { name: &'a str }
+kkk kkkkkk tttttpccp p ....p .cc ttt p
+impl<'a, T: Read> Area for Shape<'a> {
+kkkkpccp tp ttttp tttt kkk tttttpccp p
+    fn go(&mut self, x: u8) -> Option<f64> { Some(1.5) }
+    kk ffp.kkk kkkkp .p ttp .. ttttttptttp p ttttpnnnp p
+}
+p
+fn main() {
+kk ffffpp p
+    let mut a = self::go(MAX_2, b'x', "it's")?;
+    kkk kkk . . kkkkppffpcccccp ssssp ssssssp.p
+    println!("{} \n", vec![1, 2].len()); /* b /* c */ */
+    ffffffffpsss sssp ....pnp npp...pppp // / // / // //
+    'outer: loop { break 'outer; }
+    ccccccp kkkk p kkkkk ccccccp p
+    Shape::new::<i32>(true).run(r#"a "b""#);
+    tttttppfffppptttppccccppfffpssss ssssspp
+}
+p
+
+== inside a string or comment
+fn a() { f("a b", 'c', r#"d "e""#, b"f"); }
+            ^^^^   ^^   ^^^^^^^^^   ^^^
+/* g /* h */ i */
+ ^^^^^^^^^^^^^^^^
+/// it's
+ ^^^^^^^^
+
+== pairs
+&'a (
+&'a ()
+f("(
+f("(")
+// (
+// (
+/* a */ [
+/* a */ []

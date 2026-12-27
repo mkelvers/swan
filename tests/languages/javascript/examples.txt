@@ -1,0 +1,29 @@
+== colours
+import { a } from "c"; // d
+kkkkkk p . p kkkk sssp // /
+export const go = async (x) => <B n={1} {...x}>a &amp; {b}</B>;
+kkkkkk kkkkk ff . kkkkk p.p .. pt kppnp p....pp. ccccc p.ppptpp
+if (x === MAX_2 && !this.b?.run(null)) return `a ${x + "b"} c`;
+kk p. ... ccccc .. .kkkkp.ppfffpccccpp kkkkkk ss pp. . sssp ssp
+/* e */ const y = new Map([["f", /"g/i]]);
+// / // kkkkk . . kkk tttpppsssp ssssnpppp
+class A extends B { #n = 0x1F; static c = 1; get size() { return 1.5; } }
+kkkkk c kkkkkkk c p .. . nnnnp kkkkkk . . np kkk ffffpp p kkkkkk nnnp p p
+
+== inside a string or comment
+f(`a${b("c")}d`, /"/);
+   ^^    ^^  ^^   ^^
+const a = <p title="b c">d e</p>;
+                    ^^^^
+// it's
+ ^^^^^^^
+
+== pairs
+`a (${[f("(
+`a (${[f("(")]}`
+// (
+// (
+<p title="(
+<p title="("
+<p>{(
+<p>{()}

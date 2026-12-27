@@ -118,6 +118,9 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
                     size_t *output_length);
 // Whether it can be started. It is a name to look for in the PATH, or a path. Call it in the background for git.
 bool platform_has_program(const char *name);
+// Finds the programs that the user has in a terminal too, because an app doesn't get the PATH of their shell. Calls back
+// on the main thread once, which can be before this returns.
+void platform_find_programs(void (*found)(void));
 // The system and processor, as in languages.toml.
 const char *platform_name(void);
 typedef struct PlatformProcess PlatformProcess;

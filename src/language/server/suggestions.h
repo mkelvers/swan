@@ -16,6 +16,9 @@ typedef struct {
     // The first edit is at the cursor. The others are elsewhere, such as an import at the top.
     TextEdit *edits;
     size_t edit_count;
+    // The part of the first edit that is selected after it, because it is to be typed over. Mostly nothing at its end.
+    size_t select_start;
+    size_t select_end;
     char *plain; // The text of the first edit, if the server's own is a snippet.
 } Suggestion;
 // Those that match what has been typed, with the best first.

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- Written to use many parts of HTML,
+     with other languages in it. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>漢字 &amp; "quotes" &#169;</title>
+    <link rel=stylesheet href='main.css'>
+    <style media="screen">
+        /* A comment isn't code. */
+        body > .list { color: #ff0000; margin: 0 auto; }
+    </style>
+</head>
+<body class="page wide" data-open hidden>
+    <h1 id="top">It's a title</h1>
+    <p>One<br>two <b>bold <i>both</i></b> &lt;tag&gt;
+    <ul>
+        <li>First
+        <li><a href="https://example.com/?a=1&amp;b=2" target="_blank">Second</a>
+    </ul>
+    <img src="a.png" alt=""/>
+    <svg viewBox="0 0 10 10"><circle r="5"/></svg>
+    <input type="text" disabled value='say "hi"'>
+    <script src="main.js"></script>
+    <script type="module">
+        // It's JavaScript.
+        const list = document.querySelector(".list");
+        list.onclick = () => alert(`${1 + 1} < 3`);
+    </script>
+</body>
+</html>

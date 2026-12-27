@@ -104,9 +104,9 @@ static void test_missing_server(void) {
     float y = app.height - 18;
     CHECK(shows("●") && !shows("Couldn’t"));
     app_mouse_move(x, y);
-    CHECK(shows("c: Couldn’t install its language server.") && shows("json: Couldn’t install Node."));
+    CHECK(shows("c: Couldn’t install its language server.") && shows("bash: Couldn’t install Node."));
     // Without Node there is no point in trying the others that need it.
-    CHECK(!shows("svelte:"));
+    CHECK(!shows("json:") && !shows("svelte:"));
     app_mouse_move(x - 200, y - 200);
     CHECK(shows("●") && !shows("Couldn’t"));
     app_mouse_move(x, y);
@@ -127,6 +127,21 @@ static void test_missing_server(void) {
     fake_finish_work();
     CHECK(fake.runs == 2 * runs && shows("●"));
     app_command(COMMAND_UNDO);
+    stop();
+}
+
+// Servers need programs of the user, so they wait until Swan knows where those are.
+static void test_waits_for_programs(void) {
+    fake.programs_unknown = true;
+    fake_file("/a.c", "int a;");
+    start("/a.c");
+    fake_finish_work();
+    type("x");
+    CHECK(fake.programs_started == 0 && fake.runs == 0 && fake.found_programs);
+    fake.found_programs();
+    CHECK(fake.programs_started == 1);
+    begin_server("{\"textDocumentSync\":2}");
+    fake_finish_work();
     stop();
 }
 
@@ -3122,6 +3137,8 @@ static void test_pairs_of_language(const char *path, const Example *examples, si
 static void test_pairs_in_code(void) {
     for_each_language("pairs", test_pairs_of_language);
     check_typing("/a.c", "// (a\n[", "// (a\n[]");
+    check_typing("/a.md", "```js\nf(", "```js\nf()");
+    check_typing("/a.md", "```js\n// (", "```js\n// (");
 
     // Selected text is still wrapped.
     fake_file("/a.c", "// a");
@@ -4028,6 +4045,52 @@ static void test_suggested_values(void) {
     CHECK(say_suggestions(in_quotes) && shows("dark"));
     type("d");
     CHECK(shows("dark") && app_key(KEY_ENTER, 0) && holds("theme = \"dark\""));
+    stop();
+}
+
+// These leave a place open for what comes next.
+static void test_suggested_snippets(void) {
+    static const char property[] =
+        "[{\"label\":\"align-content\",\"insertTextFormat\":2,\"textEdit\":{\"newText\":\"align-content: $0;\",\"range\":"
+        "{\"start\":{\"line\":0,\"character\":4},\"end\":{\"line\":0,\"character\":11}}}},{\"label\":\"all\","
+        "\"insertTextFormat\":2,\"textEdit\":{\"newText\":\"all: $0;\",\"range\":{\"start\":{\"line\":0,\"character\":4},"
+        "\"end\":{\"line\":0,\"character\":11}}}}]";
+    static const char attribute[] =
+        "[{\"label\":\"class\",\"insertTextFormat\":2,\"textEdit\":{\"newText\":\"class=\\\"$1\\\"\",\"range\":{\"start\":"
+        "{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":4}}}}]";
+    static const char call[] = "[{\"label\":\"call\",\"insertTextFormat\":2,\"insertText\":\"call(${2:b}, ${1:first})\"}]";
+    fake_file("/a.css", "");
+    start("/a.css");
+    begin_server(suggesting);
+    type("p { align-");
+    type("c");
+    CHECK(say_suggestions(property) && shows("align-content") && !shows("all"));
+    CHECK(app_key(KEY_ENTER, 0));
+    type("x");
+    CHECK(holds("p { align-content: x;"));
+    stop();
+
+    fake_file("/a.html", "");
+    start("/a.html");
+    begin_server(suggesting);
+    type("<p ");
+    type("c");
+    CHECK(say_suggestions(attribute) && app_key(KEY_ENTER, 0));
+    // The quote that is there already is passed.
+    type("a");
+    type("\"");
+    type(">");
+    CHECK(holds("<p class=\"a\">"));
+    stop();
+
+    // What stands in the place is typed over.
+    fake_file("/a.c", "");
+    start("/a.c");
+    begin_server(suggesting);
+    type("c");
+    CHECK(say_suggestions(call) && app_key(KEY_ENTER, 0));
+    type("x");
+    CHECK(holds("call(b, x)"));
     stop();
 }
 
@@ -5600,6 +5663,7 @@ int main(int count, char **arguments) {
     test_missing_language();
     use_languages("build/home");
     test_missing_server();
+    test_waits_for_programs();
     test_servers_there();
     test_open_edit_save();
     test_schema();
@@ -5667,6 +5731,7 @@ int main(int count, char **arguments) {
     test_suggestions();
     test_suggestions_in_header();
     test_suggested_values();
+    test_suggested_snippets();
     test_information();
     test_information_nearby();
     test_markdown();

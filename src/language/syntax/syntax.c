@@ -7,6 +7,14 @@
 
 #include <string.h>
 
+static Syntax *open_in(const Language *language, const Buffer *text) {
+    Syntax *syntax = allocate(sizeof *syntax);
+    *syntax = (Syntax){.language = language, .parser = ts_parser_new(), .text = buffer_copy(text)};
+    ts_parser_set_language(syntax->parser, language->grammar);
+
+    return syntax;
+}
+
 Syntax *syntax_open(const char *path, const Buffer *text) {
     Language *language = path ? language_for(path) : NULL;
 
@@ -14,10 +22,16 @@ Syntax *syntax_open(const char *path, const Buffer *text) {
         return NULL;
     }
 
-    Syntax *syntax = allocate(sizeof *syntax);
-    *syntax = (Syntax){.language = language, .parser = ts_parser_new(), .text = buffer_copy(text)};
-    ts_parser_set_language(syntax->parser, language->grammar);
-    syntax->cursor = ts_query_cursor_new();
+    Syntax *syntax = open_in(language, text);
+    start_parsing(syntax);
+
+    return syntax;
+}
+
+Syntax *open_code(Syntax *around, const Language *language, const Buffer *text, int depth) {
+    Syntax *syntax = open_in(language, text);
+    syntax->around = around;
+    syntax->depth = depth;
     start_parsing(syntax);
 
     return syntax;
@@ -28,14 +42,44 @@ void syntax_close(Syntax *syntax) {
         return;
     }
 
+    for (size_t i = 0; i < syntax->part_count; i++) {
+        syntax_close(syntax->parts[i].syntax);
+    }
+
+    for (size_t i = 0; i < DEPTH_LIMIT; i++) {
+        if (syntax->cursors[i]) {
+            ts_query_cursor_delete(syntax->cursors[i]);
+        }
+    }
+
     stop_parsing(syntax);
     delete_tree(syntax->tree);
     buffer_free(syntax->text);
-    ts_query_cursor_delete(syntax->cursor);
     ts_parser_delete(syntax->code_parser);
     forget_blocks(syntax);
     free(syntax->matches);
     free(syntax);
+}
+
+static size_t place_after(size_t place, Change change) {
+    return place >= change.old_end ? place - change.old_end + change.new_end
+           : place > change.start  ? change.start
+                                   : place;
+}
+
+static void move_parts(Syntax *syntax, const Buffer *text) {
+    Change change;
+
+    if (syntax->part_count == 0 || !buffer_difference(syntax->text, text, &change)) {
+        return;
+    }
+
+    for (size_t i = 0; i < syntax->part_count; i++) {
+        Part *part = &syntax->parts[i];
+        part->start = place_after(part->start, change);
+        part->end = place_after(part->end, change);
+        part->current = false;
+    }
 }
 
 void syntax_update(Syntax *syntax, const Buffer *text) {
@@ -47,6 +91,7 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
         move_tree(syntax->tree, syntax->text, text);
     }
 
+    move_parts(syntax, text);
     buffer_free(syntax->text);
     syntax->text = buffer_copy(text);
     forget_blocks(syntax);
@@ -58,10 +103,10 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
     }
 }
 
-static bool begins_line_comment(const Syntax *syntax, size_t offset) {
+static bool begins_line_comment(const Syntax *syntax, const Language *language, size_t offset) {
     const char *opening;
 
-    for (int i = 0; (opening = language_setting(syntax->language, "line_comments", i)); i++) {
+    for (int i = 0; (opening = language_setting(language, "line_comments", i)); i++) {
         char text[16];
         size_t length = strlen(opening);
 
@@ -74,50 +119,52 @@ static bool begins_line_comment(const Syntax *syntax, size_t offset) {
     return false;
 }
 
-static bool in_string_or_comment(Syntax *syntax, size_t offset) {
+// Also finds the language there, which can be another one than that of the file.
+static bool in_string_or_comment(Syntax *syntax, size_t offset, const Language **language) {
+    *language = syntax->language;
+
     if (!syntax->tree || offset == 0 || offset > buffer_length(syntax->text)) {
         return false;
     }
 
+    size_t count = find_matches(syntax, offset - 1, offset);
     char around[3] = {0};
     buffer_read(syntax->text, offset - 1, 2, around);
-
-    // An empty '' is an error in C, so no rule matches it while its character is still to be typed.
-    if (language_has(syntax->language, "empty_strings", around)) {
-        return true;
-    }
-
-    size_t count = find_matches(syntax, offset - 1, offset);
     bool inside = false;
 
     // The innermost one comes last and decides, because a string can have code in it, and code strings.
     for (size_t i = 0; i < count; i++) {
         Match match = syntax->matches[i];
-
         bool decides = match.kind == KIND_STRING || match.kind == KIND_COMMENT || match.kind == KIND_TEXT;
+
+        if (match.kind == CODE && match.start < offset && offset <= match.end) {
+            *language = match.language;
+            inside = false;
+        }
 
         if (match.start >= offset || !decides) {
             continue;
         }
 
         // Text typed right after a line comment still belongs to it, unless the comment includes the line break.
-        bool to_line_end =
-            match.kind == KIND_COMMENT && around[0] != '\n' && begins_line_comment(syntax, match.start);
+        bool to_line_end = match.kind == KIND_COMMENT && around[0] != '\n' &&
+                           begins_line_comment(syntax, *language, match.start);
 
         if (offset < match.end || (offset == match.end && to_line_end)) {
             inside = match.kind != KIND_TEXT;
         }
     }
 
-    return inside;
+    // An empty '' is an error in C, so no rule matches it while its character is still to be typed.
+    return inside || language_has(*language, "empty_strings", around);
 }
 
 // "${" in the settings means that a { typed after a $ begins code, even inside a string.
-static bool opens_code(const Syntax *syntax, size_t offset, char open) {
+static bool opens_code(const Syntax *syntax, const Language *language, size_t offset, char open) {
     char text[] = {0, open, 0};
 
     return offset > 0 && buffer_read(syntax->text, offset - 1, 1, text) == 1 &&
-           language_has(syntax->language, "code_in_strings", text);
+           language_has(language, "code_in_strings", text);
 }
 
 bool syntax_may_pair(Syntax *syntax, size_t offset, char open) {
@@ -125,6 +172,9 @@ bool syntax_may_pair(Syntax *syntax, size_t offset, char open) {
         return true;
     }
 
-    return !language_has(syntax->language, "unpaired", (char[]){open, 0}) &&
-           (opens_code(syntax, offset, open) || !in_string_or_comment(syntax, offset));
+    const Language *language;
+    bool inside = in_string_or_comment(syntax, offset, &language);
+
+    return !language_has(language, "unpaired", (char[]){open, 0}) &&
+           (opens_code(syntax, language, offset, open) || !inside);
 }

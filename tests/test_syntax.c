@@ -17,6 +17,7 @@ static Work *finished;
 static int running;
 static int background_count;
 static int valid_count;
+static int part_count;
 static int redraws;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
@@ -158,7 +159,10 @@ static void check_kinds(Syntax *syntax, const Buffer *text) {
 
     for (size_t i = 0; i < count; i++) {
         Match match = syntax->matches[i];
-        memset(expected + match.start, match.kind, match.end - match.start);
+
+        if (match.kind != CODE) {
+            memset(expected + match.start, match.kind, match.end - match.start);
+        }
     }
 
     for (size_t i = 0; i < length; i++) {
@@ -177,20 +181,41 @@ static void check_tree(Syntax *syntax, const Buffer *text) {
     TSTree *fresh = ts_parser_parse_string(parser, NULL, bytes, (uint32_t)buffer_length(text));
     TSNode root = ts_tree_root_node(syntax->tree);
     TSNode expected = ts_tree_root_node(fresh);
-    CHECK(ts_node_end_byte(root) == buffer_length(text) && !ts_node_has_changes(root));
+    CHECK(!ts_node_has_changes(root));
+    // The grammar for YAML can give up before the end of broken code.
+    CHECK(ts_node_end_byte(root) == buffer_length(text) || ts_node_has_error(root));
     CHECK(ts_node_has_error(root) == ts_node_has_error(expected));
 
     // Tree-sitter may explain broken code differently depending on the edits before it.
     if (!ts_node_has_error(expected)) {
-        CHECK(same_nodes(root, expected));
+        // Markdown such as ***a*** can be read in two ways, and both are right.
+        CHECK(same_nodes(root, expected) || strcmp(syntax->language->name, "markdown_inline") == 0);
         valid_count++;
     }
 
     check_kinds(syntax, text);
-
     ts_tree_delete(fresh);
     ts_parser_delete(parser);
     free(bytes);
+
+    // With more parts than it keeps, looking at one can close another.
+    if (syntax->part_count == PART_LIMIT) {
+        return;
+    }
+
+    // Looking for the colours is what opens the parts, and has them parsed.
+    finish_work();
+    check_kinds(syntax, text);
+
+    for (size_t i = 0; i < syntax->part_count; i++) {
+        const Part *part = &syntax->parts[i];
+
+        if (part->current) {
+            CHECK(buffer_length(part->syntax->text) == part->end - part->start);
+            check_tree(part->syntax, part->syntax->text);
+            part_count++;
+        }
+    }
 }
 
 static Buffer *load(const char *path) {
@@ -273,6 +298,7 @@ static void test_kinds(const char *path, const Example *examples, size_t count) 
 static void test_strings_and_comments(const char *path, const Example *examples, size_t count) {
     Buffer *text = join_code(examples, count);
     Syntax *syntax = syntax_open(path, text);
+    const Language *language;
     size_t offset = 0;
 
     for (size_t i = 0; i < count; i++) {
@@ -281,7 +307,7 @@ static void test_strings_and_comments(const char *path, const Example *examples,
 
         for (size_t j = 0; j <= length; j++, offset++) {
             if (begins_character(examples[i].first[j])) {
-                if (in_string_or_comment(syntax, offset) != (*mark == '^')) {
+                if (in_string_or_comment(syntax, offset, &language) != (*mark == '^')) {
                     fprintf(stderr, "%s\n%s\n%s\n%*s is wrong\n", path, examples[i].first, examples[i].second,
                             (int)(mark - examples[i].second) + 1, "^");
                     CHECK(!"wrong place");
@@ -294,7 +320,7 @@ static void test_strings_and_comments(const char *path, const Example *examples,
         CHECK(!*mark);
     }
 
-    CHECK(!in_string_or_comment(syntax, offset));
+    CHECK(!in_string_or_comment(syntax, offset, &language));
     syntax_close(syntax);
     buffer_free(text);
 }
@@ -354,6 +380,79 @@ static void test_redraws_when_ready(void) {
     buffer_free(text);
     finish_work();
     seconds_per_look = 0;
+}
+
+static void expect_kinds(Syntax *syntax, const Buffer *text, const char *code, Kind kind) {
+    char *bytes = flatten(text);
+    bytes[buffer_length(text)] = 0;
+    const char *found = strstr(bytes, code);
+    CHECK(found && syntax_kind_at(syntax, (size_t)(found - bytes)) == kind);
+    free(bytes);
+}
+
+// Code that is too long to be parsed while drawing gets its colours a moment later, and keeps them after that.
+static void test_long_code(void) {
+    static const char begin[] = "<p class=\"a\">b</p>\n<script>\n";
+    static const char middle[] = "</script>\n<script>\nlet other;\n</script>\n<style>\n";
+    Buffer *text = buffer_new(NULL, 0);
+
+    for (int i = 0; i < 40; i++) {
+        buffer_replace(text, 0, 0, "a { b: 1; }\n", 12);
+    }
+
+    buffer_replace(text, 0, 0, middle, sizeof middle - 1);
+
+    for (int i = 0; i < 40; i++) {
+        buffer_replace(text, 0, 0, "const a = 1;\n", 13);
+    }
+
+    buffer_replace(text, 0, 0, begin, sizeof begin - 1);
+    buffer_replace(text, buffer_length(text), buffer_length(text), "</style>\n", 9);
+    seconds_per_look = 1;
+    Syntax *syntax = syntax_open("a.html", text);
+    finish_work();
+    expect_kinds(syntax, text, "const", KIND_TEXT);
+    redraws = 0;
+    finish_work();
+    CHECK(redraws > 0);
+    expect_kinds(syntax, text, "const", KIND_KEYWORD);
+    expect_kinds(syntax, text, "let", KIND_KEYWORD);
+    check_tree(syntax, text);
+    CHECK(syntax->part_count == 2);
+
+    // They move along with an edit before them, and with one inside, until the new parse is ready.
+    size_t places[] = {0, 2 + sizeof begin - 1 + 13};
+
+    for (size_t i = 0; i < 2; i++) {
+        buffer_replace(text, places[i], places[i], "\n\n", 2);
+        syntax_update(syntax, text);
+        expect_kinds(syntax, text, "const", KIND_KEYWORD);
+        finish_work();
+        expect_kinds(syntax, text, "const", KIND_KEYWORD);
+        check_tree(syntax, text);
+        CHECK(syntax->part_count == 2);
+    }
+
+    // Closing stops the parses of the parts too.
+    buffer_replace(text, places[1], places[1], "let c;", 6);
+    syntax_update(syntax, text);
+    finish_work();
+    expect_kinds(syntax, text, "let c", KIND_TEXT);
+    syntax_close(syntax);
+    finish_work();
+    buffer_free(text);
+    seconds_per_look = 0;
+}
+
+// Code in a list or in Markdown in Markdown must not go on for ever.
+static void test_deep_code(void) {
+    static const char code[] = "````md\n```md\n~~~md\n~~~~html\n<script>let a;</script>\n~~~~\n~~~\n```\n````\n";
+    Buffer *text = buffer_new(memcpy(malloc(sizeof code), code, sizeof code), sizeof code - 1);
+    Syntax *syntax = syntax_open("a.md", text);
+    finish_work();
+    check_tree(syntax, text);
+    syntax_close(syntax);
+    buffer_free(text);
 }
 
 static void test_split_characters(void) {
@@ -435,6 +534,7 @@ static void fuzz(uint64_t seed) {
         "x", "(", ")", "{", "}", "\"", "'", ";", "\n", "\r\n", "/*", "*/", "// ", "\\", "#if A\n", "\n#endif\n",
         "return 1;", "int f(void) {\n    g();\n}\n", " ", "é", "è", "漢", "\xFF", "\xC3", "\xA9", "->a", ", b", "\t",
         "r#\"", "\"#", "/// a\n", "'a", "`", "${", "</", "=>",
+        "<script>", "</script>", "<style>", "\n```js\n", "\n```\n", "\n> ",
     };
     static const double paces[] = {0, 0.0004, 1};
     enum { COPIES = 5 };
@@ -525,6 +625,8 @@ int main(int count, char **arguments) {
         test_too_big();
         test_close_while_parsing();
         test_redraws_when_ready();
+        test_long_code();
+        test_deep_code();
         test_huge_comment();
     }
 
@@ -533,7 +635,7 @@ int main(int count, char **arguments) {
         fuzz(seed);
     }
 
-    CHECK(background_count > 0 && valid_count > 0);
+    CHECK(background_count > 0 && valid_count > 0 && part_count > 0);
     printf("syntax: passed, seeds %llu to %llu (%d valid versions, %d parses in the background)\n",
            (unsigned long long)first, (unsigned long long)(first + rounds - 1), valid_count, background_count);
 }

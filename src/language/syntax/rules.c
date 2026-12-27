@@ -18,6 +18,7 @@ static const char *const kind_names[] = {
     [CONSTANT_IF_UPPERCASE] = "constant_if_uppercase",
     [TYPE_IF_CAPITALIZED] = "type_if_capitalized",
     [CODE] = "code",
+    [LANGUAGE_NAME] = "language",
 };
 
 static bool supports(const TSLanguage *grammar) {
@@ -224,6 +225,41 @@ bool conditions_hold(const TSQuery *rules, const TSQueryMatch *match, const Buff
     }
 
     return true;
+}
+
+const Language *language_of_code(const Language *around, const TSQueryMatch *match, uint32_t capture,
+                                 const Buffer *text, size_t base) {
+    uint32_t length;
+    const char *dot = strchr(ts_query_capture_name_for_id(around->rules, capture, &length), '.');
+    Language *language = dot ? language_called(dot + 1) : NULL;
+
+    if (dot) {
+        return language && prepare_language(language) ? language : NULL;
+    }
+
+    for (uint16_t i = 0; i < match->capture_count; i++) {
+        if (around->kinds[match->captures[i].index] == LANGUAGE_NAME) {
+            char name[32] = {0};
+            size_t start = base + ts_node_start_byte(match->captures[i].node);
+            size_t size = base + ts_node_end_byte(match->captures[i].node) - start;
+
+            if (size >= sizeof name) {
+                return NULL;
+            }
+
+            buffer_read(text, start, size, name);
+
+            for (size_t j = 0; j < size; j++) {
+                name[j] = name[j] >= 'A' && name[j] <= 'Z' ? (char)(name[j] + ('a' - 'A')) : name[j];
+            }
+
+            language = language_called(name);
+
+            return language && prepare_language(language) ? language : NULL;
+        }
+    }
+
+    return around;
 }
 
 bool prepare_language(Language *language) {

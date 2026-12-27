@@ -82,12 +82,14 @@ void close_unneeded_server(void) {
     app.server = NULL;
 }
 
+static bool servers_started;
+
 void show_language(void) {
     if (!app.left.syntax) {
         open_syntax();
     }
 
-    if (server_exists(app.left.path, app.left.editor.buffer)) {
+    if (servers_started && server_exists(app.left.path, app.left.editor.buffer)) {
         app.server = server_open(app.server, app.left.path, app.left.editor.buffer);
     } else {
         server_rest(app.server);
@@ -97,16 +99,29 @@ void show_language(void) {
     share_project();
 }
 
+void start_servers(void) {
+    servers_started = true;
+    show_language();
+}
+
+void stop_servers(void) {
+    servers_started = false;
+}
+
 void open_language(void) {
     open_syntax();
     show_language();
 }
 
 void language_installed(void) {
-    if (!app.left.syntax) {
+    if (app.left.syntax) {
+        // It can have code in the new language.
+        syntax_update(app.left.syntax, app.left.editor.buffer);
+    } else {
         open_syntax();
-        platform_redraw();
     }
+
+    platform_redraw();
 }
 
 void set_document(char *bytes, size_t length, char *path, FileStamp stamp, bool byte_order_mark) {

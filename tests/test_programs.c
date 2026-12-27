@@ -601,6 +601,49 @@ static void check_trials(void) {
     CHECK(!works_as_server("printf \"nonsense\\r\\n\\r\\n\"; sleep 5"));
 }
 
+static int found_count;
+
+static void found(void) {
+    found_count++;
+}
+
+static bool has_found(void) {
+    return found_count > 0;
+}
+
+// What macOS gives to apps.
+#define SYSTEM_PATH "/usr/bin:/bin:/usr/sbin:/sbin"
+
+static void check_path(const char *folder, const char *path, const char *script, const char *expected) {
+    char shell_path[PATH_MAX];
+    snprintf(shell_path, sizeof shell_path, "%s/shell", folder);
+    unlink(shell_path);
+
+    if (script) {
+        FILE *file = fopen(shell_path, "w");
+        CHECK(file && fputs(script, file) >= 0 && fclose(file) == 0 && chmod(shell_path, 0755) == 0);
+    }
+
+    char *before = strdup(getenv("PATH"));
+    CHECK(setenv("SHELL", shell_path, 1) == 0 && setenv("PATH", path, 1) == 0);
+    found_count = 0;
+    platform_find_programs(found);
+    CHECK(wait_for(has_found, 20) && found_count == 1);
+    CHECK(strcmp(getenv("PATH"), expected) == 0 && setenv("PATH", before, 1) == 0);
+    free(before);
+}
+
+static void test_path(const char *folder) {
+    check_path(folder, SYSTEM_PATH, "#!/bin/sh\necho hello\necho PATH=no\n[ \"$1\" = -ilc ] && PATH=/mine:/bin \"$2\"\n",
+               "/mine:/bin");
+    // A terminal has given the right one already.
+    check_path(folder, "/other:/bin", "#!/bin/sh\necho PATH=/mine\n", "/other:/bin");
+    check_path(folder, SYSTEM_PATH, "#!/bin/sh\nexit 1\n", SYSTEM_PATH);
+    check_path(folder, SYSTEM_PATH, NULL, SYSTEM_PATH);
+    // One that waits for an answer doesn't hold up the servers for ever.
+    check_path(folder, SYSTEM_PATH, "#!/bin/sh\nexec sleep 100\n", SYSTEM_PATH);
+}
+
 static Release release_in(DownloadKind kind, const char *file, const char *text) {
     ServerSource source = {.name = "a", .kind = kind, .place = "b", .file = file, .program = "c"};
 
@@ -640,6 +683,13 @@ static void test_releases(void) {
                          "[{\"version\":\"v27.1.0\",\"lts\":false},{\"version\":\"v26.2.0\",\"lts\":\"Name\"},"
                          "{\"version\":\"v24.0.0\",\"lts\":\"Old\"}]");
     CHECK(strcmp(release.version, "26.2.0") == 0 && strstr(release.url, "/v26.2.0/node-v26.2.0-darwin-"));
+    free_release(&release);
+
+    release = release_in(DOWNLOAD_GO, NULL, "{\"Version\":\"v0.21.1\",\"Time\":\"2026-01-01T00:00:00Z\"}");
+    CHECK(strcmp(release.version, "0.21.1") == 0 && strcmp(release.url, "b") == 0 && !release.checksum);
+    free_release(&release);
+    release = release_in(DOWNLOAD_GO, NULL, "{\"Version\":\"v../x\"}");
+    CHECK(!release.version);
     free_release(&release);
 
     // A version becomes part of a path, and a link has to be a safe one.
@@ -686,6 +736,7 @@ int main(int count, char **arguments) {
     CHECK(count > 1);
     test_releases();
     test_downloads(arguments[1]);
+    test_path(arguments[1]);
     use_languages(arguments[1]);
     test_programs();
     test_clangd();

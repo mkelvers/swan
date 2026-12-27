@@ -1,4 +1,4 @@
-; What is in <script>, <style> and { } stays plain, as Swan reads one language in a file.
+; What is in <script>, <style> and { } stays plain.
 
 [(tag_name) (erroneous_end_tag_name)] @type
 (attribute_name) @keyword

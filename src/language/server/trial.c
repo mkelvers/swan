@@ -76,13 +76,14 @@ void try_server(const Language *language, const char *version, void (*done)(bool
     trial.server = (Server){.language = language, .root = folder};
     trial.server.process =
         found && folder ? start_command(language, &command, folder, receive, ended, NULL) : NULL;
-    free_command(&command);
 
     if (!trial.server.process) {
+        free_command(&command);
         finish(false);
         return;
     }
 
-    send_initialize(&trial.server);
+    send_initialize(&trial.server, &command);
+    free_command(&command);
     platform_after(TRIAL_SECONDS, out_of_time, (void *)trial.number);
 }

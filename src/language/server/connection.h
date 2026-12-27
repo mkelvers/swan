@@ -71,7 +71,7 @@ struct Server {
     int last_request;
     int initialize_request;
 
-    bool pulls; // It only tells problems when it is asked.
+    bool pulls; // It tells some of its problems only when it is asked.
     int pull_request; // 0 if no answer is expected.
     int pulled_version;
     int pull_tries;
@@ -113,7 +113,8 @@ struct Server {
 };
 
 void start_program(Server *server);
-void send_initialize(Server *server);
+// The command is the one that started it.
+void send_initialize(Server *server, const ServerCommand *command);
 PlatformProcess *start_command(const Language *language, const ServerCommand *command, const char *folder,
                                void (*output)(void *context, const char *bytes, size_t length),
                                void (*stopped)(void *context), void *context);

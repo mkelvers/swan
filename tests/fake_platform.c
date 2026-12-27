@@ -835,6 +835,14 @@ bool platform_has_program(const char *name) {
     return !fake.programs_missing;
 }
 
+void platform_find_programs(void (*found)(void)) {
+    if (fake.programs_unknown) {
+        fake.found_programs = found;
+    } else {
+        found();
+    }
+}
+
 PlatformProcess *platform_start(const char *const *arguments, const char *folder,
                                 void (*output)(void *context, const char *bytes, size_t length),
                                 void (*ended)(void *context), void *context) {

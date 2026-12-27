@@ -23,18 +23,23 @@ static char *together(const char *first, const char *second, const char *third) 
     return text;
 }
 
-char *with_version(const char *pattern, const char *version) {
-    static const char mark[] = "{version}";
-    char *text = duplicate(pattern);
+char *replace_mark(const char *pattern, const char *mark, const char *text) {
+    char *result = duplicate(pattern);
+    size_t done = 0;
 
-    for (char *found; version && (found = strstr(text, mark));) {
+    for (char *found; (found = strstr(result + done, mark));) {
+        done = (size_t)(found - result) + strlen(text);
         *found = 0;
-        char *longer = together(text, version, found + sizeof mark - 1);
-        free(text);
-        text = longer;
+        char *longer = together(result, text, found + strlen(mark));
+        free(result);
+        result = longer;
     }
 
-    return text;
+    return result;
+}
+
+char *with_version(const char *pattern, const char *version) {
+    return version ? replace_mark(pattern, "{version}", version) : duplicate(pattern);
 }
 
 // It becomes part of a path.
@@ -176,6 +181,10 @@ Release read_release(const ServerSource *source, const char *text, size_t length
         release.checksum = copy_url(text_at(files, "sha256"));
         break;
     }
+    case DOWNLOAD_GO:
+        release.version = copy_version(text_at(root, "Version"));
+        release.url = release.version ? duplicate(source->place) : NULL;
+        break;
     case DOWNLOAD_NODE:
         release = read_node(root);
         break;
@@ -251,6 +260,8 @@ static char *site_of(const ServerSource *source) {
         return together("https://registry.npmjs.org/", source->place, "/latest");
     case DOWNLOAD_EXTENSION:
         return together("https://open-vsx.org/api/", source->place, "");
+    case DOWNLOAD_GO:
+        return together("https://proxy.golang.org/", source->place, "/@latest");
     case DOWNLOAD_NODE:
         return duplicate(NODE_SITE "index.json");
     }
@@ -290,7 +301,7 @@ bool find_release(const ServerSource *source, const char *temporary, Release *re
         }
     }
 
-    if (release->version && release->url && release->checksum) {
+    if (release->version && release->url && (release->checksum || source->kind == DOWNLOAD_GO)) {
         return true;
     }
 
