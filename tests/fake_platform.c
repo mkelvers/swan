@@ -619,6 +619,12 @@ bool platform_trash(const char *path, char **where, char error[ERROR_LIMIT]) {
     return true;
 }
 
+bool platform_erase(const char *path, char error[ERROR_LIMIT]) {
+    char *place;
+
+    return platform_trash(path, &place, error) && (free(place), true);
+}
+
 char *platform_resource(const char *name) {
     char path[64];
     snprintf(path, sizeof path, "/swan/%s", name);

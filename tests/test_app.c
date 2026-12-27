@@ -1350,39 +1350,78 @@ static void test_deleting_files(void) {
     command_click("b.txt");
     fake_answer(1);
     app_key(KEY_BACKSPACE, MODIFIER_COMMAND);
+    fake_finish_work();
     CHECK(is_there("/project/a") && is_there("/project/b.txt") && tab_count() == 3);
-    CHECK(strcmp(fake.last_question, "Move 2 items to the Trash?") == 0 && strstr(fake.last_detail, "b.txt"));
+    CHECK(strcmp(fake.last_question, "Are you sure you want to permanently delete 2 items?") == 0);
+    CHECK(strstr(fake.last_detail, "b.txt") && strstr(fake.last_detail, "This cannot be undone."));
+
+    // What fails stays, and so does its tab.
+    fake_answer(0);
+    fake.changes_fail = true;
+    app_key(KEY_BACKSPACE, MODIFIER_COMMAND);
+    fake_finish_work();
+    CHECK(is_there("/project/a") && tab_count() == 3 && strstr(fake.last_question, "Couldn’t delete"));
+    fake.changes_fail = false;
+
     fake_answer(0);
     app_key(KEY_BACKSPACE, MODIFIER_COMMAND);
+    fake_finish_work();
     CHECK(!is_there("/project/a") && !is_there("/project/b.txt") && tab_count() == 1 && is_selected("c.txt"));
     CHECK(strcmp(current_path(), "/project/c.txt") == 0);
 
-    // It all comes back at once, and can go again without a question.
+    // Undo doesn't bring it back.
     app_key('z', MODIFIER_COMMAND);
-    CHECK(is_there("/project/a/two.txt") && is_there("/project/b.txt") && is_selected("a") && is_selected("b.txt"));
-    int questions = fake.questions;
-    app_key('z', MODIFIER_COMMAND | MODIFIER_SHIFT);
-    CHECK(!is_there("/project/a") && fake.questions == questions);
-    app_key('z', MODIFIER_COMMAND);
+    CHECK(!is_there("/project/a") && !is_there("/project/b.txt"));
 
-    // Changes that aren't saved are worth a question every time.
-    app_open("/project/a/one.txt");
+    // Whoever goes on typing while it runs keeps the cursor.
+    fake_file("/project/d.txt", "d");
+    app_set_active(true);
+    click_name("c.txt");
     type("my ");
-    command_click("c.txt");
-    fake_answer(1);
-    app_key('z', MODIFIER_COMMAND | MODIFIER_SHIFT);
-    CHECK(is_there("/project/a/one.txt") && strstr(fake.last_detail, "Unsaved") && text_is("my 1"));
+    command_click("d.txt");
     fake_answer(0);
-    app_key('z', MODIFIER_COMMAND | MODIFIER_SHIFT);
-    CHECK(!is_there("/project/a/one.txt") && tab_count() == 1);
+    app_key(KEY_BACKSPACE, MODIFIER_COMMAND);
+    CHECK(strcmp(fake.last_question, "Are you sure you want to permanently delete “d.txt”?") == 0);
+    CHECK(strcmp(fake.last_detail, "This cannot be undone.") == 0);
+    app_key(KEY_ESCAPE, 0);
+    fake_finish_work();
+    CHECK(!is_there("/project/d.txt"));
+    type("own ");
+    CHECK(text_is("my own c"));
 
-    // What can't come back says so, and doesn't keep older changes from being undone.
+    // Changes that aren't saved are lost too.
+    command_click("c.txt");
+    fake_answer(0);
+    app_key(KEY_BACKSPACE, MODIFIER_COMMAND);
+    CHECK(strcmp(fake.last_detail, "Unsaved changes will be lost. This cannot be undone.") == 0);
+    fake_finish_work();
+    CHECK(!is_there("/project/c.txt") && tab_count() == 0);
+    stop();
+}
+
+static void test_undoing_copies(void) {
+    fake_file("/project/a.txt", "1");
+    start("/project");
+    copy_and_paste("a.txt", "a.txt", false);
+    CHECK(is_there("/project/a copy.txt"));
+    app_open("/project/a copy.txt");
+    type("my ");
+
+    // Only what would be lost is worth a question.
+    command_click("a.txt");
+    fake_answer(1);
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(is_there("/project/a copy.txt") && text_is("my 1"));
+    CHECK(strcmp(fake.last_question, "Are you sure you want to delete “a copy.txt”?") == 0);
+    CHECK(strcmp(fake.last_detail, "Unsaved changes will be lost.") == 0);
+    fake_answer(0);
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(!is_there("/project/a copy.txt") && tab_count() == 0);
+
+    // What can't come back says so.
     fake.changes_fail = true;
-    app_key('z', MODIFIER_COMMAND);
-    CHECK(strstr(fake.last_question, "Couldn’t bring back") && !is_there("/project/a"));
-    fake.changes_fail = false;
-    app_key('z', MODIFIER_COMMAND);
-    CHECK(!is_there("/project/a"));
+    app_key('z', MODIFIER_COMMAND | MODIFIER_SHIFT);
+    CHECK(strstr(fake.last_question, "Couldn’t bring back") && !is_there("/project/a copy.txt"));
     stop();
 }
 
@@ -1487,8 +1526,8 @@ static void test_menu(void) {
     CHECK(app_key(KEY_UP, 0) && app_key(KEY_UP, 0) && app_key(KEY_DOWN, 0) && app_key(KEY_ENTER, 0));
     fake_finish_work();
     CHECK(!is_there("/project/a/one.txt") && !is_there("/project/b.txt") && drawn_word("Delete").x < 0);
-    app_command(COMMAND_UNDO);
-    CHECK(is_there("/project/a/one.txt") && is_there("/project/b.txt"));
+    fake_file("/project/b.txt", "b");
+    app_set_active(true);
 
     // It fits into a window that is lower than it is, and closes with it.
     right_click("b.txt");
@@ -5048,6 +5087,7 @@ int main(int count, char **arguments) {
     test_moving_saved_file();
     test_copying_files();
     test_deleting_files();
+    test_undoing_copies();
     test_menu();
     test_naming_files();
     test_renaming_files();

@@ -32,9 +32,11 @@ The watcher doesn't see everything. Changes behind a symlink, in your global ign
 
 ### Changing files
 
-Making, renaming, moving, copying and deleting files all go through `src/sidebar/changing.c`, whether they come from the menu, the keys or a drag. What has to hold is that no file is ever lost: nothing replaces another file, and a deleted file goes to the Trash.
+Making, renaming, moving, copying and deleting files all go through `src/sidebar/changing.c`, whether they come from the menu, the keys or a drag. What has to hold is that no file is lost by accident: nothing replaces another file, and only Delete removes one for good, after a question.
 
-Each change is a path before and a path after, where a file that was made has nothing before it and a deleted one nothing after it. Undo goes from after to before, and redo the other way, so neither needs code for each kind of change. A file without a path waits in the Trash. Undo is only for the open workspace, and drops a change that it can't take back, so that the ones before it can still be undone.
+Delete can't be undone. Git has what was committed, and anything else is gone. It runs in the background, because a large folder takes long.
+
+Each change is a path before and a path after, where a file that was made has nothing before it. Undo goes from after to before, and redo the other way, so neither needs code for each kind of change. Undoing a new file or a copy moves it to the Trash, where redo gets it back. Undo is only for the open workspace, and drops a change that it can't take back, so that the ones before it can still be undone.
 
 The open tabs follow a file that moves, with their unsaved changes. A save writes to the path that the tab had when it began, so a change waits until its files have been saved. Copying can take long and runs in the background. The copy only gets its name once it is complete.
 
