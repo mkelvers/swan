@@ -320,6 +320,49 @@ static void test_listing(void) {
     CHECK(!platform_list(in_folder("list/link"), &entries, &count, error));
 }
 
+static void test_changing(void) {
+    char error[ERROR_LIMIT];
+    CHECK(platform_new_folder(in_folder("change"), error) && !platform_new_folder(in_folder("change"), error));
+    CHECK(strstr(error, "already taken"));
+    char from[PATH_MAX];
+    snprintf(from, sizeof from, "%s", in_folder("change/a.txt"));
+    CHECK(platform_new_file(from, error) && !platform_new_file(from, error) && strstr(error, "already taken"));
+    CHECK(!platform_new_file(in_folder("none/a.txt"), error) && strstr(error, "no longer exists"));
+
+    // Nothing is ever replaced, but the case of a name can change.
+    CHECK(save(from, filled('a', 5), error) && save(in_folder("change/b.txt"), filled('b', 7), error));
+    CHECK(!platform_rename(from, in_folder("change/b.txt"), error) && strstr(error, "already taken"));
+    CHECK(platform_stamp(from).size == 5 && platform_stamp(in_folder("change/b.txt")).size == 7);
+    CHECK(platform_rename(from, in_folder("change/A.txt"), error));
+    CHECK(platform_rename(in_folder("change/b.txt"), in_folder("change/c.txt"), error));
+    CHECK(!platform_rename(in_folder("change/b.txt"), in_folder("change/d.txt"), error));
+    snprintf(from, sizeof from, "%s", in_folder("change/c.txt"));
+    CHECK(link(from, in_folder("change/e.txt")) == 0);
+    CHECK(!platform_rename(from, in_folder("change/e.txt"), error) && strstr(error, "already taken"));
+
+    // A copy has everything that is in a folder, and links stay links.
+    char inner[PATH_MAX];
+    snprintf(inner, sizeof inner, "%s", in_folder("change/in"));
+    CHECK(platform_new_folder(inner, error) && platform_rename(from, in_folder("change/in/c.txt"), error));
+    CHECK(symlink("c.txt", in_folder("change/in/link")) == 0 && symlink("none", in_folder("change/in/broken")) == 0);
+    CHECK(!platform_rename(inner, in_folder("change/in/deeper"), error));
+    CHECK(platform_duplicate(inner, in_folder("change/copy"), error));
+    CHECK(platform_stamp(in_folder("change/copy/c.txt")).size == 7);
+    char target[PATH_MAX] = {0};
+    CHECK(readlink(in_folder("change/copy/broken"), target, sizeof target - 1) == 4 && strcmp(target, "none") == 0);
+    CHECK(!platform_duplicate(inner, in_folder("change/copy"), error) && strstr(error, "already taken"));
+    CHECK(access(in_folder("change/copy/in"), F_OK) != 0);
+
+    // One that fails halfway leaves nothing.
+    FolderEntry *entries;
+    size_t before;
+    size_t after;
+    CHECK(save(in_folder("change/in/secret"), filled('s', 3), error) && chmod(in_folder("change/in/secret"), 0) == 0);
+    CHECK(platform_list(in_folder("change"), &entries, &before, error));
+    CHECK(!platform_duplicate(inner, in_folder("change/other"), error) && strstr(error, "permission"));
+    CHECK(platform_list(in_folder("change"), &entries, &after, error) && after == before);
+}
+
 static void test_filter(void) {
     // Far more than a pipe holds.
     size_t length = 5000000;
@@ -365,6 +408,7 @@ int main(int count, char **arguments) {
     test_keeps_attributes();
     test_refuses();
     test_listing();
+    test_changing();
     test_filter();
     test_killed_while_saving((uint64_t)getpid());
     CHECK(setenv("HOME", folder, 1) == 0);

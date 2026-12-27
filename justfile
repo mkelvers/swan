@@ -28,7 +28,7 @@ server := syntax + " src/language/server/*.c"
 editor := text + " src/editor/*.c"
 core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/documents/*.c src/sidebar/*.c src/settings/*.c src/language/*.c src/editor/*.c " + server
 mac_files := "src/platform/mac/*.c"
-mac_view := mac_files + " src/platform/mac/menus.m src/platform/mac/watching.m src/platform/mac/window/*.m"
+mac_view := mac_files + " src/platform/mac/menus.m src/platform/mac/watching.m src/platform/mac/trash.m src/platform/mac/window/*.m"
 # The tests with a platform of their own load real languages too.
 fake_platform := "src/platform/mac/system.c tests/fake_platform.c"
 # The test includes syntax.c, to look at what it keeps to itself.

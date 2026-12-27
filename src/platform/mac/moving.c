@@ -1,0 +1,100 @@
+#include "files.h"
+
+#include "platform/platform.h"
+
+#include <copyfile.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <removefile.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static bool failed(char error[ERROR_LIMIT]) {
+    describe_error(error, errno);
+
+    return false;
+}
+
+bool platform_new_file(const char *path, char error[ERROR_LIMIT]) {
+    int file = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+
+    if (file < 0) {
+        return failed(error);
+    }
+
+    close(file);
+
+    return true;
+}
+
+bool platform_new_folder(const char *path, char error[ERROR_LIMIT]) {
+    return mkdir(path, 0777) == 0 || failed(error);
+}
+
+// On most disks, A and a are the same name. Two names of a file that has several aren't.
+static bool changes_only_case(const char *from, const char *to) {
+    struct stat old;
+    struct stat new;
+
+    return lstat(from, &old) == 0 && lstat(to, &new) == 0 && old.st_dev == new.st_dev && old.st_ino == new.st_ino &&
+           (S_ISDIR(old.st_mode) || old.st_nlink == 1 || strcasecmp(from, to) == 0);
+}
+
+static bool rename_new(const char *from, const char *to) {
+    if (renamex_np(from, to, RENAME_EXCL) == 0) {
+        return true;
+    }
+
+    int code = errno;
+    struct stat status;
+    bool taken = lstat(to, &status) == 0;
+
+    // Some disks, such as those of other computers, can't check and rename in one step.
+    if ((code == EEXIST && changes_only_case(from, to)) || (code == ENOTSUP && !taken)) {
+        return rename(from, to) == 0;
+    }
+
+    errno = code == ENOTSUP ? EEXIST : code;
+
+    return false;
+}
+
+bool platform_rename(const char *from, const char *to, char error[ERROR_LIMIT]) {
+    return rename_new(from, to) || failed(error);
+}
+
+bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT]) {
+    static atomic_uint counter;
+    char unfinished[PATH_MAX];
+    const char *slash = strrchr(to, '/');
+    int folder = slash ? (int)(slash - to) + 1 : 0;
+    struct stat status;
+
+    // An earlier run with the same process number may have left one behind.
+    do {
+        unsigned number = atomic_fetch_add(&counter, 1);
+        int length = snprintf(unfinished, sizeof unfinished, "%.*s.swan-copy-%d-%u", folder, to, getpid(), number);
+
+        if (length >= (int)sizeof unfinished) {
+            errno = ENAMETOOLONG;
+            return failed(error);
+        }
+    } while (lstat(unfinished, &status) == 0);
+
+    copyfile_flags_t flags = COPYFILE_CLONE | COPYFILE_ACL | COPYFILE_RECURSIVE;
+
+    if (copyfile(from, unfinished, NULL, flags) == 0 && rename_new(unfinished, to)) {
+        return true;
+    }
+
+    int code = errno;
+    removefile(unfinished, NULL, REMOVEFILE_RECURSIVE);
+    describe_error(error, code);
+
+    return false;
+}

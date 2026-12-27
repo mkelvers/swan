@@ -14,7 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
-static void describe(char error[ERROR_LIMIT], int code) {
+void describe_error(char error[ERROR_LIMIT], int code) {
     switch (code) {
     case ENOSPC:
     case EDQUOT:
@@ -26,6 +26,16 @@ static void describe(char error[ERROR_LIMIT], int code) {
         return;
     case EROFS:
         snprintf(error, ERROR_LIMIT, "The disk is read-only.");
+        return;
+    case EEXIST:
+    case ENOTEMPTY:
+        snprintf(error, ERROR_LIMIT, "The name is already taken.");
+        return;
+    case EXDEV:
+        snprintf(error, ERROR_LIMIT, "It’s on another disk. Copy it instead.");
+        return;
+    case ENAMETOOLONG:
+        snprintf(error, ERROR_LIMIT, "The name is too long.");
         return;
     case ENOENT:
         snprintf(error, ERROR_LIMIT, "The file or its folder no longer exists.");
@@ -102,7 +112,7 @@ bool platform_list(const char *path, FolderEntry **entries, size_t *count, char 
     }
 
     if (!folder || code != 0) {
-        describe(error, code);
+        describe_error(error, code);
 
         for (size_t i = 0; i < length; i++) {
             free(list[i].name);
@@ -124,7 +134,7 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
     struct stat status;
 
     if (file < 0 || fstat(file, &status) != 0) {
-        describe(error, errno);
+        describe_error(error, errno);
 
         if (file >= 0) {
             close(file);
@@ -158,7 +168,7 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         }
 
         if (count < 0) {
-            describe(error, errno);
+            describe_error(error, errno);
             free(text);
             close(file);
             return false;
@@ -251,7 +261,7 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
         snprintf(error, ERROR_LIMIT, "The file is locked. Unlock it in Finder first.");
         return false;
     } else if (access(target, W_OK) != 0) {
-        describe(error, errno);
+        describe_error(error, errno);
         return false;
     }
 
@@ -281,7 +291,7 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
     } while (file < 0 && errno == EEXIST && kind == WRITE_DOCUMENT);
 
     if (file < 0) {
-        describe(error, errno);
+        describe_error(error, errno);
         return false;
     }
 
@@ -320,7 +330,7 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
 
     if (!succeeded) {
         unlink(temporary);
-        describe(error, code);
+        describe_error(error, code);
         return false;
     }
 

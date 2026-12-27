@@ -26,7 +26,8 @@ static bool is_hidden(const char *name) {
         }
     }
 
-    return false;
+    // What Swan is still writing.
+    return strncmp(name, ".swan-copy-", 11) == 0 || strncmp(name, ".swan-save-", 11) == 0;
 }
 
 static int compare_names(const char *a, const char *b) {

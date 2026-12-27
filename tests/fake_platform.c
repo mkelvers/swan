@@ -246,6 +246,39 @@ void platform_copy(const char *text, size_t length) {
     fake.clipboard_length = length < sizeof fake.clipboard - 1 ? length : sizeof fake.clipboard - 1;
     memcpy(fake.clipboard, text, fake.clipboard_length);
     fake.clipboard[fake.clipboard_length] = 0;
+    fake.pasted_count = 0;
+}
+
+void platform_copy_files(const char *const *paths, size_t count, bool cut) {
+    CHECK(count <= 4);
+    fake.clipboard_length = 0;
+    fake.pasted_count = count;
+    fake.pasted_cut = cut;
+
+    for (size_t i = 0; i < count; i++) {
+        snprintf(fake.pasted[i], sizeof fake.pasted[i], "%s", paths[i]);
+    }
+}
+
+bool platform_has_files(void) {
+    return fake.pasted_count > 0;
+}
+
+char **platform_paste_files(size_t *count, bool *cut) {
+    *count = fake.pasted_count;
+    *cut = fake.pasted_cut;
+
+    if (*count == 0) {
+        return NULL;
+    }
+
+    char **paths = malloc(*count * sizeof *paths);
+
+    for (size_t i = 0; i < *count; i++) {
+        paths[i] = strdup(fake.pasted[i]);
+    }
+
+    return paths;
 }
 
 static char *take_choice(void) {
@@ -455,6 +488,123 @@ void platform_delete(const char *path) {
         free(file->bytes);
         *file = (FakeFile){0};
     }
+}
+
+static void parent_of(const char *path, char folder[256]) {
+    snprintf(folder, 256, "%s", path);
+    *strrchr(folder, '/') = 0;
+}
+
+static bool may_put(const char *path, char error[ERROR_LIMIT]) {
+    char folder[256];
+    parent_of(path, folder);
+    const char *problem = fake.changes_fail                                ? "You don’t have permission."
+                          : file_at(path) || platform_is_folder(path)      ? "The name is already taken."
+                          : *folder && !platform_is_folder(folder)         ? "The file or its folder no longer exists."
+                                                                           : NULL;
+    snprintf(error, ERROR_LIMIT, "%s", problem ? problem : "");
+
+    return !problem;
+}
+
+bool platform_new_file(const char *path, char error[ERROR_LIMIT]) {
+    bool may = may_put(path, error);
+
+    if (may) {
+        fake_file(path, "");
+    }
+
+    return may;
+}
+
+bool platform_new_folder(const char *path, char error[ERROR_LIMIT]) {
+    char empty[256];
+    CHECK(snprintf(empty, sizeof empty, "%s/", path) < 256);
+    bool may = may_put(path, error);
+
+    if (may) {
+        fake_file(empty, "");
+    }
+
+    return may;
+}
+
+static bool put(const char *from, const char *given, bool copy, char error[ERROR_LIMIT]) {
+    char to[256];
+    follow_folders(given, to);
+    bool taken[FILE_LIMIT];
+    bool found = false;
+
+    if (!may_put(to, error)) {
+        return false;
+    }
+
+    for (size_t i = 0; i < FILE_LIMIT; i++) {
+        taken[i] = files[i].bytes && (strcmp(files[i].path, from) == 0 || inside_folder(from, files[i].path));
+        found |= taken[i];
+    }
+
+    if (!found || inside_folder(from, to)) {
+        snprintf(error, ERROR_LIMIT, "The file or its folder no longer exists.");
+        return false;
+    }
+
+    for (size_t i = 0; i < FILE_LIMIT; i++) {
+        if (!taken[i]) {
+            continue;
+        }
+
+        char path[256];
+
+        if (snprintf(path, sizeof path, "%s%s", to, files[i].path + strlen(from)) >= 256) {
+            continue;
+        }
+
+        if (copy) {
+            fake_file_bytes(path, files[i].bytes, files[i].length);
+        } else {
+            strcpy(files[i].path, path);
+        }
+    }
+
+    // A folder stays when the last thing in it goes.
+    char folder[256];
+    parent_of(from, folder);
+
+    if (*folder && !platform_is_folder(folder)) {
+        strcat(folder, "/");
+        fake_file(folder, "");
+    }
+
+    return true;
+}
+
+bool platform_rename(const char *from, const char *to, char error[ERROR_LIMIT]) {
+    char real[256];
+    follow_folders(from, real);
+
+    return put(real, to, false, error);
+}
+
+bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT]) {
+    char real[256];
+    follow_folders(from, real);
+
+    return put(real, to, true, error);
+}
+
+bool platform_trash(const char *path, char **where, char error[ERROR_LIMIT]) {
+    char place[256];
+    fake_file("/trash/", "");
+    snprintf(place, sizeof place, "/trash/%d", ++fake.trashed);
+
+    if (!platform_rename(path, place, error)) {
+        return false;
+    }
+
+    *where = strdup(place);
+
+    return true;
 }
 
 char *platform_resource(const char *name) {
