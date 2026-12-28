@@ -1,0 +1,4 @@
+# GitHub counts only the code of Swan itself, and not the samples of languages.
+* -linguist-detectable
+*.[chm] linguist-detectable
+/tests/languages/** -linguist-detectable
