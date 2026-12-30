@@ -5,6 +5,7 @@
 #import "view.h"
 
 #include "app.h"
+#include "view/theme.h"
 
 #define SCALE (1.0 / 3)
 #define MARGIN 16
@@ -29,8 +30,6 @@ static const Fold folds[] = {
     {1, 5, {{280, 456.3}, {326.8, 468.3}, {385, 558.3}, {337, 680}, {289.5, 498.7}}, {0, 0}, 0, 0},
     {0, 4, {{337, 680}, {385, 558.3}, {681.6, 321.3}, {629.7, 596.7}}, {337, 680}, -7, 0.06},
 };
-static const uint32_t light_shades[] = {0xC9C9D1FF, 0xA9A9B4FF, 0x8C8C99FF};
-static const uint32_t dark_shades[] = {0xF1F1F4FF, 0xC2C2C9FF, 0x8F8F99FF};
 // Everything that the swan covers in the icon, also with its wings lifted.
 static const NSRect area = {{180, 245}, {640, 440}};
 static const NSPoint middle = {501.65, 500.65};
@@ -143,7 +142,7 @@ static const NSPoint middle = {501.65, 500.65};
 }
 
 - (void)drawRect:(NSRect)dirty {
-    const uint32_t *shades = view_is_dark(self) ? dark_shades : light_shades;
+    const uint32_t *shades = theme_for(view_is_dark(self))->swan;
     CGFloat pressed = self.highlighted ? 0.97 : 1;
     NSAffineTransform *place = [NSAffineTransform transform];
     [place scaleBy:self.bounds.size.width / area.size.width];

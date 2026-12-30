@@ -44,6 +44,9 @@ static const Color colors[] = {
     {"code", "type", OFFSET_IN(kinds, KIND_TYPE)},
     {"code", "constant", OFFSET_IN(kinds, KIND_CONSTANT)},
     {"code", "punctuation", OFFSET_IN(kinds, KIND_PUNCTUATION)},
+    {"swan", "lightest", OFFSET_IN(swan, 0)},
+    {"swan", "middle", OFFSET_IN(swan, 1)},
+    {"swan", "darkest", OFFSET_IN(swan, 2)},
 };
 enum { COLOR_COUNT = sizeof colors / sizeof *colors };
 static_assert(COLOR_COUNT == sizeof(Theme) / sizeof(uint32_t), "every colour in a theme needs a name");

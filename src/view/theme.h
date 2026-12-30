@@ -26,6 +26,7 @@ typedef struct {
     uint32_t link;
     uint32_t scrollbar;
     uint32_t kinds[KIND_COUNT];
+    uint32_t swan[3]; // From the lightest to the darkest.
 } Theme;
 // Reads the themes that are part of Swan. If one is missing or has a mistake, Swan can't draw and stops.
 void start_themes(void);

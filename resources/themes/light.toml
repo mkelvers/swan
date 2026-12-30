@@ -27,3 +27,9 @@ function = "#0259D3"
 type = "#04728A"
 constant = "#C9092E"
 punctuation = "#4C4C52"
+
+# The swan that shows while nothing is open.
+[swan]
+lightest = "#C9C9D1"
+middle = "#A9A9B4"
+darkest = "#8C8C99"
