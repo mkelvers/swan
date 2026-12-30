@@ -320,6 +320,63 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
     return found;
 }
 
+static bool can_overlap_itself(const char *query, size_t length) {
+    size_t size;
+    uint32_t first = unicode_fold(unicode_decode(query, length, &size));
+
+    for (size_t i = size; i < length; i += size) {
+        if (unicode_fold(unicode_decode(query + i, length - i, &size)) == first) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool find_covered(const Buffer *buffer, const char *query, size_t length, size_t from, size_t limit, Match *match) {
+    if (!find_first(buffer, query, length, from, limit, match)) {
+        return false;
+    }
+
+    if (!can_overlap_itself(query, length)) {
+        return true;
+    }
+
+    Pattern pattern = {.query = query, .left = length};
+    read_pattern(&pattern, length);
+    Reader start = reader_at(buffer, match->start);
+    Reader reader = start;
+    size_t matched = 0;
+    uint32_t character;
+
+    while (start.offset < match->end && match->end < limit && read_character(&reader, &character)) {
+        while (matched > 0 && pattern.characters[matched] != character) {
+            matched = move_start(&start, matched, pattern.kept[matched]);
+        }
+
+        if (pattern.characters[matched] != character) {
+            start = reader;
+            continue;
+        }
+
+        matched++;
+
+        if (matched == pattern.count) {
+            // In damaged text, it can begin with a byte from the middle of a character.
+            if (starts_character(buffer, start.offset)) {
+                match->end = reader.offset;
+            }
+
+            matched = move_start(&start, matched, pattern.kept[matched]);
+        }
+    }
+
+    free(pattern.characters);
+    free(pattern.kept);
+
+    return true;
+}
+
 bool find_last(const Buffer *buffer, const char *query, size_t length, size_t from, size_t limit, Match *match) {
     enum { LARGEST = 64 * 1024 };
     // Small at first, as every match in it can be long.

@@ -2,10 +2,11 @@
 
 #include "connection.h"
 
-void read_problems(Server *server, yyjson_val *parameters);
-// Does nothing unless the server has to be asked. While it still has a question, it is asked again after the answer.
+// These two return true if they keep the message.
+bool read_problems(Server *server, yyjson_doc *message);
+// For a server that only tells them when it is asked. Asks once more after the answer if it is still busy.
 void ask_problems(Server *server);
-void read_pulled(Server *server, yyjson_val *message);
+bool read_pulled(Server *server, yyjson_doc *answer);
 void forget_pull(Server *server);
 void move_problems(Document *document, Change change);
 void clear_problems(Document *document);
