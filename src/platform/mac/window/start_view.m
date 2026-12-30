@@ -16,7 +16,6 @@ typedef struct {
     // The id of its path in swan.svg.
     const char *name;
     int shade;
-    // Where and how far it turns and grows when the wings lift.
     NSPoint hinge;
     CGFloat degrees;
     CGFloat growth;
@@ -30,7 +29,6 @@ static const Fold folds[] = {
     {"wing-fold", 0, {337, 680}, -7, 0.06},
 };
 #define FOLD_COUNT (sizeof folds / sizeof *folds)
-// Everything that the swan covers in the icon, also with its wings lifted.
 static const NSRect area = {{180, 245}, {640, 440}};
 static const NSPoint middle = {501.65, 500.65};
 
@@ -44,7 +42,6 @@ static const Fold *fold_named(NSString *name) {
     return NULL;
 }
 
-// Knows only straight lines between absolute points, and gives nil for anything else.
 static NSBezierPath *shape_from(NSString *commands) {
     NSBezierPath *shape = [NSBezierPath bezierPath];
     NSScanner *scanner = [NSScanner scannerWithString:commands];
@@ -71,7 +68,7 @@ static NSBezierPath *shape_from(NSString *commands) {
 }
 
 @implementation StartView {
-    // Both in the order that swan.svg draws them.
+    // Both are in the order of swan.svg, because later ones are drawn over earlier ones.
     NSArray<NSBezierPath *> *_shapes;
     const Fold *_folds[FOLD_COUNT];
     CGFloat _lift;
@@ -87,7 +84,6 @@ static NSBezierPath *shape_from(NSString *commands) {
     self.accessibilityLabel = @"Open";
     self.target = self;
     self.action = @selector(open:);
-    // The editor keeps the keyboard, and Return opens there.
     self.refusesFirstResponder = YES;
     // Without a mask, AppKit doesn't tell the view that the window has a new size.
     self.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin;
@@ -109,7 +105,6 @@ static NSBezierPath *shape_from(NSString *commands) {
     NSString *problem = drawing ? nil : error.localizedDescription;
     bool found[FOLD_COUNT] = {false};
 
-    // The tile behind the swan has no id.
     for (NSXMLElement *element in [drawing.rootElement elementsForName:@"path"]) {
         NSString *name = [element attributeForName:@"id"].stringValue;
 
@@ -195,7 +190,6 @@ static NSBezierPath *shape_from(NSString *commands) {
     self.needsDisplay = YES;
 }
 
-// Keeps the swan in the middle, and shrinks it only when the window is too small.
 - (void)place {
     if (!self.superview) {
         return;

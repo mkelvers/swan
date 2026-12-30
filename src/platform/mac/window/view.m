@@ -47,8 +47,7 @@ NSColor *color_from(uint32_t color) {
     _metalLayer = [CAMetalLayer layer];
     _metalLayer.device = _renderer.device;
     _metalLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-    // Shows each frame together with the window's own changes, so that text stays
-    // still while the window is being resized.
+    // Without this, text would jump while the window is being resized.
     _metalLayer.presentsWithTransaction = YES;
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     _metalLayer.colorspace = space;
@@ -102,7 +101,6 @@ NSColor *color_from(uint32_t color) {
 
 - (void)colorTitleBar {
     const Theme *theme = theme_for(view_is_dark(self));
-    // The title bar is see-through. Above the start view it doesn't stand out.
     self.window.backgroundColor = color_from(app_has_start() ? theme->background : theme->title_bar);
 }
 

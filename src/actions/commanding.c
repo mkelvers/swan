@@ -18,7 +18,6 @@
 static struct {
     Editor field;
     bool open;
-    // The actions that fit what is typed.
     const Action **found;
     size_t found_count;
     size_t selected;
@@ -73,11 +72,9 @@ static size_t visible_rows(const View *view) {
     return panel.found_count < rows ? panel.found_count : rows;
 }
 
-// The rows scroll only as far as it takes to see the selected one.
 static size_t first_row(const View *view) {
     size_t rows = visible_rows(view);
 
-    // The window may have grown since.
     if (panel.top > panel.found_count - rows) {
         panel.top = panel.found_count - rows;
     }
