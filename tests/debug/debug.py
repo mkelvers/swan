@@ -9,7 +9,7 @@ from checker import Checker
 from checks import CHECKS, NEEDS_THE_APP
 from project import git, names_in, Project
 from selftest import selftest
-from session import build, CHECKED, clone, Failed, FAST, forget_old, GIT, languages_in, languages_of, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, REPOSITORY, RUNS, say, Session, stop, turn, UNWATCHED, usual_memory
+from session import build, CHECKED, clone, Failed, FAST, forget_old, GIT, languages_in, languages_of, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, REPOSITORY, RUNS, say, seconds_waited, Session, stop, turn, UNWATCHED, usual_memory
 
 
 class BadScript(Exception):
@@ -221,7 +221,7 @@ def run_checkers(checkers, arguments, log, unmade=(), **about):
                "known_not_tested": [{"case": case, "check": check, "reason": reason, "results": count} for (case, check, reason), count in known.items()],
                "needs_the_real_app": {result["check"]: result["reason"] for result in of("not_tested") if result.get("needs_the_app")},
                "passed_checks": dict(collections.Counter(result["check"] for result in of("passed"))), **about, **limits,
-               "seconds": round(time.time() - started, 1), "log": log.file.name}
+               "seconds": round(time.time() - started, 1), "seconds_waited": seconds_waited(), "log": log.file.name}
     log.add("check.summary", **{name: value for name, value in summary.items() if name not in ("kind", "ok")})
     say(summary)
 

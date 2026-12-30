@@ -488,6 +488,18 @@ def open_folders(folder):
 
 
 stopping = threading.Event()
+waited = {"line": [], "memory": []}  # From when until when.
+
+
+def seconds_waited():
+    """For how long this command stood still, by what it waited for. Two of its checks can wait at the same time."""
+    total, until = {}, 0
+
+    for start, end, what in sorted((*times, what) for what, all in waited.items() for times in all):
+        total[what] = total.get(what, 0) + max(0, end - max(start, until))
+        until = max(until, end)
+
+    return {what: round(total.get(what, 0), 1) for what in waited}
 
 
 def stop(number, _):
@@ -516,6 +528,7 @@ class Turn:
         self.changed = threading.Condition()
 
     def take(self):
+        started = time.time()
         # The guard holds the lock for as long as its program runs.
         self.guard = subprocess.Popen([REPOSITORY + "/build/guard", "300", "64", "sh", "-c", "echo; exec cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
@@ -527,6 +540,7 @@ class Turn:
             sys.exit(4)
 
         self.taken = time.time()
+        waited["line"].append((started, self.taken))
 
     def is_over(self):
         return not self.guard or time.time() - self.taken > TURN_SECONDS
@@ -659,7 +673,11 @@ class Places:
                     print("waiting for another debug run to end, because they share their memory", file=sys.stderr, flush=True)
                     told = True
 
+                looked = time.time()
                 time.sleep(0.1)
+
+                if not self.used:
+                    waited["memory"].append((looked, time.time()))
 
         with self.changed:
             self.used += 1
