@@ -2,7 +2,7 @@
 
 #include "app.h"
 
-static bool reported;
+static bool left_to_editor;
 
 static uint32_t character_of(NSEvent *event, NSEventModifierFlags flags) {
     NSString *typed = [event charactersByApplyingModifiers:flags].lowercaseString;
@@ -126,10 +126,10 @@ static bool run_shortcut(NSEvent *event) {
 
     // After a dead key the input method may accept the accent and leave the key itself to the editor.
     if ([self hasMarkedText]) {
-        reported = false;
+        left_to_editor = false;
         [self interpretKeyEvents:@[ event ]];
 
-        if (![self hasMarkedText] && (reported || command)) {
+        if (![self hasMarkedText] && (left_to_editor || command)) {
             run_shortcut(event);
         }
 
@@ -149,7 +149,7 @@ static bool run_shortcut(NSEvent *event) {
 }
 
 - (void)doCommandBySelector:(SEL)selector {
-    reported = true;
+    left_to_editor = true;
 }
 
 @end
