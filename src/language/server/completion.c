@@ -78,20 +78,6 @@ static TextEdit read_edit(const Buffer *text, yyjson_val *edit) {
                       read_position(text, yyjson_obj_get(range, "end")), yyjson_get_str(yyjson_obj_get(edit, "newText"))};
 }
 
-static size_t word_start(const Buffer *text, size_t offset) {
-    while (offset > 0) {
-        size_t previous = walk_previous(text, offset);
-
-        if (!walk_is_word(text, previous)) {
-            break;
-        }
-
-        offset = previous;
-    }
-
-    return offset;
-}
-
 static bool is_digit(char letter) {
     return letter >= '0' && letter <= '9';
 }
@@ -243,7 +229,7 @@ void read_suggestions(Server *server, yyjson_doc *message) {
     yyjson_val *result = yyjson_obj_get(yyjson_doc_get_root(message), "result");
     yyjson_val *list = yyjson_is_arr(result) ? result : yyjson_obj_get(result, "items");
     yyjson_arr_iter items = yyjson_arr_iter_with(list);
-    size_t start = word_start(server->suggest_text, server->suggest_offset);
+    size_t start = walk_word_start(server->suggest_text, server->suggest_offset);
     clear_suggestions(server);
     server->suggest_answer = message;
     server->answer_offset = server->suggest_offset;

@@ -26,16 +26,6 @@ void close_suggestions(void) {
     }
 }
 
-static size_t word_start(size_t offset) {
-    const Buffer *buffer = app.left.editor.buffer;
-
-    while (offset > 0 && walk_is_word(buffer, walk_previous(buffer, offset))) {
-        offset = walk_previous(buffer, offset);
-    }
-
-    return offset;
-}
-
 static void filter_suggestions(void) {
     size_t count;
     bool incomplete;
@@ -65,7 +55,7 @@ static void suggestions_arrived(void) {
 
 void ask_for_suggestions(char trigger) {
     size_t head = app.left.editor.selections[0].head;
-    suggest.start = word_start(head);
+    suggest.start = walk_word_start(app.left.editor.buffer, head);
 
     if (server_suggest(app.server, head, trigger, suggestions_arrived)) {
         suggest.open = true;
@@ -96,7 +86,7 @@ void suggest_after_typing(const char *text, size_t length) {
     }
 
     char first;
-    size_t start = word_start(head);
+    size_t start = walk_word_start(app.left.editor.buffer, head);
     bool number = buffer_read(buffer, start, 1, &first) && first >= '0' && first <= '9';
     size_t count;
     bool incomplete;

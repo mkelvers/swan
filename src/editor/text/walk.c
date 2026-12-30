@@ -40,26 +40,64 @@ size_t walk_next(const Buffer *buffer, size_t offset) {
     return offset + walk_cluster(buffer, offset, cluster);
 }
 
+// Clusters can only be told apart going forward, but between some characters every walk stops, wherever it started.
+static bool always_stops(const Buffer *buffer, size_t from, size_t offset) {
+    char text[8];
+    size_t start = offset - from > 4 ? offset - 4 : from;
+    size_t middle = offset - start;
+    size_t length = buffer_read(buffer, start, middle + 4, text);
+
+    if (middle == 0 || length == middle) {
+        return true;
+    }
+
+    if (((unsigned char)text[middle] & 0xC0) == 0x80) {
+        return false;
+    }
+
+    if (is_plain(text[middle - 1]) && is_plain(text[middle])) {
+        return true;
+    }
+
+    size_t before = middle - 1;
+
+    while (before > 0 && ((unsigned char)text[before] & 0xC0) == 0x80) {
+        before--;
+    }
+
+    size_t size;
+    size_t next_size;
+    uint32_t point = unicode_decode(text + before, middle - before, &size);
+
+    return before + size == middle &&
+           unicode_breaks(point, unicode_decode(text + middle, length - middle, &next_size));
+}
+
+// The last one up to the offset, or else `from`.
+static size_t safe_stop_before(const Buffer *buffer, size_t from, size_t offset) {
+    while (offset > from && !always_stops(buffer, from, offset)) {
+        offset--;
+    }
+
+    return offset;
+}
+
+static size_t safe_stop_after(const Buffer *buffer, size_t offset, size_t to) {
+    while (offset < to && !always_stops(buffer, offset < 4 ? 0 : offset - 4, offset)) {
+        offset++;
+    }
+
+    return offset;
+}
+
 size_t walk_previous(const Buffer *buffer, size_t offset) {
     if (offset == 0) {
         return 0;
     }
 
-    // Clusters can only be told apart going forward, so step back to a point that
-    // is safe to start from and walk up to `offset`.
     size_t line_start = buffer_line_start(buffer, buffer_line_at(buffer, offset - 1));
     size_t start = offset - line_start > CLUSTER_LIMIT * 4 ? offset - CLUSTER_LIMIT * 4 : line_start;
-
-    for (size_t i = offset; i > start + 1; i--) {
-        char pair[2];
-        buffer_read(buffer, i - 2, 2, pair);
-
-        if (is_plain(pair[0]) && is_plain(pair[1])) {
-            start = i - 1;
-            break;
-        }
-    }
-
+    start = safe_stop_before(buffer, start, offset - 1);
     char byte;
 
     while (start < offset && buffer_read(buffer, start, 1, &byte) && ((unsigned char)byte & 0xC0) == 0x80) {
@@ -81,29 +119,81 @@ size_t walk_previous(const Buffer *buffer, size_t offset) {
     }
 }
 
+// Without branches, so that the compiler can compare many bytes at once.
+static Kind kind_of(char character) {
+    unsigned char byte = (unsigned char)character;
+    unsigned char lower = byte | 0x20;
+    bool newline = (byte == '\n') | (byte == '\r');
+    bool space = (byte == ' ') | (byte == '\t');
+    bool name = ((lower >= 'a') & (lower <= 'z')) | ((byte >= '0') & (byte <= '9')) | (byte == '_');
+    bool punctuation = (byte > ' ') & (byte < 0x7F) & !name;
+    Kind kind = punctuation ? KIND_PUNCTUATION : KIND_WORD;
+    kind = space ? KIND_SPACE : kind;
+
+    return newline ? KIND_NEWLINE : kind;
+}
+
 static Kind kind_at(const Buffer *buffer, size_t offset) {
     char byte = '\n';
     buffer_read(buffer, offset, 1, &byte);
 
-    if (byte == '\n' || byte == '\r') {
-        return KIND_NEWLINE;
-    }
-
-    if (byte == ' ' || byte == '\t') {
-        return KIND_SPACE;
-    }
-
-    bool punctuation = byte && strchr("`~!@#$%^&*()-=+[{]}\\|;:'\",.<>/?", byte);
-
-    return punctuation ? KIND_PUNCTUATION : KIND_WORD;
+    return kind_of(byte);
 }
 
 bool walk_is_word(const Buffer *buffer, size_t offset) {
     return kind_at(buffer, offset) == KIND_WORD;
 }
 
+static size_t count_kind(const char *text, size_t length, Kind kind, bool backwards) {
+    enum { BLOCK = 64 };
+    size_t count = 0;
+
+    while (length - count >= BLOCK) {
+        const char *block = backwards ? text + length - count - BLOCK : text + count;
+        unsigned char other = 0;
+
+        for (size_t i = 0; i < BLOCK; i++) {
+            other |= kind_of(block[i]) != kind;
+        }
+
+        if (other) {
+            break;
+        }
+
+        count += BLOCK;
+    }
+
+    while (count < length && kind_of(backwards ? text[length - count - 1] : text[count]) == kind) {
+        count++;
+    }
+
+    return count;
+}
+
+// A cluster is of the kind of its first byte, but the rest of it can look like another kind. So these go over the bytes of
+// a kind at once, and then over the clusters where they end.
 static size_t run_start(const Buffer *buffer, size_t offset, Kind kind) {
+    size_t counted = offset;
+
     while (offset > 0) {
+        if (offset <= counted) {
+            size_t available;
+            size_t count;
+            counted = offset;
+
+            do {
+                const char *chunk = buffer_chunk_before(buffer, counted, &available);
+                count = count_kind(chunk, available, kind, true);
+                counted -= count;
+            } while (counted > 0 && count == available);
+
+            offset = safe_stop_after(buffer, counted, offset);
+
+            if (offset == 0) {
+                break;
+            }
+        }
+
         size_t previous = walk_previous(buffer, offset);
 
         if (kind_at(buffer, previous) != kind) {
@@ -120,7 +210,24 @@ static size_t run_end(const Buffer *buffer, size_t offset, Kind kind) {
     size_t length = buffer_length(buffer);
 
     while (offset < length && kind_at(buffer, offset) == kind) {
-        offset = walk_next(buffer, offset);
+        size_t available;
+        size_t count;
+        size_t counted = offset;
+
+        do {
+            const char *chunk = buffer_chunk(buffer, counted, &available);
+            count = count_kind(chunk, available, kind, false);
+            counted += count;
+        } while (counted < length && count == available);
+
+        // One byte is walked over as quickly as it is checked.
+        if (counted - offset > 1) {
+            offset = safe_stop_before(buffer, offset, counted);
+        }
+
+        while (offset < counted) {
+            offset = walk_next(buffer, offset);
+        }
     }
 
     return offset;
@@ -146,6 +253,10 @@ void walk_word(const Buffer *buffer, size_t offset, size_t *start, size_t *end) 
 
     *start = run_start(buffer, offset, kind);
     *end = run_end(buffer, offset, kind);
+}
+
+size_t walk_word_start(const Buffer *buffer, size_t offset) {
+    return run_start(buffer, offset, KIND_WORD);
 }
 
 size_t walk_word_left(const Buffer *buffer, size_t offset) {

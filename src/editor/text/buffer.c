@@ -206,6 +206,14 @@ const char *buffer_chunk(const Buffer *buffer, size_t offset, size_t *length) {
     return piece->text + skipped;
 }
 
+const char *buffer_chunk_before(const Buffer *buffer, size_t offset, size_t *length) {
+    size_t piece_start;
+    const Node *piece = offset > 0 ? find_piece(buffer->root, offset - 1, &piece_start) : NULL;
+    *length = piece ? offset - piece_start : 0;
+
+    return piece ? piece->text : NULL;
+}
+
 size_t buffer_read(const Buffer *buffer, size_t offset, size_t length, char *out) {
     size_t copied = 0;
 
