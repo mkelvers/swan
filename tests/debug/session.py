@@ -4,6 +4,8 @@ import collections, ctypes, fcntl, glob, hashlib, json, os, queue, re, shutil, s
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
+# What AppKit says when it looks for the other programs and finds the walls.
+WALLED = re.compile(r"_LSModifyNotification|com\.apple\.hiservices-xpcservice|message reply handler: Connection invalid")
 # What Swan reads while it runs, with where a checkout has it. The icons are downloaded, so they come from this one.
 RESOURCES = {"icons": "build/icons", "keys": "resources/keys", "recipes": "resources/languages", "shaders": "src/platform/mac/shaders", "themes": "resources/themes"}
 RUNS = os.path.join(REPOSITORY, "build/debug/runs")
@@ -787,3 +789,83 @@ class Session:
         for pid, start in self.family.items():
             if start and born(pid) == start:
                 os.kill(pid, signal.SIGKILL)
+
+    def print_line(self, text):
+        if WALLED.search(text):
+            return
+
+        self.tail.append(text)
+
+        if (not self.said or self.said.startswith("swan: ")) and re.search(r"Assertion failed|runtime error:|ERROR: AddressSanitizer|out of memory|^swan: |\*\*\* Terminating app", text):
+            self.said = text
+
+        self.log.add("log.printed", text=text)
+
+    def child_ended(self):
+        self.child.stdin.close()
+        status = self.child.wait()
+        self.end_family()
+        rest = self.child.stdout.read()
+
+        for line in (self.printed + rest).splitlines():
+            self.print_line(line.decode("utf-8", "replace"))
+
+        self.printed = b""
+
+        if self.buffer:
+            self.hear(self.buffer)
+
+        self.reader.close()
+        self.child.stdout.close()
+        self.child = None
+
+        if status < 0:
+            self.fail("killed", "signal %d (%s) ended it" % (-status, signal.Signals(-status).name), signal=-status)
+        elif status != 0 or self.log.counts["run.stopped"] == self.stops:
+            self.fail("exit", "it exited with %d before it was told to" % status, exit=status)
+
+        return False
+
+    def explain(self, code, number):
+        """It stands still and waits to be looked at."""
+        stacks = stack_of(self.child.pid)
+        os.set_blocking(self.child.stdout.fileno(), False)
+        self.printed += self.child.stdout.read() or b""
+
+        for line in self.printed.splitlines():
+            self.print_line(line.decode("utf-8", "replace"))
+
+        self.printed = b""
+        main = next((thread["frames"] for thread in stacks if thread["thread"] == "main"), [])
+        crashed = next((thread["frames"] for thread in stacks if thread.get("crashed")), main)
+        place = next((frame for frame in crashed if frame["in"] == "swan-debug" and frame["at"]), {})
+
+        if code == "hang":
+            message = "the main thread didn't come back for %g seconds" % self.limits[2]
+        else:
+            # Swan also prints what the user should know, which is no reason unless it gave up itself.
+            told = self.said and (number == signal.SIGABRT or not self.said.startswith("swan: "))
+            message = self.said if told else "signal %d (%s)" % (number, signal.Signals(number).name)
+
+        self.fail(code, message, signal=number or None, at=place.get("at"), function=place.get("function"), stacks=stacks, printed=list(self.tail)[-60:])
+
+    def keep_project(self):
+        """A project that was only made for this run is gone later, and the replay needs it."""
+        project, kept = self.options["project"], self.run + "/original"
+
+        if project.startswith(os.path.realpath(RUNS)) and not os.path.exists(kept):
+            clone_project(project, kept)
+            self.options["project"] = kept
+            json.dump(self.options, open(self.run + "/run.json", "w"))
+
+    def fail(self, code, message, **fields):
+        if stopping.is_set():
+            sys.exit(1)
+
+        recent = [{name: value for name, value in event.items() if name in ("seq", "kind", "in", "source", "error", "path", "do", "input", "method", "function")}
+                  for event in list(self.log.recent)[-20:]]
+        self.stop_child()
+        self.keep_project()
+        failure = self.log.add("run.failed", {"code": code, "message": message}, last_input=self.last, recent_events=recent, log=self.run + "/events.jsonl", **fields)
+
+        raise Failed(failure)
