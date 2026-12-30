@@ -45,6 +45,8 @@ clangd normally needs a `compile_commands.json` to know the include paths and wh
 
 It scans the workspace, or the Git repository if no workspace is open, and works out the include paths from the `#include` lines. Swan sends clangd a compile command for each file, which also makes clangd index the project in the background. In projects with more than 2,000 C files, clangd reads a file only once it has a name in it that you look for, because the whole index takes too much time and memory.
 
+Builds leave copies and generated code behind, sometimes far more than the project itself, so Swan doesn't tell clangd about files that Git ignores. Some of those are headers that the project needs. So if nothing else fits an `#include`, Swan looks for it among the ignored files, and also follows what it finds there. An ignored header that has the same name as another one is usually a copy and would lead to the wrong file. Every repository inside the project is asked about its own files. Without Git, everything counts as part of the project. The includes of an ignored file that you open yourself aren't searched for, so clangd can miss some of its headers.
+
 The scan can't know about flags such as `-D`. A project that needs those still needs a `compile_commands.json`. With one of those or a `.clangd`, Swan leaves everything to clangd. The scan also ignores symlinks that lead out of the project.
 
 ## Finding uses
