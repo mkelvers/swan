@@ -666,7 +666,7 @@ int main(int count, char **arguments) {
 
     for (int i = 0; i < 2; i++) {
         threaded = i;
-        // This is slow, so of all processes that run at once only one does it with as many parts as fit.
+        // This is slow with as many parts as fit, so only the process with the first seeds does that.
         test_too_big(first == 0);
         test_close_while_parsing();
         test_redraws_when_ready();
