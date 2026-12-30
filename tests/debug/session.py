@@ -960,6 +960,22 @@ class Session:
         text = self.answers.pop(0)
         self.send({"do": "answer", "text": self.resolve(text) if event["title"] in ("open", "save") and text else text})
 
+    def see_state(self, event):
+        new = {name: value for name, value in event.items() if name not in
+               ("seq", "t", "kind", "cause", "thread", "source", "in", "ok", "ms", "error")}
+        old, self.state = self.state, new
+
+        if old is None:
+            self.log.add("state.first", cause=event["cause"], state={name: value for name, value in new.items() if name != "private"})
+            return
+
+        for kind, before, after in (("state.changed", {**old, "private": None}, {**new, "private": None}),
+                                    ("state.private", old["private"], new["private"])):
+            changes = changes_between(before, after)
+
+            if changes:
+                self.events.append(self.log.add(kind, cause=event["cause"], count=len(changes), changes=changes))
+
     def read_server_errors(self, ended=None):
         for name in sorted(os.listdir(self.home)) if os.path.isdir(self.home) else ():
             if re.fullmatch(r"server-\d+\.errors", name):
