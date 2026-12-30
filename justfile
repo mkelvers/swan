@@ -40,15 +40,17 @@ app := "build/Swan.app"
 jobs := "5"
 # This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
 low_priority := "nice -n 10"
+# What Swan reads while it runs. The tests find them in build/ too.
+resources := "build/icons build/recipes build/shaders build/themes"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes shaders themes
+    rm -rf {{app}}/Contents/Resources
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
-    rm -rf {{app}}/Contents/Resources/icons {{app}}/Contents/Resources/recipes
-    cp -R build/icons build/recipes src/settings.schema.json {{app}}/Contents/Resources/
+    cp -R {{resources}} src/settings.schema.json {{app}}/Contents/Resources/
     codesign --force --sign - {{app}}
 
 # Build Swan and open it
@@ -70,7 +72,7 @@ guard:
     mv "$target" build/guard
 
 [private]
-test-all: compile-libraries install-languages file-icons recipes
+test-all: compile-libraries install-languages file-icons recipes shaders themes
     tests/unless_passed.sh just run-tests
 
 [private]
@@ -105,6 +107,7 @@ run-tests: compile-tests
         echo build/includes $(find src -name '*.[ch]' -not -path 'src/platform/mac/*')
         echo build/grammars $(find src -name '*.[ch]') tests/*.[ch] tests/languages/*/sample.*
         echo build/settings
+        echo build/theme
         echo build/lines 0 5000
     } | run 4
     wait $waiting
@@ -168,6 +171,7 @@ compile-tests: compile-libraries
     syntax_threads | {{thread_checks}} {{small_syntax}} | {{syntax_test}} {{libraries}}
     languages_test | {{memory_checks}} | {{syntax}} {{mac_files}} tests/test_languages.c {{libraries}}
     settings | {{memory_checks}} | {{text}} src/settings/settings.c tests/test_settings.c {{libraries}}
+    theme | {{memory_checks}} | {{text}} {{mac_files}} src/view/theme.c tests/test_theme.c {{libraries}}
     server | {{memory_checks}} {{small}} | {{server}} {{fake_platform}} tests/test_server.c {{libraries}}
     programs | {{memory_checks}} | {{server}} {{mac_files}} tests/test_programs.c {{libraries}} -framework CoreFoundation
     mac_files | {{memory_checks}} | {{text}} {{mac_files}} tests/test_mac_files.c
@@ -227,6 +231,20 @@ recipes:
     rm -rf build/recipes
     mkdir -p build/recipes
     cp -R languages/ build/recipes/
+
+# Apple's command line tools can't compile these, so Swan does it when it starts.
+[private]
+shaders:
+    rm -rf build/shaders
+    mkdir -p build/shaders
+    cp -R src/platform/mac/shaders/ build/shaders/
+
+# Puts the colours where the app and the tests find them.
+[private]
+themes:
+    rm -rf build/themes
+    mkdir -p build/themes
+    cp -R resources/themes/ build/themes/
 
 # Puts the icons for files where the app and the tests find them.
 [private]

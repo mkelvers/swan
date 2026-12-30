@@ -1564,7 +1564,7 @@ static bool is_red(void) {
     const Frame *frame = app_draw();
 
     for (size_t i = 0; i < frame->count; i++) {
-        if (frame->items[i].x == 0 && frame->items[i].color == theme_for(false)->danger) {
+        if (frame->items[i].x == 0 && frame->items[i].color == theme_for(false)->error) {
             return true;
         }
     }
@@ -1964,9 +1964,9 @@ static void test_git_states(void) {
     fake.git_folder = "/repository/.git/worktrees/project";
     fake.status = "? new.c\n1 .M N... 1 1 1 a b src/a.c\n";
     start("/project");
-    CHECK(listed("new.c").color == theme->file);
+    CHECK(listed("new.c").color == theme->file_name);
     fake_wait(5);
-    CHECK(listed("new.c").color == theme->added && listed("same.c").color == theme->file);
+    CHECK(listed("new.c").color == theme->added && listed("same.c").color == theme->file_name);
     CHECK(listed("src").color == theme->changed);
 
     // It stays in color under the mouse and as the current file.
@@ -1984,7 +1984,7 @@ static void test_git_states(void) {
     CHECK(listed("new.c").color == theme->added);
     fake_change("/repository/.git/worktrees/project");
     fake_wait(5);
-    CHECK(listed("new.c").color == theme->text && listed("src").color == theme->danger && fake.lists == lists);
+    CHECK(listed("new.c").color == theme->text && listed("src").color == theme->error && fake.lists == lists);
     click_name("src");
     fake_wait(5);
 
@@ -1992,7 +1992,7 @@ static void test_git_states(void) {
     fake.status = "";
     fake_change("/project/out/deep");
     fake_wait(5);
-    CHECK(listed("src").color == theme->danger);
+    CHECK(listed("src").color == theme->error);
     fake_change("/project/src");
     fake_wait(5);
     CHECK(listed("src").color == theme->text && fake.lists == lists);
@@ -2037,14 +2037,14 @@ static void test_line_marks(void) {
     click_name("a.txt");
     app_draw();
     fake_finish_work();
-    CHECK(bar_at(0) == 0 && bar_at(1) == theme->changed && bar_at(2) == 0 && bar_at(3) == theme->danger);
+    CHECK(bar_at(0) == 0 && bar_at(1) == theme->changed && bar_at(2) == 0 && bar_at(3) == theme->deleted);
 
     // They follow what is typed, before it is saved. All of the text fits, so there is no map.
     app_command(COMMAND_DOCUMENT_START);
     type("new\n");
     app_draw();
     fake_finish_work();
-    CHECK(bar_at(0) == theme->added && bar_at(1) == 0 && bar_at(2) == theme->changed && bar_at(4) == theme->danger);
+    CHECK(bar_at(0) == theme->added && bar_at(1) == 0 && bar_at(2) == theme->changed && bar_at(4) == theme->deleted);
     CHECK(count_map(theme->added) == 0);
     app_command(COMMAND_UNDO);
     app_draw();
@@ -2384,7 +2384,7 @@ static void test_panel(void) {
     const Frame *frame = app_draw();
     DrawItem box = frame->items[0];
     CHECK(shows("Execute") && shows("settings: open") && shows("workspace: close"));
-    CHECK(box.color == theme_for(false)->raised);
+    CHECK(box.color == theme_for(false)->panel);
     CHECK(box.x + box.width / 2 == 400 && box.y > 0 && box.y < 100);
 
     // It has the keyboard, also without a document.
@@ -3308,7 +3308,7 @@ static void check_matches(const Frame *frame, size_t line, const bool *columns, 
 
         for (size_t j = 0; j < frame->count && !drawn; j++) {
             const DrawItem *item = &frame->items[j];
-            drawn = item->text_length == 0 && item->color == theme_for(false)->match && item->y == y && x > item->x &&
+            drawn = item->text_length == 0 && item->color == theme_for(false)->search_result && item->y == y && x > item->x &&
                     x < item->x + item->width;
         }
 
@@ -4728,7 +4728,7 @@ static const char uses_of_one[] = "[{\"range\":{\"start\":{\"line\":0,\"characte
 
 static void test_uses(void) {
     static const char method[] = "textDocument/documentHighlight";
-    uint32_t color = theme_for(false)->use;
+    uint32_t color = theme_for(false)->same_name;
     fake_file("/a.c", "int one;\nint two = one;\nint three = four;\n");
     fake_file("/b.h", "int one;\nint two = one;\n");
     start("/a.c");
@@ -4915,7 +4915,7 @@ static void test_references(void) {
     answer_definition("/w/a.h", 0, 4);
     CHECK(tab_count() == 1 && say_references(all, uses, false) && tab_count() == 2);
     CHECK(strcmp(display_name(current_tab()), "one") == 0 && current_listing());
-    CHECK(drawn_in(theme->use) == 4 && item_of("s", 0)->color == theme->muted && item_of("N", 0)->color == theme->muted);
+    CHECK(drawn_in(theme->same_name) == 4 && item_of("s", 0)->color == theme->muted && item_of("N", 0)->color == theme->muted);
     CHECK(shows("No such file.") && shows("812345678011121"));
     copy_all();
     CHECK(strcmp(fake.clipboard, expected) == 0);
@@ -4968,7 +4968,7 @@ static void test_references(void) {
     // It can be searched.
     app_command(COMMAND_FIND);
     type("l11");
-    CHECK(shows("l11") && drawn_in(theme->match) == 1 && app_key(KEY_ESCAPE, 0));
+    CHECK(shows("l11") && drawn_in(theme->search_result) == 1 && app_key(KEY_ESCAPE, 0));
 
     // The way back leads to the definition, and the same name gets no second tab.
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0 && cursor_offset() == 5);
@@ -5673,7 +5673,7 @@ static void open_answer(const char *result, float *left, float *top) {
 
     for (size_t i = 0; i < frame->count; i++) {
         const DrawItem *item = &frame->items[i];
-        bool is_popup = item->text_length == 0 && item->color == theme_for(false)->raised && item->height > 20 &&
+        bool is_popup = item->text_length == 0 && item->color == theme_for(false)->panel && item->height > 20 &&
                         item->width > 20 && item->width < 700;
         box = is_popup ? item : box;
     }

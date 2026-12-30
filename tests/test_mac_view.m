@@ -885,7 +885,7 @@ static void test_watching(NSString *folder) {
 
     // The workspace goes away and comes back.
     change(project, "rm -rf \"$1\" && sleep 0.3 && mkdir \"$1\" && touch \"$1/fourth\"");
-    CHECK(lists_soon("fourth", theme_for(false)->file));
+    CHECK(lists_soon("fourth", theme_for(false)->file_name));
     app_open(folder.fileSystemRepresentation);
     [window_view() syncWithWindow];
 }

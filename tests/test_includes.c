@@ -39,6 +39,7 @@ static const Rule libraries[] = {
     {"src/language/server/options.", {"tomlc17.h", "yyjson.h"}},
     {"src/language/server/", {"yyjson.h"}},
     {"src/view/file_icons.", {"yyjson.h"}},
+    {"src/view/theme.", {"tomlc17.h"}},
 };
 static const Rule standard = {
     NULL,
