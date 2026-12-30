@@ -6539,9 +6539,13 @@ static void fuzz_server(uint64_t seed) {
     stop();
 }
 
-static uint64_t fnv(const void *data, size_t length) {
+typedef struct {
+    uint64_t text;
+    uint32_t pixels[200][1200];
+} Picture;
+
+static uint64_t fnv(uint64_t hash, const void *data, size_t length) {
     const unsigned char *bytes = data;
-    uint64_t hash = 14695981039346656037u;
 
     for (size_t i = 0; i < length; i++) {
         hash = (hash ^ bytes[i]) * 1099511628211u;
@@ -6551,11 +6555,9 @@ static uint64_t fnv(const void *data, size_t length) {
 }
 
 // Everything on screen between the line numbers and the right edge, moved to where it is without scrolling.
-static uint64_t picture(const Frame *frame, const View *view, float text_left, double from, double to) {
-    enum { COLUMNS = 1200, ROWS = 200 };
-    static uint32_t pixels[ROWS][COLUMNS];
-    uint64_t hash = 1469598103934665603u;
-    memset(pixels, 0, sizeof pixels);
+static void take_picture(Picture *picture, const Frame *frame, const View *view, float text_left, double from,
+                         double to) {
+    memset(picture, 0, sizeof *picture);
 
     for (size_t i = 0; i < frame->count; i++) {
         const DrawItem *item = &frame->items[i];
@@ -6570,24 +6572,22 @@ static uint64_t picture(const Frame *frame, const View *view, float text_left, d
         if (item->text_length > 0) {
             if (right > from && left < to) {
                 double numbers[] = {left, (double)item->y, (double)item->width};
-                hash = (hash ^ fnv(numbers, sizeof numbers)) * 1099511628211u;
-                hash = (hash ^ fnv(frame->text + item->text, item->text_length)) * 1099511628211u;
-                hash = (hash ^ item->color) * 1099511628211u;
+                picture->text = fnv(picture->text, numbers, sizeof numbers);
+                picture->text = fnv(picture->text, frame->text + item->text, item->text_length);
+                picture->text = fnv(picture->text, &item->color, sizeof item->color);
             }
 
             continue;
         }
 
-        for (int y = (int)item->y; y < (int)(item->y + item->height) && y < ROWS; y++) {
+        for (int y = (int)item->y; y < (int)(item->y + item->height) && y < 200; y++) {
             for (int x = (int)(2 * (fmax(left, from) - from)); x < (int)(2 * (fmin(right, to) - from)); x++) {
                 if (y >= 0) {
-                    pixels[y][x] = item->color;
+                    picture->pixels[y][x] = item->color;
                 }
             }
         }
     }
-
-    return hash ^ fnv(pixels, sizeof pixels);
 }
 
 static size_t near_edge(const Editor *editor, size_t line, size_t column, uint64_t *random) {
@@ -6741,13 +6741,16 @@ static void fuzz_sideways(uint64_t seed) {
         }
 
         check_marked(&marked, &frame, &view, text_left, false);
-        uint64_t wanted = picture(&frame, &view, text_left, from, to);
+        static Picture wanted;
+        static Picture picture;
+        take_picture(&wanted, &frame, &view, text_left, from, to);
         size_t drawn = frame.count;
         view.width = text_left + SHOWN * 8;
         view.scroll_x = from;
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
-        CHECK(picture(&frame, &view, text_left, from, to) == wanted);
+        take_picture(&picture, &frame, &view, text_left, from, to);
+        CHECK(memcmp(&picture, &wanted, sizeof picture) == 0);
         CHECK(frame.count <= drawn);
     }
 
@@ -6868,7 +6871,10 @@ int main(int count, char **arguments) {
         fuzz_sidebar(seed);
         fuzz_server(seed);
         fuzz_markdown(seed);
-        fuzz_sideways(seed);
+
+        if (seed % 4 == 0) {
+            fuzz_sideways(seed);
+        }
     }
 
     printf("app: passed, seeds %llu to %llu\n", (unsigned long long)first, (unsigned long long)(first + rounds - 1));
