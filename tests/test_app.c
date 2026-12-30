@@ -4094,6 +4094,51 @@ static void test_suggested_snippets(void) {
     stop();
 }
 
+// The server doesn't know which line endings the file has.
+static void test_suggested_line_endings(void) {
+    static const char *const items[] = {
+        "[{\"label\":\"block\",\"insertTextFormat\":2,\"insertText\":\"{\\n  ${1:body}\\n}\",\"additionalTextEdits\":[{"
+        "\"newText\":\"#use block\\n\",\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,"
+        "\"character\":0}}}]}]",
+        "[{\"label\":\"block\",\"insertTextFormat\":2,\"insertText\":\"{\\r\\n  ${1:body}\\r\\n}\","
+        "\"additionalTextEdits\":[{\"newText\":\"#use block\\r\\n\",\"range\":{\"start\":{\"line\":0,\"character\":0},"
+        "\"end\":{\"line\":0,\"character\":0}}}]}]",
+    };
+    static const struct {
+        const char *file;
+        const char *typed;
+        const char *before_body;
+        const char *after_body;
+    } files[] = {
+        {"int a;\r\n", "int a;\r\nb", "#use block\r\nint a;\r\n{\r\n  ", "\r\n}"},
+        {"int a;\n", "int a;\nb", "#use block\nint a;\n{\n  ", "\n}"},
+    };
+
+    for (size_t i = 0; i < 4; i++) {
+        char wanted[64];
+        snprintf(wanted, sizeof wanted, "%sx%s", files[i / 2].before_body, files[i / 2].after_body);
+        fake_file("/a.c", files[i / 2].file);
+        start("/a.c");
+        begin_server(suggesting);
+        app_command(COMMAND_DOCUMENT_END);
+        type("b");
+        CHECK(say_suggestions(items[i % 2]) && app_key(KEY_ENTER, 0));
+        Selection body = app.left.editor.selections[0];
+        size_t place = strlen(files[i / 2].before_body);
+        type("x");
+
+        if (!holds(wanted) || selection_start(&body) != place || selection_end(&body) != place + strlen("body")) {
+            fprintf(stderr, "case %zu: got \"%s\"\n", i, fake.clipboard);
+            CHECK(false);
+        }
+
+        app_command(COMMAND_UNDO);
+        app_command(COMMAND_UNDO);
+        CHECK(holds(files[i / 2].typed));
+        stop();
+    }
+}
+
 // The first Objective-C in a header must not change what the open list is for.
 static void test_suggestions_in_header(void) {
     static const char items[] = "[{\"label\":\"classes\"}]";
@@ -5732,6 +5777,7 @@ int main(int count, char **arguments) {
     test_suggestions_in_header();
     test_suggested_values();
     test_suggested_snippets();
+    test_suggested_line_endings();
     test_information();
     test_information_nearby();
     test_markdown();
