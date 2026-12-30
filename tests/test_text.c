@@ -735,13 +735,17 @@ int main(int count, char **arguments) {
     test_width_and_case();
     test_walk();
     test_place_before_split_accent();
-    test_places_everywhere();
-    test_places_after_undo();
-    test_places_after_many_undos();
-    test_places_after_edit_and_undo();
-    test_memory_of_copies();
     test_places_of_lines();
     test_line_count();
+
+    // These are slow and do the same for every seed.
+    if (first == 0) {
+        test_places_everywhere();
+        test_places_after_undo();
+        test_places_after_many_undos();
+        test_places_after_edit_and_undo();
+        test_memory_of_copies();
+    }
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz_buffer(seed);
