@@ -297,20 +297,35 @@ static size_t start_of(const Buffer *text, size_t line) {
     return line < buffer_line_count(text) ? buffer_line_start(text, line) : buffer_length(text);
 }
 
+static bool is_long(const Buffer *text, size_t line) {
+    return start_of(text, line + 1) - start_of(text, line) > PIECE_BYTES * 2;
+}
+
 static Block new_block(Syntax *syntax, size_t offset) {
     const Buffer *text = syntax->text;
     size_t line = buffer_line_at(text, offset);
-    size_t first = line / BLOCK_LINES * BLOCK_LINES;
-    size_t start = start_of(text, line);
-    size_t end = start_of(text, line + 1);
-    size_t piece = PIECE_BYTES;
+    bool in_pieces = is_long(text, line);
+    size_t first = in_pieces ? line : line / BLOCK_LINES * BLOCK_LINES;
+    size_t next = in_pieces ? line + 1 : first + BLOCK_LINES;
+    size_t piece = in_pieces ? PIECE_BYTES : BLOCK_BYTES;
 
-    if (end - start <= piece * 2) {
-        start = start_of(text, first);
-        end = start_of(text, first + BLOCK_LINES);
-        piece = end - start > BLOCK_BYTES ? LONG_LINE_BYTES : BLOCK_BYTES;
+    if (!in_pieces && start_of(text, next) - start_of(text, first) > BLOCK_BYTES) {
+        size_t group = first;
+        size_t after = next;
+        piece = LONG_LINE_BYTES;
+
+        // Without the long lines around it, of which much less may be in sight.
+        for (first = line; first > group && !is_long(text, first - 1);) {
+            first--;
+        }
+
+        for (next = line + 1; next < after && !is_long(text, next);) {
+            next++;
+        }
     }
 
+    size_t start = start_of(text, first);
+    size_t end = start_of(text, next);
     start += (offset - start) / piece * piece;
     end = end - start < piece ? end : start + piece;
     Block block = {start, end, allocate(end - start)};
