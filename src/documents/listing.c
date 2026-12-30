@@ -450,8 +450,9 @@ void renew_listing(Listing *list) {
     // Somebody at the very top of the changes wants to see new ones there.
     bool stays = view->scroll_y > 0 || list->kind == LISTING_USES;
     size_t new_top = stays ? line_again(old, top, list) : 0;
-    selection.anchor = offset_again(old, selection.anchor, list);
+    bool selects = selection.anchor != selection.head;
     selection.head = offset_again(old, selection.head, list);
+    selection.anchor = selects ? offset_again(old, selection.anchor, list) : selection.head;
     keep_colors(old, list);
     put_in_tab(list);
     view->scroll_y += ((double)new_top - (double)top) * line_height;
