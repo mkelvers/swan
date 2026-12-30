@@ -266,11 +266,14 @@ static void list_files(Search *search) {
 
 static void list_ignored(Search *search) {
     const Strings *folders = &search->ignored_folders;
+    size_t listed = 0;
 
     for (size_t i = 0; i < folders->count && i < SEARCH_PART && search->ignored_paths.count < SEARCH_PART; i++) {
         list_folder(search, folders->items[i], true);
+        listed++;
     }
 
+    search->left_out = search->left_out || listed < folders->count;
     qsort(search->ignored_paths.items, search->ignored_paths.count, sizeof(char *), by_name);
 }
 
@@ -450,31 +453,32 @@ static void read_ignored(Search *search, const char *path) {
     }
 }
 
-static bool find_header(Search *search, const char *quoted, bool ignored) {
+static void find_header(Search *search, const char *quoted, bool ignored, size_t *nearest) {
     const Strings *paths = ignored ? &search->ignored_paths : &search->paths;
     const char *include = quoted + 1;
     const char *name = name_of(include);
     size_t size = strlen(include);
-    bool found = false;
+    size_t limit = *nearest;
 
     for (size_t i = first_named(paths, name); i < paths->count && strcmp(name_of(paths->items[i]), name) == 0; i++) {
         const char *path = paths->items[i];
         size_t length = strlen(path);
 
-        if (length <= size + 1 || path[length - size - 1] != '/' || strcmp(path + length - size, include) != 0) {
+        size_t depth = depth_of(path);
+
+        if (length <= size + 1 || path[length - size - 1] != '/' || strcmp(path + length - size, include) != 0 ||
+            depth >= limit) {
             continue;
         }
 
         add(ignored ? &search->ignored_headers : &search->headers,
             option_for(search, *quoted, path, length - size - 1));
-        found = true;
+        *nearest = depth < *nearest ? depth : *nearest;
 
         if (ignored) {
             read_ignored(search, path);
         }
     }
-
-    return found;
 }
 
 static void put_nearest_first(Strings *headers) {
@@ -491,10 +495,9 @@ static void find_headers(Search *search) {
         keep_different(&includes);
 
         for (size_t i = 0; i < includes.count; i++) {
-            // An ignored one is often only a copy.
-            if (!find_header(search, includes.items[i], false)) {
-                find_header(search, includes.items[i], true);
-            }
+            size_t nearest = SIZE_MAX;
+            find_header(search, includes.items[i], false, &nearest);
+            find_header(search, includes.items[i], true, &nearest);
         }
 
         free_strings(&includes);
@@ -502,15 +505,21 @@ static void find_headers(Search *search) {
 
     put_nearest_first(&search->headers);
     put_nearest_first(&search->ignored_headers);
-    size_t count = search->headers.count;
+    Strings own = search->headers;
+    Strings *ignored = &search->ignored_headers;
+    search->headers = (Strings){0};
 
-    for (size_t i = 0; i < search->ignored_headers.count; i++) {
-        char **header = &search->ignored_headers.items[i];
-
-        if (!bsearch(header, search->headers.items, count, sizeof *header, by_depth)) {
-            add(&search->headers, duplicate(*header));
+    for (size_t i = 0, j = 0; i < own.count || j < ignored->count;) {
+        if (j == ignored->count || (i < own.count && depth_of(own.items[i]) <= depth_of(ignored->items[j]))) {
+            add(&search->headers, duplicate(own.items[i++]));
+        } else if (bsearch(&ignored->items[j], own.items, own.count, sizeof *own.items, by_depth)) {
+            j++;
+        } else {
+            add(&search->headers, duplicate(ignored->items[j++]));
         }
     }
+
+    free_strings(&own);
 }
 
 static void add_file(ServerFile **files, size_t *count, const char *path, FileStamp stamp) {
@@ -562,7 +571,8 @@ static void run(void *context) {
     list_files(search);
 
     // A header can be in a folder that the first part doesn't know, and clangd says nothing about what it misses.
-    search->left_out = search->left_out || (search->later && search->paths.count > 0);
+    size_t unknown = search->paths.count + search->ignored_paths.count + search->ignored_folders.count;
+    search->left_out = search->left_out || (search->later && unknown > 0);
 
     for (size_t i = 0; i < search->paths.count; i++) {
         read_file(search, search->paths.items[i]);
