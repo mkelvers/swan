@@ -3,6 +3,7 @@
 #include "editor/text/allocate.h"
 #include "editor/text/unicode.h"
 #include "editor/text/walk.h"
+#include "words.h"
 
 #include <math.h>
 
@@ -271,7 +272,7 @@ static void draw_row(const Popup *popup, TextRow row, float y) {
         size_t size = unicode_cluster(note->text + i, row.end - i);
         size_t columns = walk_columns(note->text + i, size, column, TAB_WIDTH);
 
-        if ((unsigned char)note->text[i] > ' ') {
+        if (!is_blank(note->text + i, size)) {
             uint32_t color = has_look(note, i, LOOK_MUTED) ? popup->theme->muted
                                                            : popup->theme->kinds[note_kind_at(note, i)];
             size_t first = popup->frame->count;

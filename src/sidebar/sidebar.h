@@ -9,8 +9,10 @@
 float sidebar_space(void);
 // Shows the files of the workspace that is open now, or nothing without one.
 void restart_sidebar(void);
-// Reads them again.
+// Reads them again in the background.
 void refresh_sidebar(void);
+// Blocks, for a change of the user whose rows are needed right after.
+void refresh_sidebar_now(void);
 // Before a refresh, after a file or a folder has moved.
 void move_in_sidebar(const char *from, const char *to);
 // Opens the folders that they are in, and selects them.

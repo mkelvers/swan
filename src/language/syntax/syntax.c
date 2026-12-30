@@ -15,6 +15,18 @@ static Syntax *open_in(const Language *language, const Buffer *text) {
     return syntax;
 }
 
+void syntax_prepare(void) {
+    size_t count;
+    Language *languages = languages_all(&count);
+
+    for (size_t i = 0; i < count; i++) {
+        // A grammar of your own that crashes must not do so at every start.
+        if (languages[i].recipe) {
+            prepare_ahead(&languages[i]);
+        }
+    }
+}
+
 Syntax *syntax_open(const char *path, const Buffer *text) {
     Language *language = path ? language_for(path) : NULL;
 
@@ -118,11 +130,14 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
         return;
     }
 
-    bool had_gap = syntax->newest;
-    bool changed = edit_beside_gap(syntax, text) || follow_text(syntax, syntax->text, text);
+    Change change;
 
-    if (syntax->tree && !changed && !had_gap) {
+    if (!buffer_difference(newest_text(syntax), text, &change)) {
         return;
+    }
+
+    if (!edit_beside_gap(syntax, text)) {
+        follow_text(syntax, syntax->text, text);
     }
 
     forget_blocks(syntax);

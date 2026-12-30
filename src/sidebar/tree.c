@@ -3,13 +3,30 @@
 #include "editor/text/allocate.h"
 #include "editor/text/unicode.h"
 
+#include <stdatomic.h>
 #include <string.h>
 
-// The rows of another tree, in the order of their paths.
 typedef struct {
     const TreeRow **rows;
-    size_t count;
+    size_t mask;
 } Known;
+
+// Trees are made in the background too.
+static uint64_t next_version(void) {
+    static atomic_ullong version;
+
+    return ++version;
+}
+
+static uint64_t hash_of(const char *path) {
+    uint64_t hash = 14695981039346656037u;
+
+    for (; *path; path++) {
+        hash = (hash ^ (unsigned char)*path) * 1099511628211u;
+    }
+
+    return hash;
+}
 
 // The ones that Zed hides.
 static bool is_hidden(const char *name) {
@@ -57,28 +74,35 @@ static int by_name(const void *a, const void *b) {
     return x->folder != y->folder ? y->folder - x->folder : compare_names(x->name, y->name);
 }
 
-static int by_path(const void *a, const void *b) {
-    return strcmp((*(const TreeRow *const *)a)->path, (*(const TreeRow *const *)b)->path);
+static const TreeRow **place_in(Known known, const char *path, uint64_t hash) {
+    size_t place = hash & known.mask;
+
+    while (known.rows[place] && (known.rows[place]->path_hash != hash || strcmp(known.rows[place]->path, path) != 0)) {
+        place = (place + 1) & known.mask;
+    }
+
+    return &known.rows[place];
 }
 
 static Known know(const Tree *tree) {
-    Known known = {allocate(tree->count * sizeof *known.rows), tree->count};
+    size_t size = 2;
 
-    for (size_t i = 0; i < tree->count; i++) {
-        known.rows[i] = &tree->rows[i];
+    while (size < 2 * tree->count) {
+        size *= 2;
     }
 
-    qsort(known.rows, known.count, sizeof *known.rows, by_path);
+    Known known = {allocate(size * sizeof *known.rows), size - 1};
+    memset(known.rows, 0, size * sizeof *known.rows);
+
+    for (size_t i = 0; i < tree->count; i++) {
+        *place_in(known, tree->rows[i].path, tree->rows[i].path_hash) = &tree->rows[i];
+    }
 
     return known;
 }
 
-static const TreeRow *known_row(Known known, char *path) {
-    const TreeRow *wanted = &(TreeRow){.path = path};
-    const TreeRow *const *found =
-        known.count > 0 ? bsearch(&wanted, known.rows, known.count, sizeof *known.rows, by_path) : NULL;
-
-    return found ? *found : NULL;
+static const TreeRow *known_row(Known known, const char *path, uint64_t hash) {
+    return known.rows ? *place_in(known, path, hash) : NULL;
 }
 
 static char *join(const char *folder, const char *name) {
@@ -117,9 +141,11 @@ static bool add_contents(Tree *tree, const char *folder, size_t depth, Known kno
         if (!is_hidden(entry.name)) {
             char *path = join(folder, entry.name);
             size_t index = tree->count;
-            const TreeRow *before = known_row(known, path);
+            uint64_t hash = hash_of(path);
+            const TreeRow *before = known_row(known, path, hash);
             make_room(tree, 1);
             tree->rows[tree->count++] = (TreeRow){.path = path,
+                                                    .path_hash = hash,
                                                     .depth = depth,
                                                     .folder = entry.folder,
                                                     .file = entry.file,
@@ -177,6 +203,7 @@ bool tree_open(Tree *tree, size_t index, char error[ERROR_LIMIT]) {
     }
 
     tree->count += inside.count;
+    tree->version = next_version();
     free(inside.rows);
 
     return true;
@@ -193,6 +220,7 @@ void tree_close(Tree *tree, size_t index) {
     memmove(tree->rows + after, tree->rows + end, (tree->count - end) * sizeof *tree->rows);
     tree->count -= end - after;
     tree->rows[index].open = false;
+    tree->version = next_version();
 }
 
 void tree_refresh(Tree *tree, const char *folder) {
@@ -203,6 +231,7 @@ void tree_refresh(Tree *tree, const char *folder) {
     add_contents(&now, folder, 0, known, &repository, ignored);
     free(known.rows);
     tree_free(tree);
+    now.version = tree->version;
     *tree = now;
 }
 
@@ -210,7 +239,7 @@ void tree_learn(Tree *tree, const Tree *answer) {
     Known known = know(answer);
 
     for (size_t i = 0; i < tree->count; i++) {
-        const TreeRow *row = known_row(known, tree->rows[i].path);
+        const TreeRow *row = known_row(known, tree->rows[i].path, tree->rows[i].path_hash);
 
         if (row) {
             tree->rows[i].ignored = row->ignored;
@@ -219,6 +248,23 @@ void tree_learn(Tree *tree, const Tree *answer) {
     }
 
     free(known.rows);
+}
+
+void tree_take(Tree *tree, Tree *refreshed) {
+    Known known = know(tree);
+
+    for (size_t i = 0; i < refreshed->count; i++) {
+        TreeRow *row = &refreshed->rows[i];
+        const TreeRow *before = known_row(known, row->path, row->path_hash);
+        row->ignored = before && before->ignored;
+        row->state = before ? before->state : GIT_SAME;
+        row->selected = before && before->selected;
+    }
+
+    free(known.rows);
+    tree_free(tree);
+    *tree = *refreshed;
+    *refreshed = (Tree){0};
 }
 
 void tree_move(Tree *tree, const char *from, const char *to) {
@@ -231,13 +277,16 @@ void tree_move(Tree *tree, const char *from, const char *to) {
             size_t size = strlen(to) + strlen(path + length) + 1;
             tree->rows[i].path = allocate(size);
             snprintf(tree->rows[i].path, size, "%s%s", to, path + length);
+            tree->rows[i].path_hash = hash_of(tree->rows[i].path);
             free(path);
         }
     }
+
+    tree->version = next_version();
 }
 
 Tree tree_copy(const Tree *tree) {
-    Tree copy = {allocate(tree->count * sizeof *copy.rows), tree->count, tree->count};
+    Tree copy = {allocate(tree->count * sizeof *copy.rows), tree->count, tree->count, tree->version};
 
     for (size_t i = 0; i < tree->count; i++) {
         copy.rows[i] = tree->rows[i];
@@ -253,5 +302,5 @@ void tree_free(Tree *tree) {
     }
 
     free(tree->rows);
-    *tree = (Tree){0};
+    *tree = (Tree){.version = next_version()};
 }

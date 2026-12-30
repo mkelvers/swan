@@ -1,6 +1,7 @@
 #include "rules.h"
 
 #include "editor/text/allocate.h"
+#include "platform/platform.h"
 
 #include <string.h>
 #include <tree_sitter/api.h>
@@ -29,9 +30,9 @@ static bool supports(const TSLanguage *grammar) {
     return supported;
 }
 
-static TSQuery *compile_rules(const Language *language) {
+static TSQuery *compile_rules(const Language *language, const TSLanguage *grammar, char problem[ERROR_LIMIT]) {
     size_t length;
-    char *text = language_read_rules(language, &length);
+    char *text = language_read_rules(language, &length, problem);
 
     if (!text) {
         return NULL;
@@ -39,7 +40,7 @@ static TSQuery *compile_rules(const Language *language) {
 
     uint32_t mistake = 0;
     TSQueryError error;
-    TSQuery *rules = ts_query_new(language->grammar, text, (uint32_t)length, &mistake, &error);
+    TSQuery *rules = ts_query_new(grammar, text, (uint32_t)length, &mistake, &error);
 
     if (!rules) {
         size_t line = 1;
@@ -48,9 +49,7 @@ static TSQuery *compile_rules(const Language *language) {
             line += text[i] == '\n';
         }
 
-        char problem[80];
-        snprintf(problem, sizeof problem, "highlights.scm has a mistake on line %zu.", line);
-        language_report(language, problem);
+        snprintf(problem, ERROR_LIMIT, "highlights.scm has a mistake on line %zu.", line);
     }
 
     free(text);
@@ -94,14 +93,16 @@ static int kind_named(const char *name) {
     return NO_KIND;
 }
 
-static void find_kinds(Language *language) {
-    uint32_t count = ts_query_capture_count(language->rules);
-    language->kinds = allocate(count);
+static unsigned char *find_kinds(const TSQuery *rules) {
+    uint32_t count = ts_query_capture_count(rules);
+    unsigned char *kinds = allocate(count);
 
     for (uint32_t i = 0; i < count; i++) {
         uint32_t length;
-        language->kinds[i] = (unsigned char)kind_named(ts_query_capture_name_for_id(language->rules, i, &length));
+        kinds[i] = (unsigned char)kind_named(ts_query_capture_name_for_id(rules, i, &length));
     }
+
+    return kinds;
 }
 
 static bool is_named(const TSQuery *rules, TSQueryPredicateStep step, const char *wanted) {
@@ -262,29 +263,75 @@ const Language *language_of_code(const Language *around, const TSQueryMatch *mat
     return around;
 }
 
+typedef struct Prepared {
+    const TSLanguage *grammar;
+    TSQuery *rules;
+    unsigned char *kinds;
+    char problem[ERROR_LIMIT]; // Empty if there is none.
+} Prepared;
+
+static Prepared *prepare(const Language *language) {
+    Prepared *made = allocate(sizeof *made);
+    *made = (Prepared){0};
+    made->grammar = language_load_grammar(language, made->problem);
+
+    if (made->grammar && !supports(made->grammar)) {
+        snprintf(made->problem, ERROR_LIMIT, "The parser was made for another version of Tree-sitter.");
+    } else if (made->grammar) {
+        made->rules = compile_rules(language, made->grammar, made->problem);
+    }
+
+    if (made->rules) {
+        disable_unknown_conditions(made->rules);
+        made->kinds = find_kinds(made->rules);
+    }
+
+    return made;
+}
+
+static void prepare_early(void *context) {
+    Language *language = context;
+
+    if (!atomic_load(&language->prepared)) {
+        atomic_store(&language->ahead, prepare(language));
+    }
+}
+
+static void drop_if_late(void *context) {
+    Language *language = context;
+    Prepared *late = atomic_load(&language->prepared) ? atomic_exchange(&language->ahead, NULL) : NULL;
+
+    if (late && late->rules) {
+        ts_query_delete(late->rules);
+        free(late->kinds);
+    }
+
+    free(late);
+}
+
+void prepare_ahead(Language *language) {
+    if (language->installed) {
+        platform_background(prepare_early, drop_if_late, language);
+    }
+}
+
 bool prepare_language(Language *language) {
-    if (language->prepared || !language->installed) {
+    if (atomic_load(&language->prepared) || !language->installed) {
         return language->rules;
     }
 
-    language->prepared = true;
-    language->grammar = language_load_grammar(language);
+    atomic_store(&language->prepared, true);
+    Prepared *made = atomic_exchange(&language->ahead, NULL);
+    made = made ? made : prepare(language);
+    language->grammar = made->grammar;
+    language->rules = made->rules;
+    language->kinds = made->kinds;
 
-    if (!language->grammar) {
-        return false;
+    if (made->problem[0]) {
+        language_report(language, made->problem);
     }
 
-    if (!supports(language->grammar)) {
-        language_report(language, "The parser was made for another version of Tree-sitter.");
-        return false;
-    }
-
-    language->rules = compile_rules(language);
-
-    if (language->rules) {
-        disable_unknown_conditions(language->rules);
-        find_kinds(language);
-    }
+    free(made);
 
     return language->rules;
 }
