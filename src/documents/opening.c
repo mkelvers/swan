@@ -4,6 +4,7 @@
 #include "blinking.h"
 #include "closing.h"
 #include "editor/text/allocate.h"
+#include "git/endings.h"
 #include "git/lines.h"
 #include "language/information.h"
 #include "language/linking.h"
@@ -290,6 +291,8 @@ static void follow_lines(const Buffer *old, const Buffer *now, size_t *top, size
     char *old_text = text_of(old, 0, old_length);
     char *text = text_of(now, 0, length);
     size_t count;
+    old_length = unify_endings(old_text, old_length);
+    length = unify_endings(text, length);
     LineChange *changes = lines_compare(old_text, old_length, text, length, &count);
     *top = lines_follow(changes, count, *top);
     *cursor = lines_follow(changes, count, *cursor);
