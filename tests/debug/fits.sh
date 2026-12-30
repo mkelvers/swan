@@ -15,6 +15,6 @@ tests/debug/seams.sh "$made"
         [ ! -f "tests/$details" ] ||
             echo "-DMODULE=\"$module\" -DVARIABLES=\"variables.h\" -DDETAILS=\"$details\" tests/debug/module.c"
     done
-    ls tests/debug/*.[cm] | grep -vE '/module\.c$'
+    ls tests/debug/*.[cm] | grep -vE '/(module|colors)\.c$'
 } | tr '\n' '\0' | xargs -0 -n 1 sh -c "clang $1 -Itests -I$made -fobjc-arc -fsyntax-only \$1 || exit 255" _
 PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 tests/debug/complete.py "$made/not_recorded"
