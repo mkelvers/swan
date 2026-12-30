@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 
 #include "editor/text/allocate.h"
+#include "editor/text/unicode.h"
 #include "platform/platform.h"
 
 static NSInteger cut_count = -1; // The change count of the clipboard when files were last cut.
@@ -28,7 +29,11 @@ void platform_copy(const char *text, size_t length) {
 
     // A file with damaged characters should still be possible to copy from.
     if (!string) {
-        string = [[NSString alloc] initWithBytes:text length:length encoding:NSISOLatin1StringEncoding];
+        char *repaired = unicode_repair(text, length, &length);
+        string = [[NSString alloc] initWithBytesNoCopy:repaired
+                                                length:length
+                                              encoding:NSUTF8StringEncoding
+                                          freeWhenDone:YES];
     }
 
     [NSPasteboard.generalPasteboard clearContents];
