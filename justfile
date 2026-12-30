@@ -164,7 +164,19 @@ compile-tests: compile-libraries
 # The tests use the languages that Swan itself installs from languages/languages.toml.
 [private]
 install-languages: recipes compile-libraries (compile "install_languages" memory_checks syntax mac_files "tests/install_languages.c" libraries)
+    #!/bin/sh
+    set -eu
+    # Making them takes much longer than all tests, so a new worktree takes those of another one.
+    made_from=$({ cat languages/languages.toml src/language/syntax/install.c; clang --version; } | md5)
+    shared="$(getconf DARWIN_USER_TEMP_DIR)swan-languages-$made_from.tar"
+    if [ ! -d build/languages ] && [ -f "$shared" ]; then
+        tar -xf "$shared" -C "$TMPDIR" && mv "$TMPDIR/languages" build/languages
+    fi
     build/install_languages build/home
+    if [ ! -f "$shared" ]; then
+        tar -cf "$TMPDIR/languages.tar" -C build languages
+        mv "$TMPDIR/languages.tar" "$shared"
+    fi
 
 [private, parallel]
 compile-libraries: \
