@@ -10,6 +10,7 @@
 #include <fts.h>
 #include <limits.h>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 static char folder[PATH_MAX];
@@ -824,6 +825,36 @@ static void test_paths_through_link(void) {
     check_quiet("leads", "led to/.git", SINCE_COMMIT, "*changed.c");
 }
 
+// As a program does that compresses folders. What is in the file is then beside it.
+static void compress(const char *path) {
+    struct {
+        uint32_t magic;
+        uint32_t kind;
+        uint64_t size;
+        char bytes[3000];
+    } packed = {.magic = 0x636d7066, .kind = 3, .bytes = {(char)0xff}};
+    char *bytes;
+    size_t length;
+    FileStamp stamp;
+    char error[ERROR_LIMIT];
+    CHECK(platform_read(path, &bytes, &length, &stamp, error) && length < sizeof packed.bytes);
+    packed.size = length;
+    memcpy(packed.bytes + 1, bytes, length);
+    free(bytes);
+    CHECK(truncate(path, 0) == 0);
+    CHECK(setxattr(path, "com.apple.decmpfs", &packed, offsetof(typeof(packed), bytes) + 1 + length, 0,
+                   XATTR_SHOWCOMPRESSION) == 0);
+    CHECK(chflags(path, UF_COMPRESSED) == 0 && platform_stamp(path).size == (int64_t)length);
+}
+
+static void test_compressed_index(void) {
+    make_repository("compressed");
+    COMMIT("compressed");
+    make_changes("compressed");
+    compress(in_folder("compressed/.git/index"));
+    check_quiet("compressed", "compressed/.git", SINCE_COMMIT, CHANGES);
+}
+
 // Git runs these when it writes to the index. The repository can choose them in three ways.
 static void test_hooks_of_repository(void) {
     make_repository("hooks");
@@ -876,6 +907,12 @@ static void test_locked_index(void) {
     CHECK(chflags(index, 0) == 0 && platform_run((const char *const[]){"chmod", "-N", index, NULL}));
     CHECK(chflags(index, UF_IMMUTABLE) == 0);
 
+    // It can still be read, so it isn't missing.
+    CHECK(chflags(index, 0) == 0);
+    CHECK(platform_run((const char *const[]){"chmod", "+a", "everyone deny readsecurity", index, NULL}));
+    check_changes("locked", SINCE_COMMIT, CHANGES);
+    CHECK(platform_run((const char *const[]){"chmod", "-N", index, NULL}) && chflags(index, UF_IMMUTABLE) == 0);
+
     // The copy isn't locked, so it can go away again.
     char *copy = index_copy(index);
     CHECK(copy && platform_stamp(copy).modified == platform_stamp(index).modified);
@@ -913,6 +950,7 @@ int main(int count, char **arguments) {
     test_quiet_looks_elsewhere();
     test_quiet_looks_at_other_indexes();
     test_paths_through_link();
+    test_compressed_index();
     test_hooks_of_repository();
     test_locked_index();
     printf("tracking: passed\n");
