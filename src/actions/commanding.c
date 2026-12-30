@@ -75,7 +75,6 @@ static size_t visible_rows(const View *view) {
 static size_t first_row(const View *view) {
     size_t rows = visible_rows(view);
 
-    // The window may have grown.
     if (panel.top > panel.found_count - rows) {
         panel.top = panel.found_count - rows;
     }
