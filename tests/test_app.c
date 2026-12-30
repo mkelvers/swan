@@ -6379,6 +6379,67 @@ static void test_growing_list(void) {
     free(all);
 }
 
+// The texts of a long list aren't kept, so what is in sight is read again. The colors depend on all that is above a line.
+static void test_colors_of_long_list(void) {
+    enum { FILES = 12 };
+    static const SaidPlace here[] = {{"/w/a.c", 0, 4, 7}, {0}};
+    SaidPlace use[FILES + 1] = {{0}};
+    char paths[FILES][16];
+    char own[PLACES_LIMIT];
+    char uses[PLACES_LIMIT];
+    uint32_t comment = theme_for(false)->kinds[KIND_COMMENT];
+    uint32_t plain = theme_for(false)->kinds[KIND_TEXT];
+
+    for (int i = 0; i < FILES; i++) {
+        char text[64];
+        snprintf(paths[i], sizeof paths[i], "/w/b%02d.c", i);
+        snprintf(text, sizeof text, "/*\n\n\n\n\none %c\n\n\n*/\n", 'A' + i);
+        fake_file(paths[i], text);
+        use[i] = (SaidPlace){paths[i], 5, 0, 3};
+    }
+
+    fake_file("/w/.clangd", "");
+    fake_file("/w/a.c", "int one;\n");
+    start("/w");
+    app_open("/w/a.c");
+    app_resize(1000, 600, 2);
+    begin_server(finds_references);
+    fake_finish_work();
+    define_on(0);
+    answer_definition("/w/a.c", 0, 4);
+    list_places(uses, use);
+    CHECK(say_references(list_places(own, here), uses, false));
+    fake_finish_work();
+    CHECK(current_listing() && listed_files() == FILES);
+    app_draw();
+    fake_finish_work();
+    CHECK(color_of('A') == comment);
+
+    // Its lines are those of the old text, so the new one can't say anything about them.
+    fake_file(paths[FILES - 2], "int now;\n");
+    app_command(COMMAND_DOCUMENT_END);
+    CHECK(color_of('L') == plain);
+    fake_finish_work();
+    app_draw();
+    fake_finish_work();
+    CHECK(color_of('L') == comment && color_of('K') == plain);
+
+    // What was in sight before gets its colors again.
+    app_command(COMMAND_DOCUMENT_START);
+    app_draw();
+    fake_finish_work();
+    app_draw();
+    fake_finish_work();
+    CHECK(color_of('A') == comment);
+
+    // The list can be gone before the texts are there.
+    app_command(COMMAND_DOCUMENT_END);
+    app_draw();
+    CHECK(app_close_tab());
+    fake_finish_work();
+    stop();
+}
+
 // Another answer would take the place of a list that takes long to make, so that none is ever shown.
 static void test_slow_list(void) {
     static const char *const others[] = {"/w/b.c", "/w/c.c", "/w/d.c", "/w/e.c"};
@@ -7526,6 +7587,7 @@ int main(int count, char **arguments) {
     test_many_references();
     test_growing_list();
     test_slow_list();
+    test_colors_of_long_list();
     test_headers();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
