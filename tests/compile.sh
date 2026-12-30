@@ -13,7 +13,7 @@ fi
 
 work=build/compiling
 rm -rf $work
-mkdir $work
+mkdir -p $work/linked
 
 while IFS='|' read -r name flags files; do
     flags=$(echo $2 $flags)
@@ -27,7 +27,9 @@ while IFS='|' read -r name flags files; do
         *) linked="$linked $file" ;;
         esac
     done
-    echo "clang $flags $3 $linked -o build/$(echo $name)" >> "$work/programs"
+    name=$(echo $name)
+    # Clang removes the old program before it writes the new one, and another run may be starting it.
+    echo "clang $flags $3 $linked -o $work/linked/$name && mv $work/linked/$name build/$name" >> "$work/programs"
 done
 
 # The stamp of an object says what it is made from: its flags, the compiler with its environment, and the source with every
