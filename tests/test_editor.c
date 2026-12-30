@@ -588,6 +588,25 @@ static uint64_t instructions(void) {
     return usage.ri_instructions;
 }
 
+// The search changes its way in between, and may not lose a match that begins just there.
+static void test_find_at_end_of_run(void) {
+    enum { LONGEST = 4000, BEFORE = 40 };
+    char query[BEFORE + 1];
+    memset(query, 'a', BEFORE);
+    query[BEFORE] = 'b';
+    char *text = malloc(LONGEST + 1);
+    memset(text, 'a', LONGEST);
+    text[LONGEST] = 'b';
+    Buffer *buffer = buffer_new(text, LONGEST + 1);
+
+    for (size_t from = 0; from <= LONGEST - BEFORE; from++) {
+        Match match;
+        CHECK(find_first(buffer, query, sizeof query, from, LONGEST, &match) && match.start == LONGEST - BEFORE);
+    }
+
+    buffer_free(buffer);
+}
+
 // However often a query nearly matches, a search reads the text only a few times.
 static void test_work_in_repeating_text(void) {
     enum { LENGTH = 60000, RUN = 5000, MOST = 5 };
@@ -750,6 +769,7 @@ int main(int count, char **arguments) {
     test_find_other_forms();
     test_find_across_blocks();
     test_find_in_damaged_text();
+    test_find_at_end_of_run();
     test_work_in_repeating_text();
     test_keymap();
 
