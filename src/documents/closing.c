@@ -136,19 +136,28 @@ static bool may_close(Closing what, uint64_t only, const char *folder) {
         return false;
     }
 
+    // Closing a tab doesn't take back a quit that waits for a long copy.
+    bool more_waits = closing.waiting > CLOSE_TAB && closing.waiting > what;
+
     // While a file is being saved, the text on the disk isn't final.
     if (must_wait(what, only)) {
-        wait_for(what, only, folder);
+        if (!more_waits) {
+            wait_for(what, only, folder);
+        }
+
         return false;
     }
 
-    wait_for(CLOSE_NOTHING, 0, NULL);
+    if (!more_waits) {
+        wait_for(CLOSE_NOTHING, 0, NULL);
+    }
+
     bool saves = false;
     closing.asking = true;
     bool settled = settle(only, &saves);
     closing.asking = false;
 
-    if (saves && what != CLOSE_NOTHING) {
+    if (saves && what != CLOSE_NOTHING && !more_waits) {
         wait_for(what, only, folder);
 
         if (!must_wait(what, only)) {
