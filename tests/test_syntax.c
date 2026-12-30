@@ -160,7 +160,7 @@ static char *flatten(const Buffer *text) {
 static void check_kinds(Syntax *syntax, const Buffer *text) {
     size_t length = buffer_length(text);
     unsigned char *expected = calloc(length + 1, 1);
-    kept.missing = false;
+    kept.missing = kept.can_wait = false;
     size_t count = length > 0 ? find_matches(syntax, 0, length) : 0;
     bool complete = !kept.missing;
 
@@ -173,7 +173,7 @@ static void check_kinds(Syntax *syntax, const Buffer *text) {
     }
 
     for (size_t i = 0; i < length; i++) {
-        CHECK(syntax_kind_at(syntax, i) == expected[i]);
+        CHECK(!complete || syntax_kind_at(syntax, i) == expected[i]);
         CHECK(!complete || syntax_kind_now(syntax, i) == expected[i]);
     }
 
@@ -465,12 +465,12 @@ static void check_paragraphs(Syntax *syntax, const Buffer *text, bool all) {
     CHECK(colored > 0 && (colored == count) == all);
 }
 
-static Buffer *paragraphs(int count) {
+static Buffer *paragraphs(int first, int count) {
     Buffer *text = buffer_new(NULL, 0);
 
     for (int i = 0; i < count; i++) {
         char paragraph[40];
-        snprintf(paragraph, sizeof paragraph, "%04d so *slanted* text\n\n", i);
+        snprintf(paragraph, sizeof paragraph, "%04d so *slanted* text\n\n", first + i);
         buffer_replace(text, 0, 0, paragraph, strlen(paragraph));
     }
 
@@ -522,7 +522,7 @@ static void settle(Syntax *syntax, const Buffer *text, int first, int count) {
 
 static void test_short_code_forgotten(void) {
     enum { COUNT = 900, IN_SIGHT = 300, MOST = SHORT_CODE_BYTES + BLOCK_LINES * 200 };
-    Buffer *text = paragraphs(COUNT);
+    Buffer *text = paragraphs(0, COUNT);
     forget_short_code();
     Syntax *syntax = syntax_open("a.md", text);
     finish_work();
@@ -594,7 +594,7 @@ static void test_short_code_of_files(void) {
     seconds_per_look = PARSE_SECONDS * 0.8;
 
     for (int i = 0; i < FILES; i++) {
-        texts[i] = paragraphs(COUNT);
+        texts[i] = paragraphs(COUNT * i, COUNT);
         files[i] = syntax_open("a.md", texts[i]);
         finish_work();
 
@@ -614,6 +614,15 @@ static void test_short_code_of_files(void) {
         const Buffer *text = texts[i % FILES];
         double before = now;
         CHECK(draw_paragraphs(file, text, 0, IN_SIGHT) == IN_SIGHT && now == before);
+
+        // A key can come before the background is done.
+        if (i < FILES) {
+            seconds_per_look = 0;
+            change_first(file, texts[i % FILES], FILES + i);
+            CHECK(draw_paragraphs(file, text, 0, IN_SIGHT) == IN_SIGHT);
+            seconds_per_look = PARSE_SECONDS * 0.8;
+        }
+
         finish_work();
         settle(file, text, 0, IN_SIGHT);
         CHECK(kept.bytes < MOST);
@@ -630,8 +639,8 @@ static void test_short_code_of_files(void) {
 // An old text beside the one you type in never changes, and must not keep all that you typed.
 static void test_short_code_beside_other(void) {
     enum { IN_SIGHT = 50, MOST = SHORT_CODE_BYTES * 2 + BLOCK_LINES * 200 };
-    Buffer *old_text = paragraphs(IN_SIGHT);
-    Buffer *text = paragraphs(IN_SIGHT);
+    Buffer *old_text = paragraphs(0, IN_SIGHT);
+    Buffer *text = paragraphs(0, IN_SIGHT);
     forget_short_code();
     Syntax *old = syntax_open("a.md", old_text);
     Syntax *syntax = syntax_open("a.md", text);
@@ -669,7 +678,7 @@ static void test_short_code_beside_other(void) {
 
 // Going to another tab updates a file that hasn't changed, and code in one language never waits for any other.
 static void test_colours_stay(void) {
-    Buffer *text = paragraphs(300);
+    Buffer *text = paragraphs(0, 300);
     Buffer *plain_text = buffer_new(NULL, 0);
     replace_all(plain_text, "int a = 1;\n", 11);
     forget_short_code();

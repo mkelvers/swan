@@ -236,6 +236,7 @@ static void parse_now(ShortCode *code) {
 TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node, size_t start) {
     ShortCode *code = new_code(syntax, language, node, start);
     ShortCode **place = place_of(code);
+    bool later = (kept.can_wait || frame.spent >= PARSE_SECONDS) && !kept.needed;
 
     if (*place) {
         free(code);
@@ -248,14 +249,14 @@ TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node
         kept.added += size_of(code);
         make_newest(code);
 
-        if ((kept.can_wait || frame.spent >= PARSE_SECONDS) && !kept.needed) {
+        if (later) {
             parse_later(code);
         }
 
         forget_oldest();
     }
 
-    if (!code->tree && (!code->waiting || kept.needed)) {
+    if (!code->tree && (!code->waiting || !later)) {
         parse_now(code);
     }
 

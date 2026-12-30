@@ -18,6 +18,8 @@ typedef struct Syntax Syntax;
 Syntax *syntax_open(const char *path, const Buffer *text);
 void syntax_close(Syntax *syntax);
 void syntax_update(Syntax *syntax, const Buffer *text);
+// Looks the colours up again, as the file can have code in a language that was just installed.
+void syntax_language_installed(Syntax *syntax);
 // For drawing, as it can still wait for the background.
 Kind syntax_kind_at(Syntax *syntax, size_t offset);
 // For what a key does. It is slower, so don't ask for many letters.

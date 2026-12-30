@@ -2,10 +2,12 @@
 
 #include "actions/action.h"
 #include "app.h"
+#include "documents/opening.h"
 #include "documents/tabs.h"
 #include "editor/text/walk.h"
 #include "fake_server.h"
 #include "language/information.h"
+#include "language/syntax/languages.h"
 #include "settings/applying.h"
 #include "sides.h"
 #include "view/draw.h"
@@ -3668,6 +3670,20 @@ static void test_colors_of_next_frame(void) {
     stop();
 }
 
+static void test_installed_language(void) {
+    Language *language = language_called("javascript");
+    Language known = *language;
+    language->installed = language->prepared = false;
+    language->rules = NULL;
+    fake_file("/a.md", "```js\nconst a = 1;\n```\n");
+    start("/a.md");
+    CHECK(color_of('c') == color_of('1'));
+    *language = known;
+    language_installed();
+    CHECK(color_of('c') != color_of('1'));
+    stop();
+}
+
 static void undo_held(void) {
     app_command(COMMAND_UNDO);
 }
@@ -4680,6 +4696,27 @@ static void test_suggested_line_endings(void) {
 }
 
 // The first Objective-C in a header must not change what the open list is for.
+// Several letters can come before the next frame, and Swan still knows that they are in a string.
+static void test_no_suggestions_in_string(void) {
+    fake_file("/a.html", "<script>let a = 'b';</script>\n");
+    start("/a.html");
+    begin_server(suggesting);
+    app_command(COMMAND_DOCUMENT_START);
+
+    for (int i = 0; i < 17; i++) {
+        app_key(KEY_RIGHT, 0);
+    }
+
+    fake.look_seconds = 1;
+    app_draw();
+    type("x");
+    type("y");
+    type("z");
+    CHECK(!say_suggestions("[{\"label\":\"xyzb\"}]"));
+    fake.look_seconds = 0;
+    stop();
+}
+
 static void test_suggestions_in_header(void) {
     static const char items[] = "[{\"label\":\"classes\"}]";
     fake_file("/a.h", "int a;\n");
@@ -6991,6 +7028,7 @@ int main(int count, char **arguments) {
     test_pairs();
     test_pairs_in_code();
     test_colors_of_next_frame();
+    test_installed_language();
     test_mouse();
     test_changing_during_drag();
     test_colors();
@@ -6998,6 +7036,7 @@ int main(int count, char **arguments) {
     test_problems();
     test_problems_on_long_line();
     test_suggestions();
+    test_no_suggestions_in_string();
     test_suggestions_in_header();
     test_suggested_values();
     test_suggested_snippets();

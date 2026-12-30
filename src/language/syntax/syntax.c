@@ -116,6 +116,10 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
     }
 }
 
+void syntax_language_installed(Syntax *syntax) {
+    forget_blocks(syntax);
+}
+
 static bool begins_line_comment(const Syntax *syntax, const Language *language, size_t offset) {
     const char *opening;
 
