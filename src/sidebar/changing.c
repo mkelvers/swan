@@ -140,7 +140,8 @@ static const char *describe(const char *from, const char *to) {
                : "move";
 }
 
-static bool apply(FileChange *change, const char *from, const char *to, char error[ERROR_LIMIT]) {
+static bool apply(FileChange *change, const char *from, const char *to, const Followers *followers,
+                  char error[ERROR_LIMIT]) {
     if (!from) {
         bool returned = platform_rename(change->trash, to, error);
 
@@ -153,54 +154,67 @@ static bool apply(FileChange *change, const char *from, const char *to, char err
         return returned;
     }
 
-    Followers followers = find_followers(from);
     bool applied = to ? platform_rename(from, to, error) : platform_trash(from, &change->trash, error);
 
     if (applied && to) {
-        move_followers(&followers, to);
+        move_followers(followers, to);
         move_in_sidebar(from, to);
     } else if (applied) {
-        close_followers(&followers);
+        close_followers(followers);
     }
-
-    free_followers(&followers);
 
     return applied;
 }
 
+// NULL if nothing is there before the change.
+static Followers *followers_of(const Batch *batch) {
+    if (batch->count == 0 || !source_of(batch, &batch->changes[0])) {
+        return NULL;
+    }
+
+    const char **paths = allocate(batch->count * sizeof *paths);
+
+    for (size_t i = 0; i < batch->count; i++) {
+        paths[i] = source_of(batch, &batch->changes[i]);
+    }
+
+    Followers *followers = find_followers(paths, batch->count);
+    free(paths);
+
+    return followers;
+}
+
 static bool is_being_saved(const Batch *batch) {
+    Followers *followers = followers_of(batch);
     bool saving = false;
 
-    for (size_t i = 0; !saving && i < batch->count; i++) {
-        const char *from = source_of(batch, &batch->changes[i]);
-
-        if (from) {
-            Followers followers = find_followers(from);
-            saving = any_follower_saving(&followers);
-            free_followers(&followers);
-        }
+    for (size_t i = 0; followers && i < batch->count; i++) {
+        saving |= any_follower_saving(&followers[i]);
     }
+
+    free_followers(followers, batch->count);
 
     return saving;
 }
 
 static bool may_delete(const Batch *batch) {
     static const char *const buttons[] = {"Delete", "Cancel"};
-    const char **names = allocate(batch->count * sizeof *names);
-    size_t count = 0;
-    size_t unsaved = 0;
+    size_t count = batch->count;
 
-    for (size_t i = 0; i < batch->count; i++) {
-        const char *from = source_of(batch, &batch->changes[i]);
-
-        if (from && !target_of(batch, &batch->changes[i])) {
-            Followers followers = find_followers(from);
-            unsaved += count_unsaved_followers(&followers);
-            free_followers(&followers);
-            names[count++] = name_of(from);
-        }
+    if (count == 0 || target_of(batch, &batch->changes[0])) {
+        return true;
     }
 
+    const char **names = allocate(count * sizeof *names);
+    Followers *followers = followers_of(batch);
+    size_t unsaved = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        names[i] = name_of(source_of(batch, &batch->changes[i]));
+        unsaved += count_unsaved_followers(&followers[i]);
+    }
+
+    free_followers(followers, count);
     char title[ERROR_LIMIT];
     char detail[ERROR_LIMIT];
     const char *how = batch->permanent ? "permanently " : "";
@@ -215,7 +229,7 @@ static bool may_delete(const Batch *batch) {
              unsaved > 0 && batch->permanent ? " " : "", batch->permanent ? "This cannot be undone." : "");
 
     // What was already done once can be done again, so only what would be lost is worth a question.
-    bool asks = count > 0 && (unsaved > 0 || !batch->done_before);
+    bool asks = unsaved > 0 || !batch->done_before;
     bool may = !asks || ask_about(title, names, count, detail, buttons, 2) == 0;
     free(names);
 
@@ -245,6 +259,7 @@ static void show_targets(const Batch *batch, size_t place) {
 
 static void apply_all(Batch *batch, Failures *failures) {
     size_t count = batch->count;
+    Followers *followers = followers_of(batch);
     batch->count = 0;
 
     // What failed can't be undone, so it is left out from now on. Undoing goes through them backwards.
@@ -255,13 +270,14 @@ static void apply_all(Batch *batch, Failures *failures) {
         const char *to = target_of(batch, change);
         char error[ERROR_LIMIT] = "";
 
-        if (!apply(change, from, to, error)) {
+        if (!apply(change, from, to, followers ? &followers[index] : NULL, error)) {
             add_failure(failures, describe(from, to), from ? from : to, error);
             free_change(change);
             *change = (FileChange){0};
         }
     }
 
+    free_followers(followers, count);
     const char **gone = allocate(count * sizeof *gone);
     size_t gone_count = 0;
 
@@ -325,8 +341,6 @@ static void deleted(void *context) {
             close_followers(&job->followers[i]);
             gone[gone_count++] = job->batch->changes[i].before;
         }
-
-        free_followers(&job->followers[i]);
     }
 
     if (job->session == history.session) {
@@ -339,8 +353,8 @@ static void deleted(void *context) {
     }
 
     free(gone);
+    free_followers(job->followers, count);
     free_batch(job->batch);
-    free(job->followers);
     free(job->errors);
     free(job);
     tell_failures(&failures);
@@ -349,13 +363,8 @@ static void deleted(void *context) {
 // Takes the batch.
 static void start_deleting(Batch *batch) {
     DeleteJob *job = allocate(sizeof *job);
-    *job = (DeleteJob){batch, allocate(batch->count * sizeof *job->followers),
-                       allocate(batch->count * sizeof *job->errors), selected_place(), history.session};
-
-    for (size_t i = 0; i < batch->count; i++) {
-        job->followers[i] = find_followers(batch->changes[i].before);
-    }
-
+    *job = (DeleteJob){batch, followers_of(batch), allocate(batch->count * sizeof *job->errors), selected_place(),
+                       history.session};
     free_batches(&history.undone);
     platform_background(delete_in_background, deleted, job);
 }

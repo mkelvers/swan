@@ -20,30 +20,63 @@ char *real_place(const char *path) {
     return place;
 }
 
-Followers find_followers(const char *path) {
+static Followers followers_of(const char *path, const char *place, char *const *real_tabs) {
     Followers followers = {.path = duplicate(path), .list = allocate(tab_count() * sizeof(Follower))};
-    char *place = real_place(path);
 
     for (size_t i = 0; i < tab_count(); i++) {
         const char *own = side_of(tab_at(i))->path;
-        char *real = own ? platform_resolve(own) : NULL;
         const char *rest = own ? rest_of_path(path, own) : NULL;
 
         // The tab may have come from another path to the same folder.
-        if (!rest && real) {
-            rest = rest_of_path(place, real);
+        if (!rest && real_tabs[i]) {
+            rest = rest_of_path(place, real_tabs[i]);
         }
 
         if (rest) {
             followers.list[followers.count++] = (Follower){tab_at(i)->id, duplicate(rest)};
         }
-
-        free(real);
     }
 
-    free(place);
-
     return followers;
+}
+
+Followers *find_followers(const char *const *paths, size_t count) {
+    Followers *all = allocate(count * sizeof *all);
+    size_t tabs = tab_count();
+    char **real_tabs = allocate(tabs * sizeof *real_tabs);
+    char *folder = NULL;
+    char *real_folder = NULL;
+
+    for (size_t i = 0; i < tabs; i++) {
+        const char *own = side_of(tab_at(i))->path;
+        real_tabs[i] = own ? platform_resolve(own) : NULL;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        char *next = folder_of(paths[i]);
+
+        // Thousands of files are often in one folder, and to ask the disk for each would hold up the window.
+        if (!folder || strcmp(folder, next) != 0) {
+            free(real_folder);
+            real_folder = platform_resolve(next);
+        }
+
+        free(folder);
+        folder = next;
+        char *place = path_in_folder(real_folder ? real_folder : folder, name_of(paths[i]));
+        all[i] = followers_of(paths[i], place, real_tabs);
+        free(place);
+    }
+
+    for (size_t i = 0; i < tabs; i++) {
+        free(real_tabs[i]);
+    }
+
+    free(real_tabs);
+    free(folder);
+    free(real_folder);
+
+    return all;
 }
 
 bool any_follower_saving(const Followers *followers) {
@@ -117,12 +150,15 @@ void close_followers(const Followers *followers) {
     }
 }
 
-void free_followers(Followers *followers) {
-    for (size_t i = 0; i < followers->count; i++) {
-        free(followers->list[i].rest);
+void free_followers(Followers *all, size_t count) {
+    for (size_t i = 0; all && i < count; i++) {
+        for (size_t j = 0; j < all[i].count; j++) {
+            free(all[i].list[j].rest);
+        }
+
+        free(all[i].list);
+        free(all[i].path);
     }
 
-    free(followers->list);
-    free(followers->path);
-    *followers = (Followers){0};
+    free(all);
 }
