@@ -1,9 +1,8 @@
 #include "ahead.h"
 
-#include "connection.h"
 #include "editor/text/allocate.h"
 #include "protocol.h"
-#include "references.h"
+#include "reading.h"
 
 #include <string.h>
 
@@ -30,16 +29,16 @@ void read_progress(Server *server, yyjson_val *parameters) {
 
     server->ahead_begun = false;
 
-    if (server->ahead_count == 0) {
-        return;
-    }
-
-    server->read = reallocate(server->read, (server->read_count + server->ahead_count) * sizeof *server->read);
-    memcpy(server->read + server->read_count, server->ahead, server->ahead_count * sizeof *server->ahead);
-    server->read_count += server->ahead_count;
-    free(server->ahead);
+    ReadFile *files = server->ahead;
+    size_t count = server->ahead_count;
     server->ahead = NULL;
     server->ahead_count = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        add_read(server, files[i]);
+    }
+
+    free(files);
 }
 
 void server_read_ahead(Server *server, const ServerFile *files, size_t count) {
@@ -53,7 +52,7 @@ void server_read_ahead(Server *server, const ServerFile *files, size_t count) {
     for (size_t i = 0; i < count; i++) {
         bool open = server->edited.path && strcmp(server->edited.path, files[i].path) == 0;
 
-        if (!open && !was_read(server, files[i].path)) {
+        if (!open && !find_read(server, files[i].path)) {
             server->ahead[server->ahead_count++] = (ReadFile){duplicate(files[i].path), files[i].stamp, false};
         }
     }

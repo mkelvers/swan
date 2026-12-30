@@ -6,6 +6,7 @@
 #include "platform/platform.h"
 #include "problems.h"
 #include "protocol.h"
+#include "reading.h"
 
 #include <string.h>
 
@@ -19,59 +20,6 @@ static void free_places(ReferenceList *list) {
 
     free(list->places);
     *list = (ReferenceList){0};
-}
-
-// Every path if it is NULL.
-static void drop(ReadFile **files, size_t *count, const char *path) {
-    size_t kept = 0;
-
-    for (size_t i = 0; i < *count; i++) {
-        if (path && strcmp((*files)[i].path, path) != 0) {
-            (*files)[kept++] = (*files)[i];
-        } else {
-            free((*files)[i].path);
-        }
-    }
-
-    *count = kept;
-
-    if (kept == 0) {
-        free(*files);
-        *files = NULL;
-    }
-}
-
-void forget_read(Server *server, const char *path) {
-    drop(&server->read, &server->read_count, path);
-    drop(&server->ahead, &server->ahead_count, path);
-}
-
-void read_again(Server *server) {
-    for (size_t i = 0; i < server->read_count; i++) {
-        server->read[i].outdated = true;
-    }
-
-    for (size_t i = 0; i < server->ahead_count; i++) {
-        server->ahead[i].outdated = true;
-    }
-}
-
-static const ReadFile *find_read(const Server *server, const char *path) {
-    for (size_t i = 0; i < server->read_count; i++) {
-        if (strcmp(server->read[i].path, path) == 0) {
-            return &server->read[i];
-        }
-    }
-
-    return NULL;
-}
-
-bool was_read(const Server *server, const char *path) {
-    return find_read(server, path);
-}
-
-static bool same(FileStamp a, FileStamp b) {
-    return a.file == b.file && a.size == b.size && a.modified == b.modified;
 }
 
 static void close_files(Server *server) {
@@ -218,9 +166,7 @@ void file_was_read(Server *server, const char *path) {
 
         if (file->version > 0 && strcmp(file->path, path) == 0) {
             file->version = 0;
-            forget_read(server, path);
-            server->read = reallocate(server->read, (server->read_count + 1) * sizeof *server->read);
-            server->read[server->read_count++] = (ReadFile){duplicate(path), question->stamps[i], false};
+            add_read(server, (ReadFile){duplicate(path), question->stamps[i], false});
 
             if (--question->unread == 0) {
                 ask_both(server);
@@ -244,7 +190,7 @@ static void leave_out_gone(const Server *server, ReferenceList *list) {
     for (size_t i = 0, end; i < list->count; i = end) {
         const char *path = list->places[i].path;
         const ReadFile *read = find_read(server, path);
-        bool gone = read && !same(platform_stamp(path), read->stamp);
+        bool gone = read && !same_stamps(platform_stamp(path), read->stamp);
 
         for (end = i + 1; end < list->count && strcmp(list->places[end].path, path) == 0;) {
             end++;
@@ -328,7 +274,7 @@ bool server_search_references(Server *server, const char *path, size_t offset, c
     for (size_t i = 0; i < count; i++) {
         const ReadFile *read = find_read(server, files[i].path);
 
-        if (strcmp(files[i].path, path) != 0 && !(read && !read->outdated && same(read->stamp, files[i].stamp))) {
+        if (strcmp(files[i].path, path) != 0 && !(read && !read->outdated && same_stamps(read->stamp, files[i].stamp))) {
             char *text = memcpy(allocate(files[i].length), files[i].text, files[i].length);
             open_file(server, files[i].path, text, files[i].length, files[i].stamp);
         }

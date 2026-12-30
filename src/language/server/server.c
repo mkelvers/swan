@@ -7,6 +7,7 @@
 #include "problems.h"
 #include "protocol.h"
 #include "questions.h"
+#include "reading.h"
 #include "references.h"
 
 #include <string.h>
@@ -264,7 +265,7 @@ void server_close(Server *server) {
     }
 
     free(server->led);
-    forget_read(server, NULL);
+    forget_all_read(server);
 
     if (server->receiving) {
         server->closed = true;

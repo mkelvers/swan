@@ -101,7 +101,7 @@ struct Server {
     DefinitionQuestion define;
     DefinitionQuestion link;
     ReferenceQuestion references;
-    ReadFile *read; // What the server knows although it is closed.
+    ReadFile *read; // What the server knows although it is closed, in the order of the paths.
     size_t read_count;
     ReadFile *ahead; // What it reads before anybody asks.
     size_t ahead_count;

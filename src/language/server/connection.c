@@ -8,6 +8,7 @@
 #include "problems.h"
 #include "protocol.h"
 #include "questions.h"
+#include "reading.h"
 #include "references.h"
 
 #include <stdio.h>
@@ -110,7 +111,7 @@ static void forget_program(Server *server) {
     server->ready = false;
     forget_answers(server);
     forget_pull(server);
-    forget_read(server, NULL);
+    forget_all_read(server);
     server->reads_ahead = false;
     server->ahead_begun = false;
     server->ahead_request = 0;
