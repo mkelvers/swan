@@ -24,6 +24,10 @@ static float column_x(const Row *row, size_t column) {
     return view_snap(row->view, (double)row->left + (double)column * (double)row->view->font.cell_width);
 }
 
+static size_t column_at(const Row *row, float x) {
+    return x > row->left ? (size_t)((x - row->left) / row->view->font.cell_width) : 0;
+}
+
 static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
                          uint32_t color) {
     unsigned char byte = (unsigned char)cluster[0];
@@ -107,10 +111,8 @@ static size_t draw_text(const Row *row, size_t line, float y) {
     size_t head = row->editor->selections[0].head;
     size_t start = buffer_line_start(buffer, line);
     size_t end = buffer_line_end(buffer, line);
-    float cell = row->view->font.cell_width;
-    size_t first = row->start > row->left ? (size_t)((row->start - row->left) / cell) : 0;
     bool composing = row->editor->composition.length > 0 && buffer_line_at(buffer, head) == line;
-    Place place = walk_to_column(buffer, line, composing ? 0 : first, row->editor->tab_width);
+    Place place = walk_to_column(buffer, line, composing ? 0 : column_at(row, row->start), row->editor->tab_width);
 
     while (place.offset <= end && column_x(row, place.column) < row->end) {
         if (composing && place.offset == head) {
