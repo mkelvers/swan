@@ -1105,7 +1105,6 @@ static void test_locked_index(void) {
     FileStamp stamp = platform_stamp(index);
     CHECK(platform_run((const char *const[]){"chmod", "+a", "everyone deny readsecurity", index, NULL}));
     check_changes("locked", SINCE_COMMIT, CHANGES);
-    // There can't be a clone of it, as on some disks.
     char *copy = index_copy(index);
     CHECK(copy && platform_stamp(copy).modified == stamp.modified && platform_stamp(copy).size == stamp.size);
     index_copy_delete(copy);

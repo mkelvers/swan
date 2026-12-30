@@ -11,7 +11,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/clonefile.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -127,32 +126,7 @@ static bool copy_bytes(int from, int to) {
     }
 }
 
-static bool clone_open(int file, const char *to) {
-    struct stat status;
-
-    // A device can go on forever.
-    if (fstat(file, &status) != 0 || !S_ISREG(status.st_mode)) {
-        return false;
-    }
-
-    bool copied;
-
-    if (fclonefileat(file, AT_FDCWD, to, 0) == 0) {
-        // It would be locked like the file. The other flags say how to read it.
-        copied = chflags(to, status.st_flags & UF_SETTABLE & ~(unsigned)(UF_IMMUTABLE | UF_APPEND)) == 0;
-    } else {
-        // Not every disk can make a clone.
-        int copy = open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-        copied = copy >= 0 && copy_bytes(file, copy);
-        copied = copy >= 0 && close(copy) == 0 && copied;
-    }
-
-    const struct timespec times[] = {status.st_atimespec, status.st_mtimespec};
-
-    return copied && utimensat(AT_FDCWD, to, times, 0) == 0;
-}
-
-bool platform_clone(const char *from, const char *to) {
+bool platform_copy_file(const char *from, const char *to) {
     // Without this flag, opening a named pipe would wait forever.
     int file = open(from, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
 
@@ -160,10 +134,17 @@ bool platform_clone(const char *from, const char *to) {
         return errno == ENOENT;
     }
 
-    bool cloned = clone_open(file, to);
+    // Not a clone, because the system reports that as a change to the original.
+    struct stat status;
+    // A device can go on forever.
+    bool copied = fstat(file, &status) == 0 && S_ISREG(status.st_mode);
+    int copy = copied ? open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600) : -1;
+    copied = copy >= 0 && copy_bytes(file, copy);
+    copied = copied && futimens(copy, (const struct timespec[]){status.st_atimespec, status.st_mtimespec}) == 0;
+    copied = copy >= 0 && close(copy) == 0 && copied;
     close(file);
 
-    return cloned;
+    return copied;
 }
 
 bool platform_erase(const char *path, char error[ERROR_LIMIT]) {
