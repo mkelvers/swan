@@ -315,6 +315,12 @@ int platform_ask(const char *title, const char *detail, const char *const *butto
     snprintf(fake.last_question, sizeof fake.last_question, "%s", title);
     snprintf(fake.last_detail, sizeof fake.last_detail, "%s", detail);
 
+    if (fake.while_asking) {
+        void (*happens)(void) = fake.while_asking;
+        fake.while_asking = NULL;
+        happens();
+    }
+
     if (count == 1) {
         return 0;
     }

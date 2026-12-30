@@ -5362,6 +5362,68 @@ static void test_server_across_tabs(void) {
     stop();
 }
 
+static void find_programs(void) {
+    fake.found_programs();
+}
+
+// Only the file in front needs one, however many languages and projects are opened with it.
+static void test_server_for_several(void) {
+    const char *const mixed[] = {"/a.c", "/b.py", "/c.c", "/one/d.c", "/two/e.c", "/one/f.c"};
+    fake_file("/a.c", "a");
+    fake_file("/b.py", "b");
+    fake_file("/c.c", "c");
+    fake_file("/one/.clangd", "");
+    fake_file("/two/.clangd", "");
+    fake_file("/one/d.c", "d");
+    fake_file("/two/e.c", "e");
+    fake_file("/one/f.c", "f");
+    fake_file("/n.txt", "n");
+    fake_file_bytes("/bad.txt", "\xFF\xFE", 2);
+    start("/n.txt");
+    app_open_all(mixed, 6);
+    CHECK(tab_count() == 7 && fake.programs_started == 1 && fake.programs_stopped == 0 && server_runs());
+
+    // The one that runs stays if it fits, and also if the file in front needs none.
+    app_open_all((const char *[]){"/b.py", "/a.c"}, 2);
+    CHECK(strcmp(current_path(), "/a.c") == 0 && fake.programs_started == 1 && fake.programs_stopped == 0);
+    app_open_all((const char *[]){"/b.py", "/n.txt"}, 2);
+    CHECK(strcmp(current_path(), "/n.txt") == 0 && fake.programs_started == 1 && fake.programs_stopped == 0);
+    app_open_all((const char *[]){"/a.c", "/b.py"}, 2);
+    CHECK(strcmp(current_path(), "/b.py") == 0 && fake.programs_started == 2 && fake.programs_stopped == 1);
+    app_open_all((const char *[]){"/bad.txt"}, 1);
+    CHECK(strcmp(current_path(), "/b.py") == 0 && fake.programs_started == 2 && server_runs());
+
+    // After that, going to another tab starts what it needs again.
+    app_open("/c.c");
+    CHECK(fake.programs_started == 3 && server_runs());
+    stop();
+
+    // At the start they still wait for the programs of the user.
+    fake.programs_unknown = true;
+    fake_file("/a.c", "a");
+    fake_file("/b.py", "b");
+    fake_file("/c.c", "c");
+    app_start(mixed, 3);
+    app_resize(800, 600, 2);
+    CHECK(tab_count() == 3 && fake.programs_started == 0);
+    fake.found_programs();
+    CHECK(fake.programs_started == 1 && server_runs());
+    stop();
+
+    // Those can be found while a file that couldn't be opened is being told about.
+    fake.programs_unknown = true;
+    fake_file("/a.c", "a");
+    fake_file("/b.py", "b");
+    fake_file_bytes("/bad.txt", "\xFF\xFE", 2);
+    start(NULL);
+    fake.while_asking = find_programs;
+    app_open_all((const char *[]){"/a.c", "/bad.txt", "/b.py"}, 3);
+    CHECK(fake.questions == 1 && fake.programs_started == 1 && server_runs());
+    app_open("/a.c");
+    CHECK(fake.programs_started == 2 && server_runs());
+    stop();
+}
+
 static void test_stopping_server(void) {
     // Closing or changing the workspace and quitting leave nothing behind while no tab shows the server's file.
     fake.folder = "/project";
@@ -5937,6 +5999,7 @@ int main(int count, char **arguments) {
     test_same_file();
     test_definition_elsewhere();
     test_server_across_tabs();
+    test_server_for_several();
     test_stopping_server();
     test_nowhere_to_go();
     test_uses();
