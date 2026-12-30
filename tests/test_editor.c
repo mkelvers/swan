@@ -541,6 +541,25 @@ static void fuzz_find(uint64_t seed) {
     buffer_free(buffer);
 }
 
+static void test_command_names(void) {
+    for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
+        const char *name = command_name((Command)i);
+
+        if (!name) {
+            fprintf(stderr, "command %d has no name in commands.c\n", i);
+        }
+
+        CHECK(name && strstr(name, ": "));
+    }
+
+    // Two with the same name would both be found as the first.
+    for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
+        CHECK(command_named(command_name((Command)i)) == (Command)i);
+    }
+
+    CHECK(command_named("edit: nothing") == COMMAND_NONE);
+}
+
 static void test_keymap(void) {
     bool extend;
     CHECK(keymap_command(KEY_LEFT, MODIFIER_SHIFT | MODIFIER_OPTION, &extend) == COMMAND_WORD_LEFT && extend);
@@ -655,6 +674,7 @@ int main(int count, char **arguments) {
     test_find();
     test_find_other_forms();
     test_find_across_blocks();
+    test_command_names();
     test_keymap();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
