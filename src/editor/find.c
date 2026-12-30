@@ -5,9 +5,6 @@
 
 enum { BLOCK = 32, NOT_ASCII = 0xFF };
 
-// Inside the loop of find_first, what is seldom needed makes the compiler's code for the rest slower.
-#define SELDOM __attribute__((noinline))
-
 typedef struct {
     const Buffer *buffer;
     size_t offset;
@@ -66,7 +63,8 @@ typedef struct {
     size_t *kept; // After this many characters, how many of the last ones are also the first ones.
 } Pattern;
 
-SELDOM static void read_pattern(Pattern *pattern, size_t count) {
+// Inside the loop of find_first, what is seldom needed makes the compiler's code for the rest slower.
+__attribute__((noinline)) static void read_pattern(Pattern *pattern, size_t count) {
     while (pattern->count < count && pattern->left > 0) {
         if (pattern->count == pattern->capacity) {
             pattern->capacity = pattern->capacity * 2 + 32;
@@ -112,8 +110,8 @@ static size_t move_start(Reader *start, size_t matched, size_t kept) {
 
 // Knuth-Morris-Pratt, which reads the text once however often the query repeats itself. It goes on from where the query
 // nearly matches, gives up where it no longer repeats itself, and moves `from` there.
-SELDOM static bool find_repeating(const Buffer *buffer, Pattern *pattern, size_t *from, size_t limit,
-                                  Match *match) {
+__attribute__((noinline)) static bool find_repeating(const Buffer *buffer, Pattern *pattern, size_t *from,
+                                                     size_t limit, Match *match) {
     Reader start = reader_at(buffer, *from);
     Reader reader = start;
     size_t matched = 0;
