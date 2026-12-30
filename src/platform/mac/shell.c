@@ -20,6 +20,7 @@ static void use_path(char *text) {
     char *path = NULL;
 
     for (char *line; (line = strsep(&text, "\n"));) {
+        // The last one counts, because the shell can print others before it.
         path = strncmp(line, "PATH=/", 6) == 0 ? line + 5 : path;
     }
 

@@ -19,12 +19,12 @@ typedef struct {
 @property(readonly) uint32_t cellWidth;
 @property(readonly) uint32_t cellHeight;
 @property(readonly) uint32_t margin;
-@property(readonly) BOOL full;
+@property(readonly) BOOL full; // There is no room left, and `grow` can't make more.
 - (instancetype)initWithDevice:(id<MTLDevice>)device;
 - (void)loadFont:(float)points scale:(float)scale;
 - (void)forgetAll;
 - (size_t)count;
-// All characters stay where they are.
+// Call it only after a character had no room, because it sets `full` otherwise.
 - (void)grow;
 - (id<MTLTexture>)masks;
 - (id<MTLTexture>)colors;

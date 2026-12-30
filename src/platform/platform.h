@@ -138,7 +138,8 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
                     size_t *output_length);
 // Takes a name to look for in the PATH, or a path. Blocks for git, so call it in the background then.
 bool platform_has_program(const char *name);
-// Calls back on the main thread once, which can be before this returns.
+// Sets the PATH to that of the user's shell, which an app doesn't get. Look for programs only after it has called back,
+// once and on the main thread, which can be before this returns.
 void platform_find_programs(void (*found)(void));
 const char *platform_name(void);
 typedef struct PlatformProcess PlatformProcess;

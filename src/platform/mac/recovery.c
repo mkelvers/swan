@@ -40,6 +40,7 @@ static bool take_lock(const char *lock_path) {
         return false;
     }
 
+    // The file stays open, because closing it would release the lock.
     return true;
 }
 
