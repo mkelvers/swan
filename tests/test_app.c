@@ -425,6 +425,76 @@ static void test_tabs(void) {
     stop();
 }
 
+static bool has_tabs(const char *const *paths, size_t count) {
+    bool same = tab_count() == count;
+
+    for (size_t i = 0; same && i < count; i++) {
+        same = strcmp(side_of(tab_at(i))->path, paths[i]) == 0;
+    }
+
+    return same;
+}
+
+static void test_opening_several(void) {
+    fake_file("/one/", "");
+    fake_file("/two/", "");
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    fake_file("/c.txt", "c");
+    fake_file("/d.txt", "d");
+    fake_file("/e.txt", "e");
+    fake_file_bytes("/bad.txt", "\xFF\xFE" "a", 3);
+
+    // The folder is left out, and the last file is in front.
+    start(NULL);
+    app_open_all(NULL, 0);
+    CHECK(tab_count() == 0 && fake.start_shown);
+    app_open_all((const char *[]){"/a.txt", "/one", "/b.txt", "/b.txt", "/c.txt"}, 5);
+    CHECK(has_tabs((const char *[]){"/a.txt", "/b.txt", "/c.txt"}, 3));
+    CHECK(strcmp(current_path(), "/c.txt") == 0 && !workspace_folder() && fake.questions == 0);
+
+    // The new ones come together after the current one. Those that are there stay where they are, with their changes.
+    type("my ");
+    app_command(COMMAND_FIRST_TAB);
+    app_open_all((const char *[]){"/d.txt", "/c.txt", "/e.txt"}, 3);
+    CHECK(has_tabs((const char *[]){"/a.txt", "/d.txt", "/e.txt", "/b.txt", "/c.txt"}, 5));
+    CHECK(strcmp(current_path(), "/e.txt") == 0 && !fake.modified);
+    app_open_all((const char *[]){"/a.txt", "/c.txt", "/two"}, 3);
+    CHECK(strcmp(current_path(), "/c.txt") == 0 && fake.modified && holds("my c") && tab_count() == 5);
+
+    // One that can't be opened says so, and doesn't stop the others.
+    app_command(COMMAND_FIRST_TAB);
+    CHECK(app_close_tab() && tab_count() == 4 && fake.questions == 0);
+    app_open_all((const char *[]){"/bad.txt", "/a.txt", "/bad.txt"}, 3);
+    CHECK(fake.questions == 2 && strstr(fake.last_question, "Couldn’t open “bad.txt”"));
+    CHECK(tab_count() == 5 && strcmp(current_path(), "/a.txt") == 0);
+
+    // Only folders are like one folder, which asks before the tabs go.
+    fake_answer(CANCEL);
+    app_open_all((const char *[]){"/one", "/two"}, 2);
+    CHECK(tab_count() == 5 && !workspace_folder());
+    fake_answer(DONT_SAVE);
+    app_open_all((const char *[]){"/one", "/two"}, 2);
+    CHECK(tab_count() == 0 && strcmp(workspace_folder(), "/one") == 0);
+    app_open_all((const char *[]){"/two", "/a.txt"}, 2);
+    CHECK(tab_count() == 1 && strcmp(workspace_folder(), "/one") == 0);
+    stop();
+
+    // Swan can start with them too.
+    fake_file("/one/", "");
+    fake_file("/two/", "");
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    app_start((const char *[]){"/a.txt", "/one", "/b.txt"}, 3);
+    CHECK(has_tabs((const char *[]){"/a.txt", "/b.txt"}, 2));
+    CHECK(strcmp(current_path(), "/b.txt") == 0 && !workspace_folder());
+    fake_finish_work();
+    app_stop();
+    app_start((const char *[]){"/two", "/one"}, 2);
+    CHECK(tab_count() == 0 && strcmp(workspace_folder(), "/two") == 0);
+    stop();
+}
+
 static void test_saving_all(void) {
     fake.folder = "/project";
     fake_file("/a.txt", "a");
@@ -5704,6 +5774,7 @@ int main(int count, char **arguments) {
     test_slow_zoom();
     test_missing_settings_folder();
     test_beside_sidebar();
+    test_opening_several();
     test_saving_all();
     test_panel();
     test_reload();
