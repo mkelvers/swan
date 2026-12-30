@@ -191,7 +191,7 @@ static void list_files(Search *search) {
         size_t count;
 
         if (!platform_list(parent, &entries, &count, error)) {
-            search->left_out = search->left_out || exists(platform_stamp(parent));
+            search->left_out = search->left_out || !platform_is_missing(parent);
             continue;
         }
 
@@ -201,6 +201,7 @@ static void list_files(Search *search) {
             bool folder = entries[j].folder;
             bool scan = folder ? search->deep : is_for_clang(path);
             char *target = wanted && scan ? platform_resolve(path) : NULL;
+            search->left_out = search->left_out || (wanted && scan && !target && !platform_is_missing(path));
 
             if (!target || !holds(search->root, target)) {
                 free(target);
@@ -432,7 +433,7 @@ static void read_file(Search *search, const char *path) {
     }
 
     if (!document_load(path, &file, error)) {
-        search->left_out = search->left_out || exists(platform_stamp(path));
+        search->left_out = search->left_out || !platform_is_missing(path);
         return;
     }
 

@@ -6140,7 +6140,7 @@ static void test_many_references(void) {
     char *all = say_many(0, MANY + 1);
     list_places(own, here);
 
-    for (int step = 0; step < 10; step++) {
+    for (int step = 0; step < 11; step++) {
         bool leave = step == 1;
         bool large = step == 2;
         bool edited = step == 3;
@@ -6150,7 +6150,8 @@ static void test_many_references(void) {
         bool locked = step == 7;
         bool foreign = step == 8;
         bool rest = step == 9;
-        bool misses = large || parts || locked || foreign;
+        bool names_only = step == 10;
+        bool misses = large || parts || locked || foreign || names_only;
         fake_file("/w/a.c", "int one;\n");
 
         for (size_t i = 1; i <= MANY; i++) {
@@ -6182,6 +6183,11 @@ static void test_many_references(void) {
         if (locked) {
             fake_file("/w/locked/one.c", "one;\n");
             fake.unreadable = "/w/locked";
+        }
+
+        if (names_only) {
+            fake_file("/w/locked/one.c", "one;\n");
+            fake.locked = "/w/locked";
         }
 
         if (foreign) {

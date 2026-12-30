@@ -30,6 +30,16 @@ FileStamp seen_platform_stamp(const char *path) {
     return stamp;
 }
 
+bool seen_platform_is_missing(const char *path) {
+    Event event = event_begin("file.is_missing");
+    bool missing = platform_is_missing(path);
+    json_text(&event.fields, "path", path);
+    json_flag(&event.fields, "missing", missing);
+    event_end(&event);
+
+    return missing;
+}
+
 bool seen_platform_is_folder(const char *path) {
     Event event = event_begin("file.is_folder");
     bool folder = platform_is_folder(path);

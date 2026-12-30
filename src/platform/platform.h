@@ -63,6 +63,8 @@ typedef struct {
 } FileStamp;
 #define ERROR_LIMIT 256
 FileStamp platform_stamp(const char *path);
+// False as well if Swan can't tell, such as in a folder that it may not enter.
+bool platform_is_missing(const char *path);
 bool platform_is_folder(const char *path);
 // An owned path with links resolved, or NULL if it cannot be resolved.
 char *platform_resolve(const char *path);
