@@ -6,6 +6,7 @@
 #include "language/syntax/syntax.c"
 
 #include <ctype.h>
+#include <math.h>
 #include <pthread.h>
 
 typedef struct Work {
@@ -1073,7 +1074,7 @@ static void test_parse_reaches_limit(void) {
     syntax_update(syntax, text);
     CHECK(syntax->job);
     finish_one();
-    CHECK(!syntax->job && syntax_kind_at(syntax, 1) == KIND_TEXT && syntax_kind_at(syntax, 2) == KIND_KEYWORD);
+    CHECK(!syntax->job && syntax_kind_at(syntax, 1) == KIND_TEXT && syntax_kind_at(syntax, 2) == KIND_TYPE);
     syntax_update(syntax, text);
     CHECK(!syntax->job);
 
@@ -1092,13 +1093,13 @@ static void test_parse_reaches_limit(void) {
     background_seconds_per_look = LIMIT_SECONDS * 2;
     syntax = syntax_open("a.c", text);
     finish_work();
-    CHECK(!syntax->tree && !syntax->job && syntax_kind_at(syntax, 3) == KIND_TEXT);
+    CHECK(!syntax->tree && !syntax->job && syntax_kind_at(syntax, 4) == KIND_TEXT);
     background_seconds_per_look = 0;
-    buffer_replace(text, 0, 3, "", 0);
+    buffer_replace(text, 0, 4, "", 0);
     syntax_update(syntax, text);
     finish_work();
     check_tree(syntax, text);
-    CHECK(syntax_kind_at(syntax, 0) == KIND_KEYWORD);
+    CHECK(syntax_kind_at(syntax, 0) == KIND_TYPE);
     syntax_close(syntax);
     buffer_free(text);
     finish_work();
