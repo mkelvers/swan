@@ -668,6 +668,15 @@ static void test_text_clipboard(void) {
     platform_copy(damaged, sizeof damaged - 1);
     NSString *copied = [own_clipboard stringForType:NSPasteboardTypeString];
     CHECK([copied isEqualToString:@"caf\uFFFD é漢😀 \uFFFD\uFFFD end"]);
+    size_t length;
+    char *pasted = platform_paste(&length);
+    CHECK(length == sizeof damaged - 1 && memcmp(pasted, damaged, length) == 0);
+    free(pasted);
+
+    platform_copy("é", 2);
+    pasted = platform_paste(&length);
+    CHECK(length == 2 && memcmp(pasted, "é", 2) == 0);
+    free(pasted);
 }
 
 static void test_file_clipboard(NSString *folder) {
