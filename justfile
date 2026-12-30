@@ -254,10 +254,7 @@ make-settings: compile-libraries
     trap 'rm -rf "$made"' EXIT
     echo 'make_settings | {{memory_checks}} | src/settings/building/make_settings.c {{tomlc17}}.o' | tests/compile.sh '{{cflags}}' '' {{jobs}}
     build/make_settings "$made" resources/settings/*.toml
-    for old in build/generated/*; do
-        [ -e "$made/${old##*/}" ] || rm -f "$old"
-    done
-    mv "$made/"* build/generated/
+    rsync -rc --delete "$made/" build/generated/
 
 # Puts what Swan reads while it runs where the app and the tests find it. Apple's command line tools can't compile the
 # shaders, so Swan does it when it starts.
