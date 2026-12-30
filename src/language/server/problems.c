@@ -135,7 +135,8 @@ static Problem *place_problems(const Buffer *text, yyjson_val *list, unsigned so
     return problems;
 }
 
-// Takes them. The same problem can come from both sources, and stays for as long as one of them has it.
+// Takes them. The same problem can come from both sources, and stays for as long as one of them has it. Which one comes
+// first is chance, so the worse severity counts.
 static void use_problems(Document *document, Problem *found, size_t found_count, unsigned source) {
     forget_from(document, source);
     // An edit can bring them to the same place in another order.
@@ -151,8 +152,10 @@ static void use_problems(Document *document, Problem *found, size_t found_count,
         all[count] = order <= 0 ? others[i++] : found[j++];
 
         if (order == 0) {
+            Problem same = found[j++];
             all[count].sources |= source;
-            free(found[j++].message);
+            all[count].severity = same.severity < all[count].severity ? same.severity : all[count].severity;
+            free(same.message);
         }
 
         count++;
