@@ -3341,6 +3341,8 @@ static void test_saving_shared(void) {
     CHECK(fake_finish_one() && !fake.before_shared && fake.shared_writes == 1);
     CHECK(strcmp(fake_contents("/a.txt"), "my a") == 0 && !fake_contents("/recovery/2"));
     CHECK(fake.modified && text_is("a"));
+    fake_wait(1.1);
+    CHECK(strstr(fake_contents("/recovery/1"), "/a.txta"));
     app_command(COMMAND_REDO);
     CHECK(!fake.modified);
     fake_finish_work();
@@ -3418,6 +3420,13 @@ static void test_failing_shared(void) {
     stop();
 }
 
+static int recovery_flags(const char *path) {
+    int flags = -1;
+    sscanf(fake_contents(path), "swan-recovery 1 %*d %*d %*d %d", &flags);
+
+    return flags;
+}
+
 static void test_failing_shared_while_recovering(void) {
     fake_file_bytes("/a.txt", "\xEF\xBB\xBF" "a", 4);
     fake_file("/b.txt", "b");
@@ -3448,21 +3457,55 @@ static void test_failing_shared_while_recovering(void) {
     fake_wait(5);
     CHECK(!fake_contents("/recovery/2") && strstr(fake_contents("/recovery/1"), "my new er a"));
 
+    // A recovery file from before the save that worked says nothing about damage any more.
+    CHECK(recovery_flags("/recovery/1") == 3);
+    fake.shared_fails = false;
+    fake.busy = true;
+    app_command(COMMAND_SAVE);
+    type("and ");
+    fake_wait(1.1);
+    fake.busy = false;
+    fake_wait(5);
+    CHECK(recovery_flags("/recovery/1") == 1);
+
+    fake.shared_fails = true;
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    type("so ");
+    fake_wait(5);
+
     // After a crash, there is one text for the file, which is the newest, and Swan still says that the file is damaged.
     char recovered[256];
-    snprintf(recovered, sizeof recovered, "%s", fake_contents("/recovery/1"));
+    snprintf(recovered, sizeof recovered, "%s", fake_contents(fake_contents("/recovery/1") ? "/recovery/1" : "/recovery/2"));
     stop();
     fake_file("/orphan/1", recovered);
     fake.orphans[0] = "/orphan/1";
     fake_answer(0);
     start(NULL);
-    CHECK(tab_count() == 1 && text_is("my new er a") && strstr(fake.last_detail, "only a part of the text"));
+    CHECK(tab_count() == 1 && text_is("my new er and so a") && strstr(fake.last_detail, "only a part of the text"));
     fake_answer(CANCEL);
     CHECK(app_close_tab() && tab_count() == 1 && strstr(fake.last_detail, "the text from before is gone too"));
     app_command(COMMAND_SAVE);
     fake_finish_work();
-    CHECK(!fake.modified && strcmp(fake_contents("/a.txt"), "\xEF\xBB\xBFmy new er a") == 0 && !fake_contents("/orphan/1"));
+    CHECK(!fake.modified && strcmp(fake_contents("/a.txt"), "\xEF\xBB\xBFmy new er and so a") == 0 && !fake_contents("/orphan/1"));
     type("5");
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 1 && strstr(fake.last_detail, "Your changes will be lost"));
+    stop();
+}
+
+static void test_reloading_half_written(void) {
+    fake_file("/a.txt", "abcd");
+    fake.shared = "/a.txt";
+    fake.shared_fails = true;
+    start("/a.txt");
+    type("1");
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    fake_answer(DONT_SAVE);
+    run_action("workspace: reload");
+    CHECK(text_is("1a") && !fake.modified && !fake_contents("/recovery/1") && !fake_contents("/recovery/2"));
+    type("2");
     fake_answer(CANCEL);
     CHECK(app_close_tab() && tab_count() == 1 && strstr(fake.last_detail, "Your changes will be lost"));
     stop();
@@ -7650,6 +7693,7 @@ int main(int count, char **arguments) {
     test_saving_shared();
     test_failing_shared();
     test_failing_shared_while_recovering();
+    test_reloading_half_written();
     test_recovery_after_save_as();
     test_recovering_tabs();
     test_encodings();
