@@ -131,3 +131,69 @@ char **seen_platform_paste_files(size_t *count, bool *cut) {
 
     return paths;
 }
+
+// Dialogs would wait for a person. The next input has to answer instead, because guessing could lose files.
+static void dialog(const char *kind, const char *title, const char *detail, const char *const *buttons, int count) {
+    Event event = event_begin(kind);
+    json_text(&event.fields, "title", title);
+    json_text(&event.fields, "detail", detail);
+    json_open(&event.fields, "buttons", '[');
+
+    for (int i = 0; i < count; i++) {
+        json_text(&event.fields, NULL, buttons[i]);
+    }
+
+    json_close(&event.fields, ']');
+    event_now(&event);
+}
+
+int seen_platform_ask(const char *title, const char *detail, const char *const *buttons, int count) {
+    dialog(count > 1 ? "dialog.ask" : "dialog.told", title, detail, buttons, count);
+
+    if (count < 2) {
+        return 0;
+    }
+
+    char *answer = next_answer();
+    int chosen = -1;
+
+    for (int i = 0; i < count; i++) {
+        chosen = answer && strcmp(answer, buttons[i]) == 0 ? i : chosen;
+    }
+
+    Event event = event_begin("dialog.answered");
+    json_text(&event.fields, "answer", answer);
+
+    if (chosen < 0) {
+        event_failed(&event, "the dialog has no such button");
+    }
+
+    event_now(&event);
+    free(answer);
+
+    if (chosen < 0) {
+        _exit(3);
+    }
+
+    return chosen;
+}
+
+char *seen_platform_choose_open(const char *folder) {
+    dialog("dialog.ask", "open", folder, NULL, 0);
+    char *answer = next_answer();
+    Event event = event_begin("dialog.answered");
+    json_text(&event.fields, "answer", answer);
+    event_now(&event);
+
+    return answer;
+}
+
+char *seen_platform_choose_save(const char *folder, const char *suggested) {
+    dialog("dialog.ask", "save", folder, &suggested, 1);
+    char *answer = next_answer();
+    Event event = event_begin("dialog.answered");
+    json_text(&event.fields, "answer", answer);
+    event_now(&event);
+
+    return answer;
+}
