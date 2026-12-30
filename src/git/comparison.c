@@ -106,8 +106,10 @@ static bool is_file_mode(unsigned mode) {
     return mode == 0100644 || mode == 0100755 || mode == 0;
 }
 
-// Each has a line about it, and then its path.
-static void read_changed(Entries *entries, const char *folder, const char *output, size_t length) {
+// Each has a line about it, and then its path. Returns whether there are conflicts.
+static bool read_changed(Entries *entries, const char *folder, const char *output, size_t length) {
+    bool conflicts = false;
+
     for (const char *line = output, *end = output + length; line < end;) {
         const char *path = line + strlen(line) + 1;
         unsigned old_mode;
@@ -117,13 +119,14 @@ static void read_changed(Entries *entries, const char *folder, const char *outpu
         char status;
 
         if (path >= end || sscanf(line, ":%o %o %64s %64s %c", &old_mode, &mode, old, new, &status) != 5) {
-            return;
+            break;
         }
 
         line = path + strlen(path) + 1;
 
         // A file with a conflict comes a second time without anything to compare it with.
         if (status == 'U') {
+            conflicts = true;
             continue;
         }
 
@@ -133,6 +136,31 @@ static void read_changed(Entries *entries, const char *folder, const char *outpu
                                 .opaque = !is_file_mode(old_mode) || !is_file_mode(mode)},
                        .unsure = old_mode == mode && strspn(new, "0") == strlen(new)};
         snprintf(entry.old, sizeof entry.old, "%s", old_mode != 0 ? old : "");
+        add_entry(entries, entry);
+    }
+
+    return conflicts;
+}
+
+// Git has up to three texts of a file with a conflict, and goes by the one of the current branch.
+static void read_conflicts(Entries *entries, const char *folder, const char *output, size_t length) {
+    enum { CURRENT = 2 };
+
+    for (const char *line = output, *end = output + length; line < end; line += strlen(line) + 1) {
+        const char *path = strchr(line, '\t');
+        unsigned mode;
+        char old[HASH_LIMIT];
+        int stage;
+
+        if (!path || sscanf(line, "%o %64s %d", &mode, old, &stage) != 3) {
+            return;
+        }
+
+        bool current = stage == CURRENT;
+        Entry entry = {.file = {.path = full_path(folder, path + 1),
+                                .old = {.there = current},
+                                .opaque = current && !is_file_mode(mode)}};
+        snprintf(entry.old, sizeof entry.old, "%s", current ? old : "");
         add_entry(entries, entry);
     }
 }
@@ -422,7 +450,7 @@ static bool is_guessed(const Entry *entry) {
     return entry && has_old_text(entry) && entry->file.endings == ENDINGS_GUESSED;
 }
 
-// What Git already has of a file is what was added for the next commit, which can differ from the old text.
+// What Git already has of a file is what is in the index, which can differ from the old text.
 static void settle_guesses(const GitPlace *place, const char *commit, Entries *entries) {
     // Turned around, the old side is what was added.
     const char *const question[] = {"diff", "--cached", "-R", "--raw", "-z", "--no-abbrev", "--no-renames",
@@ -442,14 +470,23 @@ static void settle_guesses(const GitPlace *place, const char *commit, Entries *e
     char *output;
     size_t length;
 
-    if (git_ask_index(place, NULL, question, "", 0, &output, &length) == 0) {
-        read_changed(&added, place->folder, output, length);
-    }
-
+    bool conflicts = git_ask_index(place, NULL, question, "", 0, &output, &length) == 0 &&
+                     read_changed(&added, place->folder, output, length);
     free(output);
+
+    if (conflicts) {
+        const char *const unmerged[] = {"ls-files", "--unmerged", "-z", "--", ".", NULL};
+
+        if (git_ask_index(place, NULL, unmerged, "", 0, &output, &length) == 0) {
+            read_conflicts(&added, place->folder, output, length);
+        }
+
+        free(output);
+    }
 
     if (added.count > 0) {
         qsort(added.entries, added.count, sizeof *added.entries, by_path);
+        join_same(&added);
 
         for (size_t i = 0; i < added.count; i++) {
             Entry *entry = &added.entries[i];
@@ -467,7 +504,8 @@ static void settle_guesses(const GitPlace *place, const char *commit, Entries *e
         const Entry *other = find_entry(&added, file->path);
         const OldText *text = other && other->file.old.text ? &other->file.old : &file->old;
 
-        if (text->text) {
+        // It is not in the index if the current branch deleted it, so there is nothing that Git has with "\r\n".
+        if (text->text && (!other || other->file.old.there)) {
             file->endings = settle_endings(file->endings, text->text, text->length);
         }
     }
