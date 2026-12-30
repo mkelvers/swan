@@ -368,7 +368,7 @@ static void test_told_and_pulled(void) {
     Server *server = server_open(NULL, "/a b.c", text);
     begin_server("{\"textDocumentSync\":2,\"diagnosticProvider\":{}}");
     CHECK(say_result("textDocument/diagnostic", PULLED("both")));
-    const SaidProblem told[] = {{0, 4, 5, 1, "both"}, {0, 0, 3, 1, "told"}, {0}};
+    const SaidProblem told[] = {{0, 4, 5, 2, "both"}, {0, 0, 3, 1, "told"}, {0}};
     say_problems("file:///a%20b.c", 1, told);
     CHECK(problem_count(server) == 2);
     check_problem(server, 0, 0, 3, "told");
@@ -386,10 +386,8 @@ static void test_told_and_pulled(void) {
     fake_reset();
 }
 
-// What languages.toml says about a server is part of the first message.
 enum { MANY = 300 };
 
-// One on each line, from the last to the first.
 static char *write_many(const char *before, const char *message, const char *after) {
     char *text = malloc(200 * MANY);
     int length = snprintf(text, 200, "%s[", before);
@@ -416,7 +414,6 @@ static void tell_many(int version, const char *message) {
     free(said);
 }
 
-// Placing them would hold up the window, so anything can happen until they are there.
 static void test_many_problems(void) {
     char *lines = calloc(MANY, 8);
 
@@ -438,11 +435,9 @@ static void test_many_problems(void) {
     check_problem(server, 0, 4, 5, "same");
     check_problem(server, MANY - 1, 7 * (MANY - 1) + 4, 7 * (MANY - 1) + 5, "same");
 
-    // Both sources had them, so each one stays until the other has let go of it too.
     say_problems("file:///a%20b.c", 1, (const SaidProblem[]){{0}});
     CHECK(problem_count(server) == MANY);
 
-    // They follow an edit that comes before they do.
     tell_many(1, "told");
     change(server, text, 0, 7, "new ");
     fake_finish_work();
@@ -450,26 +445,31 @@ static void test_many_problems(void) {
     check_problem(server, 0, 8, 9, "same");
     check_problem(server, 1, 8, 9, "told");
 
-    // Only what was told last counts, however few these are.
-    tell_many(2, "late");
-    say_problems("file:///a%20b.c", 2, (const SaidProblem[]){{0, 0, 3, 1, "last"}, {0}});
+    tell_many(2, "told");
+    change(server, text, 0, 0, "/");
+    change(server, text, buffer_length(text), buffer_length(text), "/");
+    fake_finish_work();
+    CHECK(problem_count(server) == 2 * (MANY - 1));
+
+    tell_many(4, "late");
+    say_problems("file:///a%20b.c", 4, (const SaidProblem[]){{0, 0, 3, 1, "last"}, {0}});
     fake_finish_work();
     CHECK(problem_count(server) == MANY);
     check_problem(server, 0, 0, 3, "last");
 
-    // Nobody waits for them any more.
-    tell_many(2, "gone");
+    tell_many(4, "gone");
     server_rest(server);
     fake_finish_work();
     CHECK(problem_count(server) == 0);
     server = server_open(server, "/a b.c", text);
-    tell_many(3, "gone");
+    tell_many(5, "gone");
     server_close(server);
     fake_finish_work();
     buffer_free(text);
     fake_reset();
 }
 
+// What languages.toml says about a server is part of the first message.
 static void test_start_settings(void) {
     static const struct {
         const char *path;
