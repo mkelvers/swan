@@ -1,0 +1,9 @@
+[font_size]
+about = "The size of the text."
+number = [8, 40]
+default = 13
+
+[theme]
+about = "Light or dark colours. With \"system\", Swan follows the Mac."
+choices = ["system", "light", "dark"]
+default = "system"
