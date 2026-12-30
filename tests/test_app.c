@@ -5356,7 +5356,6 @@ static void start_with_uses(void) {
     fake_finish_work();
 }
 
-// A frame has no time to open all of many large files.
 static void test_colors_of_many_files(void) {
     start_with_uses();
     app_command(COMMAND_DOCUMENT_END);
@@ -5365,11 +5364,14 @@ static void test_colors_of_many_files(void) {
     find_uses(0);
     fake_finish_work();
     CHECK(tab_count() == 2);
-    fake.look_seconds = 1;
+    fake.look_seconds = 0.005;
     uint32_t plain = color_of(';');
     fake_finish_work();
     CHECK(color_of('Q') != plain && color_of('Z') == plain);
     fake_finish_work();
+    fake.redraws = 0;
+    fake_wait(0);
+    CHECK(fake.redraws > 0);
     CHECK(color_of('Z') != plain);
     fake.look_seconds = 0;
     stop();

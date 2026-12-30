@@ -225,6 +225,7 @@ FontSize platform_font(float points, float scale) {
 }
 
 void platform_redraw(void) {
+    fake.redraws++;
 }
 
 void platform_title(const char *path, bool modified) {
