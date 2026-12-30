@@ -84,7 +84,6 @@ static View whole_window(void) {
     return view;
 }
 
-// Next to the scrollbar.
 static Box mark_box(const View *view) {
     const float margin = 8;
     float cell = view->font.cell_width;

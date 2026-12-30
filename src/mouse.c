@@ -43,10 +43,10 @@ static struct {
     float x;
     float y;
     bool inside;
-    bool command; // Held down.
+    bool command; // Command is held down.
     double moved;
     bool hover_ticking;
-    bool clicked; // Until the mouse has left the place.
+    bool clicked; // True until the mouse has left the place of the click.
     float clicked_x;
     float clicked_y;
     float rows_scrolled;
@@ -57,7 +57,7 @@ static struct {
     float drag_offset;
     int clicks;
     Match origin;
-    uint64_t revision; // Of the text that the origin is in.
+    uint64_t revision; // The revision of the text that the drag began in.
     bool drag_ticking;
 } mouse;
 
@@ -137,7 +137,7 @@ static Match unit_at(size_t offset, int clicks) {
     return unit;
 }
 
-// Ends the drag if the text has changed, as the origin is a place in the old one.
+// A place in the old text means nothing after a change.
 static bool still_drags_text(void) {
     if (mouse.drag == DRAG_TEXT && app.left.editor.revision != mouse.revision) {
         mouse.drag = DRAG_NONE;

@@ -155,7 +155,7 @@ bool app_allows(Command command) {
            ((in_sidebar() || is_naming()) && (command_edits(command) || command == COMMAND_CANCEL));
 }
 
-// The user can do these and still wait for a definition.
+// Somebody can do the others and still wait for a definition.
 static bool leaves_place(Command command) {
     switch (command) {
     case COMMAND_NONE:

@@ -98,7 +98,7 @@ void app_start(const char *const *paths, size_t count) {
     start_settings();
     const char *folder = folder_to_open(paths, count);
 
-    // It comes before the tabs, as opening it later would close them.
+    // Before the tabs, because opening the workspace later would close them.
     if (folder) {
         open_workspace(folder);
         restart_sidebar();

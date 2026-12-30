@@ -2,9 +2,9 @@
 
 #include <stdbool.h>
 
-// Puts the tab or the files back where they were. Returns false if none were moved.
+// Puts what is being dragged back where it was. Returns false if nothing had moved.
 bool cancel_drag(void);
-// Ends any drag, although the button is still down.
+// The button can still be down.
 void stop_dragging(void);
 void stop_mouse(void);
 
