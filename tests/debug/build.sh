@@ -13,10 +13,17 @@ for library in $libraries; do
     [ -e "$place/$library" ] || cp -cR "$repository/${library%.o}" "$repository/$library" "$place/build/sources"
 done
 cd "$place"
-rm -rf src tests
-mkdir -p tests/generated
+rm -rf src tests build/generated
+mkdir -p tests/generated build/generated
 cp -cR "$code/src" src
 cp -cR "$repository/tests/debug" "$repository/tests/compile.sh" tests
+if [ -d "$code/resources/settings" ]; then
+    (cd "$code" && just make-settings)
+    cp -c "$code"/build/generated/* build/generated
+else
+    # An older checkout keeps its settings in another way.
+    rm tests/debug/details/settings_applying.c
+fi
 tests/debug/seams.sh tests/generated
 # An older checkout doesn't have every function that the recorder knows.
 grep -vxFf tests/generated/platform tests/generated/recorded | while read -r name; do
@@ -25,7 +32,8 @@ done
 cp tests/generated/commands.h tests/generated/not_recorded "$out"
 
 compile() { tests/compile.sh "$shared -Itests -Itests/generated" -liconv "$jobs"; }
-modules=$(find src -name '*.c' -not -path 'src/platform/*')
+# The program that makes code for the build isn't a part of Swan.
+modules=$(find src -name '*.c' -not -path 'src/platform/*' -not -path 'src/settings/building/*')
 
 # The compiler knows the variables of each module, also those that nothing outside it can name.
 echo "names | -O0 -w -Qunused-arguments -dynamiclib -undefined dynamic_lookup |" $modules | compile

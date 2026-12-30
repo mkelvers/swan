@@ -7,7 +7,15 @@ description: How Swan reads the settings file, and how zooming changes it.
 
 Both you and Swan write `~/.swan/settings.toml`: you edit it, and zooming changes the text size in it. So Swan never writes the whole file from its own state. It only replaces the one value that changed.
 
-`src/settings/settings.c` has one table with the name, type, limits and default of every setting. Everything else comes from it: the checks, the messages and the comments in a new file. That file works without the rest of Swan. `src/settings/applying.c` connects it to the window, the tabs and the disk.
+## Descriptions
+
+The limits of a setting matter to the code, the message about a wrong value, the comments in a new file and the JSON Schema for the [language server](language-servers.md#the-settings-file). Written by hand, those would soon disagree. So each setting is described once, in `resources/settings/`. The build makes the rest from that and puts it in `build/generated/`.
+
+There is one file for each part of Swan, named after its folder in `src/`. `view.toml` becomes `generated/view_settings.h`, with a struct called `ViewSettings` and constants for the limits. A wrong name or type then doesn't compile. A part sees only its own struct, so it still works without the rest of Swan.
+
+`src/settings/building/make_settings.c` does this, and stops the build if a description is wrong. It is a program of its own and never part of Swan.
+
+`src/settings/settings.c` checks the file with the generated table and works without the rest of Swan. `src/settings/applying.c` connects it to the window, the tabs and the disk, and hands each part its struct. Neither names a setting, except the text size, as zooming writes that.
 
 ## Reading
 
@@ -31,4 +39,15 @@ If the file is open in a tab, the tab gets the same edit. Its unsaved changes st
 
 ## Add a setting
 
-Add it to the table and to `SettingId`, and apply it in `apply`. A new kind of value also needs a case in `read_value` and `describe`.
+Describe it in the file of the part that it belongs to:
+
+```toml
+[font_size]
+about = "The size of the text."
+number = [8, 40]
+default = 13
+```
+
+`number` has the least and the most. `choices = ["system", "light", "dark"]` makes an `enum` instead. The build adds the limits and the default to what the user reads, so `about` leaves them out. No two files can have a setting with the same name, because the user's file doesn't say which part a setting is for.
+
+Then use it where the struct arrives, such as `change_view`. The first setting of a part also needs a line in `apply`. A new kind of value needs a case in `make_settings.c` and in `read_value`.
