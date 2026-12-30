@@ -73,6 +73,12 @@ def many_changes(folder):
             file.write(b"one more\n")
 
 
+def mixed_line_endings(folder):
+    write(folder, "mixed.txt", b"a\r\nb\r\nc\nd\r\ne\r\n")
+    commit(folder)
+    write(folder, "mixed.txt", b"a\r\nb\r\nchanged\r\nd\r\ne\r\n")
+
+
 CASES = {
     # What it is about: the project, the languages and the checks that could see it. Then how the reason starts if a check rightly can't say anything.
     "typing in a long script inside a page": (embedded_code, "html,javascript,css", "editing,colours"),
@@ -83,4 +89,5 @@ CASES = {
     "a screen full of different characters": (many_characters, "c", "drawing"),
     "copying text that isn't UTF-8": (damaged_text, "c", "editing"),
     "thousands of changed files": (many_changes, "c", "speed"),
+    "restoring a line with another line ending": (mixed_line_endings, "c", "line marks"),
 }
