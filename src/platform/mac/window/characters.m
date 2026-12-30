@@ -38,8 +38,9 @@ static double brightness(const unsigned char *pixel) {
     return (0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2]) / pixel[3];
 }
 
-// The main shade of an icon gets all of the row's color, whether it is dark, bright or see-through, so that every icon
-// is as strong as the names. The other shades get less.
+// Leaves one byte for each pixel at the start of the same memory. The main shade of an icon gets all of the row's
+// color, whether it is dark, bright or see-through, so that every icon is as strong as the names. The other shades get
+// less.
 static void remove_color(unsigned char *pixels, size_t count) {
     enum { SHADES = 16 };
     double weights[SHADES] = {0};
@@ -135,7 +136,6 @@ static bool has_color(CTLineRef line) {
 - (void)loadFont:(float)points scale:(float)scale {
     [self releaseFonts];
 
-    // Whole pixels keep the text sharp.
     NSFont *font = [NSFont monospacedSystemFontOfSize:(CGFloat)(points * scale) weight:NSFontWeightRegular];
     _font = (CTFontRef)CFBridgingRetain(font);
     font = [NSFont monospacedSystemFontOfSize:(CGFloat)(points * scale) weight:NSFontWeightBold];
@@ -148,6 +148,7 @@ static bool has_color(CTLineRef line) {
     CTFontGetAdvancesForGlyphs(_font, kCTFontOrientationHorizontal, &glyph, &advance, 1);
     double ascent = CTFontGetAscent(_font);
     double descent = CTFontGetDescent(_font);
+    // Whole pixels keep the text sharp.
     _cellWidth = (uint32_t)lround(advance.width);
     _cellHeight = (uint32_t)lroundf(roundf(points * 1.5f) * scale);
     _margin = (_cellWidth + 1) / 2;

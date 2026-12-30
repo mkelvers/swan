@@ -11,7 +11,7 @@ typedef enum {
 } SettingKind;
 typedef struct {
     const char *name;
-    const char *wanted; // For a message.
+    const char *wanted; // Completes "has to be …" in a message.
     size_t place; // The offset in Settings.
     size_t size;
     SettingKind kind;

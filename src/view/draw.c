@@ -12,7 +12,7 @@
 typedef struct {
     size_t start;
     size_t end;
-    Place left; // A little before the left edge of the window.
+    Place left; // A little before the left edge of the visible text.
 } Shown;
 
 typedef struct {
@@ -385,8 +385,9 @@ static void draw_line_number(const Row *row, size_t number, float y, float text_
 
 static void draw_matches(const Row *row, DrawOptions options) {
     const Buffer *buffer = row->editor->buffer;
-    // Where matches could overlap, the ones to show depend on where the search begins. Multiples of a step keep them
-    // from changing with each move sideways. A match can have three times as many bytes as the query.
+    // Where matches could overlap, the ones to show depend on where the search begins. Beginning at a multiple of a
+    // step, and at least one step before what is visible, keeps them from changing with each move sideways. A match can
+    // have three times as many bytes as the query.
     size_t step = 1024 + 3 * options.query_length;
 
     for (size_t line = row->first; options.query_length > 0 && line <= row->last; line++) {

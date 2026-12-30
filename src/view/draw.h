@@ -20,7 +20,7 @@ typedef struct {
     size_t number;  // 0 if none is shown.
     size_t muted;   // So many bytes at its start are muted.
     bool strong;
-    bool name; // Of a file.
+    bool name; // The line is the name of a file.
     LineState state; // For the color of a file name, or what is behind another line.
 } ListedLine;
 // Its old lines are in the gap of the view.

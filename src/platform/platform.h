@@ -53,7 +53,7 @@ bool platform_has_files(void);
 // The caller frees each path and the list. NULL if the clipboard has none.
 char **platform_paste_files(size_t *count, bool *cut);
 // These two block until the user has answered. The folder may be NULL. The caller frees the path, which is NULL if the
-// user cancelled.
+// user cancelled. This one is for a file or a folder.
 char *platform_choose_open(const char *folder);
 char *platform_choose_save(const char *folder, const char *suggested);
 // Blocks until the user has answered, and returns the index of the button.
@@ -64,7 +64,7 @@ typedef struct {
     int64_t modified;
 } FileStamp;
 #define ERROR_LIMIT 256
-// All zero if the file isn't there.
+// All zero if the file isn't there or if Swan can't tell. platform_is_missing knows the difference.
 FileStamp platform_stamp(const char *path);
 // False as well if Swan can't tell, such as in a folder that it may not enter.
 bool platform_is_missing(const char *path);
@@ -101,6 +101,7 @@ char *platform_config_folder(void);
 char *platform_data_folder(void);
 // Makes a new folder each time.
 char *platform_temporary_folder(void);
+// Nobody can write to it, so it stays empty. Don't free it.
 const char *platform_empty_folder(void);
 // The caller frees the path.
 char *platform_resource(const char *name);
@@ -108,7 +109,7 @@ char *platform_resource(const char *name);
 _Noreturn void platform_broken(const char *path, const char *problem);
 bool platform_make_folder(const char *path);
 void platform_delete_folder(const char *path);
-// Replaces what is at the new path.
+// Replaces a file or an empty folder at the new path, but fails if that folder has something in it.
 bool platform_move(const char *from, const char *to);
 // These four fail if the path is taken.
 bool platform_new_file(const char *path, char error[ERROR_LIMIT]);
@@ -149,8 +150,8 @@ void platform_send(PlatformProcess *process, char *bytes, size_t length);
 void platform_stop(PlatformProcess *process);
 typedef struct PlatformWatch PlatformWatch;
 // Reports the folder that has the change directly in it, or a folder further up if the system lost count. Changes
-// behind links aren't noticed. Calls back on the main thread, and never after platform_unwatch. Returns NULL if it
-// can't watch.
+// behind links aren't noticed. Calls back on the main thread, and never after platform_unwatch, which the callback
+// may not call itself. Returns NULL if it can't watch.
 PlatformWatch *platform_watch(const char *folder, void (*changed)(void *context, const char *path), void *context);
 void platform_unwatch(PlatformWatch *watch);
 typedef void (*PlatformFunction)(void);

@@ -18,7 +18,6 @@ static bool is_for_git(const char *setting) {
 }
 
 // Git sets variables such as GIT_DIR for the editor it opens, and they would point other git commands at that project.
-// Nobody would see it ask for a password.
 static char **environment_without_git(const char *const *added, size_t added_count) {
     size_t count = 0;
 
@@ -35,6 +34,7 @@ static char **environment_without_git(const char *const *added, size_t added_cou
         }
     }
 
+    // Nobody would see Git ask for a password, so it would wait forever.
     kept[length++] = "GIT_TERMINAL_PROMPT=0";
     // Git would fetch objects that are missing, with a program that the repository can choose.
     kept[length++] = "GIT_NO_LAZY_FETCH=1";

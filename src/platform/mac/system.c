@@ -21,6 +21,7 @@ static char *in_home(const char *place) {
 
 _Noreturn void platform_broken(const char *path, const char *problem) {
     fprintf(stderr, "swan: %s: %s\n", path, problem);
+    // Nobody sees what an app from the Finder prints.
     os_log_fault(OS_LOG_DEFAULT, "%{public}s: %{public}s", path, problem);
     abort();
 }
