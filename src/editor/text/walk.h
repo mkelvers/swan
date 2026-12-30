@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #define CLUSTER_LIMIT 128
+// Writes up to CLUSTER_LIMIT bytes and returns how many.
 size_t walk_cluster(const Buffer *buffer, size_t offset, char *out);
 size_t walk_next(const Buffer *buffer, size_t offset);
 size_t walk_previous(const Buffer *buffer, size_t offset);

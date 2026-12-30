@@ -6,7 +6,7 @@
 #include <assert.h>
 #include <string.h>
 
-// Walking that far takes no time that anyone could notice, even through a screen of lines that aren't ASCII.
+// Walking this far takes no time that anyone could notice, even through a screen of lines that aren't ASCII.
 #define PLACE_GAP (PIECE_LIMIT / 16)
 
 static void add_block(Storage *storage, char *block) {
@@ -275,7 +275,6 @@ size_t buffer_line_start(const Buffer *buffer, size_t line) {
     const Node *node = buffer->root;
     size_t start = 0;
 
-    // The line begins right after the newline numbered `line`, counting from one.
     for (;;) {
         size_t before = newlines_of(node->left);
 
@@ -297,7 +296,7 @@ size_t buffer_line_start(const Buffer *buffer, size_t line) {
         const char *cursor = node->text;
         size_t remaining = node->length;
 
-        // Counting a block at once is cheaper than finding hundreds of newlines one by one.
+        // Counting a block at once is faster than finding hundreds of newlines one by one.
         while (line > 32) {
             size_t half = remaining / 2;
             size_t lines = count_newlines(cursor, half);
@@ -336,8 +335,7 @@ size_t buffer_line_end(const Buffer *buffer, size_t line) {
 size_t buffer_remember(const Buffer *buffer, size_t line_start, int tab_width, Place place) {
     if (place.offset - line_start >= PLACE_GAP) {
         if (!buffer->places) {
-            // Remembering changes nothing a caller can see, so it is allowed on a
-            // buffer that is only being read.
+            // The cast is fine, because no caller can see what the buffer remembers.
             ((Buffer *)buffer)->places = places_new();
         }
 

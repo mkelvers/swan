@@ -124,7 +124,7 @@ static bool joins_hangul(uint32_t previous, uint32_t next) {
     }
 }
 
-// Whether two characters are one cluster whatever comes before them, except for control characters.
+// Whether two characters are one cluster whatever comes before them. Not for control characters.
 static bool always_joins(uint32_t previous, uint32_t next) {
     return next == BREAK_EXTEND || next == BREAK_ZWJ || next == BREAK_SPACINGMARK || previous == BREAK_PREPEND ||
            joins_hangul(previous, next);
@@ -200,7 +200,7 @@ size_t unicode_simple(const char *text, size_t length, size_t limit, size_t *col
     size_t plain_count = 0;
     *columns = 0;
 
-    // Whether a character is one cluster is only known once the next one is, which has up to four bytes.
+    // A character is only known to be a cluster of its own once the next one is read, which has up to four bytes.
     for (size_t i = 0; i + 4 <= length;) {
         size_t size;
         uint32_t point = unicode_decode(text + i, length - i, &size);
@@ -257,7 +257,7 @@ int unicode_width(const char *cluster, size_t length) {
         return 2;
     }
 
-    // U+FE0F asks for the colour form of a symbol that is plain text by default.
+    // U+FE0F asks for the colour form of a symbol that is plain text otherwise.
     for (size_t i = size; (properties & PICTOGRAPH) && i < length; i += size) {
         if (unicode_decode(cluster + i, length - i, &size) == 0xFE0F) {
             return 2;
