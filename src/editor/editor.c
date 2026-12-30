@@ -50,8 +50,12 @@ void editor_detect_style(Editor *editor) {
 }
 
 void editor_open(Editor *editor, char *bytes, size_t length) {
+    editor_open_buffer(editor, buffer_new(bytes, length));
+}
+
+void editor_open_buffer(Editor *editor, Buffer *text) {
     *editor = (Editor){
-        .buffer = buffer_new(bytes, length),
+        .buffer = text,
         .selections = {{0, 0, NO_GOAL}},
         .selection_count = 1,
         .revision = next_revision(),
