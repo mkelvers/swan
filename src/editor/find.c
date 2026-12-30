@@ -291,6 +291,8 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
                     if (repeats_often(&pattern, matched)) {
                         from += i;
                         found = find_repeating(buffer, &pattern, &from, limit, match);
+                        begin = from;
+                        wasted = 0;
                         end = 0;
                     }
                 }
