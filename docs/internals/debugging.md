@@ -69,7 +69,7 @@ jq -c 'select(.kind == "state.changed") | .changes[]' $log
 | `window.drawn`, `window.title`, `window.appearance`, `window.font`, `window.start_shown`, `window.start_hidden` | What the window is told. |
 | `clipboard.copy`, `clipboard.paste`, `clipboard.copy_files`, `clipboard.paste_files`, `clipboard.has_files` | `stored_bytes` is what other programs would get. The clipboard belongs to the run. |
 | `dialog.ask`, `dialog.answered`, `dialog.told` | A question with its `buttons`, its answer, and a dialog that only tells something. |
-| `file.read`, `file.write`, `file.list`, `file.stamp`, `file.is_folder`, `file.resolve`, `file.compose` | |
+| `file.read`, `file.write`, `file.list`, `file.stamp`, `file.is_folder`, `file.is_missing`, `file.resolve`, `file.compose` | |
 | `file.new`, `file.new_folder`, `file.make_folder`, `file.move`, `file.rename`, `file.duplicate`, `file.copy`, `file.delete`, `file.delete_folder`, `file.erase`, `file.trash` | |
 | `recovery.new`, `recovery.orphan` | The files that keep unsaved text. |
 | `place.config`, `place.data`, `place.resource`, `place.temporary` | Where Swan's own files are. |
