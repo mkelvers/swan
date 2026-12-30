@@ -3294,8 +3294,7 @@ static void match_columns(const unsigned char *text, size_t length, const unsign
     }
 }
 
-static void check_matches(size_t line, const bool *columns, size_t count) {
-    const Frame *frame = app_draw();
+static void check_matches(const Frame *frame, size_t line, const bool *columns, size_t count) {
     const View *view = &app.left.view;
     double cell = (double)view->font.cell_width;
     double left = (double)(app.left.x + view_text_left(view, &app.left.editor)) - view->scroll_x;
@@ -3354,8 +3353,10 @@ static void fuzz_matches(uint64_t seed) {
         }
 
         for (int step = 0; step < 30; step++) {
+            const Frame *frame = app_draw();
+
             for (size_t line = 0; line < LINES; line++) {
-                check_matches(line, columns[line], WIDEST);
+                check_matches(frame, line, columns[line], WIDEST);
             }
 
             // First around the match that it went to, then far away.
