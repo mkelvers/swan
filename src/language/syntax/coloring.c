@@ -266,7 +266,14 @@ static Block new_block(Syntax *syntax, size_t offset) {
     size_t end = start_of(text, next);
     start += (offset - start) / piece * piece;
     end = end - start < piece ? end : start + piece;
-    Block block = {.start = start, .end = end, .kinds = allocate(end - start), .arrived = kept.arrived, .since = kept.uses};
+    Block block = {
+        .start = start,
+        .end = end,
+        .kinds = allocate(end - start),
+        .arrived = kept.arrived,
+        .added = kept.added,
+        .since = kept.uses,
+    };
     memset(block.kinds, KIND_TEXT, end - start);
     show_short_code(block.since);
     kept.missing = false;
@@ -289,7 +296,14 @@ static Block new_block(Syntax *syntax, size_t offset) {
 }
 
 static bool has_short_code(const Block *block) {
-    return block->since >= kept.forgotten && (!block->waiting || block->arrived == kept.arrived);
+    if (block->since == SIZE_MAX) {
+        return true;
+    }
+
+    // One that stays in sight keeps all code that was used after it, such as what you type beside it.
+    bool old = kept.added - block->added > SHORT_CODE_BYTES;
+
+    return !old && block->since >= kept.forgotten && (!block->waiting || block->arrived == kept.arrived);
 }
 
 static Block *find_block(Syntax *syntax, size_t offset) {

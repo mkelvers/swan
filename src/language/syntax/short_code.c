@@ -247,6 +247,7 @@ TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node
     } else {
         *place = code;
         kept.bytes += size_of(code);
+        kept.added += size_of(code);
         make_newest(code);
 
         if (frame.spent >= PARSE_SECONDS && !kept.needed) {

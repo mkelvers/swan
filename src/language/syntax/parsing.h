@@ -45,8 +45,10 @@ typedef struct {
     unsigned char *kinds;
     bool colored; // As it should be. It can still wait for code to be parsed again, for the next edit.
     bool waiting;
-    size_t arrived; // The file's count when it was made, and that of its uses.
-    size_t since;
+    // The counts of the short code when it was made.
+    size_t arrived;
+    size_t added;
+    size_t since; // Or SIZE_MAX if it has none.
 } Block;
 
 typedef struct {
@@ -75,6 +77,7 @@ typedef struct {
     ShortCode *newest; // The one used last.
     ShortCode *oldest;
     size_t bytes;
+    size_t added; // Also what is forgotten again.
     // Each use is counted, so that these tell whether a block still has all that it needs.
     size_t uses;
     size_t forgotten; // Everything up to this use.
