@@ -53,7 +53,7 @@ run: app
 
 # Run every test
 test: guard
-    build/guard 600 3072 just test-all
+    build/guard 600 3072 taskpolicy -c utility just test-all
 
 [private]
 guard:
@@ -81,23 +81,23 @@ test-all: compile-libraries compile-tests install-languages file-icons recipes
         done
         echo build/includes $(find src -name '*.[ch]' -not -path 'src/platform/mac/*')
         echo build/grammars $(find src -name '*.[ch]') tests/*.[ch] tests/languages/*/sample.*
-        echo "build/languages_test $(mktemp -d -t swan-languages)"
+        echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
         echo build/settings
         echo build/lines 0 5000
-        echo "build/programs $(mktemp -d -t swan-programs)"
-        echo "build/tracking $(mktemp -d -t swan-tracking)"
-        echo "build/mac_files $(mktemp -d -t swan-files)"
-        echo "build/mac_view tests/data/sample.c $(mktemp -d -t swan-view)"
+        echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
+        echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
+        echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
+        echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
     } | xargs -P 3 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
 
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
 check-servers: guard
-    build/guard 600 3072 just test-servers
+    build/guard 600 3072 taskpolicy -c utility just test-servers
 
 [private]
 test-servers: install-languages (compile "check_servers" memory_checks server mac_files "tests/check_servers.c" libraries "-framework CoreFoundation")
     printf '%s\n' a.c a.css a.fish a.go a.html a.js a.json a.jsx a.md a.py a.rs a.sh a.svelte a.svg a.toml a.ts a.tsx a.yaml lone.rs | xargs -P 6 -I{} sh -c \
-        'build/check_servers $(mktemp -d -t swan-servers) {} || { echo "FAILED: {}"; exit 255; }'
+        'build/check_servers $(mktemp -d "$TMPDIR/servers.XXXXXX") {} || { echo "FAILED: {}"; exit 255; }'
 
 # Measure speed and memory, which opens real windows for a moment
 bench: guard
@@ -105,7 +105,7 @@ bench: guard
 
 [private]
 measure: app install-languages (compile "bench" "-O2 -fobjc-arc" core mac_view "tests/bench_mac.m" libraries frameworks)
-    build/bench {{app}}/Contents/MacOS/Swan $(mktemp -d -t swan-bench)
+    build/bench {{app}}/Contents/MacOS/Swan $(mktemp -d "$TMPDIR/bench.XXXXXX")
 
 # Check that the shared code still compiles for Windows, which needs zig
 check-windows: compile-libraries

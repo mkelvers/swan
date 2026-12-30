@@ -2,6 +2,7 @@
 
 #include "git/committed.h"
 #include "git/comparison.h"
+#include "git/git.h"
 #include "sidebar/tracking.h"
 
 #include <limits.h>
@@ -429,6 +430,44 @@ static void test_comparison(void) {
     comparison_free(&since);
 }
 
+// The old texts come one after another, so they contain what Git writes between them.
+static void test_old_texts(void) {
+    enum { FILES = 60, PIECES = 12 };
+    static const char *const pieces[] = {"0", "7", " ", "\n", "\r\n", "blob", " blob 3\n", " missing\n", "\xEF\xBB\xBF", "æ"};
+    static char texts[FILES][PIECES * 16];
+    char name[32];
+    uint64_t random = 7;
+    GIT(".", "init", "--quiet", in_folder("texts"));
+
+    for (size_t i = 0; i < FILES; i++) {
+        for (uint32_t left = random_number(&random) % PIECES; left > 0; left--) {
+            strcat(texts[i], pieces[random_number(&random) % (sizeof pieces / sizeof *pieces)]);
+        }
+
+        snprintf(name, sizeof name, "texts/%zu", i);
+        write_text(name, texts[i]);
+    }
+
+    GIT("texts", "config", "core.autocrlf", "false");
+    COMMIT("texts");
+
+    for (size_t i = 0; i < FILES; i++) {
+        snprintf(name, sizeof name, "texts/%zu", i);
+        write_text(name, "something else");
+    }
+
+    Comparison since;
+    CHECK(compare_files(in_folder("texts"), SINCE_COMMIT, &since) == COMPARED && since.count == FILES);
+
+    for (size_t i = 0; i < FILES; i++) {
+        snprintf(name, sizeof name, "texts/%zu", i);
+        bool marked = strncmp(texts[i], "\xEF\xBB\xBF", 3) == 0;
+        CHECK(was(compared(&since, name), texts[i] + (marked ? 3 : 0)) && !compared(&since, name)->opaque);
+    }
+
+    comparison_free(&since);
+}
+
 // Git has only a pointer to such a file, or another form of it.
 static void test_conversions(void) {
     static const char *const names[] = {"large.bin", "gone.bin", "id.c", "encoded.c", "folder/a.c", "blåbær\n.bin"};
@@ -488,6 +527,37 @@ static void test_conversions(void) {
     GIT("converted", "config", "--global", "--remove-section", "filter.lfs");
 }
 
+// Git fetches a text that it doesn't have, with a program that the repository can choose.
+static void test_missing_text(void) {
+    write_text("missing/a", "old\n");
+    write_text("missing/program", "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\nexit 1\n");
+    CHECK(chmod(in_folder("missing/program"), 0700) == 0);
+    GIT("missing", "init", "--quiet");
+    COMMIT("missing");
+    char *hash = git_line(in_folder("missing"), (const char *const[]){"rev-parse", "HEAD:a", NULL});
+    char object[PATH_MAX];
+    snprintf(object, sizeof object, "missing/.git/objects/%.2s/%s", hash, hash + 2);
+    CHECK(unlink(in_folder(object)) == 0);
+    free(hash);
+    GIT("missing", "config", "core.repositoryformatversion", "1");
+    GIT("missing", "config", "extensions.partialClone", "origin");
+    GIT("missing", "config", "remote.origin.promisor", "true");
+    GIT("missing", "config", "remote.origin.url", "ssh://nowhere.invalid/a");
+    GIT("missing", "config", "core.sshCommand", in_folder("missing/program"));
+    write_text("missing/a", "new\n");
+
+    check_committed("missing/a", NULL);
+    Comparison comparison;
+    compare_files(in_folder("missing"), SINCE_COMMIT, &comparison);
+    comparison_free(&comparison);
+    CHECK(platform_stamp(in_folder("missing/ran")).file == 0);
+
+    // The program does run when nothing stops it.
+    const char *const unsafe[] = {"env", "GIT_NO_LAZY_FETCH=0", "git", "-C", in_folder("missing"), "cat-file", "blob",
+                                  "HEAD:a", NULL};
+    CHECK(!platform_run(unsafe) && platform_stamp(in_folder("missing/ran")).file != 0);
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
@@ -500,7 +570,9 @@ int main(int count, char **arguments) {
     test_no_repository();
     test_committed();
     test_comparison();
+    test_old_texts();
     test_conversions();
     test_program_of_repository();
+    test_missing_text();
     printf("tracking: passed\n");
 }

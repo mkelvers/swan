@@ -93,6 +93,7 @@ static simd_float4 premultiplied(uint32_t color) {
     return (FontSize){(float)_characters.cellWidth / scale, (float)_characters.cellHeight / scale};
 }
 
+// Stops at the first character without room, unless there can't be more room.
 - (BOOL)buildQuads:(const Frame *)frame {
     BOOL complete = YES;
     uint32_t height = _characters.cellHeight;
@@ -120,6 +121,10 @@ static simd_float4 premultiplied(uint32_t color) {
         BOOL found = item->icon ? [_characters findIcon:text length:length cells:cells slot:&slot]
                                 : [_characters find:text length:length cells:cells bold:item->bold slot:&slot];
 
+        if (!found && !_characters.full) {
+            return NO;
+        }
+
         if (!found) {
             quad->box = simd_make_float4(0, 0, 0, 0);
             complete = NO;
@@ -134,18 +139,41 @@ static simd_float4 premultiplied(uint32_t color) {
     return complete;
 }
 
+// Whether most of the characters in the textures are on screen, so that starting over would hardly make room.
+- (BOOL)showsMost:(const Frame *)frame {
+    NSMutableSet<NSNumber *> *shown = [NSMutableSet new];
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const Quad *quad = &_quads[i];
+
+        if (quad->kind != KIND_SOLID) {
+            [shown addObject:@((uint64_t)quad->kind << 32 | (uint64_t)quad->source.x << 16 | (uint64_t)quad->source.y)];
+        }
+    }
+
+    return shown.count > _characters.count / 2;
+}
+
+- (void)fitQuads:(const Frame *)frame {
+    if ([self buildQuads:frame] || (_characters.full && [self showsMost:frame])) {
+        return;
+    }
+
+    // When the textures fill up, start over with only what is on screen now. They grow if that doesn't fit either.
+    [_characters forgetAll];
+
+    while (![self buildQuads:frame] && !_characters.full) {
+        [_characters grow];
+    }
+}
+
 - (void)draw:(const Frame *)frame into:(id<MTLTexture>)target with:(id<MTLCommandBuffer>)commands {
     if (frame->count > _capacity) {
         _capacity = frame->count * 2;
         _quads = reallocate(_quads, _capacity * sizeof *_quads);
     }
 
-    // When the textures fill up, start over with only what is on screen now.
-    if (![self buildQuads:frame]) {
-        [_characters forgetAll];
-        [self buildQuads:frame];
-    }
-
+    [self fitQuads:frame];
     simd_float4 background = premultiplied(frame->background);
     MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
     pass.colorAttachments[0].texture = target;
