@@ -2,6 +2,7 @@
 
 #include "actions/action.h"
 #include "app.h"
+#include "documents/closing.h"
 #include "documents/opening.h"
 #include "documents/tabs.h"
 #include "editor/text/walk.h"
@@ -5843,6 +5844,13 @@ static void test_references_without_project(void) {
     stop();
 }
 
+static void start_progress(const char *token) {
+    char message[256];
+    snprintf(message, sizeof message,
+             "{\"id\":1,\"method\":\"window/workDoneProgress/create\",\"params\":{\"token\":\"%s\"}}", token);
+    say(message);
+}
+
 static void say_progress(const char *token, const char *kind) {
     char message[256];
     snprintf(message, sizeof message,
@@ -5940,6 +5948,7 @@ static void test_reading_ahead(void) {
 
         // The end of earlier work says nothing about these files, and neither does that of other work.
         say_progress(token, "end");
+        start_progress(token);
 
         if (!early) {
             say(answer);
@@ -5998,6 +6007,10 @@ static size_t read_all(const char *places) {
                 yyjson_val *document = yyjson_obj_get(yyjson_obj_get(message, "params"), "textDocument");
                 say_problems(yyjson_get_str(yyjson_obj_get(document, "uri")), 1, none);
                 busy = true;
+            }
+
+            if (indexes) {
+                start_progress("backgroundIndexProgress");
             }
 
             if (asks || indexes) {
@@ -6086,10 +6099,12 @@ static void test_many_references(void) {
     char *all = say_many(MANY);
     list_places(own, here);
 
-    for (int step = 0; step < 4; step++) {
+    for (int step = 0; step < 6; step++) {
         bool leave = step == 1;
         bool large = step == 2;
         bool edited = step == 3;
+        bool closed = step == 4;
+        bool from_large = step == 5;
         fake_file("/w/a.c", "int one;\n");
 
         for (size_t i = 1; i <= MANY; i++) {
@@ -6104,6 +6119,17 @@ static void test_many_references(void) {
             memset(text, '\n', size);
             memcpy(text + size - 3, "one", 4);
             fake_file("/w/large.c", text);
+            free(text);
+        }
+
+        if (from_large) {
+            // The server has it already, so nothing is missing.
+            size_t size = 5 * 1024 * 1024;
+            char *text = malloc(size + 1);
+            memset(text, '\n', size);
+            memcpy(text, "int one;", 8);
+            text[size] = 0;
+            fake_file("/w/a.c", text);
             free(text);
         }
 
@@ -6139,6 +6165,12 @@ static void test_many_references(void) {
         app_command(COMMAND_DOCUMENT_START);
         CHECK(app_key(KEY_DOWN, 0) && app_key(KEY_DOWN, 0));
         size_t cursor = cursor_offset();
+
+        if (closed) {
+            fake_answer(DONT_SAVE);
+            close_tab(tab_at(0));
+            CHECK(current_listing() && tab_count() == --tabs);
+        }
 
         if (leave) {
             app_open("/w/a.c");
