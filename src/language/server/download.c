@@ -1,6 +1,7 @@
 #include "download.h"
 
 #include "editor/text/allocate.h"
+#include "fetch.h"
 #include "platform/platform.h"
 #include "releases.h"
 
@@ -11,7 +12,7 @@ enum { CHECK_SECONDS = 24 * 60 * 60 };
 
 typedef struct {
     ServerSource source;
-    const char *error;
+    char *error; // NULL if it worked.
     char *version; // NULL if there is no new one.
     DownloadAnswer done;
 } Job;
@@ -349,14 +350,16 @@ static const char *build_with_go(const Release *release, const char *folder) {
     return succeeded ? NULL : "Go couldn’t build it.";
 }
 
-static const char *get(const ServerSource *source, const Release *release, const char *temporary) {
+// Returns an owned reason if it fails.
+static char *get(const ServerSource *source, const Release *release, const char *temporary) {
+    char *said = NULL;
     char *file = path_join(temporary, "download.gz");
     // It is beside the final folder, as nothing can move all at once to another disk.
-    char *unfinished = folder_for(source, strrchr(temporary, '/') + 1);
+    char *unfinished = in_servers(strrchr(temporary, '/') + 1, "", "");
     const char *error = !unfinished ? "Swan has no folder for it."
                         : !platform_make_folder(unfinished) ? "Swan couldn’t make a folder for it."
                         : source->kind == DOWNLOAD_GO       ? build_with_go(release, unfinished)
-                        : !fetch(release->url, file)        ? "The download failed."
+                        : (said = fetch(release->url, file)) ? said
                         : !has_checksum(file, release->checksum, temporary)
                             ? "Its checksum is wrong, so Swan didn’t use it."
                         : !unpack(release->url, source->program, file, unfinished) ? "It couldn’t be unpacked."
@@ -367,10 +370,12 @@ static const char *get(const ServerSource *source, const Release *release, const
         platform_delete_folder(unfinished);
     }
 
+    char *reason = error ? duplicate(error) : NULL;
+    free(said);
     free(file);
     free(unfinished);
 
-    return error;
+    return reason;
 }
 
 static void run(void *context) {
@@ -379,11 +384,13 @@ static void run(void *context) {
     Release release;
 
     if (!temporary) {
-        job->error = "Swan couldn’t make a temporary folder.";
+        job->error = duplicate("Swan couldn’t make a temporary folder.");
         return;
     }
 
-    if (find_release(&job->source, temporary, &release)) {
+    job->error = find_release(&job->source, temporary, &release);
+
+    if (!job->error) {
         Versions versions = read_versions(&job->source);
         char *program = program_of(&job->source, release.version);
         bool used = program && versions.current && strcmp(versions.current, release.version) == 0;
@@ -393,8 +400,6 @@ static void run(void *context) {
         free(program);
         free_versions(&versions);
         free_release(&release);
-    } else {
-        job->error = "Its website didn’t answer.";
     }
 
     platform_delete_folder(temporary);
@@ -404,6 +409,7 @@ static void run(void *context) {
 static void finished(void *context) {
     Job *job = context;
     job->done(&job->source, job->version, job->error);
+    free(job->error);
     free(job->version);
     free(job);
 }

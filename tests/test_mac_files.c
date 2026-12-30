@@ -98,6 +98,66 @@ static void test_keeps_attributes(void) {
     buffer_free(more);
 }
 
+static bool save_shared(const char *path, const Buffer *text, FileStamp *stamp, char error[ERROR_LIMIT]) {
+    *stamp = (FileStamp){0};
+
+    return platform_write(path, WRITE_SHARED, "", 0, text, stamp, error);
+}
+
+static void test_shared(void) {
+    const char *path = in_folder("shared");
+    const char *other = in_folder("shared-too");
+    char error[ERROR_LIMIT];
+    FileStamp stamp;
+    Buffer *small = filled('s', 1000);
+    Buffer *large = filled('l', 5000000);
+    CHECK(save(path, small, error) && !platform_stamp(path).shared);
+    CHECK(link(path, other) == 0 && chmod(path, 0751) == 0 && platform_stamp(path).shared);
+    int64_t file = platform_stamp(path).file;
+
+    // Both names get a longer text, and a shorter one.
+    CHECK(save_shared(path, large, &stamp, error) && holds(path, 'l', 5000000) && holds(other, 'l', 5000000));
+    CHECK(save_shared(other, small, &stamp, error) && holds(path, 's', 1000) && holds(other, 's', 1000));
+    struct stat status;
+    CHECK(stat(path, &status) == 0 && (status.st_mode & 0777) == 0751 && status.st_blocks < 1000);
+    CHECK(platform_stamp(path).file == file && platform_stamp(path).modified == stamp.modified && stamp.shared);
+
+    // Writing the same again takes no more of the disk.
+    CHECK(save_shared(path, large, &stamp, error) && stat(path, &status) == 0);
+    blkcnt_t taken = status.st_blocks;
+
+    for (int i = 0; i < 3; i++) {
+        CHECK(save_shared(path, large, &stamp, error) && stat(path, &status) == 0 && status.st_blocks == taken);
+    }
+
+    CHECK(save_shared(path, small, &stamp, error));
+
+    // Nor does a file that grows a little each time.
+    for (size_t i = 0; i < 20; i++) {
+        buffer_replace(small, 0, 0, "s", 1);
+        CHECK(save_shared(path, small, &stamp, error) && stat(path, &status) == 0);
+    }
+
+    CHECK(status.st_blocks * S_BLKSIZE <= 16384);
+
+    // A write that stops in the middle says that the file has changed, and another one makes it whole.
+    signal(SIGXFSZ, SIG_IGN);
+    struct rlimit before;
+    getrlimit(RLIMIT_FSIZE, &before);
+    CHECK(setrlimit(RLIMIT_FSIZE, &(struct rlimit){20000, before.rlim_max}) == 0);
+    CHECK(!save_shared(path, large, &stamp, error) && error[0]);
+    CHECK(setrlimit(RLIMIT_FSIZE, &before) == 0);
+    CHECK(stamp.modified == platform_stamp(path).modified && !holds(path, 's', 1000));
+    CHECK(save_shared(path, large, &stamp, error) && holds(other, 'l', 5000000));
+    CHECK(stat(path, &status) == 0 && status.st_blocks <= taken);
+
+    // A file with one name is replaced, as ever.
+    CHECK(unlink(other) == 0 && save_shared(path, small, &stamp, error) && holds(path, 's', 1020));
+    CHECK(platform_stamp(path).file != file);
+    buffer_free(small);
+    buffer_free(large);
+}
+
 static void test_refuses(void) {
     char error[ERROR_LIMIT];
     Buffer *text = filled('n', 50000);
@@ -120,7 +180,11 @@ static void test_refuses(void) {
     CHECK(!platform_read(in_folder("nothing"), &bytes, &length, &stamp, error));
     CHECK(platform_is_folder(folder) && !platform_is_folder(read_only) && !platform_is_folder(in_folder("nothing")));
 
-    // A size limit stands in for a disk that is full.
+    const char *link = in_folder("lost link");
+    CHECK(symlink("nothing", link) == 0 && platform_is_link(link) && !platform_is_link(folder));
+    CHECK(!platform_is_link(in_folder("nothing")));
+
+    // Hitting a size limit halfway stands in for a disk that fills up.
     const char *full = in_folder("full");
     Buffer *old = filled('o', 1000);
     CHECK(save(full, old, error));
@@ -281,6 +345,82 @@ static void test_folders(void) {
     CHECK(platform_run((const char *const[]){"true", NULL}) && !platform_run((const char *const[]){"false", NULL}));
     CHECK(!platform_run((const char *const[]){"no-such-program", NULL}));
     CHECK(unsetenv("HOME") == 0 && !platform_config_folder() && !platform_data_folder());
+}
+
+static bool is_there(const char *path) {
+    struct stat status;
+
+    return lstat(path, &status) == 0;
+}
+
+static void test_leftovers(void) {
+    char place[PATH_MAX];
+    snprintf(place, sizeof place, "%s", in_folder("temporary"));
+    CHECK(platform_make_folder(place) && setenv("TMPDIR", place, 1) == 0);
+    int ready[2];
+    int done[2];
+    CHECK(pipe(ready) == 0 && pipe(done) == 0);
+    char running[PATH_MAX] = {0};
+    char killed[PATH_MAX] = {0};
+    pid_t other = fork();
+    CHECK(other >= 0);
+
+    if (other == 0) {
+        char *made = platform_temporary_folder();
+        CHECK(made && write(ready[1], made, strlen(made) + 1) > 0);
+        pause();
+    }
+
+    CHECK(read(ready[0], running, sizeof running) > 0 && strncmp(running, place, strlen(place)) == 0);
+    pid_t gone = fork();
+    CHECK(gone >= 0);
+
+    if (gone == 0) {
+        char *made = platform_temporary_folder();
+        char inside[PATH_MAX];
+        snprintf(inside, sizeof inside, "%s/deep/er", made);
+        CHECK(platform_make_folder(inside) && write(ready[1], made, strlen(made) + 1) > 0);
+        raise(SIGKILL);
+    }
+
+    CHECK(read(ready[0], killed, sizeof killed) > 0 && waitpid(gone, NULL, 0) == gone && is_there(killed));
+    char *own = platform_temporary_folder();
+
+    // No process has a number this high.
+    static const char *const kept[] = {
+        "temporary/swan-abcdef",           "temporary/swan-editor-999999-abcde",  "temporary/swan-editor-999999-abcdefg",
+        "temporary/swan-editor--1-abcdef", "temporary/swan-editor-0-abcdef",      "temporary/swan-editor-abcdef",
+        "temporary/other-999999-abcdef",   "temporary/my-swan-editor-999999-abcdef",
+    };
+
+    for (size_t i = 0; i < sizeof kept / sizeof *kept; i++) {
+        CHECK(platform_make_folder(in_folder(kept[i])));
+    }
+
+    char target[PATH_MAX];
+    snprintf(target, sizeof target, "%s", in_folder("temporary/precious"));
+    CHECK(platform_make_folder(target) && symlink(target, in_folder("temporary/swan-editor-999999-linked")) == 0);
+    CHECK(save(in_folder("temporary/swan-editor-999999-ABC123"), filled('a', 1), (char[ERROR_LIMIT]){0}));
+    platform_delete_leftovers(NULL);
+    CHECK(!is_there(killed) && is_there(running) && is_there(own) && is_there(target));
+    CHECK(!is_there(in_folder("temporary/swan-editor-999999-ABC123")));
+    CHECK(is_there(in_folder("temporary/swan-editor-999999-linked")));
+
+    for (size_t i = 0; i < sizeof kept / sizeof *kept; i++) {
+        CHECK(is_there(in_folder(kept[i])));
+    }
+
+    CHECK(kill(other, SIGKILL) == 0 && waitpid(other, NULL, 0) == other);
+    platform_delete_leftovers(place);
+    CHECK(!is_there(running) && is_there(own));
+    platform_delete_leftovers(in_folder("nowhere"));
+    free(own);
+
+    CHECK(setenv("TMPDIR", in_folder("nowhere"), 1) == 0);
+    char *fallback = platform_temporary_folder();
+    CHECK(fallback && is_there(fallback));
+    platform_delete_folder(fallback);
+    free(fallback);
 }
 
 static const FolderEntry *entry_named(const FolderEntry *entries, size_t count, const char *name) {
@@ -449,6 +589,7 @@ int main(int count, char **arguments) {
     snprintf(folder, sizeof folder, "%s", arguments[1]);
     test_leftover_name(); // First, while the names still start from zero.
     test_keeps_attributes();
+    test_shared();
     test_refuses();
     test_listing();
     test_changing();
@@ -459,5 +600,6 @@ int main(int count, char **arguments) {
     in_own_process(test_recovery);
     in_own_process(test_killed_while_recovering);
     in_own_process(test_folders);
+    in_own_process(test_leftovers);
     printf("mac files: passed\n");
 }

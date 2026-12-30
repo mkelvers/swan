@@ -256,7 +256,7 @@ static bool handle(Server *server, yyjson_doc *document) {
 
     if (method) {
         if (strcmp(method, "textDocument/publishDiagnostics") == 0) {
-            read_problems(server, parameters);
+            return read_problems(server, document);
         } else if (strcmp(method, "$/progress") == 0) {
             read_progress(server, parameters);
         }
@@ -277,7 +277,7 @@ static bool handle(Server *server, yyjson_doc *document) {
     } else if (request == server->ahead_request) {
         begin_ahead(server);
     } else if (request == server->pull_request) {
-        read_pulled(server, message);
+        return read_pulled(server, document);
     } else if (request == server->suggest_request) {
         read_suggestions(server, document);
         return true;

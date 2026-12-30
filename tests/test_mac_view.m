@@ -1193,6 +1193,32 @@ static void test_many_characters(void) {
     check_screen(characters, EMOJI, @"colors");
 }
 
+// It needs the most room with the largest text that the settings allow.
+static void test_emoji_on_largest_screen(void) {
+    enum { WIDTH = 7680, HEIGHT = 4320, EMOJI = 0x1F650 - 0x1F300 };
+    Renderer *drawing = [Renderer new];
+    FontSize font = [drawing loadFont:40 scale:2];
+    float width = font.cell_width * 2;
+    size_t columns = (size_t)(WIDTH / 2 / width);
+    size_t count = columns * (size_t)(HEIGHT / 2 / font.line_height);
+    Frame frame = {0};
+    frame_begin(&frame, 0x000000FF);
+
+    for (size_t i = 0; i < count; i++) {
+        // An accent makes another character of it.
+        uint32_t characters[] = {(uint32_t)(0x1F300 + i % EMOJI), (uint32_t)(0x300 + i / EMOJI)};
+        NSString *text = [[NSString alloc] initWithBytes:characters length:8 encoding:NSUTF32LittleEndianStringEncoding];
+        const char *bytes = text.UTF8String;
+        frame_character(&frame, (float)(i % columns) * width, (float)(i / columns) * font.line_height, width,
+                        font.line_height, 0xFFFFFFFF, bytes, strlen(bytes));
+    }
+
+    pixels_of(drawing, &frame, 64, 64);
+    Characters *kept = [drawing valueForKey:@"characters"];
+    CHECK(kept.colors.height > kept.masks.height && !kept.full && kept.count == count);
+    frame_free(&frame);
+}
+
 // The letters are so big that the largest texture can't hold them all.
 static void test_too_many_characters(void) {
     enum { COUNT = 400 };
@@ -1297,6 +1323,7 @@ int main(int count, char **arguments) {
         if (count == 2 && strcmp(arguments[1], "characters") == 0) {
             test_many_characters();
             test_too_many_characters();
+            test_emoji_on_largest_screen();
             printf("mac view: characters passed\n");
             return 0;
         }
@@ -1308,6 +1335,8 @@ int main(int count, char **arguments) {
         use_c(arguments[2]);
         [NSApplication sharedApplication];
         window_open();
+        // macOS keeps the frame of a window with such a name in the preferences of whoever runs this.
+        CHECK(window_view().window.frameAutosaveName.length == 0);
         renderer = [window_view() valueForKey:@"renderer"];
         app_start(NULL, 0);
         [window_view() syncWithWindow];

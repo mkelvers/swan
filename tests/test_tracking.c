@@ -2,8 +2,10 @@
 
 #include "git/committed.h"
 #include "git/comparison.h"
+#include "git/folder.h"
 #include "git/index.h"
 #include "git/git.h"
+#include "git/ignored.h"
 #include "git/lines.h"
 #include "sidebar/tracking.h"
 
@@ -164,6 +166,55 @@ static void test_repositories_inside(void) {
 
 static GitState state(const Tree *tree, const char *name) {
     return tree->rows[row_of(tree, in_folder(name))].state;
+}
+
+static bool holds_ignored(const char *asked, const char *name) {
+    char *root = platform_resolve(in_folder(asked));
+    char *path = platform_resolve(in_folder(name));
+    IgnoredPaths ignored = {0};
+    CHECK(root && path);
+    ignored_add(&ignored, root);
+    bool holds = ignored_holds(&ignored, path);
+    ignored_free(&ignored);
+    free(root);
+    free(path);
+
+    return holds;
+}
+
+static void test_ignored_paths(void) {
+    write_text("list/.gitignore", "/out\n*.gen.h\n");
+    write_text("list/a.c", "");
+    write_text("list/a\u030A.gen.h", "");
+    write_text("list/line\nbreak.gen.h", "");
+    write_text("list/kept.gen.h", "");
+    write_text("list/out-not/a.c", "");
+    write_text("list/out/deep/a.c", "");
+    write_text("list/out/kept.c", "");
+    write_text("list/src/.gitignore", "local.h\n");
+    write_text("list/src/local.h", "");
+    write_text("list/local.h", "");
+    write_text("list/inner/.gitignore", "own.c\n");
+    write_text("list/inner/own.c", "");
+    write_text("list/python/.gitignore", "*\n");
+    write_text("list/python/a.c", "");
+    CHECK(!holds_ignored("list", "list/out/deep/a.c"));
+    GIT("list", "init", "--quiet");
+    GIT("list", "add", "--force", "kept.gen.h", "out/kept.c");
+    GIT("list/inner", "init", "--quiet");
+
+    CHECK(holds_ignored("list", "list/out/deep/a.c") && holds_ignored("list", "list/out/deep"));
+    CHECK(holds_ignored("list", "list/a\u030A.gen.h") && holds_ignored("list", "list/line\nbreak.gen.h"));
+    CHECK(!holds_ignored("list", "list/kept.gen.h") && !holds_ignored("list", "list/out/kept.c"));
+    CHECK(!holds_ignored("list", "list/a.c") && !holds_ignored("list", "list/out-not/a.c"));
+    CHECK(holds_ignored("list", "list/src/local.h") && !holds_ignored("list", "list/local.h"));
+    CHECK(holds_ignored("list/src", "list/src/local.h") && !holds_ignored("list/src", "list/a\u030A.gen.h"));
+    CHECK(!holds_ignored("list", "list/inner/own.c") && holds_ignored("list/inner", "list/inner/own.c"));
+
+    CHECK(holds_ignored("list", "list/python/a.c") && !holds_ignored("list/python", "list/python/a.c"));
+
+    // Someone who opens an ignored folder wants to see what is in it.
+    CHECK(!holds_ignored("list/out", "list/out/deep/a.c") && !holds_ignored("list/out/deep", "list/out/deep/a.c"));
 }
 
 #define COMMIT(name) GIT(name, "add", "--all"); GIT(name, "commit", "--quiet", "--message=test")
@@ -394,18 +445,22 @@ static void test_comparison(void) {
     CHECK(unlink(in_folder("compared/src/gone.c")) == 0);
     CHECK(symlink("a b.c", in_folder("compared/src/link.c")) == 0);
     GIT("compared", "add", "src/link.c");
+    CHECK(symlink("a b.c", in_folder("compared/src/new link.c")) == 0);
+    CHECK(symlink("nowhere", in_folder("compared/src/new lost link.c")) == 0);
 
     CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &since) == COMPARED && !since.branch);
-    CHECK(since.count == 6 && was(compared(&since, "compared/src/a b.c"), "two\n"));
+    CHECK(since.count == 8 && was(compared(&since, "compared/src/a b.c"), "two\n"));
     CHECK(was(compared(&since, "compared/src/gone.c"), "gone") && compared(&since, "compared/src/gone.c")->gone);
     CHECK(was(compared(&since, "compared/src/blåbær\n.c"), ""));
     CHECK(was(compared(&since, "compared/src/forgotten.c"), "old"));
     CHECK(!compared(&since, "compared/src/forgotten.c")->gone);
     CHECK(!compared(&since, "compared/src/new.c")->old.there && compared(&since, "compared/src/link.c")->opaque);
+    CHECK(!compared(&since, "compared/src/new.c")->opaque && compared(&since, "compared/src/new link.c")->opaque);
+    CHECK(compared(&since, "compared/src/new lost link.c")->opaque);
     comparison_free(&since);
 
     write_text("compared/top.c", "");
-    CHECK(compare_files(in_folder("compared/src"), SINCE_COMMIT, &since) == COMPARED && since.count == 6);
+    CHECK(compare_files(in_folder("compared/src"), SINCE_COMMIT, &since) == COMPARED && since.count == 8);
     comparison_free(&since);
 
     COMMIT("compared");
@@ -816,6 +871,58 @@ static void test_endings(uint64_t rounds) {
     }
 }
 
+static void check_large(const char *name, const char *old, const char *added, Endings expected) {
+    enum { LARGE = COMPARED_LIMIT + 1 };
+    char path[64];
+    char inner[64];
+    snprintf(inner, sizeof inner, "%s/e\xCC\x81", name);
+    snprintf(path, sizeof path, "%s/a [b]*.c", inner);
+    GIT(".", "init", "--quiet", in_folder(name));
+    GIT(name, "config", "core.autocrlf", "false");
+    write_text(path, old);
+    COMMIT(name);
+    char *large = malloc(LARGE + 16);
+    size_t length = 0;
+
+    while (length < LARGE) {
+        length += strlen(strcpy(large + length, added));
+    }
+
+    write_text(path, large);
+    free(large);
+    GIT(name, "add", "--all");
+    write_text(path, "one\r\nthree\r\n");
+    GIT(name, "config", "core.autocrlf", "true");
+    Comparison since;
+    CHECK(compare_files(in_folder(inner), SINCE_COMMIT, &since) == COMPARED);
+    const ComparedFile *file = compared(&since, path);
+    CHECK(was(file, old) && file->endings == expected);
+    comparison_free(&since);
+}
+
+// Swan doesn't read these, but how they end decides what Git does with the file.
+static void test_large_texts_in_index(void) {
+    check_large("large pairs", "one\ntwo\n", "one\r\n", ENDINGS_KEPT);
+    check_large("large mixed", "one\ntwo\n", "one\r\ntwo\n", ENDINGS_KEPT);
+    check_large("large lines", "one\r\ntwo\r\n", "one\n", ENDINGS_GUESSED);
+}
+
+static void test_lost_text_in_index(void) {
+    GIT(".", "init", "--quiet", in_folder("lost pairs"));
+    GIT("lost pairs", "config", "core.autocrlf", "false");
+    write_text("lost pairs/a.c", "one\r\ntwo\r\n");
+    COMMIT("lost pairs");
+    write_text("lost pairs/a.c", "one\r\ntwo\r\nthree\r\n");
+    GIT("lost pairs", "add", "a.c");
+    lose_object("lost pairs", ":a.c");
+    write_text("lost pairs/a.c", "one\r\nnew\r\n");
+    GIT("lost pairs", "config", "core.autocrlf", "true");
+    Comparison since;
+    CHECK(compare_files(in_folder("lost pairs"), SINCE_COMMIT, &since) == COMPARED && since.count == 1);
+    CHECK(was(&since.files[0], "one\r\ntwo\r\n") && since.files[0].endings == ENDINGS_KEPT);
+    comparison_free(&since);
+}
+
 // Git fetches a text that it doesn't have, with a program that the repository can choose.
 static void test_missing_text(void) {
     write_text("missing/a", "old\n");
@@ -1089,6 +1196,38 @@ static void test_quiet_looks_at_other_indexes(void) {
     check_quiet("same time", "same time/.git", SINCE_COMMIT, "*changed.c");
 }
 
+static void test_split_folder(void) {
+    make_repository("parted");
+    COMMIT("parted");
+    char git_folder[PATH_MAX];
+    snprintf(git_folder, sizeof git_folder, "%s", in_folder("parted/.git"));
+    CHECK(git_folder_differs(git_folder) && git_folder_differs(git_folder));
+    GIT("parted", "update-index", "--split-index");
+    CHECK(git_folder_differs(git_folder) && !git_folder_differs(git_folder));
+    char *shared = git_line(in_folder("parted"), (const char *const[]){"rev-parse", "--shared-index-path", NULL});
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/%s", in_folder("parted"), shared);
+    free(shared);
+    int64_t before = platform_stamp(path).modified;
+    check_changes("parted", SINCE_COMMIT, "");
+    CHECK(platform_stamp(path).modified != before && !git_folder_differs(git_folder));
+
+    write_text("parted/changed.c", "new");
+    GIT("parted", "add", "changed.c");
+    CHECK(git_folder_differs(git_folder) && !git_folder_differs(git_folder));
+    GIT("parted", "commit", "--quiet", "--message=test");
+    CHECK(git_folder_differs(git_folder) && !git_folder_differs(git_folder));
+    GIT("parted", "reset", "--quiet", "--soft", "HEAD^");
+    CHECK(git_folder_differs(git_folder) && !git_folder_differs(git_folder));
+    GIT("parted", "update-ref", "HEAD", "HEAD@{1}");
+    CHECK(git_folder_differs(git_folder) && !git_folder_differs(git_folder));
+    GIT("parted", "config", "core.autocrlf", "true");
+    CHECK(git_folder_differs(git_folder) && !git_folder_differs(git_folder));
+    GIT("parted", "update-index", "--no-split-index");
+    CHECK(git_folder_differs(git_folder));
+    git_folders_forget();
+}
+
 static void test_paths_through_link(void) {
     make_repository("led to");
     CHECK(symlink("led to/folder", in_folder("leads")) == 0);
@@ -1319,6 +1458,7 @@ int main(int count, char **arguments) {
     CHECK(setenv("GIT_DIR", "/nowhere", 1) == 0);
     test_rules();
     test_repositories_inside();
+    test_ignored_paths();
     test_states();
     test_filters_of_repository();
     test_no_repository();
@@ -1329,11 +1469,14 @@ int main(int count, char **arguments) {
     test_large_index();
     test_conversions();
     test_endings(count > 2 ? strtoull(arguments[2], NULL, 10) : 4);
+    test_large_texts_in_index();
+    test_lost_text_in_index();
     test_program_of_repository();
     test_missing_text();
     test_quiet_looks();
     test_quiet_looks_elsewhere();
     test_quiet_looks_at_other_indexes();
+    test_split_folder();
     test_paths_through_link();
     test_path_with_line_break();
     test_compressed_index();

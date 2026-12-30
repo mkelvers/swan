@@ -1,14 +1,17 @@
 #include "examples.h"
 
 #include "language/server/download.h"
+#include "language/server/fetch.h"
 #include "language/server/releases.h"
 #include "language/server/server.h"
 #include "language/server/trial.h"
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <netinet/in.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
+#include <time.h>
 
 void platform_redraw(void) {
 }
@@ -533,12 +536,12 @@ static void test_clangd_headers(void) {
     server_close(server);
 }
 
-static const char *download_error;
+static char download_error[1000];
 static char new_version[64];
 
 static void downloaded(const ServerSource *source, const char *version, const char *error) {
     CHECK(!version || !error);
-    download_error = error;
+    snprintf(download_error, sizeof download_error, "%s", error ? error : "");
     snprintf(new_version, sizeof new_version, "%s", version ? version : "");
 }
 
@@ -546,7 +549,116 @@ static void shell(const char *command) {
     CHECK(platform_run((const char *const[]){"sh", "-c", command, NULL}));
 }
 
-// Each language has a server with its own name that is wrong in one way.
+static void refuse(int connection) {
+    static const struct {
+        const char *page;
+        const char *status;
+        const char *headers;
+        const char *body;
+    } answers[] = {
+        {"/limited", "403 rate limit exceeded", "X-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: %lld\r\n",
+         "{\"message\":\"API rate limit exceeded for 192.0.2.1. (But here's the good news: Authenticated requests get a "
+         "higher rate limit. Check out the documentation for more details.)\",\"documentation_url\":\"x\"}"},
+        {"/last", "404 Not Found", "X-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: %lld\r\n", "{\"message\":\"Not Found\"}"},
+        {"/busy", "429 Too Many Requests", "X-RateLimit-Remaining: 0\r\nRetry-After: 1800\r\n", "{\"error\":\"Slow down\"}"},
+        {"/endless", "503 Service Unavailable", "Retry-After: 9223372036854775807\r\n", ""},
+        {"/text", "404 Not Found", "", "not found:\n\tno such\xff module\n"},
+        {"/gone", "410 Gone", "Retry-After: 1800\r\n", "{\"message\":null,\"error\":\"No\\u009b more\"}"},
+        {"/word", "404 Not Found", "", "\"Not Found\""},
+        {"/page", "502 Bad Gateway", "", "<html><body>Bad gateway</body></html>"},
+    };
+    char request[4096] = {0};
+    CHECK(read(connection, request, sizeof request - 1) > 0);
+
+    for (size_t i = 0; i < sizeof answers / sizeof *answers; i++) {
+        if (strstr(request, answers[i].page)) {
+            dprintf(connection, "HTTP/1.1 %s\r\n", answers[i].status);
+            dprintf(connection, answers[i].headers, (long long)time(NULL) + 1800);
+            dprintf(connection, "Content-Length: %zu\r\nConnection: close\r\n\r\n%s", strlen(answers[i].body), answers[i].body);
+        }
+    }
+}
+
+static pid_t start_website(int *port) {
+    int door = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in address = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    socklen_t size = sizeof address;
+    CHECK(door >= 0 && bind(door, (struct sockaddr *)&address, size) == 0 && listen(door, 8) == 0);
+    CHECK(getsockname(door, (struct sockaddr *)&address, &size) == 0);
+    *port = ntohs(address.sin_port);
+    pid_t website = fork();
+    CHECK(website >= 0);
+
+    if (website == 0) {
+        for (int connection; (connection = accept(door, NULL, NULL)) >= 0; close(connection)) {
+            refuse(connection);
+        }
+
+        _exit(1);
+    }
+
+    close(door);
+
+    return website;
+}
+
+static void test_refusals(void) {
+    int port;
+    pid_t website = start_website(&port);
+    char host[32];
+    char file[PATH_MAX];
+    snprintf(host, sizeof host, "127.0.0.1:%d", port);
+    shell("echo fail-with-body > \"$HOME/.curlrc\"");
+    snprintf(file, sizeof file, "%s/answer", getenv("HOME"));
+    char until[32];
+    char later[32];
+    time_t soon = time(NULL) + 1859;
+    strftime(until, sizeof until, "until %H:%M", localtime(&soon));
+
+    const struct {
+        const char *page;
+        const char *says;
+        bool again;
+    } cases[] = {
+        {"limited", " refuses with 403 until ", true},
+        {"last", " answered 404: Not Found", false},
+        {"busy", " refuses with 429 until ", true},
+        {"endless", " answered 503", false},
+        {"text", " answered 404: not found: no such\uFFFD module", false},
+        {"gone", " answered 410: No more", false},
+        {"word", " answered 404: Not Found", false},
+        {"page", " answered 502", false},
+    };
+
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        char url[100];
+        snprintf(url, sizeof url, "http://name:secret@%s/%s", host, cases[i].page);
+        char *reason = fetch(url, file);
+        CHECK(reason && strncmp(reason, host, strlen(host)) == 0);
+        const char *rest = reason + strlen(host);
+        CHECK(cases[i].again ? strncmp(rest, cases[i].says, strlen(cases[i].says)) == 0 : strcmp(rest, cases[i].says) == 0);
+
+        if (cases[i].again) {
+            soon = time(NULL) + 1859;
+            strftime(later, sizeof later, "until %H:%M", localtime(&soon));
+            CHECK(strstr(rest, until) || strstr(rest, later));
+        }
+
+        CHECK(i != 0 || strstr(rest, ": API rate limit exceeded for 192.0.2.1. (But here's the good news: Authenticated "
+                                     "requests get a higher rate limit. Check out the documentation for more details.)"));
+        CHECK(i != 2 || strstr(rest, ": Slow down"));
+        free(reason);
+    }
+
+    CHECK(kill(website, SIGKILL) == 0 && waitpid(website, NULL, 0) == website);
+    char url[100];
+    snprintf(url, sizeof url, "http://%s/", host);
+    char *reason = fetch(url, file);
+    CHECK(reason && strstr(reason, "connect"));
+    free(reason);
+}
+
+// Each language has a server of its own name that is wrong in one way.
 static void check_downloads(void) {
     shell("set -e; cd \"$HOME\"; mkdir -p .swan made/bin; printf '#!/bin/sh\\necho works\\n' > made/bin/tool;"
           "chmod +x made/bin/tool; tar -czf good.tar.gz made; (cd made && zip -qr ../good.zip .);"
@@ -559,8 +671,12 @@ static void check_downloads(void) {
           "zeros=$(printf '%064d' 0);"
           "{ add tar good.tar.gz made/bin/tool; add zip good.zip bin/tool; add gz alone.gz; add plain plain;"
           "add changed good.zip bin/tool $zeros; add broken broken.tar.gz tool; add moved good.zip tool;"
-          "add gone good.zip bin/tool; add unchecked good.zip bin/tool 123; } > .swan/languages.toml;"
+          "add gone good.zip bin/tool;"
+          "printf '[language.silent]\\nfiles = [\"*.silent\"]\\nserver = \"silent\"\\ngrammar = { git = \"nowhere\" }\\n';"
+          "printf '[server.silent.download]\\ngithub = \"a/b\"\\nfile = \"c\"\\n'; add unchecked good.zip bin/tool 123; } > .swan/languages.toml;"
           "sed -i '' '/language.gone/,/language.unchecked/s/good.zip/no-such-file.zip/' .swan/languages.toml;"
+          // The website of this one can't be reached.
+          "echo 'connect-to = \"api.github.com:443:127.0.0.1:1\"' > .curlrc;"
           // As if Swan was stopped in the middle.
           "mkdir -p 'Library/Application Support/Swan/Servers/tar-1/made'");
 
@@ -575,7 +691,8 @@ static void check_downloads(void) {
         {"a.changed", "checksum"},
         {"a.broken", "unpacked"},
         {"a.moved", "doesn’t have the program"},
-        {"a.gone", "download failed"},
+        {"a.gone", "no-such-file.zip"},
+        {"a.silent", "connect"},
     };
 
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
@@ -583,16 +700,17 @@ static void check_downloads(void) {
         ServerSource source;
         ServerCommand command;
         CHECK(language && language_server_source(language, &source) && !server_command(language, &command));
-        download_error = "no answer";
+        strcpy(download_error, "no answer");
         download_server(&source, downloaded);
 
         if (cases[i].error) {
-            CHECK(download_error && strstr(download_error, cases[i].error) && !*new_version);
+            CHECK(strstr(download_error, cases[i].error) && !*new_version);
             CHECK(!server_command(language, &command));
             continue;
         }
 
-        CHECK(!download_error && strcmp(new_version, "1") == 0 && !server_command(language, &command));
+        // It is only used once somebody has seen that it works.
+        CHECK(!*download_error && strcmp(new_version, "1") == 0 && !server_command(language, &command));
         accept_version(&source, new_version);
         CHECK(server_command(language, &command) && !command.script);
         heard = (Heard){0};
@@ -601,7 +719,7 @@ static void check_downloads(void) {
         free_command(&command);
 
         download_server(&source, downloaded);
-        CHECK(!download_error && !*new_version);
+        CHECK(!*download_error && !*new_version);
     }
 
     ServerSource source;
@@ -615,7 +733,7 @@ static void check_downloads(void) {
     for (const char *version = "2"; *version; version = *version == '2' ? "3" : "") {
         source.version = version;
         download_server(&source, downloaded);
-        CHECK(!download_error && strcmp(new_version, version) == 0);
+        CHECK(!*download_error && strcmp(new_version, version) == 0);
         accept_version(&source, new_version);
     }
 
@@ -817,7 +935,7 @@ int main(int count, char **arguments) {
     } tests[] = {
         {"found", test_programs_found},     {"programs", test_programs},   {"clangd", test_clangd},
         {"project", test_clangd_project},   {"alone", test_clangd_alone},  {"objc", test_clangd_objc},
-        {"headers", test_clangd_headers},   {"many", test_clangd_many},
+        {"headers", test_clangd_headers},   {"many", test_clangd_many},  {"refusals", test_refusals},
     };
     enum { TESTS = sizeof tests / sizeof *tests };
     CHECK(count > 1);
