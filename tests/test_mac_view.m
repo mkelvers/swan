@@ -1203,16 +1203,20 @@ static void test_many_characters(void) {
     check_screen(characters, EMOJI, @"colors");
 }
 
-static NSData *pixels_of_text(const char *text) {
+static NSData *pixels_of_text_on(const char *text, uint32_t background, uint32_t color) {
     Renderer *drawing = [Renderer new];
     FontSize font = [drawing loadFont:13 scale:2];
     Frame frame = {0};
-    frame_begin(&frame, 0xFFFFFFFF);
-    frame_character(&frame, 8, 0, font.cell_width, font.line_height, 0x000000FF, text, strlen(text));
+    frame_begin(&frame, background);
+    frame_character(&frame, 8, 0, font.cell_width, font.line_height, color, text, strlen(text));
     NSData *pixels = pixels_of(drawing, &frame, 64, 64);
     frame_free(&frame);
 
     return pixels;
+}
+
+static NSData *pixels_of_text(const char *text) {
+    return pixels_of_text_on(text, 0xFFFFFFFF, 0x000000FF);
 }
 
 static void test_emoji_font_without_color(void) {
@@ -1230,6 +1234,16 @@ static void test_emoji_font_without_color(void) {
 
     for (size_t i = 0; i < sizeof others / sizeof *others; i++) {
         CHECK(![pixels_of_text(others[i]) isEqualToData:nothing]);
+    }
+}
+
+static void test_letter_beside_color(void) {
+    static const uint32_t backgrounds[] = {0xFFFFFFFF, 0x000000FF};
+
+    for (size_t i = 0; i < 2; i++) {
+        uint32_t color = backgrounds[1 - i];
+        NSData *one = pixels_of_text_on("1🏻", backgrounds[i], color);
+        CHECK(![one isEqualToData:pixels_of_text_on("8🏻", backgrounds[i], color)]);
     }
 }
 
@@ -1363,6 +1377,7 @@ int main(int count, char **arguments) {
         if (count == 2 && strcmp(arguments[1], "characters") == 0) {
             test_many_characters();
             test_emoji_font_without_color();
+            test_letter_beside_color();
             test_too_many_characters();
             test_emoji_on_largest_screen();
             printf("mac view: characters passed\n");

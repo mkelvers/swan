@@ -107,8 +107,10 @@ static bool keep_only_mask(unsigned char *pixels, size_t count) {
     for (size_t i = 0; i < count; i++) {
         const unsigned char *pixel = pixels + i * 4;
 
-        if (pixel[0] != pixel[3] || pixel[1] != pixel[3] || pixel[2] != pixel[3]) {
-            return false;
+        for (size_t channel = 0; channel < 3; channel++) {
+            if (abs(pixel[channel] * 2 - pixel[3]) > 2) {
+                return false;
+            }
         }
     }
 
@@ -288,7 +290,9 @@ static NSString *without_joiners(NSString *text) {
 
     if (drawn) {
         CGContextSetShouldSmoothFonts(context, false);
-        CGContextSetGrayFillColor(context, 1, 1);
+        // Next to a color, as in a letter with a skin tone, this shade stays, and both themes have to show it.
+        CGFloat shade = color ? 0.5 : 1;
+        CGContextSetRGBFillColor(context, shade, shade, shade, 1);
         double x = _margin + (length == 1 ? 0 : round((room - advance) / 2));
         CGContextSetTextPosition(context, x, (CGFloat)_baseline);
         CTLineDraw(line, context);
