@@ -171,6 +171,23 @@ def clone_project(source, target):
         copy_git(source, target)
 
 
+def clone_known(source, target, names):
+    """Only the files with these names, and Git."""
+    for name in names:
+        path, copy = source + "/" + name, target + "/" + name
+        os.makedirs(os.path.dirname(copy), exist_ok=True)
+
+        if os.path.islink(path):
+            os.symlink(os.readlink(path), copy)
+        elif os.path.exists(path):  # Git also lists one that was deleted.
+            clone(path, copy)
+
+    if identity(source + "/.git"):
+        clone(source + "/.git", target + "/.git")
+    else:
+        copy_git(source, target)
+
+
 def part_from_swan(folder):
     """What is copied into the folder isn't in the repository of Swan. Git gives up at a file like this, and Swan drops every variable that could tell Git."""
     with open(folder + "/.git", "w") as file:
@@ -699,10 +716,7 @@ places = {kind: Places(kind) for kind in ("check", "run")}
 
 
 def usual_memory(project):
-    """What Git ignores can be most of the files, but Swan reads none of it until someone opens its folder."""
-    known = subprocess.run([GIT, "--no-optional-locks", "-C", project, "ls-files", "-z", "-co", "--exclude-standard"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.count(b"\0")
-
-    return MOST_MB if known > LARGE or not known and is_large(project) else PLACE_MB
+    return MOST_MB if is_large(project) else PLACE_MB
 
 
 def say(event):

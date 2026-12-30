@@ -9,7 +9,7 @@ from checker import Checker
 from checks import CHECKS, NEEDS_THE_APP
 from project import git, names_in, Project
 from selftest import selftest
-from session import build, CHECKED, clone, Failed, FAST, forget_old, GIT, languages_in, languages_of, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, REPOSITORY, RUNS, say, seconds_waited, Session, stop, turn, UNWATCHED, usual_memory
+from session import build, CHECKED, clone, clone_known, Failed, FAST, forget_old, GIT, is_large, languages_in, languages_of, LARGE, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, remove, REPOSITORY, RUNS, say, seconds_waited, Session, stop, turn, UNWATCHED, usual_memory
 
 
 class BadScript(Exception):
@@ -246,13 +246,27 @@ def check(arguments):
     folder, log = new_log()
     languages = languages_used(project, os.path.realpath(arguments.source)) if arguments.languages == "auto" else arguments.languages.split(",")
     os.mkdir(folder + "/small")
-    arguments.memory = arguments.memory or usual_memory(project)
-    checkers = checkers_for(project, languages, arguments, log, arguments.only and arguments.only.split(","), folder + "/small")
+    checked, untested = project, []
 
     try:
-        return run_checkers(checkers, arguments, log, project=project, languages=languages)
+        if os.path.exists(project + "/.git") and is_large(project):
+            names = names_in(git(project, "ls-files", "-z", "-co", "--exclude-standard"))
+            whole = lambda name: os.path.isdir(project + "/" + name) and not os.path.islink(project + "/" + name)  # A repository inside this one.
+
+            # What builds leave behind can be most of the files, and Swan reads all code in it for a language server.
+            if 0 < len(names) <= LARGE and not any(map(whole, names)):
+                checked = folder + "/known"
+                os.mkdir(checked)
+                clone_known(project, checked, names)
+                untested.append(log.add("check.not_tested", case=None, check="ignored files", target=None, reason="with what Git ignores, the project has more than %d files" % LARGE))
+
+        arguments.memory = arguments.memory or usual_memory(project)
+        checkers = checkers_for(checked, languages, arguments, log, arguments.only and arguments.only.split(","), folder + "/small")
+
+        return run_checkers(checkers, arguments, log, untested, project=project, languages=languages)
     finally:
-        shutil.rmtree(folder + "/small")
+        for made in ("small", "known"):
+            remove(folder + "/" + made)
 
 
 def cases(arguments):
