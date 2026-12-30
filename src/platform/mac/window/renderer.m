@@ -36,7 +36,10 @@ static simd_float4 premultiplied(uint32_t color) {
     _queue = [_device newCommandQueue];
     _characters = [[Characters alloc] initWithDevice:_device];
     NSError *error = nil;
-    id<MTLLibrary> library = [_device newLibraryWithSource:shader options:nil error:&error];
+    char *path = platform_resource("shaders/shapes.metal");
+    NSString *shader = [NSString stringWithContentsOfFile:@(path) encoding:NSUTF8StringEncoding error:&error];
+    free(path);
+    id<MTLLibrary> library = shader ? [_device newLibraryWithSource:shader options:nil error:&error] : nil;
     MTLRenderPipelineDescriptor *descriptor = [MTLRenderPipelineDescriptor new];
     descriptor.vertexFunction = [library newFunctionWithName:@"corner"];
     descriptor.fragmentFunction = [library newFunctionWithName:@"shade"];
@@ -50,7 +53,7 @@ static simd_float4 premultiplied(uint32_t color) {
     _pipeline = library ? [_device newRenderPipelineStateWithDescriptor:descriptor error:&error] : nil;
 
     if (!_pipeline) {
-        NSLog(@"swan: can't draw with this graphics card: %@", error);
+        NSLog(@"swan: can't draw: %@", error);
         abort();
     }
 
