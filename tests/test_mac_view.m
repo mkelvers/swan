@@ -900,6 +900,38 @@ static void test_saving(NSString *folder, NSString *path) {
     CHECK(app_may_close());
 }
 
+@interface Drop : NSObject
+@property NSPasteboard *draggingPasteboard;
+@end
+
+@implementation Drop
+@end
+
+static bool drop(NSArray<id<NSPasteboardWriting>> *items) {
+    Drop *drop = [Drop new];
+    drop.draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
+    [drop.draggingPasteboard writeObjects:items];
+    bool taken = [window_view() performDragOperation:(id<NSDraggingInfo>)drop];
+    [drop.draggingPasteboard releaseGlobally];
+
+    return taken;
+}
+
+static void test_dropping_files(NSString *folder) {
+    size_t before = tab_count();
+    NSMutableArray<NSURL *> *urls = [NSMutableArray arrayWithObject:[NSURL fileURLWithPath:folder]];
+
+    for (NSString *name in @[ @"first ærø #1?.txt", @"second.txt" ]) {
+        NSString *file = [folder stringByAppendingPathComponent:name];
+        CHECK([@"text\n" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+        [urls addObject:[NSURL fileURLWithPath:file]];
+    }
+
+    CHECK(drop(urls) && tab_count() == before + 2 && [current_name() isEqualToString:@"second.txt"]);
+    CHECK(drop(@[ urls[1] ]) && tab_count() == before + 2 && [current_name() isEqualToString:@"first ærø #1?.txt"]);
+    CHECK(!drop(@[ @"text" ]) && tab_count() == before + 2);
+}
+
 int main(int count, char **arguments) {
     @autoreleasepool {
         CHECK(count > 2);
@@ -968,6 +1000,7 @@ int main(int count, char **arguments) {
         test_saving(folder, path);
         app_compose("にほん", 9, 9);
         write_picture([folder stringByAppendingPathComponent:@"composing.png"], 760, 460, true);
+        test_dropping_files(folder);
         printf("mac view: passed\n");
     }
 }
