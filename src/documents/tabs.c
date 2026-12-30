@@ -20,6 +20,8 @@ static struct {
     size_t count;
     size_t current;
     uint64_t last_id;
+    bool keeps_stamps;
+    uint64_t round;
 } tabs;
 
 size_t tab_count(void) {
@@ -48,13 +50,31 @@ Tab *tab_with(uint64_t id) {
     return NULL;
 }
 
+bool keep_stamps(bool keep) {
+    bool kept = tabs.keeps_stamps;
+    tabs.keeps_stamps = keep;
+    tabs.round++;
+
+    return kept;
+}
+
+static FileStamp stamp_in_round(Tab *tab) {
+    if (tab->found_in != tabs.round) {
+        tab->found = platform_stamp(side_of(tab)->path);
+        tab->found_in = tabs.round;
+    }
+
+    return tab->found;
+}
+
 Tab *tab_of(const char *path) {
     FileStamp stamp = platform_stamp(path);
+    tabs.round += !tabs.keeps_stamps;
 
     for (size_t i = 0; i < tabs.count; i++) {
         const char *own = side_of(tabs.list[i])->path;
 
-        if (own && (strcmp(own, path) == 0 || (exists(stamp) && same_stamp(stamp, platform_stamp(own))))) {
+        if (own && (strcmp(own, path) == 0 || (exists(stamp) && same_stamp(stamp, stamp_in_round(tabs.list[i]))))) {
             return tabs.list[i];
         }
     }

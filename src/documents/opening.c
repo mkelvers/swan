@@ -26,7 +26,9 @@
 void tell(const char *title, const char *detail) {
     static const char *const buttons[] = {"OK"};
     forget_definition();
+    bool kept = keep_stamps(false);
     platform_ask(title, detail, buttons, 1);
+    keep_stamps(kept);
 }
 
 void tell_unopened(const char *path, const char *error) {
@@ -223,6 +225,7 @@ void app_open_all(const char *const *paths, size_t count) {
     }
 
     openings++;
+    bool kept = keep_stamps(true);
 
     for (size_t i = 0; i < count; i++) {
         if (platform_is_folder(paths[i])) {
@@ -241,6 +244,7 @@ void app_open_all(const char *const *paths, size_t count) {
         app_open(shown);
     }
 
+    keep_stamps(kept);
     openings--;
 
     if (current_tab()) {
