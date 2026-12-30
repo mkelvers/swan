@@ -8,6 +8,7 @@
 #include "language/information.h"
 #include "language/linking.h"
 #include "language/project.h"
+#include "language/references.h"
 #include "language/suggesting.h"
 #include "language/uses.h"
 #include "recovering.h"
@@ -23,6 +24,7 @@
 
 void tell(const char *title, const char *detail) {
     static const char *const buttons[] = {"OK"};
+    forget_reference_list();
     platform_ask(title, detail, buttons, 1);
 }
 
@@ -54,6 +56,8 @@ int ask_about(const char *title, const char *const *names, size_t count, const c
     }
 
     snprintf(text + length, size - length, "%s%s", listed > 0 ? "\n" : "", detail);
+    // Work in the background can end while the question is open.
+    forget_reference_list();
     int answer = platform_ask(title, text, buttons, button_count);
     free(text);
 

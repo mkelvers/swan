@@ -28,6 +28,7 @@ typedef struct {
 static struct {
     size_t offset;
     size_t from; // Where going back returns to.
+    Position listed_from;
     // What the server found, until it is known where the name is used.
     char *path;
     Position start;
@@ -97,11 +98,10 @@ static bool go_to(const char *path, Position start, Position end) {
     return true;
 }
 
-static Visit visit_now(void) {
+static Visit visit_now(Position position) {
     bool listed = current_listing();
 
-    return (Visit){listed ? NULL : duplicate(app.left.path), listed ? current_tab()->id : 0,
-                   position_at(app.left.editor.buffer, definition.from)};
+    return (Visit){listed ? NULL : duplicate(app.left.path), listed ? current_tab()->id : 0, position};
 }
 
 static void remember(Visit visit) {
@@ -114,7 +114,7 @@ static void remember(Visit visit) {
 }
 
 static void go_to_new(const char *path, Position start, Position end) {
-    Visit here = visit_now();
+    Visit here = visit_now(position_at(app.left.editor.buffer, definition.from));
 
     if (go_to(path, start, end)) {
         remember(here);
@@ -155,7 +155,8 @@ static char *text_of(Match name) {
 }
 
 static void show_list(Listing *list) {
-    Visit here = visit_now();
+    // Another program can have changed the text since.
+    Visit here = visit_now(definition.listed_from);
     show_listing(list);
     remember(here);
 }
@@ -174,6 +175,7 @@ static void show_uses(Match name, const Reference *places, size_t count) {
     }
 
     char *text = text_of(name);
+    definition.listed_from = position_at(app.left.editor.buffer, definition.from);
     list_references(text, places, count, show_list);
     free(text);
 }

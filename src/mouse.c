@@ -10,6 +10,7 @@
 #include "language/definitions.h"
 #include "language/information.h"
 #include "language/linking.h"
+#include "language/references.h"
 #include "language/suggesting.h"
 #include "notice.h"
 #include "searching.h"
@@ -213,6 +214,8 @@ static bool press_beside_text(float x, float y, bool extend) {
 }
 
 void app_mouse_down(float x, float y, int clicks, bool extend) {
+    forget_reference_list();
+
     if (over_panel_field(x, y)) {
         mouse.drag = DRAG_PANEL;
         click_panel_field(x, clicks, extend);
@@ -360,6 +363,8 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 }
 
 void app_right_click(float x, float y) {
+    forget_reference_list();
+
     if (has_panel()) {
         return;
     }
@@ -378,6 +383,8 @@ void app_right_click(float x, float y) {
 }
 
 void app_follow(float x, float y) {
+    forget_reference_list();
+
     if (has_menu() || is_naming()) {
         app_mouse_down(x, y, 1, false);
         return;

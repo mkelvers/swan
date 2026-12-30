@@ -11,6 +11,7 @@
 #include "editor/text/walk.h"
 #include "language/information.h"
 #include "language/linking.h"
+#include "language/references.h"
 #include "language/suggesting.h"
 #include "language/uses.h"
 #include "searching.h"
@@ -43,6 +44,8 @@ void refresh(uint64_t revision_before) {
 }
 
 void app_text(const char *text, size_t length, size_t start, size_t end) {
+    forget_reference_list();
+
     if (has_panel()) {
         type_in_panel(text, length, start, end);
         return;
@@ -105,6 +108,8 @@ void app_text(const char *text, size_t length, size_t start, size_t end) {
 }
 
 void app_compose(const char *text, size_t length, size_t cursor) {
+    forget_reference_list();
+
     if (has_panel()) {
         compose_in_panel(text, length, cursor);
         return;

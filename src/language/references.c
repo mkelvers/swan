@@ -18,7 +18,6 @@ typedef struct {
     char *path; // Of the current file.
     FileStamp stamp;
     Buffer *text;
-    uint64_t revision;
     void (*ready)(Listing *list);
     atomic_bool cancelled;
 } Job;
@@ -229,10 +228,9 @@ static void free_job(Job *job) {
 
 static void places_listed(void *context) {
     Job *job = context;
-    bool wanted = latest == job && app.left.editor.revision == job->revision && focused() == &app.left.editor;
-    latest = latest == job ? NULL : latest;
 
-    if (wanted) {
+    if (latest == job) {
+        latest = NULL;
         job->ready(job->list);
     } else {
         listing_free(job->list);
@@ -248,7 +246,6 @@ void list_references(const char *name, const Reference *places, size_t count, vo
         .list = listing_new(LISTING_USES, name, workspace_folder()),
         .path = duplicate(app.left.path),
         .text = buffer_copy(app.left.editor.buffer),
-        .revision = app.left.editor.revision,
         .ready = ready,
     };
     copy_places(job, places, count);
