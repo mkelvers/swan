@@ -1,6 +1,6 @@
 """Runs swan-debug in a process of its own, keeps everything that it says, and explains how it ended."""
 
-import collections, ctypes, fcntl, glob, hashlib, json, os, queue, re, select, shutil, signal, stat, subprocess, sys, tempfile, threading, time
+import base64, collections, ctypes, fcntl, glob, hashlib, json, os, queue, re, select, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
@@ -12,6 +12,7 @@ RUNS = os.path.join(REPOSITORY, "build/debug/runs")
 CHECKED = "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 FAST = "-g -O2"
 LARGE = 3000  # Files.
+SHELL_SECONDS = 120
 KEPT_SECONDS = 3 * 24 * 3600
 libc = ctypes.CDLL(None, use_errno=True)
 
@@ -803,6 +804,95 @@ class Session:
             message = json.loads(json.dumps(message).replace("$PROJECT", self.project))
 
         return message
+
+    def write(self, message, answers):
+        path = os.path.realpath(self.resolve(message["path"]))
+        data = base64.b64decode(message["base64"]) if "base64" in message else message.get("text", "").encode()
+
+        if self.in_place or not path.startswith((self.project + "/", self.run + "/")):
+            raise ValueError("%s isn't a part of this run" % path)
+
+        start = time.time()
+
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+
+            with open(path, "wb") as file:
+                file.write(data)
+        except OSError as error:
+            return self.not_done(str(error))
+
+        return self.after_others(None, answers, start, path=path, bytes=len(data))
+
+    def shell(self, message, answers):
+        """What another program does meanwhile. It can go on in the background until the run ends."""
+        start = time.time()
+        self.events = []
+        self.answers = list(answers)
+        environment = {**self.surroundings, "PROJECT": self.project}
+        # All that it starts ends with this pipe, also if the supervisor is killed.
+        script = 'exec 3<&0 </dev/null; ({ cat <&3; kill -KILL 0; } >/dev/null 2>&1 &); exec 3<&-; exec /bin/sh -c "$1"'
+
+        with tempfile.TemporaryFile() as output:
+            other = subprocess.Popen([*self.walls(), "/bin/sh", "-c", script, "sh", message["run"]], cwd=self.project, stdin=subprocess.PIPE,
+                                     stdout=output, stderr=subprocess.STDOUT, start_new_session=True, env=environment)
+            self.others.append(other)
+
+            while other.poll() is None and time.time() - start < SHELL_SECONDS and self.child:
+                self.listen(0.02)
+
+            late = other.poll() is None
+
+            if late:
+                self.end_other(other)
+
+            output.seek(0)
+            text = output.read()[-4000:].decode("utf-8", "replace")
+
+        why = "it was stopped after %d seconds" % SHELL_SECONDS if late else "it exited with %d" % other.returncode
+        error = {"code": "failed", "message": why} if other.returncode else None
+
+        return self.after_others(error, self.answers, start, run=message["run"], exit=other.returncode, output=text)
+
+    def send_signal(self, message, answers):
+        """The walls keep a script from every process but its own, so this is the only way to stop Swan or its server from outside."""
+        start = time.time()
+        process = {"swan": self.child.pid, "server": self.server}.get(message["to"])
+        number = getattr(signal, "SIG" + message["name"], None)
+
+        if not process or not number or process == self.server and (process not in self.family or born(process) != self.family[process]):
+            raise ValueError("it needs a name such as KILL, and swan or a running server")
+
+        self.events = []
+        os.kill(process, number)
+        self.listen(0.02)
+
+        return self.after_others(None, answers, start, to=message["to"], signal=message["name"])
+
+    def end_other(self, other):
+        other.stdin.close()
+
+        try:
+            other.wait(2)
+        except subprocess.TimeoutExpired:
+            os.killpg(other.pid, signal.SIGKILL)  # It has stopped what listens to the pipe. Its group is still its own until it is waited for.
+            other.wait()
+
+    def after_others(self, error, answers, start, **fields):
+        self.log.add("outside.ran", error, ran_ms=round((time.time() - start) * 1000), **fields)
+
+        if not self.child:
+            return self.not_done("Swan has quit")
+
+        before = self.events if "run" in fields else []
+        self.send({"do": "settle", "least": 0.7})
+        done = self.wait_done(answers)
+        self.events = before + self.events
+
+        if error:
+            done.update(ok=False, error=error)
+
+        return done
 
     def close(self):
         self.stop_child()
