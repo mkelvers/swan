@@ -925,6 +925,8 @@ class Session:
         real = os.path.expanduser("~")
         self.surroundings = {"PATH": os.environ["PATH"], "SHELL": "/bin/sh", "HOME": self.home, "CFFIXED_USER_HOME": self.home, "LANG": "en_US.UTF-8",
                       "TMPDIR": self.run + "/tmp", "GIT_CONFIG_NOSYSTEM": "1", **UNWATCHED,
+                      # One file for each core would take more memory than a check may use.
+                      "CLANGD_FLAGS": "-j=4",
                       "RUSTUP_HOME": os.environ.get("RUSTUP_HOME", real + "/.rustup"), **self.environment}
         ours, theirs = os.pipe()
         self.stops = self.log.counts["run.stopped"]
