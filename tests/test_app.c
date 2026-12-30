@@ -7232,11 +7232,34 @@ typedef struct {
     bool columns[SIDEWAYS_LINES + 1][SIDEWAYS_COLUMNS];
 } Marked;
 
-typedef enum { USED, UNDERLINED, SELECTED } Mark;
+typedef enum { USED, UNDERLINED, SELECTED, FOUND } Mark;
+
+// What is composed at the head looks as if it had been typed there.
+typedef struct {
+    const Buffer *text;
+    size_t head;
+    size_t length;
+    int tab_width;
+} Typed;
+
+static size_t typed_column(const Typed *typed, size_t line, size_t offset, bool end) {
+    Place place = walk_to_offset(typed->text, line, offset, typed->tab_width);
+    char cluster[CLUSTER_LIMIT];
+
+    if (end && place.offset < offset) {
+        size_t size = walk_cluster(typed->text, place.offset, cluster);
+        place.column += walk_columns(cluster, size, place.column, typed->tab_width);
+    }
+
+    return place.column;
+}
 
 // The columns that a range marks. An underline is never narrower than one column, and a selected newline takes one.
-static void mark(Marked *marked, const Editor *editor, size_t start, size_t end, Mark kind) {
-    const Buffer *buffer = editor->buffer;
+static void mark(Marked *marked, const Typed *typed, size_t start, size_t end, Mark kind) {
+    const Buffer *buffer = typed->text;
+    start += start >= typed->head ? typed->length : 0;
+    end += end > typed->head ? typed->length : 0;
+    end = end > start ? end : start;
 
     for (size_t line = buffer_line_at(buffer, start); line <= buffer_line_at(buffer, end); line++) {
         size_t line_start = buffer_line_start(buffer, line);
@@ -7250,8 +7273,8 @@ static void mark(Marked *marked, const Editor *editor, size_t start, size_t end,
             continue;
         }
 
-        size_t from = walk_to_offset(buffer, line, first, editor->tab_width).column;
-        size_t to = walk_to_offset(buffer, line, last, editor->tab_width).column;
+        size_t from = typed_column(typed, line, first, false);
+        size_t to = typed_column(typed, line, last, true);
         to += newline || (kind == UNDERLINED && to == from);
         CHECK(to <= SIDEWAYS_COLUMNS);
         memset(marked->columns[line] + from, true, to - from);
@@ -7259,7 +7282,8 @@ static void mark(Marked *marked, const Editor *editor, size_t start, size_t end,
 }
 
 static void check_marked(const Marked *marked, const Frame *frame, const View *view, float text_left, Mark kind) {
-    uint32_t color = kind == SELECTED ? theme_for(false)->selection : theme_for(false)->same_name;
+    const Theme *theme = theme_for(false);
+    uint32_t color = kind == SELECTED ? theme->selection : kind == FOUND ? theme->search_result : theme->same_name;
     static Marked drawn;
     memset(&drawn, 0, sizeof drawn);
 
@@ -7347,9 +7371,12 @@ static void fuzz_sideways(uint64_t seed) {
         editor_select(&editor, *composition || random_number(&random) % 3 == 0 ? head : anchor, head);
         editor_compose(&editor, "", 0, 0);
         Match link = {uses[0].start, uses[0].end};
+        // The last ones are parts of a character.
+        static const char *const queries[] = {"", "ab", "ab", "e", "\xCC\x81", "ae"};
+        const char *query = queries[random_number(&random) % 6];
         DrawOptions options = {
-            .query = "ab",
-            .query_length = random_number(&random) % 2 ? 2 : 0,
+            .query = query,
+            .query_length = strlen(query),
             .problems = problems,
             .problem_count = random_number(&random) % (PROBLEMS + 1),
             .uses = uses,
@@ -7369,25 +7396,39 @@ static void fuzz_sideways(uint64_t seed) {
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
         CHECK(frame.count >= text_alone + shows);
+        Editor copy;
+        editor_open(&copy, bytes, filled);
+        editor_select(&copy, head, head);
+        editor_insert(&copy, composition, shows ? strlen(composition) : 0, EDIT_OTHER);
+        Typed typed = {copy.buffer, head, shows ? strlen(composition) : 0, editor.tab_width};
         static Marked marked;
         memset(&marked, 0, sizeof marked);
 
         for (size_t i = 0; i < options.problem_count; i++) {
-            mark(&marked, &editor, problems[i].start, problems[i].end, UNDERLINED);
+            mark(&marked, &typed, problems[i].start, problems[i].end, UNDERLINED);
         }
 
         check_marked(&marked, &frame, &view, text_left, UNDERLINED);
         memset(&marked, 0, sizeof marked);
 
         for (size_t i = 0; i < options.use_count; i++) {
-            mark(&marked, &editor, uses[i].start, uses[i].end, USED);
+            mark(&marked, &typed, uses[i].start, uses[i].end, USED);
         }
 
         check_marked(&marked, &frame, &view, text_left, USED);
         memset(&marked, 0, sizeof marked);
         const Selection *selection = &editor.selections[0];
-        mark(&marked, &editor, selection_start(selection), selection_end(selection), SELECTED);
+        mark(&marked, &typed, selection_start(selection), selection_end(selection), SELECTED);
         check_marked(&marked, &frame, &view, text_left, SELECTED);
+        memset(&marked, 0, sizeof marked);
+        Match match = {0};
+
+        while (find_first(editor.buffer, query, options.query_length, match.end, length, &match)) {
+            mark(&marked, &typed, match.start, match.end, FOUND);
+        }
+
+        check_marked(&marked, &frame, &view, text_left, FOUND);
+        editor_close(&copy);
         static Picture wanted;
         static Picture picture;
         take_picture(&wanted, &frame, &view, text_left, from, to);
