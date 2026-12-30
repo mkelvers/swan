@@ -883,10 +883,10 @@ static void test_locked_index(void) {
     *strrchr(path, '/') = 0;
     CHECK(platform_stamp(path).file == 0 && chflags(index, 0) == 0);
 
-    // Without a copy, Git isn't asked.
+    // The fault is not that there is no room for a copy.
     CHECK(chmod(index, 0) == 0);
     Comparison comparison;
-    CHECK(compare_files(in_folder("locked"), SINCE_COMMIT, &comparison) == NO_COPY && comparison.count == 0);
+    CHECK(compare_files(in_folder("locked"), SINCE_COMMIT, &comparison) == NO_REPOSITORY && comparison.count == 0);
     comparison_free(&comparison);
 }
 
