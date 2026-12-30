@@ -22,7 +22,7 @@ static char **environment_without_git(void) {
         count++;
     }
 
-    char **kept = allocate((count + 2) * sizeof *kept);
+    char **kept = allocate((count + 3) * sizeof *kept);
     size_t length = 0;
 
     for (size_t i = 0; i < count; i++) {
@@ -32,6 +32,8 @@ static char **environment_without_git(void) {
     }
 
     kept[length++] = "GIT_TERMINAL_PROMPT=0";
+    // Git would fetch objects that are missing, with a program that the repository can choose.
+    kept[length++] = "GIT_NO_LAZY_FETCH=1";
     kept[length] = NULL;
 
     return kept;

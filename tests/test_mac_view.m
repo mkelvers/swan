@@ -672,11 +672,23 @@ static NSPasteboard *give_own_clipboard(id self, SEL selector) {
     return own_clipboard;
 }
 
+static void test_text_clipboard(void) {
+    static const char damaged[] = "caf\xE9 é漢😀 \xE2\x82 end";
+    platform_copy(damaged, sizeof damaged - 1);
+    NSString *copied = [own_clipboard stringForType:NSPasteboardTypeString];
+    CHECK([copied isEqualToString:@"caf\uFFFD é漢😀 \uFFFD\uFFFD end"]);
+    size_t length;
+    char *pasted = platform_paste(&length);
+    CHECK(length == sizeof damaged - 1 && memcmp(pasted, damaged, length) == 0);
+    free(pasted);
+
+    platform_copy("é", 2);
+    pasted = platform_paste(&length);
+    CHECK(length == 2 && memcmp(pasted, "é", 2) == 0);
+    free(pasted);
+}
+
 static void test_file_clipboard(NSString *folder) {
-    // What the user has copied stays as it is.
-    own_clipboard = [NSPasteboard pasteboardWithUniqueName];
-    Method general = class_getClassMethod(NSPasteboard.class, @selector(generalPasteboard));
-    IMP before = method_setImplementation(general, (IMP)give_own_clipboard);
     NSString *file = [folder stringByAppendingPathComponent:@"ærø 漢字 #1?.txt"];
     CHECK([@"text" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
     size_t count;
@@ -702,8 +714,6 @@ static void test_file_clipboard(NSString *folder) {
     CHECK(!platform_has_files());
     platform_copy_files(NULL, 0, false);
     CHECK(!platform_has_files() && !platform_paste_files(&count, &cut));
-    method_setImplementation(general, before);
-    [own_clipboard releaseGlobally];
 
     // It comes back out of the trash, so that nothing is left there.
     char *where;
@@ -719,6 +729,17 @@ static void test_file_clipboard(NSString *folder) {
     CHECK(platform_rename(where, file.fileSystemRepresentation, error));
     free(where);
     CHECK([NSFileManager.defaultManager fileExistsAtPath:[file stringByAppendingPathComponent:@"inside"]]);
+}
+
+static void test_clipboard(NSString *folder) {
+    // What the user has copied stays as it is.
+    own_clipboard = [NSPasteboard pasteboardWithUniqueName];
+    Method general = class_getClassMethod(NSPasteboard.class, @selector(generalPasteboard));
+    IMP before = method_setImplementation(general, (IMP)give_own_clipboard);
+    test_file_clipboard(folder);
+    test_text_clipboard();
+    method_setImplementation(general, before);
+    [own_clipboard releaseGlobally];
 }
 
 static void right_click(float x, float y) {
@@ -1073,7 +1094,7 @@ int main(int count, char **arguments) {
         test_sidebar(folder);
         test_line_marks(folder);
         test_watching(folder);
-        test_file_clipboard(folder);
+        test_clipboard(folder);
         test_changing_files(folder);
         app_open(path.fileSystemRepresentation);
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);

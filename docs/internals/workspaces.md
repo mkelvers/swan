@@ -50,11 +50,13 @@ The bars beside the line numbers show what changed in the current file, before y
 
 The comparison first pairs the lines that both texts have exactly once, and only looks for the fewest changes between those. That is fast for long files, and keeps a new function in one piece. A file that the last commit doesn't have gets no bars, as every line would have one. Neither does one above 16 MB.
 
+Git can also have another text than the disk: a pointer for a file in Git LFS, or one that `ident` or `working-tree-encoding` changes. Only a filter can turn the first back into the file, and Swan runs none for this, as the repository can choose which. The old lines would be wrong, and restoring them would break the file. So `src/git/conversions.c` asks Git which files have such an attribute, and those get no bars. Line endings don't matter, as the comparison ignores them.
+
 A click on a bar shows the old lines above the new ones. They aren't part of the text, so the cursor, searching and saving know nothing about them. Instead, the view has a gap of some rows above a line. Anything that turns a line into a place in the window, or back, has to go through `src/view/layout.c`, which skips the gap.
 
 The open change follows the text by its lines in the old version, because typing doesn't move those. After a commit it goes by the new ones instead. If the change is gone, it closes. It belongs to its tab, so it is still open when you come back to the tab, and closes with it.
 
-“Restore” beside the open change puts its old lines back, and “git: restore” does it for every change that the selection touches. Swan compares the texts again first, as the bars can be a few keys behind and the wrong lines would be replaced. It is an edit like any other, so undo brings the changes back.
+“Restore” beside the open change puts its old lines back, and “git: restore” does it for every change that the selection touches. Swan compares the texts again first, as the bars can be a few keys behind and the wrong lines would be replaced. Each line keeps the line ending that it had, so Git no longer counts it as changed. Only where the endings around the changes differ from the commit, as when Git converted them, does it get those of the file. It is an edit like any other, so undo brings the changes back.
 
 ### The list of changes
 
@@ -62,7 +64,7 @@ An agent can change many files at once, and commit them before you look. So “g
 
 Git only says which files differ, and gives Swan their old text. `src/git/lines.c` compares the lines, so the list matches the bars, and has what you haven't saved. A file that is only different in a tab, and not on disk, isn't in the list.
 
-All of it is put together in the background. It is asked for again whenever the bars are, but only while the list is in sight, and at most a third of the time goes to Git. A new list keeps the place you were at and the colours it had. Binary files, and those above 16 MB, have only their name in it. So do the last ones once all texts together reach 64 MB.
+All of it is put together in the background. It is asked for again whenever the bars are, but only while the list is in sight, and at most a third of the time goes to Git. A new list keeps the place you were at and the colours it had. Binary files, those above 16 MB, and those that get no bars because Git has another text of them, have only their name in it. So do the last ones once all texts together reach 64 MB.
 
 ### Changing files
 
