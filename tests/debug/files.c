@@ -5,7 +5,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
-// For what ends with the system call that failed, so that its number is still there.
+// Only for what ends with the system call that failed, because `number` is errno.
 static void add_reason(Event *event, bool ok, int number, const char *function) {
     if (!ok && number) {
         event_errno(event, number);
@@ -268,13 +268,13 @@ bool seen_platform_copy_file(const char *from, const char *to) {
     return ok;
 }
 
-// A stand-in: a folder in the home of this run, and never the Trash of the user.
+// The user's Trash has to stay as it is, so this one is a folder in the home of the run.
 bool seen_platform_trash(const char *path, char **where, char error[ERROR_LIMIT]) {
     Event event = event_begin("file.trash");
     char place[2048];
     snprintf(place, sizeof place, "%s/Trash", getenv("HOME"));
     platform_make_folder(place);
-    // The real one also takes two files with the same name.
+    // The real Trash also takes two files with the same name.
     snprintf(place, sizeof place, "%s/Trash/XXXXXX", getenv("HOME"));
     size_t length = mkdtemp(place) ? strlen(place) : 0;
     snprintf(place + length, sizeof place - length, "%s", strrchr(path, '/'));
