@@ -27,7 +27,7 @@ static struct {
     char *linked;
     PlatformWatch *linked_watch;
     FileStamp stamp;
-    Settings working; // The last ones without a problem.
+    Settings working; // For each setting the last value that worked.
     bool unsaved;     // The size of the text isn't in the file yet.
     double zoomed;
     bool waiting;
@@ -97,7 +97,7 @@ static void read_settings(void) {
 
     own.stamp = now;
     hide_failures(FILE_NAME);
-    Settings settings = settings_default();
+    Settings settings = own.working;
 
     if (exists(now)) {
         LoadedFile file;
@@ -111,12 +111,14 @@ static void read_settings(void) {
         }
 
         own.stamp = file.stamp;
-        bool right = settings_read(file.bytes, file.length, &settings, report);
+        bool readable = settings_read(file.bytes, file.length, &settings, report);
         free(file.bytes);
 
-        if (!right) {
+        if (!readable) {
             return;
         }
+    } else {
+        settings = settings_default();
     }
 
     apply(settings);

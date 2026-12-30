@@ -65,31 +65,30 @@ bool settings_read(const char *text, size_t length, Settings *settings, void (*r
         return false;
     }
 
-    bool right = true;
-
     for (int i = 0; i < result.toptab.u.tab.size; i++) {
         const char *name = result.toptab.u.tab.key[i];
+        toml_datum_t given = result.toptab.u.tab.value[i];
         int found = find_setting(name);
 
         if (found == SETTING_COUNT) {
-            snprintf(problem, sizeof problem, "there is no setting called “%.100s”", name);
-        } else if (read_value(&settings_table[found], result.toptab.u.tab.value[i], &read)) {
+            snprintf(problem, sizeof problem, "line %d: there is no setting called “%.100s”", given.lineno, name);
+            report(problem);
             continue;
-        } else {
-            snprintf(problem, sizeof problem, "%s has to be %s", name, settings_table[found].wanted);
         }
 
-        report(problem);
-        right = false;
+        const Setting *setting = &settings_table[found];
+
+        if (!read_value(setting, given, &read)) {
+            memcpy((char *)&read + setting->place, (const char *)settings + setting->place, setting->size);
+            snprintf(problem, sizeof problem, "line %d: %s has to be %s", given.lineno, name, setting->wanted);
+            report(problem);
+        }
     }
 
     toml_free(result);
+    *settings = read;
 
-    if (right) {
-        *settings = read;
-    }
-
-    return right;
+    return true;
 }
 
 char *settings_edited(const char *text, size_t length, const SettingEdit *edit, size_t *new_length) {
