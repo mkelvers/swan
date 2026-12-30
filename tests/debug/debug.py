@@ -1,10 +1,10 @@
 """swan-debug: tests Swan without opening it. See docs/internals/debugging.md."""
 
-import argparse, json, os, signal, sys
+import argparse, json, os, shutil, signal, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
-from session import Failed, forget_old, languages_of, REPOSITORY, say, Session, stop, UNWATCHED
+from session import clone, Failed, forget_old, languages_of, missing_servers, REPOSITORY, say, Session, stop, UNWATCHED
 
 
 class BadScript(Exception):
@@ -158,6 +158,37 @@ def run(arguments):
     return code
 
 
+def install(arguments):
+    """Lets Swan install its servers, and keeps them for later runs."""
+    kept = REPOSITORY + "/build/debug/servers"
+
+    with tempfile.TemporaryDirectory() as empty:
+        session = Session(empty, show="events", without_server=[], internet=True, **options_of(arguments))
+
+    try:
+        session.start(["."])
+        done = session.do({"do": "action", "name": "language: install servers", "seconds": arguments.seconds})
+        made = session.home + "/Library/Application Support/Swan/Servers"
+        os.makedirs(kept, exist_ok=True)
+
+        for name in os.listdir(made) if os.path.isdir(made) else ():
+            if os.path.isfile(made + "/" + name):
+                shutil.copy(made + "/" + name, kept)
+            elif not os.path.exists(kept + "/" + name):
+                clone(made + "/" + name, kept + "/" + name)
+
+        missing = missing_servers(session.options["source"], session.options["languages"])
+        session.log.add("run.result", {"code": "missing", "message": "no server for " + ", ".join(missing)} if missing else None, settled=done["settled"], notices=session.state["notices"],
+                        show=True, servers=sorted(name for name in os.listdir(kept) if os.path.isdir(kept + "/" + name)))
+
+        return 1 if missing else 0
+    except Failed:
+        return 2
+    finally:
+        session.close()
+        report_left_out(session.log)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="just debug", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -185,7 +216,10 @@ def main():
     again.add_argument("run", help="the folder of the run, as in run.replayed")
     again.set_defaults(function=replay_again)
 
-    signal.signal(number, stop)
+    add("install", "lets Swan download servers and keeps them for all runs, which needs the internet", install)
+
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, stop)
 
     arguments = parser.parse_args()
 
