@@ -1,9 +1,8 @@
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <ftw.h>
+#include <fts.h>
 #include <libproc.h>
-#include <removefile.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdbool.h>
@@ -54,20 +53,26 @@ static void take_lock(pid_t parent) {
     }
 }
 
-static int unlock_folder(const char *path, const struct stat *status, int type, struct FTW *place) {
-    // Go makes the folders of its modules read-only.
-    if (type == FTW_D || type == FTW_DNR) {
-        chmod(path, 0700);
+static void remove_scratch(char *path) {
+    FTS *folder = fts_open((char *[]){path, NULL}, FTS_PHYSICAL, NULL);
+    if (!folder) {
+        err(1, "cannot look in %s", path);
     }
-    return 0;
-}
 
-static void remove_scratch(const char *path) {
-    if (removefile(path, NULL, REMOVEFILE_RECURSIVE) < 0 && errno != ENOENT) {
-        nftw(path, unlock_folder, 16, FTW_PHYS);
-        if (removefile(path, NULL, REMOVEFILE_RECURSIVE) < 0) {
-            warn("cannot remove %s", path);
+    // Go makes the folders of its modules read-only, and a stopped test can leave locked files.
+    for (FTSENT *entry; (entry = fts_read(folder));) {
+        if (entry->fts_info == FTS_D) {
+            lchflags(entry->fts_accpath, 0);
+            chmod(entry->fts_accpath, 0700);
+        } else if (remove(entry->fts_accpath) < 0 && errno == EPERM) {
+            lchflags(entry->fts_accpath, 0);
+            remove(entry->fts_accpath);
         }
+    }
+
+    fts_close(folder);
+    if (access(path, F_OK) == 0) {
+        warnx("cannot remove all of %s", path);
     }
 }
 
@@ -75,7 +80,8 @@ static void remove_scratch(const char *path) {
 static void make_scratch(char path[PATH_MAX]) {
     find_temporary(path, "swan-check-scratch");
     remove_scratch(path);
-    if (mkdir(path, 0700) < 0 || setenv("TMPDIR", path, 1) < 0) {
+    // What can't be removed must not stop every check after it.
+    if ((mkdir(path, 0700) < 0 && errno != EEXIST) || setenv("TMPDIR", path, 1) < 0) {
         err(1, "cannot make %s", path);
     }
 }
