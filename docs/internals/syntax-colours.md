@@ -7,7 +7,7 @@ description: How Swan colours code with Tree-sitter without slowing down typing.
 
 Colours should appear with the letter you type, but parsing a large file takes too long to do on every key press. Swan uses Tree-sitter to parse only what changed, and moves to the background when even that is too slow. The code is in `src/language/syntax/`. To add a language, see [languages.md](languages.md).
 
-After an edit, Swan shifts the colours it already has and gives Tree-sitter 1 ms on the main thread. That is enough for most files. Otherwise the parse carries on in the background, and starts again if the text has changed by the time it is done.
+After an edit, Swan shifts the colours it already has and gives Tree-sitter 1 ms on the main thread. That is enough for most files. Otherwise the background starts that parse over, with the same old tree. Continuing it would save the first millisecond, but then Tree-sitter can recover from broken code in another way, and the same file would not always get the same colours. The background parses again if the text has changed by the time it is done.
 
 Telling Tree-sitter about an edit takes time for every node that was removed, up to a second when most of a huge file is deleted. So if an edit removes many nodes, Swan first parses around what is gone: the old tree still has it, and the parser gets the text with a hole of the same size that it skips. The new tree has nothing in the hole, so telling Tree-sitter that it closes is quick. A normal parse follows, because a few grammars look at columns or at where a range begins, and because Tree-sitter counts the hole when it weighs up broken code. Until that is done, the colours come from the first of the two.
 

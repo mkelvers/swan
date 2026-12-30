@@ -109,18 +109,23 @@ Box view_character(const View *view, const Editor *editor, size_t offset) {
     return (Box){view_snap(view, x), view_line_top(view, line), view->font.cell_width, view->font.line_height};
 }
 
-Box view_cursor(const View *view, const Editor *editor) {
-    size_t head = editor->selections[0].head;
-    size_t line = buffer_line_at(editor->buffer, head);
-    size_t column = walk_to_offset(editor->buffer, line, head, editor->tab_width).column;
+size_t view_composed(const Editor *editor, size_t length, size_t column) {
     const Composition *composition = &editor->composition;
 
-    for (size_t i = 0; i < composition->cursor;) {
+    for (size_t i = 0; i < length;) {
         size_t size = unicode_cluster(composition->text + i, composition->length - i);
         column += walk_columns(composition->text + i, size, column, editor->tab_width);
         i += size;
     }
 
+    return column;
+}
+
+Box view_cursor(const View *view, const Editor *editor) {
+    size_t head = editor->selections[0].head;
+    size_t line = buffer_line_at(editor->buffer, head);
+    size_t column = walk_to_offset(editor->buffer, line, head, editor->tab_width).column;
+    column = view_composed(editor, editor->composition.cursor, column);
     double x = (double)view_text_left(view, editor) + (double)column * (double)view->font.cell_width - view->scroll_x;
 
     return (Box){view_snap(view, x), view_line_top(view, line), 2, view->font.line_height};

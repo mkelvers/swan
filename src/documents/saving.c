@@ -36,6 +36,7 @@ static void save_done(void *context) {
     SaveJob *job = context;
     Tab *tab = tab_saved_by(job);
     bool succeeded = job->succeeded;
+    bool half_written = !succeeded && exists(job->stamp);
 
     // A tab never closes while it is being saved, but Swan can stop.
     if (!tab) {
@@ -43,16 +44,27 @@ static void save_done(void *context) {
         return;
     }
 
+    if (job->copy && !half_written) {
+        drop_copy(job->copy);
+    }
+
     if (succeeded) {
         tab->saved = job->revision;
         side_of(tab)->stamp = job->stamp;
+
+        if (tab->half_written) {
+            tab->half_written = false;
+            outdate_recovery(tab);
+        }
 
         if (tab == current_tab()) {
             server_saved(app.server);
             update_title();
         }
 
-        if (!is_modified(tab)) {
+        if (is_modified(tab)) {
+            schedule_recovery();
+        } else {
             drop_recovery(tab);
         }
 
@@ -62,9 +74,23 @@ static void save_done(void *context) {
         tab->save = NULL;
         tab->save_again = false;
         tab->save_again_as = false;
+        char detail[2 * ERROR_LIMIT];
+        snprintf(detail, sizeof detail, "%s", job->error);
+
+        if (half_written) {
+            // No text of the tab is the one that the file has, not even that from before.
+            tab->saved = 0;
+            tab->half_written = true;
+            side_of(tab)->stamp = job->stamp;
+            snprintf(detail, sizeof detail, "%s Only a part of the file was written.", job->error);
+            recover_from_copy(tab, job->copy);
+            update_title();
+        }
+
+        schedule_recovery();
         char title[ERROR_LIMIT];
         snprintf(title, sizeof title, "Couldn’t save “%.150s”", display_name(tab));
-        tell(title, job->error);
+        tell(title, detail);
     }
 
     save_job_free(job);
@@ -107,6 +133,7 @@ static bool choose_path_for(uint64_t id) {
     open_language();
     // The save panel has already asked about replacing an existing file.
     app.left.stamp = platform_stamp(path);
+    outdate_recovery(tab);
 
     return true;
 }
@@ -120,12 +147,15 @@ static bool may_overwrite(Tab *tab) {
     }
 
     static const char *const buttons[] = {"Overwrite", "Cancel"};
+    const char *detail = tab->half_written ? "A save stopped in the middle, or another program changed it. Saving replaces "
+                                             "what it has now."
+                                           : "Another program changed it. Saving replaces those changes.";
     char title[ERROR_LIMIT];
     snprintf(title, sizeof title, "“%.150s” changed on disk", display_name(tab));
 
     forget_definition();
 
-    return platform_ask(title, "Another program changed it. Saving replaces those changes.", buttons, 2) == 0;
+    return platform_ask(title, detail, buttons, 2) == 0;
 }
 
 bool save_tab(Tab *tab, bool choose_path) {
@@ -156,6 +186,7 @@ bool save_tab(Tab *tab, bool choose_path) {
 
     const Side *side = side_of(tab);
     tab->save = save_job_new(side->path, side->editor.buffer, tab->byte_order_mark, side->editor.revision);
+    tab->save->copy = platform_stamp(side->path).shared ? copy_for_save(tab) : NULL;
     platform_background(save_job_run, save_done, tab->save);
 
     return true;
