@@ -125,7 +125,6 @@ static bool holds(const Language *language, const char *setting, const char *fol
     return false;
 }
 
-// Returns NULL if there is none.
 static char *nearest_folder(const Language *language, const char *setting, const char *path,
                             bool (*counts)(const char *file, const char *rest)) {
     char *folder = duplicate(path);

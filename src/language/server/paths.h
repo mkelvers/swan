@@ -2,9 +2,10 @@
 
 #include "language/syntax/languages.h"
 
+// The caller frees what these three return.
 char *uri_for(const char *path);
-// Returns NULL if the address isn't that of a file. Servers don't all escape the same characters, so only the paths can
-// be compared.
+// NULL if the address isn't that of a file. Compare only paths, because servers escape different characters in an
+// address.
 char *path_in(const char *uri);
-// The nearest folder with a workspace file of the language, or else with a project file, or else the file's own folder.
+// Without a project, it is the file's own folder.
 char *find_root(const Language *language, const char *path, bool *in_project);

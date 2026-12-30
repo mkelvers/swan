@@ -84,8 +84,8 @@ static bool is_digit(char letter) {
 
 #define NAME_LETTERS "0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
-// Swan doesn't move through the places that a snippet leaves open. It keeps the text that they show at first, and selects
-// the first place.
+// Swan can't move through the places of a snippet, so it keeps the text that they show at first and selects the first
+// place.
 static char *without_snippets(const char *text, size_t *start, size_t *end) {
     char *plain = allocate(strlen(text) + 1);
     size_t length = 0;
@@ -123,7 +123,6 @@ static char *without_snippets(const char *text, size_t *start, size_t *end) {
             }
 
             if (braces && *text == '|') {
-                // The first choice stands for all of them.
                 size_t choice = strcspn(++text, ",|");
                 memcpy(plain + length, text, choice);
                 length += choice;

@@ -17,7 +17,7 @@
 #include <string.h>
 
 enum { ARGUMENT_LIMIT = 32, START_LIMIT = 3 };
-// Reading 60 MB takes 30 ms.
+// Reading 60 MB takes 30 ms, so larger messages are read in the background.
 enum { READ_AT_ONCE = 256 * 1024 };
 
 struct ReadingJob {
@@ -304,7 +304,7 @@ static void read_message(void *context) {
 
 static void message_read(void *context);
 
-// Returns false if there is none, or if it isn't read yet.
+// Also returns false while a large one is read in the background. The message is NULL if it isn't JSON.
 static bool next_message(Server *server, yyjson_doc **message) {
     const char *body;
     size_t size;

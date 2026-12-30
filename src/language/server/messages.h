@@ -15,8 +15,8 @@ typedef enum {
     INBOX_BROKEN,
 } InboxState;
 void inbox_add(Inbox *inbox, const char *bytes, size_t length);
-// The body stays valid until something is added.
+// The body stays valid until something is added or taken.
 InboxState inbox_next(Inbox *inbox, const char **body, size_t *length);
-// Returns what the last message is in, and keeps only what comes after it.
+// Returns the bytes that the last body is in, which the caller frees. The body stays valid until then.
 char *inbox_take(Inbox *inbox);
 void inbox_clear(Inbox *inbox);

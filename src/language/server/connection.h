@@ -25,25 +25,25 @@ typedef struct {
 } Document;
 
 typedef struct {
-    int request; // 0 if no answer is expected.
+    int request;
     DefinitionAnswer answered;
 } DefinitionQuestion;
 
-typedef struct ReadingJob ReadingJob; // A message that is too large to read on the main thread.
+typedef struct ReadingJob ReadingJob;
 typedef struct PlacesJob PlacesJob;
 typedef struct CheckJob CheckJob;
 typedef struct LoadJob LoadJob;
 typedef struct {
     char *path;
     FileStamp stamp; // Zero if nobody knows which text the server has.
-    bool outdated;   // Its headers may be in other places since.
+    bool outdated;   // The server has to read it again, as its text or its headers may have changed.
 } ReadFile;
 typedef struct {
     int private_request;
     bool private;
-    int requests[2]; // 0 if no answer is expected.
-    yyjson_doc *answers[2]; // Until both are there.
-    PlacesJob *job;         // Reads them. NULL if it isn't running.
+    int requests[2];
+    yyjson_doc *answers[2]; // Kept until both are there.
+    PlacesJob *job;         // NULL if it isn't running.
     size_t offset;
     ReferenceAnswer answered;
 } ReferenceQuestion;
@@ -52,18 +52,18 @@ typedef struct {
     FileStamp stamp;
 } OpenFile;
 typedef struct {
-    bool going; // The question is asked again until every file has been read.
+    bool going;
     ReferenceSearch by;
     Document about;  // The file that was asked about, once it isn't the edited one any more. Open until the end.
-    ReadFile *files; // Still to be read, from the next one on.
+    ReadFile *files; // Only those from `next` on. The others have given their paths away.
     size_t file_count;
     size_t file_capacity;
     size_t next;
-    bool more;      // Others will follow.
-    OpenFile *open; // The server is reading these.
+    bool more;      // More files will follow.
+    OpenFile *open; // The server is reading these. One without a text isn't loaded yet.
     size_t open_count;
-    LoadJob *loading; // The text of one of them, which the server gets then. NULL if it isn't running.
-    bool indexing; // And those that are read ahead.
+    LoadJob *loading; // NULL if it isn't running.
+    bool indexing; // The server also reads files of this search for its index.
     double moved;  // When it last read something.
     bool news;     // Since the last question.
     bool hurried;
@@ -72,7 +72,7 @@ typedef struct {
 } Search;
 
 typedef enum {
-    INDEX_SILENT, // It can be off.
+    INDEX_SILENT, // It can be off in the settings of clangd.
     INDEX_BUSY,
     INDEX_IDLE,
 } IndexState;
@@ -81,9 +81,9 @@ struct Server {
     const Language *language;
     char *root;
     bool in_project;
-    char *lone_file; // The one that it was started for, if that is in no project.
+    char *lone_file; // NULL if the file that it was started for is in a project.
     bool knows_headers;
-    char **headers; // The options that say where they are.
+    char **headers; // Options for a C compiler, such as -I/folder.
     size_t header_count;
     char **led; // The files that its definitions led to.
     size_t led_count;
@@ -98,18 +98,18 @@ struct Server {
     bool ready;
     Sync sync;
     bool wants_saves;
-    int last_request;
+    int last_request; // The first is 1. In every other request, 0 means that no answer is expected.
     int initialize_request;
 
     bool pulls; // It tells some of its problems only when it is asked.
-    int pull_request; // 0 if no answer is expected.
+    int pull_request;
     int pulled_version;
     int pull_tries;
     bool pull_again;
 
     bool suggests;
     char triggers[32];
-    int suggest_request; // 0 if no answer is expected.
+    int suggest_request;
     Buffer *suggest_text;
     size_t suggest_offset;
     void (*suggested)(void);
@@ -134,9 +134,9 @@ struct Server {
     ReadFile *ahead; // What it reads for its index, without opening it.
     size_t ahead_count;
     bool reads_ahead;
-    int ahead_request; // 0 if no answer is expected.
+    int ahead_request;
     bool ahead_begun;
-    CheckJob *checking; // Whether it could read them. NULL if it isn't running.
+    CheckJob *checking; // NULL if it isn't running.
     IndexState index;
     bool index_fails;
     int uses_request;
@@ -148,7 +148,6 @@ struct Server {
 
 void start_program(Server *server);
 void forget_inbox(Server *server);
-// The command is the one that started it.
 void send_initialize(Server *server, const ServerCommand *command);
 PlatformProcess *start_command(const Language *language, const ServerCommand *command, const char *folder,
                                void (*output)(void *context, const char *bytes, size_t length),
