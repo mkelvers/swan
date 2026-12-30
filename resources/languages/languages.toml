@@ -1,21 +1,15 @@
-# What C, POSIX and common systems call their headers. A project's own ones by these names must not hide them.
+# Headers that the system's own ones include, so a project's by the same name must not come first. By others,
+# such as poll.h, Swan takes the project to mean its own.
 [clang]
 system_headers = [
-    "assert.h", "complex.h", "ctype.h", "errno.h", "fenv.h", "float.h", "inttypes.h", "iso646.h", "limits.h",
-    "locale.h", "math.h", "setjmp.h", "signal.h", "stdalign.h", "stdarg.h", "stdatomic.h", "stdbit.h", "stdbool.h",
-    "stdckdint.h", "stddef.h", "stdint.h", "stdio.h", "stdlib.h", "stdnoreturn.h", "string.h", "tgmath.h",
-    "threads.h", "time.h", "uchar.h", "wchar.h", "wctype.h",
-    "aio.h", "arpa/inet.h", "cpio.h", "dirent.h", "dlfcn.h", "endian.h", "fcntl.h", "fmtmsg.h", "fnmatch.h",
-    "ftw.h", "glob.h", "grp.h", "iconv.h", "langinfo.h", "libgen.h", "libintl.h", "monetary.h", "mqueue.h",
-    "ndbm.h", "net/if.h", "netdb.h", "netinet/in.h", "netinet/tcp.h", "nl_types.h", "poll.h", "pthread.h", "pwd.h",
-    "regex.h", "sched.h", "search.h", "semaphore.h", "spawn.h", "strings.h", "sys/ipc.h", "sys/mman.h", "sys/msg.h",
-    "sys/resource.h", "sys/select.h", "sys/sem.h", "sys/shm.h", "sys/socket.h", "sys/stat.h", "sys/statvfs.h",
-    "sys/time.h", "sys/times.h", "sys/types.h", "sys/uio.h", "sys/un.h", "sys/utsname.h", "sys/wait.h", "syslog.h",
-    "tar.h", "termios.h", "unistd.h", "utime.h", "utmpx.h", "wordexp.h",
-    "alloca.h", "byteswap.h", "err.h", "features.h", "getopt.h", "malloc.h", "memory.h", "paths.h", "resolv.h",
-    "sys/cdefs.h", "sys/errno.h", "sys/event.h", "sys/fcntl.h", "sys/file.h", "sys/ioctl.h", "sys/param.h",
-    "sys/poll.h", "sys/random.h", "sys/signal.h", "sys/sysctl.h", "sys/syslog.h", "sys/termios.h", "sys/unistd.h",
-    "utmp.h", "xlocale.h",
+    "assert.h", "complex.h", "ctype.h", "errno.h", "fcntl.h", "float.h", "limits.h", "locale.h", "math.h",
+    "setjmp.h", "signal.h", "stdarg.h", "stdbool.h", "stddef.h", "stdint.h", "stdio.h", "stdlib.h", "string.h",
+    "threads.h", "time.h", "unistd.h", "wchar.h", "wctype.h",
+    "alloca.h", "machine/endian.h", "machine/limits.h", "machine/signal.h", "machine/types.h", "netinet/in.h",
+    "netinet6/in6.h", "sys/aio.h", "sys/cdefs.h", "sys/dirent.h", "sys/errno.h", "sys/fcntl.h", "sys/ioccom.h",
+    "sys/ipc.h", "sys/poll.h", "sys/resource.h", "sys/select.h", "sys/semaphore.h", "sys/signal.h", "sys/socket.h",
+    "sys/spawn.h", "sys/stat.h", "sys/stdio.h", "sys/syslimits.h", "sys/syslog.h", "sys/termios.h", "sys/time.h",
+    "sys/ttycom.h", "sys/types.h", "sys/unistd.h", "sys/wait.h",
 ]
 
 [language.bash]
