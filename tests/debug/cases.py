@@ -43,6 +43,11 @@ def long_line(folder):
     write(folder, "line.js", "let alpha=beta(gamma,1);" * 130_000)
 
 
+def many_characters(folder):
+    points = [chr(point) for point in range(0x4E00, 0x9FA6)]
+    write(folder, "characters.txt", "\n".join("".join(points[i:i + 80]) for i in range(0, len(points), 80)) + "\n")
+
+
 def other_letters(folder):
     write(folder, "letters.txt", "take a \u212aelvin and a mi\u017ftake\n" * 30)
 
@@ -54,4 +59,5 @@ CASES = {
     "searching a large file": (large_file, "c", "speed"),
     "searching a very long line": (long_line, "javascript", "search,speed"),
     "searching for letters with a second sign": (other_letters, "c", "search", "the matches there are beside wide characters"),
+    "a screen full of different characters": (many_characters, "c", "drawing"),
 }
