@@ -2,7 +2,9 @@
 
 #include "editor/find.h"
 #include "editor/keymap.h"
+#include "editor/lines.h"
 #include "editor/pairs.h"
+#include "editor/text/pieces.h"
 #include "editor/text/unicode.h"
 #include "fake_platform.h"
 
@@ -844,11 +846,155 @@ static void fuzz_pairs(uint64_t seed) {
     editor_close(&editor);
 }
 
+static void test_indenting_leaves_few_pieces(void) {
+    enum { LINES = 10000 };
+    char *text = malloc(2 * LINES);
+
+    for (size_t i = 0; i < LINES; i++) {
+        memcpy(text + 2 * i, "a\n", 2);
+    }
+
+    Editor editor;
+    editor_open(&editor, text, 2 * LINES);
+    editor_select(&editor, 0, 2 * LINES);
+    editor_run(&editor, COMMAND_INDENT, false, 1);
+    CHECK(buffer_length(editor.buffer) == 6 * LINES && editor.buffer->root->pieces < LINES);
+    editor_run(&editor, COMMAND_OUTDENT, false, 1);
+    CHECK(buffer_length(editor.buffer) == 2 * LINES && editor.buffer->root->pieces < LINES);
+    editor_close(&editor);
+}
+
+static void test_indenting_copies_no_long_lines(size_t line_length) {
+    enum { LENGTH = 24000 };
+    char *text = malloc(LENGTH);
+
+    for (size_t i = 0; i < LENGTH; i++) {
+        text[i] = i % line_length == line_length - 1 ? '\n' : 'a';
+    }
+
+    Editor editor;
+    editor_open(&editor, text, LENGTH);
+    editor_select(&editor, 0, LENGTH);
+    editor_run(&editor, COMMAND_INDENT, false, 1);
+    CHECK(buffer_length(editor.buffer) == LENGTH + LENGTH / line_length * 4);
+    CHECK(editor.buffer->storage->block_count * PIECE_LIMIT < LENGTH / 4);
+    editor_close(&editor);
+}
+
+static void test_indenting_blank_lines(void) {
+    Editor editor;
+    set(&editor, "^\n\r\n\n|");
+    editor_run(&editor, COMMAND_INDENT, false, 1);
+    editor_run(&editor, COMMAND_OUTDENT, false, 1);
+    expect(&editor, "^\n\r\n\n|");
+    CHECK(editor.history.past.count == 0);
+    editor_close(&editor);
+}
+
+static void change_each_line(Editor *editor, bool in) {
+    Lines lines = selected_lines(editor, &editor->selections[0]);
+
+    for (size_t line = lines.first; line <= lines.last; line++) {
+        size_t start = buffer_line_start(editor->buffer, line);
+        size_t end = buffer_line_end(editor->buffer, line);
+        size_t width = editor->indent_with_tabs ? 1 : (size_t)editor->tab_width;
+
+        if (in && (start < end || lines.first == lines.last)) {
+            editor_change(editor, start, start, editor->indent_with_tabs ? "\t" : "        ", width);
+        }
+
+        for (int i = 0; !in && i < editor->tab_width; i++) {
+            char byte = 0;
+            buffer_read(editor->buffer, start, 1, &byte);
+
+            if (byte == ' ' || byte == '\t') {
+                editor_change(editor, start, start + 1, "", 0);
+            }
+
+            if (byte != ' ') {
+                break;
+            }
+        }
+    }
+}
+
+static char *text_of(const Editor *editor) {
+    size_t length = buffer_length(editor->buffer);
+    char *text = malloc(length + 1);
+    text[buffer_read(editor->buffer, 0, length, text)] = 0;
+
+    return text;
+}
+
+static void check_same(const Editor *editor, const Editor *expected) {
+    char *text = text_of(editor);
+    char *wanted = text_of(expected);
+    CHECK(strcmp(text, wanted) == 0);
+    CHECK(editor->selections[0].anchor == expected->selections[0].anchor);
+    CHECK(editor->selections[0].head == expected->selections[0].head);
+    free(text);
+    free(wanted);
+}
+
+static void fuzz_indents(uint64_t seed) {
+    static const char *const parts[] = {"\n", "\r\n", "\r", " ", "    ", "\t", " \t", "a", "é", "a line longer than a block, or so"};
+    uint64_t random = seed * 0x9E3779B97F4A7C15u + 11;
+    char start[4096] = "";
+    size_t length = 0;
+
+    for (uint32_t i = random_number(&random) % 100; i > 0; i--) {
+        const char *part = parts[random_number(&random) % 10];
+        memcpy(start + length, part, strlen(part) + 1);
+        length += strlen(part);
+    }
+
+    Editor editor;
+    Editor expected;
+    editor_open(&editor, strdup(start), length);
+    editor_open(&expected, strdup(start), length);
+
+    for (int step = 0; step < 6; step++) {
+        size_t limit = buffer_length(editor.buffer) + 1;
+        size_t anchor = random_number(&random) % limit;
+        size_t head = random_number(&random) % limit;
+        bool in = random_number(&random) % 2;
+        size_t steps = editor.history.past.count;
+        uint64_t revision = expected.revision;
+        editor_select(&editor, anchor, head);
+        editor_select(&expected, anchor, head);
+        editor_run(&editor, in ? COMMAND_INDENT : COMMAND_OUTDENT, false, 1);
+        change_each_line(&expected, in);
+        check_same(&editor, &expected);
+        CHECK(editor.history.past.count == steps + (expected.revision != revision));
+
+        if (editor.history.past.count > steps) {
+            editor_undo(&editor);
+            CHECK(editor.selections[0].anchor == anchor && editor.selections[0].head == head);
+            editor_redo(&editor);
+            check_same(&editor, &expected);
+        }
+    }
+
+    while (editor.history.past.count > 0) {
+        editor_undo(&editor);
+    }
+
+    char *text = text_of(&editor);
+    CHECK(strcmp(text, start) == 0);
+    free(text);
+    editor_close(&editor);
+    editor_close(&expected);
+}
+
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 40;
     test_commands();
     test_undo();
+    test_indenting_leaves_few_pieces();
+    test_indenting_copies_no_long_lines(24);
+    test_indenting_copies_no_long_lines(100);
+    test_indenting_blank_lines();
     test_pairs();
     test_pair_tracking();
     test_pair_deletion();
@@ -868,6 +1014,7 @@ int main(int count, char **arguments) {
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);
         fuzz_pairs(seed);
+        fuzz_indents(seed);
         fuzz_find(seed);
     }
 
