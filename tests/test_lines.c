@@ -19,8 +19,9 @@ static size_t split(const char *text, size_t length, Span *lines) {
             end++;
         }
 
-        lines[count++] = (Span){i, end - i - (end > i && text[end - 1] == '\r')};
-        i = end + 1;
+        end += end < length;
+        lines[count++] = (Span){i, end - i};
+        i = end;
     }
 
     return count;
@@ -56,10 +57,16 @@ static void test_examples(void) {
     check("a\nb\nc\n", "x\nb\ny\n", "0+1-1 2+1-1");
 
     // Breaks at the end, and other line ends.
-    check("a\n", "a", "");
-    check("a", "a\nb", "1+1-0");
+    check("a\n", "a", "0+1-1");
+    check("a\nb", "a\nb\n", "1+1-1");
+    check("a", "a\nb", "0+2-1");
+    check("a", "a", "");
     check("a\n", "a\n\n", "1+1-0");
-    check("a\r\nb\r\n", "a\nb\n", "");
+    check("", "\n", "0+1-0");
+    check("a\r\nb\r\n", "a\nb\n", "0+2-2");
+    check("a\nb\r\nc\n", "a\nb\nc\n", "1+1-1");
+    check("a\nb\nc\n", "a\nb\r\nc\n", "1+1-1");
+    check("a\r", "a\r\n", "0+1-1");
 
     // Only the new function is new, although it ends in the same way.
     check("a {\n1\n}\n\nc {\n3\n}\n", "a {\n1\n}\n\nb {\n2\n}\n\nc {\n3\n}\n", "4+4-0");

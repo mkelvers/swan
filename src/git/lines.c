@@ -9,6 +9,7 @@
 #define EDIT_LIMIT 512
 #define DEPTH_LIMIT 64
 
+// With its break.
 typedef struct {
     const char *text;
     size_t length;
@@ -53,11 +54,9 @@ static size_t count_lines(const char *text, size_t length) {
 static Line next_line(const char **text, const char *end) {
     const char *start = *text;
     const char *stop = memchr(start, '\n', (size_t)(end - start));
-    stop = stop ? stop : end;
-    *text = stop < end ? stop + 1 : end;
-    size_t length = (size_t)(stop - start);
+    *text = stop ? stop + 1 : end;
 
-    return (Line){start, length - (length > 0 && start[length - 1] == '\r')};
+    return (Line){start, (size_t)(*text - start)};
 }
 
 static uint64_t hash_of(Line line) {
