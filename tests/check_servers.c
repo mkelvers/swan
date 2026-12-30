@@ -9,7 +9,7 @@
 void platform_redraw(void) {
 }
 
-// The tests have limits of their own.
+// These tests have time limits of their own, so they need no timers.
 void platform_after(double seconds, void (*callback)(void *), void *context) {
 }
 
@@ -113,7 +113,7 @@ static void write_file(const char *name, const char *text) {
     CHECK(file && fputs(text, file) >= 0 && fclose(file) == 0);
 }
 
-// The servers find it by the line at the top of the file.
+// The servers find the schema by the line at the top of the file.
 static void copy_schema(void) {
     size_t length;
     char *text = read_file("build/generated/settings.schema.json", &length);
@@ -180,7 +180,6 @@ static bool suggests_in(Buffer *text, const Sample *sample) {
     snprintf(code, sizeof code, "%.*s%s", (int)offset, sample->typed, sample->typed + offset + 1);
     replace_text(text, code);
 
-    // Some servers are still reading the project.
     for (double end = platform_time() + 30; platform_time() < end;) {
         if (suggests(offset, sample->label, sample->inserted)) {
             return true;
@@ -224,7 +223,7 @@ static bool check(const Sample *sample) {
 
     char installed[sizeof version];
     snprintf(installed, sizeof installed, "%s", version);
-    // It is the newest one now, so there is nothing more to get.
+    // This version is the newest, so there is nothing more to get.
     download_server(&source, downloaded);
     CHECK(!failed && !*version);
     Buffer *text = buffer_new(strdup(code), strlen(code));
@@ -277,7 +276,7 @@ int main(int count, char **arguments) {
          "font_size: 13"},
     };
     CHECK(count > 2);
-    // Rust finds its tools by the home folder, which is about to be another one.
+    // Rust finds its tools by the home folder, which is about to change.
     char rustup[PATH_MAX];
     snprintf(rustup, sizeof rustup, "%s/.rustup", getenv("HOME"));
     CHECK(setenv("RUSTUP_HOME", rustup, 0) == 0);
@@ -295,7 +294,7 @@ int main(int count, char **arguments) {
         }
     }
 
-    // clangd comes with the developer tools, but it has to work without them too.
+    // clangd comes with the developer tools, but Swan's own download has to work without them too.
     ServerSource source;
     const Language *language = language_for(arguments[2]);
     CHECK(language && language_server_source(language, &source) && get(&source, language));

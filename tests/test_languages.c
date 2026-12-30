@@ -55,7 +55,7 @@ static void configure(const char *text) {
 #define INSTALLED(name) in_home("Library/Application Support/Swan/Languages/%s-1", name)
 #define ENTRY(name) "[language." name "]\nfiles = [\"*.test\"]\ngrammar = { git = \"nowhere\", rev = \"1\" }\n"
 
-// Everything is right, so each test can break one thing. Its files end with .test.
+// A language without mistakes, so that each test can break one thing. Its files end with .test.
 static void add(const char *name) {
     glob_t parsers;
     CHECK(glob("build/languages/c-*/parser.so", 0, NULL, &parsers) == 0);
@@ -141,7 +141,6 @@ static bool may_pair(const char *code, char open) {
     return may;
 }
 
-// C needs neither setting, but other languages do.
 static void test_pair_settings(void) {
     add("c");
     configure("[language.c]\nfiles = [\"*.test\"]\nunpaired = [\"'\"]\ncode_in_strings = [\"${\"]\n"
@@ -221,7 +220,6 @@ static void check_rules(const char *rules, Kind expected) {
     CHECK(waitpid(child, &result, 0) == child && result == 0);
 }
 
-// Grammars have more names than Swan has kinds, and conditions that Swan may not have.
 static void test_rules_of_others(void) {
     check_rules("\"return\" @keyword.control.return @spell\n", KIND_KEYWORD);
     check_rules("\"return\" @constructor\n", KIND_TYPE);
@@ -235,7 +233,7 @@ static void test_rules_of_others(void) {
     check_rules("(\"return\" @string (#any-of? @string \"x\" \"return\"))\n", KIND_STRING);
     check_rules("(\"return\" @string (#any-of? @string \"x\" \"returns\"))\n", KIND_TEXT);
     check_rules("(\"return\" @string (#not-any-of? @string \"x\" \"return\"))\n", KIND_TEXT);
-    // Every condition has to hold, and one that Swan doesn't have means that the rule isn't used.
+    // A condition that Swan doesn't have means that the rule isn't used.
     check_rules("(\"return\" @string (#eq? @string \"return\") (#eq? @string \"x\"))\n", KIND_TEXT);
     check_rules("(\"return\" @string (#eq? @string \"return\") (#match? @string \"^r\"))\n", KIND_TEXT);
     check_rules("(\"return\" @string (#eq? @string @string))\n", KIND_TEXT);
@@ -263,7 +261,6 @@ static void test_rules_of_grammars(void) {
     buffer_free(buffer);
 }
 
-// Naming one is enough, and an entry of your own takes its place.
 static void test_listed(void) {
     link_folder("build/languages", home, "Library/Application Support/Swan/Languages");
     configure("languages = [\"json\", \"c\", \"c\"]\n[language.json]\nfiles = [\"*.own\"]\n"
@@ -273,13 +270,13 @@ static void test_listed(void) {
     CHECK(count == 2 && first_kind("a.c") == KIND_KEYWORD);
     CHECK(language_for("a.own") && !language_for("a.json") && !language_for("a.svelte"));
     const Language *c = language_for("a.c");
-    // Without Objective-C in the list, no header is in it.
+    // Swan can only take a header for Objective-C if that is in the list.
     CHECK(language_for("a.h") == c);
     CHECK(strcmp(language_server(c), "clangd") == 0 && strcmp(language_server_program(c), "my-clangd") == 0);
     CHECK(strcmp(language_server_argument(c, 0), "--fast") == 0 && !language_server_argument(c, 1));
 }
 
-// Markdown can't be read without the one for its lines, which no file is.
+// Markdown can't be read without markdown_inline, which no file is.
 static void test_needed(void) {
     link_folder("build/languages", home, "Library/Application Support/Swan/Languages");
     configure("languages = [\"markdown\"]\n");
@@ -330,7 +327,7 @@ static void make_grammar(const char *folder, const char *parser) {
     configure(text);
 }
 
-// What a grammar for a Tree-sitter far in the future would look like. The version comes first.
+// A grammar begins with its version, and Tree-sitter doesn't know 99.
 #define FUTURE "const void *tree_sitter_future(void) { static const unsigned grammar[256] = {99}; return grammar; }\n"
 
 static bool exists(const char *path) {
@@ -345,14 +342,13 @@ static void test_install(void) {
     GIT("commit", "--quiet", "--message=scanner");
     GIT("update-ref", "refs/tags/1", "HEAD");
 
-    // Swan can be the editor that git opens, and must leave that project alone.
+    // Git sets this for the editor that it opens, and Swan must leave that project alone.
     CHECK(setenv("GIT_DIR", in_home("other"), 1) == 0);
     install_languages(count_installed, ignore);
     CHECK(installed_count == 2 && !exists(in_home("other")));
     CHECK(exists(in_home("Library/Application Support/Swan/Languages/future-1/highlights.scm")));
     CHECK(exists(in_home("Library/Application Support/Swan/Languages/future_head-HEAD/parser.so")));
 
-    // They stay installed, so nothing happens the next time.
     install_languages(count_installed, ignore);
     CHECK(installed_count == 2);
     check_plain();
@@ -392,7 +388,6 @@ static void test_rules_not_copied(void) {
     install_languages(count_installed, ignore);
     CHECK(installed_count == 0 && !exists(in_home("Library/Application Support/Swan/Languages/future-1/parser.so")));
 
-    // Nothing is in the way the next time.
     CHECK(rmdir(rules) == 0);
     install_languages(count_installed, ignore);
     CHECK(installed_count == 1 && exists(rules));
@@ -410,7 +405,7 @@ typedef struct {
     const char *report;
 } Test;
 
-// Swan looks for languages once, so every test needs a Swan and a home of its own.
+// Swan looks for languages once, so every test needs a process and a home of its own.
 static void run(const char *folder, int number, Test test) {
     snprintf(home, sizeof home, "%s/%d", folder, number);
     CHECK(mkdir(home, 0700) == 0 && setenv("HOME", home, 1) == 0);
@@ -432,7 +427,6 @@ static void run(const char *folder, int number, Test test) {
     char *report = read_file(path, &length);
     bool succeeded = WIFEXITED(result) && WEXITSTATUS(result) == 0;
 
-    // A broken language says so once, and only once.
     const char *first = strstr(report, "swan: ");
     bool once = first && !strstr(first + 1, "swan: ");
 
