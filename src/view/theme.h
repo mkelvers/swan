@@ -1,6 +1,7 @@
 #pragma once
 
 #include "language/syntax/syntax.h"
+#include "platform/platform.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -26,4 +27,8 @@ typedef struct {
     uint32_t scrollbar;
     uint32_t kinds[KIND_COUNT];
 } Theme;
+// Reads the themes that are part of Swan. If one is missing or has a mistake, Swan can't draw and stops.
+void start_themes(void);
+// Returns false if there is a problem, and leaves the theme alone then.
+bool theme_read(const char *text, size_t length, Theme *theme, char problem[ERROR_LIMIT]);
 const Theme *theme_for(bool dark);
