@@ -247,6 +247,20 @@ bool keymap_read(const char *text, size_t length, char problem[ERROR_LIMIT]) {
     return true;
 }
 
+static bool has_every_command(char problem[ERROR_LIMIT]) {
+    for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
+        uint32_t key;
+        unsigned modifiers;
+
+        if (!keymap_shortcut((Command)i, &key, &modifiers)) {
+            snprintf(problem, ERROR_LIMIT, "there is no shortcut for “%s”", command_name((Command)i));
+            return false;
+        }
+    }
+
+    return true;
+}
+
 static void load(void) {
     char *path = platform_resource(KEYS_FILE);
     char *text = NULL;
@@ -254,7 +268,8 @@ static void load(void) {
     FileStamp stamp;
     char problem[ERROR_LIMIT];
 
-    if (!platform_read(path, &text, &length, &stamp, problem) || !keymap_read(text, length, problem)) {
+    if (!platform_read(path, &text, &length, &stamp, problem) || !keymap_read(text, length, problem) ||
+        !has_every_command(problem)) {
         platform_broken(path, problem);
     }
 

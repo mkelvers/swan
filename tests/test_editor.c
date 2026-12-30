@@ -597,6 +597,15 @@ static void test_reading_keys(void) {
         CHECK(false);
     }
 
+    for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
+        uint32_t key;
+        unsigned modifiers;
+        CHECK(keymap_shortcut((Command)i, &key, &modifiers));
+    }
+
+    CHECK(shows_shortcut(COMMAND_ZOOM_IN, '=', MODIFIER_COMMAND));
+    CHECK(shows_shortcut(COMMAND_SAVE_AS, 's', MODIFIER_COMMAND | MODIFIER_SHIFT));
+
     // The first one in a list is what the menus show.
     static const char several[] = "[edit]\nredo = ['shift+cmd++', 'a']\nundo = 'f8'\nnew_line = []\n";
     CHECK(keymap_read(several, strlen(several), problem));
