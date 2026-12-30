@@ -107,7 +107,6 @@ static void test_two_parts(void) {
     CHECK(has("settings_table.h", "# cursor_style: How the cursor looks. It can be \\\"thin-line\\\" or \\\"block\\\". "
                                   "The default is \\\"block\\\".\\n"));
 
-    // As the build does it.
     char command[3 * PATH_MAX];
     write_text("use.c", "#include \"generated/settings_table.h\"\n"
                         "_Static_assert(CURSOR_STYLE_THIN_LINE == 0 && SETTING_COUNT == 3, \"\");\n"
