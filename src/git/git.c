@@ -84,6 +84,7 @@ static char *take_path(const char *folder, const char **answer) {
 }
 
 bool git_open(const char *folder, GitPlace *place) {
+    // Each command takes a while to start, so this asks for everything at once.
     char *answer = git_line(folder, (const char *const[]){"rev-parse", "--git-path", "objects", END_OF_PATH,
                                                           "--git-path", "index", END_OF_PATH, "--show-prefix", NULL});
     // A path can begin with “..”, which older ones would take from the folder that a link is in.

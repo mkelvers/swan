@@ -241,6 +241,7 @@ static void read_conversions(const GitPlace *place, Entries *entries) {
 }
 
 static bool ask_about(const char *folder, const Entries *entries, const char *how, char **output, size_t *length) {
+    // HASH_LIMIT has room for a hash and its line break. The last one also has a zero after it.
     char *question = allocate(entries->count * HASH_LIMIT + 1);
     size_t used = 0;
 

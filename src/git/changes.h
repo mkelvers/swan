@@ -2,7 +2,7 @@
 
 #include "git.h"
 
-// Of several, the last one counts for the folder that they are in.
+// A folder has the last of the states that its files have, so the order matters.
 typedef enum {
     GIT_SAME,
     GIT_NEW,

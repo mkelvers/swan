@@ -6,21 +6,21 @@
 #include <stddef.h>
 
 typedef struct {
-    char *text; // NULL if it isn't shown either. A byte order mark is left out.
+    char *text; // NULL if there was no file, or if `opaque` is true. A byte order mark is left out.
     size_t length;
     bool there;
 } OldText;
 typedef struct {
     char *path;
     OldText old;
-    Endings endings;
+    Endings endings; // Of the text on the disk.
     bool gone;
     bool opaque; // A link, a repository, large, converted, or without a text in Git. Its texts can't be compared.
 } ComparedFile;
 typedef struct {
     ComparedFile *files; // In the order of strcmp.
     size_t count;
-    char *branch;
+    char *branch; // NULL for SINCE_COMMIT.
 } Comparison;
 typedef enum {
     SINCE_COMMIT,

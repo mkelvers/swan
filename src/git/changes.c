@@ -29,7 +29,7 @@ static void add_entry(GitChanges *changes, const char *path, GitState state) {
     changes->entries[changes->count++] = (Entry){platform_compose(path), state};
 }
 
-// Returns NULL for something other than an entry of the second porcelain format, and otherwise its path.
+// Returns the path, or NULL if there is nothing to show.
 static const char *read_entry(const char *entry, const char *end, GitState *state) {
     switch (*entry) {
     case '?':
