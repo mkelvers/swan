@@ -15,6 +15,7 @@ typedef struct {
     ComparedFile file;
     char old[HASH_LIMIT]; // What Git has it as, or empty.
     bool unsure; // It has another time than the index says, but may be the same.
+    bool large;
 } Entry;
 typedef struct {
     Entry *entries;
@@ -289,6 +290,7 @@ static void leave_out_large(const char *folder, Entries *entries) {
         if (has_old_text(entry)) {
             size_t size = found ? read_size(&next, output + length) : SIZE_MAX;
             entry->file.opaque = size > COMPARED_LIMIT || size > TOTAL_LIMIT - total;
+            entry->large = entry->file.opaque && size != SIZE_MAX;
             total += entry->file.opaque ? 0 : size;
         }
     }
@@ -456,7 +458,6 @@ static void settle_by(ComparedFile *file, const OldText *text) {
     }
 }
 
-// Takes how Git describes the text in its index. Without that text it says nothing, and the endings stay as they are.
 static void read_endings(const char *line, Endings *endings) {
     static const char *const kept[] = {"i/crlf ", "i/mixed "};
     static const char *const guessed[] = {"i/lf ", "i/none ", "i/-text "};
@@ -470,11 +471,13 @@ static void read_endings(const char *line, Endings *endings) {
     }
 }
 
-// For texts that are too large to read here.
+// Git also says “none” for a text that it doesn't have, so only ask about those that it has.
 static void settle_by_index(const GitPlace *place, const Entries *entries, ComparedFile *const *files, size_t count) {
     // The system limits how long all of them together can be.
-    enum { AT_ONCE = 256, FIXED = 5 };
-    const char *question[FIXED + AT_ONCE + 1] = {"--literal-pathspecs", "ls-files", "--eol", "-z", "--"};
+    enum { AT_ONCE = 256, FIXED = 7 };
+    // Git would compose the letters in the paths, but the index can have them in another way.
+    const char *question[FIXED + AT_ONCE + 1] = {"-c", "core.precomposeunicode=false", "--literal-pathspecs",
+                                                 "ls-files", "--eol", "-z", "--"};
     size_t start = inner_start(place->folder);
 
     for (size_t first = 0; first < count; first += AT_ONCE) {
@@ -563,7 +566,7 @@ static void settle_guesses(const GitPlace *place, const char *commit, Entries *e
         const Entry *other = find_entry(&added, file->path);
         bool unread = other && other->file.old.there && !other->file.old.text;
 
-        if (unread && is_guessed(&entries->entries[i])) {
+        if (other && other->large) {
             large[large_count++] = file;
         }
 
