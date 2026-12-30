@@ -26,7 +26,7 @@ static bool is_quote(char byte) {
 }
 
 static bool may_close(const Buffer *buffer, size_t head, char open) {
-    // Otherwise apostrophes would get a partner.
+    // Without this, apostrophes would get a partner.
     if (is_quote(open) && head > 0 && walk_is_word(buffer, head - 1)) {
         return false;
     }
@@ -97,7 +97,6 @@ void pairs_type(Editor *editor, const char *text, size_t length, bool may_add) {
         EditKind last_edit = editor->last_edit;
         editor_select(editor, head + 1, head + 1);
 
-        // Typing on belongs to the same undo step.
         if (last_edit == EDIT_TYPE) {
             editor->last_edit = EDIT_TYPE;
             editor->last_edit_end = head + 1;
@@ -118,7 +117,7 @@ void pairs_type(Editor *editor, const char *text, size_t length, bool may_add) {
         return;
     }
 
-    // A pair begins its own undo step, so undo takes back both sides at once.
+    // Undo takes back both sides at once.
     char pair[] = {typed, close};
     editor->last_edit = EDIT_NONE;
     editor_checkpoint(editor, EDIT_TYPE, head);

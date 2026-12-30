@@ -85,7 +85,7 @@ static void leave_pairs(Editor *editor, size_t start, size_t end) {
     while (editor->pair_count > 0) {
         Pair pair = editor->pairs[editor->pair_count - 1];
 
-        // The other pairs are all around this one.
+        // The other pairs are all around this one, so they stay too.
         if (start > pair.open && end + pair.close <= length) {
             return;
         }
@@ -141,7 +141,6 @@ static size_t shifted(size_t offset, size_t start, size_t end, size_t length) {
 void editor_change(Editor *editor, size_t start, size_t end, const char *text, size_t length) {
     leave_pairs(editor, start, end);
 
-    // Pairs are only followed within a line.
     if (length > 0 && memchr(text, '\n', length)) {
         editor->pair_count = 0;
     }
@@ -179,7 +178,7 @@ void editor_insert(Editor *editor, const char *text, size_t length, EditKind kin
         length = kept;
     }
 
-    // Each word becomes its own undo step.
+    // Undo takes back one word at a time.
     char before = ' ';
     size_t start = selection_start(&editor->selections[0]);
     bool word_begins = length > 0 && text[0] != ' ' && start > 0 &&
