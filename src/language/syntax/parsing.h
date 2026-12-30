@@ -16,8 +16,11 @@
 
 #define BLOCK_LINES 50
 #define LONG_LINE_BYTES (BLOCK_BYTES / 2)
+// Little more of a long line than what is in sight, because a tall screen can be full of them.
+#define PIECE_BYTES (BLOCK_BYTES / 32)
+#define BLOCKS_BYTES (BLOCK_BYTES * 64)
 
-enum { BLOCK_LIMIT = 64, PART_LIMIT = 16, DEPTH_LIMIT = 4 };
+enum { BLOCK_LIMIT = 1024, PART_LIMIT = 16, DEPTH_LIMIT = 4 };
 
 typedef struct {
     Syntax *syntax; // NULL once the file is closed.
@@ -68,9 +71,11 @@ struct Syntax {
     int depth;
     Part parts[PART_LIMIT];
     size_t part_count;
-    Block blocks[BLOCK_LIMIT];
+    Block blocks[BLOCK_LIMIT]; // A ring, from the oldest on.
+    size_t oldest_block;
     size_t block_count;
-    size_t latest_block;
+    size_t block_bytes;
+    size_t latest_block; // Counted from the oldest.
     Match *matches;
     size_t match_count;
     size_t match_capacity;

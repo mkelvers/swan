@@ -6,12 +6,18 @@
 
 #include <string.h>
 
-void forget_blocks(Syntax *syntax) {
-    for (size_t i = 0; i < syntax->block_count; i++) {
-        free(syntax->blocks[i].kinds);
-    }
+static void forget_oldest_block(Syntax *syntax) {
+    Block *block = &syntax->blocks[syntax->oldest_block];
+    syntax->oldest_block = (syntax->oldest_block + 1) % BLOCK_LIMIT;
+    syntax->block_count--;
+    syntax->block_bytes -= block->end - block->start;
+    free(block->kinds);
+}
 
-    syntax->block_count = 0;
+void forget_blocks(Syntax *syntax) {
+    while (syntax->block_count > 0) {
+        forget_oldest_block(syntax);
+    }
 }
 
 static bool is_uppercase(const Buffer *text, size_t start, size_t end) {
@@ -267,18 +273,26 @@ size_t find_matches(Syntax *syntax, size_t start, size_t end) {
     return syntax->match_count;
 }
 
+static size_t start_of(const Buffer *text, size_t line) {
+    return line < buffer_line_count(text) ? buffer_line_start(text, line) : buffer_length(text);
+}
+
 static Block new_block(Syntax *syntax, size_t offset) {
     const Buffer *text = syntax->text;
-    size_t line = buffer_line_at(text, offset) / BLOCK_LINES * BLOCK_LINES;
-    size_t next = line + BLOCK_LINES;
-    size_t start = buffer_line_start(text, line);
-    size_t end = next < buffer_line_count(text) ? buffer_line_start(text, next) : buffer_length(text);
+    size_t line = buffer_line_at(text, offset);
+    size_t first = line / BLOCK_LINES * BLOCK_LINES;
+    size_t start = start_of(text, line);
+    size_t end = start_of(text, line + 1);
+    size_t piece = PIECE_BYTES;
 
-    if (end - start > BLOCK_BYTES) {
-        start += (offset - start) / LONG_LINE_BYTES * LONG_LINE_BYTES;
-        end = end - start < LONG_LINE_BYTES ? end : start + LONG_LINE_BYTES;
+    if (end - start <= piece * 2) {
+        start = start_of(text, first);
+        end = start_of(text, first + BLOCK_LINES);
+        piece = end - start > BLOCK_BYTES ? LONG_LINE_BYTES : BLOCK_BYTES;
     }
 
+    start += (offset - start) / piece * piece;
+    end = end - start < piece ? end : start + piece;
     Block block = {start, end, allocate(end - start)};
     memset(block.kinds, KIND_TEXT, end - start);
     size_t count = find_matches(syntax, start, end);
@@ -301,11 +315,9 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
         return KIND_TEXT;
     }
 
-    size_t index;
-
     for (size_t i = 0; i < syntax->block_count; i++) {
-        index = (syntax->latest_block + i) % syntax->block_count;
-        const Block *block = &syntax->blocks[index];
+        size_t index = (syntax->latest_block + i) % syntax->block_count;
+        const Block *block = &syntax->blocks[(syntax->oldest_block + index) % BLOCK_LIMIT];
 
         if (offset >= block->start && offset < block->end) {
             syntax->latest_block = index;
@@ -315,16 +327,16 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
 
     // This can finish the parse of a part, which forgets every block.
     Block block = new_block(syntax, offset);
+    size_t size = block.end - block.start;
 
-    if (syntax->block_count < BLOCK_LIMIT) {
-        index = syntax->block_count++;
-    } else {
-        index = (syntax->latest_block + 1) % BLOCK_LIMIT;
-        free(syntax->blocks[index].kinds);
+    while (syntax->block_count == BLOCK_LIMIT ||
+           (syntax->block_count > 0 && syntax->block_bytes + size > BLOCKS_BYTES)) {
+        forget_oldest_block(syntax);
     }
 
-    syntax->blocks[index] = block;
-    syntax->latest_block = index;
+    syntax->latest_block = syntax->block_count++;
+    syntax->blocks[(syntax->oldest_block + syntax->latest_block) % BLOCK_LIMIT] = block;
+    syntax->block_bytes += size;
 
     return (Kind)block.kinds[offset - block.start];
 }
