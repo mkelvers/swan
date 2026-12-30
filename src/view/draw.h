@@ -45,6 +45,7 @@ typedef struct {
     const LineChange *changes; // In order.
     size_t change_count;
     const OpenChange *open_change; // NULL if there is none.
+    bool more; // Than the text has.
 } DrawOptions;
 // The button that puts the old lines back. It stays in sight for as long as the change does.
 Box restore_button(const View *view, const LineChange *change);
