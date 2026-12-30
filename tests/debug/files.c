@@ -272,3 +272,18 @@ bool seen_platform_trash(const char *path, char **where, char error[ERROR_LIMIT]
 
     return ok;
 }
+
+PlatformFunction seen_platform_load(const char *path, const char *function, char error[ERROR_LIMIT]) {
+    Event event = event_begin("library.load");
+    PlatformFunction loaded = platform_load(path, function, error);
+    json_text(&event.fields, "path", path);
+    json_text(&event.fields, "function", function);
+
+    if (!loaded) {
+        event_failed(&event, error);
+    }
+
+    event_end(&event);
+
+    return loaded;
+}
