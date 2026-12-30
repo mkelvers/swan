@@ -6,8 +6,8 @@
 
 #include <string.h>
 
-// The main thread parses for this long in each frame, as the rest of the frame needs time too.
-#define PARSE_SECONDS 0.0005
+// Enough for a page of ordinary Markdown, which would show without its colours for a frame otherwise.
+#define PARSE_SECONDS 0.0015
 // Many small pieces are parsed together, but a few long ones by different threads.
 #define BATCH_BYTES LONG_LINE_BYTES
 #define BATCH_LIMIT 64
