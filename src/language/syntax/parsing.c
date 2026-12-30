@@ -102,6 +102,8 @@ static void parse_around_gap(Job *job, const Buffer *before, Change gap) {
 
 static void run_job(void *context) {
     Job *job = context;
+    // Continuing would be faster, but Tree-sitter then recovers from broken code in another way.
+    ts_parser_reset(job->parser);
 
     if (job->moves_from) {
         move_tree(job->previous, job->moves_from, job->text);

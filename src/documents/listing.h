@@ -34,6 +34,7 @@ size_t listing_add_code(Listing *list, size_t source, size_t line, ListedLine lo
 void listing_add_use(Listing *list, Use use);
 // Lets go of the whole text of a source. Its lines stay in the list, but without colors.
 void listing_forget_text(Listing *list, size_t source);
+void listing_language_installed(Listing *list);
 // An empty line, unless the list is still empty.
 void listing_add_gap(Listing *list);
 // Nothing can be added after that, and only then can it go into a tab.

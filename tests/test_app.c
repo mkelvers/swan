@@ -49,6 +49,35 @@ static const char *current_path(void) {
     return !current_tab() ? fake.title : app.left.path ? app.left.path : "";
 }
 
+static void test_languages_at_start(void) {
+    char home[] = "build/start-home-XXXXXX";
+    CHECK(mkdtemp(home));
+    // Swan looks for languages once, so this needs a Swan of its own.
+    pid_t child = fork();
+    CHECK(child >= 0);
+
+    if (child == 0) {
+        use_c(home);
+        char path[PATH_MAX];
+        snprintf(path, sizeof path, "%s/.swan/languages.toml", home);
+        FILE *file = fopen(path, "w");
+        CHECK(file && fputs("languages = [\"c\", \"nosuch\"]\n", file) >= 0 && fclose(file) == 0);
+        app_prepare();
+        Language *c = language_called("c");
+        fake_finish_work();
+        CHECK(c->ahead && !c->rules);
+        fake_file("/a.c", "int a;\n");
+        start("/a.c");
+        CHECK(!c->ahead && c->rules && shows("●"));
+        stop();
+        _exit(0);
+    }
+
+    int result;
+    CHECK(waitpid(child, &result, 0) == child && result == 0);
+    platform_delete_folder(home);
+}
+
 // Files are fake here, so an install would be missing some. Later runs would take it for a complete one.
 static void test_missing_language(void) {
     char home[] = "build/empty-home-XXXXXX";
@@ -508,6 +537,114 @@ static void test_opening_several(void) {
     app_stop();
     app_start((const char *[]){"/two", "/one"}, 2);
     CHECK(tab_count() == 0 && strcmp(workspace_folder(), "/two") == 0);
+    stop();
+}
+
+static int stamps_for_opening(size_t count, bool error) {
+    enum { MOST = 200 };
+    static char names[MOST][16];
+    const char *paths[MOST];
+
+    for (size_t i = 0; i < count; i++) {
+        snprintf(names[i], sizeof names[i], "/%zu.txt", i);
+        fake_file(names[i], "a");
+        paths[i] = names[i];
+    }
+
+    if (error) {
+        fake_file_bytes(paths[0], "\xFF\xFE" "a", 3);
+    }
+
+    start(NULL);
+    int before = fake.stamps;
+    app_open_all(paths, count);
+    int stamps = fake.stamps - before;
+    CHECK(tab_count() == count - error);
+    stop();
+
+    return stamps;
+}
+
+static void replace_a(void) {
+    fake_file("/a.txt", "newer");
+    fake_link("/link.txt", "/a.txt");
+}
+
+static void write_into_a(void) {
+    fake_rewrite("/a.txt", "newest");
+    fake_link("/link.txt", "/a.txt");
+}
+
+static void write_save_of_a(void) {
+    save_job_run(tab_of("/a.txt")->save);
+    fake_link("/link.txt", "/a.txt");
+}
+
+static void open_while_asking(void) {
+    app_open("/c.txt");
+    replace_a();
+    app_open("/link.txt");
+    CHECK(strcmp(current_path(), "/a.txt") == 0);
+}
+
+static void test_opening_many(void) {
+    CHECK(stamps_for_opening(200, false) <= 2 * stamps_for_opening(100, false) + 10);
+    CHECK(stamps_for_opening(200, true) <= 2 * stamps_for_opening(100, true) + 10);
+
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    fake_file("/c.txt", "c");
+    fake_file_bytes("/bad.txt", "\xFF\xFE" "a", 3);
+    start("/a.txt");
+    app_open("/b.txt");
+
+    // Another program replaced the file of a tab, before the files are opened or while an error is shown.
+    replace_a();
+    app_open_all((const char *[]){"/link.txt", "/c.txt"}, 2);
+    CHECK(tab_count() == 3);
+    fake.while_asking = replace_a;
+    app_open_all((const char *[]){"/bad.txt", "/link.txt", "/c.txt"}, 3);
+    CHECK(tab_count() == 3 && fake.questions == 1);
+
+    // Or it writes into the file while others are opened.
+    fake_file("/new.txt", "new");
+    fake.while_reading = write_into_a;
+    app_open_all((const char *[]){"/a.txt", "/new.txt", "/link.txt"}, 3);
+    CHECK(tab_count() == 4);
+    replace_a();
+    app_open("/link.txt");
+    CHECK(tab_count() == 4 && strcmp(current_path(), "/a.txt") == 0);
+
+    // Files are opened from outside while an error is shown.
+    fake.while_asking = open_while_asking;
+    app_open_all((const char *[]){"/c.txt", "/bad.txt", "/b.txt"}, 3);
+    CHECK(tab_count() == 4 && fake.questions == 2);
+
+    // Two disks can use the same number for different files.
+    fake_link("/disk/a.txt", "/a.txt");
+    fake_rewrite("/disk/a.txt", "of another disk");
+    app_open("/disk/a.txt");
+    CHECK(tab_count() == 5 && strcmp(current_path(), "/disk/a.txt") == 0);
+
+    // Two paths to a file that no tab has yet.
+    fake_file("/d.txt", "d");
+    fake_link("/also-d.txt", "/d.txt");
+    app_open_all((const char *[]){"/d.txt", "/also-d.txt"}, 2);
+    CHECK(tab_count() == 6);
+    stop();
+}
+
+static void test_saving_while_opening(void) {
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    start("/a.txt");
+    type("my ");
+    app_command(COMMAND_SAVE);
+    fake.while_reading = write_save_of_a;
+    app_open_all((const char *[]){"/a.txt", "/b.txt", "/link.txt"}, 3);
+    CHECK(tab_count() == 2 && !fake.while_reading && strcmp(current_path(), "/a.txt") == 0);
+    fake_finish_work();
+    CHECK(!fake.modified);
     stop();
 }
 
@@ -1136,6 +1273,7 @@ static void test_sidebar_changes(void) {
     fake_file("/project/d/four.txt", "4");
     CHECK(is_listed("one.txt") && !is_listed("d"));
     app_set_active(true);
+    fake_finish_work();
     CHECK(!is_listed("one.txt") && !is_listed("three.txt") && is_listed("two.txt") && is_listed("new.txt"));
     CHECK(is_above("d", "c") && !is_listed("four.txt") && is_highlighted("new.txt"));
 
@@ -1143,12 +1281,14 @@ static void test_sidebar_changes(void) {
     size_t open = tab_count();
     platform_delete("/project/z.txt");
     click_name("z.txt");
+    fake_finish_work();
     CHECK(tab_count() == open && !is_listed("z.txt") && strstr(fake.last_question, "Couldn’t open “z.txt”"));
 
     // One that is a folder by now isn't opened as a workspace.
     platform_delete("/project/c");
     fake_file("/project/c/three.txt", "3");
     click_name("c");
+    fake_finish_work();
     CHECK(tab_count() == open && strcmp(workspace_folder(), "/project") == 0 && is_above("c", "d"));
     click_name("c");
     CHECK(is_listed("three.txt"));
@@ -1169,9 +1309,11 @@ static void test_sidebar_changes(void) {
     CHECK(is_listed("four.txt"));
     fake.unreadable = "/project/d";
     app_set_active(true);
+    fake_finish_work();
     CHECK(!is_listed("four.txt") && is_listed("d") && fake.questions == questions + 1);
     platform_delete("/project/d/four.txt");
     click_name("d");
+    fake_finish_work();
     CHECK(fake.questions == questions + 2 && !is_listed("d"));
 
     // The same goes for the workspace itself.
@@ -1180,6 +1322,7 @@ static void test_sidebar_changes(void) {
     CHECK(fake.questions == questions + 3 && !is_listed("a"));
     fake.unreadable = NULL;
     app_set_active(true);
+    fake_finish_work();
     CHECK(is_listed("a"));
     stop();
 }
@@ -1478,6 +1621,7 @@ static void test_deleting_files(void) {
     // Whoever goes on typing while it runs keeps the cursor.
     fake_file("/project/d.txt", "d");
     app_set_active(true);
+    fake_finish_work();
     click_name("c.txt");
     type("my ");
     command_click("d.txt");
@@ -1630,6 +1774,7 @@ static void test_menu(void) {
     CHECK(!is_there("/project/a/one.txt") && !is_there("/project/b.txt") && drawn_word("Delete").x < 0);
     fake_file("/project/b.txt", "b");
     app_set_active(true);
+    fake_finish_work();
 
     // It fits into a window that is lower than it is, and closes with it.
     right_click("b.txt");
@@ -1695,6 +1840,7 @@ static void test_naming_files(void) {
     fake_file("/project/a/late.txt", "");
     app_set_active(false);
     app_set_active(true);
+    fake_finish_work();
     CHECK(is_red() && listed("late.txt").x >= 0 && fake.questions == files);
 
     // Going away drops it. So does an empty name.
@@ -1743,6 +1889,7 @@ static void test_naming_files(void) {
     platform_delete("/project/a/late.txt");
     platform_delete("/project/a/hello.c");
     app_set_active(true);
+    fake_finish_work();
     CHECK(!is_listed("lost") && !is_listed("a"));
     type("x");
     CHECK(text_is("xint a;") || text_is("int a;x"));
@@ -2281,6 +2428,123 @@ static void test_watching(void) {
     stop();
 }
 
+static void test_refreshing_in_background(void) {
+    fake_file("/project/a/one.txt", "");
+    fake_file("/project/b.txt", "b");
+    fake_file("/project/old.o", "");
+    fake.ignored = "./old.o";
+    start("/project");
+    fake_wait(5);
+    CHECK(is_grey("old.o"));
+
+    // The window doesn't wait for the list, which shows as it was until then.
+    int lists = fake.lists;
+    fake.busy = true;
+    fake_file("/project/new.txt", "");
+    fake_change("/project");
+    fake_wait(2);
+    app_set_active(true);
+    CHECK(fake.lists == lists && !is_listed("new.txt") && is_listed("b.txt"));
+
+    // What is selected meanwhile stays selected.
+    click_name("b.txt");
+    app_command(COMMAND_SIDEBAR);
+    CHECK(is_selected("b.txt"));
+    fake.busy = false;
+    fake_wait(0.01);
+    CHECK(is_listed("new.txt") && is_grey("old.o") && !is_grey("new.txt"));
+    CHECK(is_selected("b.txt") && !is_selected("new.txt"));
+
+    // A folder that is opened meanwhile stays open.
+    fake_wait(5);
+    fake.busy = true;
+    fake_file("/project/newer.txt", "");
+    fake_change("/project");
+    fake_wait(2);
+    click_name("a");
+    CHECK(is_listed("one.txt"));
+    fake.busy = false;
+    fake_wait(0.01);
+    CHECK(is_listed("one.txt") && is_listed("newer.txt"));
+
+    // The rows of a workspace that is gone never show in another one.
+    fake.busy = true;
+    fake_file("/other/c.txt", "");
+    fake_change("/project");
+    fake_wait(2);
+    app_open("/other");
+    fake.busy = false;
+    fake_wait(2);
+    CHECK(is_listed("c.txt") && !is_listed("newer.txt"));
+    fake.busy = true;
+    fake_change("/other");
+    fake_wait(2);
+    run_action("workspace: close");
+    fake.busy = false;
+    fake_wait(2);
+    CHECK(!is_listed("c.txt"));
+    stop();
+}
+
+static void add_late_file(void) {
+    fake_file("/project/late.txt", "");
+    app_set_active(false);
+    app_set_active(true);
+}
+
+static void make_file(void) {
+    right_click("b.txt");
+    choose("New File");
+    type("made.txt");
+    CHECK(app_key(KEY_ENTER, 0));
+}
+
+static void test_changes_before_shown(void) {
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    fake_wait(5);
+
+    // The change came after the folder was read, so it is read once more.
+    app_set_active(false);
+    app_set_active(true);
+    fake.before_shown = add_late_file;
+    CHECK(fake_finish_one() && !fake.before_shown && !is_listed("late.txt"));
+    fake_wait(2);
+    CHECK(is_listed("late.txt"));
+
+    // What was read before the user made a file never hides it.
+    app_set_active(false);
+    app_set_active(true);
+    fake.before_shown = make_file;
+    CHECK(fake_finish_one() && !fake.before_shown && is_listed("made.txt"));
+    fake_finish_work();
+    CHECK(is_listed("made.txt") && is_listed("late.txt"));
+
+    // Git answers while the folder is being read.
+    fake_wait(5);
+    fake.ignored = "./b.txt";
+    fake_change("/project/.git");
+    fake.busy = true;
+    fake_wait(2);
+    app_set_active(false);
+    app_set_active(true);
+    fake.busy = false;
+    int lists = fake.lists;
+
+    while (!is_grey("b.txt")) {
+        CHECK(fake_finish_one());
+    }
+
+    CHECK(fake.lists == lists);
+
+    while (fake.lists == lists) {
+        CHECK(fake_finish_one());
+    }
+
+    CHECK(is_grey("b.txt"));
+    stop();
+}
+
 static void test_long_sidebar(void) {
     char path[128];
 
@@ -2304,6 +2568,7 @@ static void test_long_sidebar(void) {
     // Coming back, opening a file and larger text leave it where it was.
     app_set_active(false);
     app_set_active(true);
+    fake_finish_work();
     CHECK(listed("12.txt").y == y);
     click_name("12.txt");
     CHECK(strcmp(current_path(), "/project/12.txt") == 0 && listed("12.txt").y == y && app.left.view.scroll_y == 0);
@@ -2328,6 +2593,7 @@ static void test_long_sidebar(void) {
     }
 
     app_set_active(true);
+    fake_finish_work();
     CHECK(is_listed("98.txt") && is_listed("99.txt"));
     stop();
 }
@@ -3074,6 +3340,22 @@ static void test_restoring_ends(void) {
     }
 }
 
+// Only the last carriage return belongs to the end of a line. The editor shows the others, so the list has to as well.
+static void check_returns(bool converted) {
+    fake.endings_converted = converted;
+    fake.committed = converted ? "one\ntwo\n" : "one\r\ntwo\r\n";
+    fake.compared = ":100644 100644 aa 00 M\na.txt\n";
+    fake_file("/project/a.txt", "one\r\r\ntwo\r\n\r\r\nlast\r");
+    start("/project/a.txt");
+    run_action("git: show changes");
+    fake_finish_work();
+    CHECK(shows("one␍") && shows("last␍"));
+    CHECK(has_text("a.txt\none\none\r\r\ntwo\n\r\r\nlast\r"));
+    CHECK(state_of(1) == LINE_REMOVED && state_of(2) == LINE_ADDED && state_of(3) == LINE_SAME);
+    CHECK(state_of(4) == LINE_ADDED && state_of(5) == LINE_ADDED);
+    stop();
+}
+
 static void test_line_endings(void) {
     const Theme *theme = theme_for(false);
     fake_file("/project/a.txt", "one\ntwo\r\nthree\nfour");
@@ -3124,6 +3406,8 @@ static void test_line_endings(void) {
     fake_finish_work();
     CHECK(has_text("a.txt\none\ntwo\nTWO\nthree"));
     stop();
+    check_returns(true);
+    check_returns(false);
 
     // The cursor follows its line when another program also changes how that ends.
     fake.committed = NULL;
@@ -3316,6 +3600,219 @@ static void test_recovery(void) {
     stop();
 }
 
+static void undo_and_wait(void) {
+    app_command(COMMAND_UNDO);
+    CHECK(text_is("a") && !fake.modified);
+    CHECK(strstr(fake_contents("/recovery/2"), "my a") && strcmp(fake_contents("/a.txt"), "a") == 0);
+}
+
+static void type_and_wait(void) {
+    type("2");
+    CHECK(strstr(fake_contents("/recovery/2"), "1my a"));
+}
+
+static void test_saving_shared(void) {
+    fake_file("/a.txt", "a");
+    fake.shared = "/a.txt";
+    start("/a.txt");
+
+    // Undo brings back what the file has, but the copy stays while the save writes into it.
+    type("my ");
+    fake_wait(1.1);
+    CHECK(fake_contents("/recovery/1") && !fake_contents("/recovery/2"));
+    app_command(COMMAND_SAVE);
+    fake.before_shared = undo_and_wait;
+    CHECK(fake_finish_one() && !fake.before_shared && fake.shared_writes == 1);
+    CHECK(strcmp(fake_contents("/a.txt"), "my a") == 0 && !fake_contents("/recovery/2"));
+    CHECK(fake.modified && text_is("a"));
+    fake_wait(1.1);
+    CHECK(strstr(fake_contents("/recovery/1"), "/a.txta"));
+    app_command(COMMAND_REDO);
+    CHECK(!fake.modified);
+    fake_finish_work();
+    CHECK(!fake_contents("/recovery/1"));
+
+    // So does typing, and that is recovered too.
+    app_command(COMMAND_DOCUMENT_START);
+    type("1");
+    app_command(COMMAND_SAVE);
+    fake.before_shared = type_and_wait;
+    fake_wait(5);
+    CHECK(!fake.before_shared && strcmp(fake_contents("/a.txt"), "1my a") == 0 && fake.modified);
+    CHECK(strstr(fake_contents("/recovery/1"), "12my a") && !fake_contents("/recovery/2"));
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(strcmp(fake_contents("/a.txt"), "12my a") == 0 && !fake.modified && fake.shared_writes == 3);
+    CHECK(!fake_contents("/recovery/1") && !fake_contents("/recovery/2"));
+    stop();
+}
+
+static void test_failing_shared(void) {
+    fake_file("/a.txt", "a");
+    fake.shared = "/a.txt";
+    start("/a.txt");
+
+    // Nothing was written yet, so the text from before is still the one that the file has.
+    fake.writes_fail = true;
+    type("my ");
+    fake_wait(1.1);
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(fake.questions == 1 && strcmp(fake.last_detail, "The disk is full.") == 0 && !fake_contents("/recovery/2"));
+    app_command(COMMAND_UNDO);
+    CHECK(!fake.modified);
+    app_command(COMMAND_REDO);
+    fake.writes_fail = false;
+
+    // After half of it was written, that text is gone too. The copy is the recovery file from then on.
+    fake.shared_fails = true;
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(fake.questions == 2 && strstr(fake.last_question, "Couldn’t save “a.txt”"));
+    CHECK(strstr(fake.last_detail, "The disk is full. Only a part of the file was written."));
+    CHECK(strcmp(fake_contents("/a.txt"), "my") == 0);
+    CHECK(!fake_contents("/recovery/1") && strstr(fake_contents("/recovery/2"), "my a"));
+    app_command(COMMAND_UNDO);
+    app_set_active(true);
+    CHECK(fake.modified && text_is("a"));
+    fake_wait(5);
+    CHECK(!strstr(fake_contents("/recovery/2"), "my a") && fake.modified);
+
+    // Closing says so, and another failure before anything is written changes nothing about that.
+    fake.writes_fail = true;
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(fake.questions == 3 && fake_contents("/recovery/2") && !fake_contents("/recovery/1"));
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 1 && strstr(fake.last_detail, "the text from before is gone too"));
+    fake.writes_fail = false;
+    fake.shared_fails = false;
+    fake_answer(SAVE);
+    CHECK(app_close_tab() && tab_count() == 1);
+    fake_finish_work();
+    CHECK(tab_count() == 0 && strcmp(fake_contents("/a.txt"), "a") == 0);
+    CHECK(!fake_contents("/recovery/1") && !fake_contents("/recovery/2"));
+
+    // Without a safe copy the file is replaced as a whole.
+    int writes = fake.shared_writes;
+    app_open("/a.txt");
+    fake.copies_fail = true;
+    type("5");
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(strcmp(fake_contents("/a.txt"), "5a") == 0 && fake.shared_writes == writes && !fake.modified);
+    stop();
+}
+
+static int recovery_flags(const char *path) {
+    int flags = -1;
+    sscanf(fake_contents(path), "swan-recovery 1 %*d %*d %*d %d", &flags);
+
+    return flags;
+}
+
+static void test_failing_shared_while_recovering(void) {
+    fake_file_bytes("/a.txt", "\xEF\xBB\xBF" "a", 4);
+    fake_file("/b.txt", "b");
+    fake.shared = "/a.txt";
+    start("/a.txt");
+    fake.busy = true;
+    type("my ");
+    fake_wait(1.1);
+    app_command(COMMAND_SAVE);
+
+    // An older text was still being written to the recovery file, and that never comes back.
+    fake.busy = false;
+    fake.shared_fails = true;
+    fake_finish_work();
+    CHECK(!fake_contents("/recovery/1") && strstr(fake_contents("/recovery/2"), "my a"));
+    type("new ");
+    fake_wait(5);
+    CHECK(!fake_contents("/recovery/1") && strstr(fake_contents("/recovery/2"), "my new a"));
+
+    // Nor does a newer text that was still being written, so it is written again.
+    fake.busy = true;
+    app_command(COMMAND_SAVE);
+    type("er ");
+    fake_wait(1.1);
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(!fake_contents("/recovery/2") && strstr(fake_contents("/recovery/1"), "my new a"));
+    fake_wait(5);
+    CHECK(!fake_contents("/recovery/2") && strstr(fake_contents("/recovery/1"), "my new er a"));
+
+    // A recovery file from before the save that worked says nothing about damage any more.
+    CHECK(recovery_flags("/recovery/1") == 3);
+    fake.shared_fails = false;
+    fake.busy = true;
+    app_command(COMMAND_SAVE);
+    type("and ");
+    fake_wait(1.1);
+    fake.busy = false;
+    fake_wait(5);
+    CHECK(recovery_flags("/recovery/1") == 1);
+
+    fake.shared_fails = true;
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    type("so ");
+    fake_wait(5);
+
+    // After a crash, there is one text for the file, which is the newest, and Swan still says that the file is damaged.
+    char recovered[256];
+    snprintf(recovered, sizeof recovered, "%s", fake_contents(fake_contents("/recovery/1") ? "/recovery/1" : "/recovery/2"));
+    stop();
+    fake_file("/orphan/1", recovered);
+    fake.orphans[0] = "/orphan/1";
+    fake_answer(0);
+    start(NULL);
+    CHECK(tab_count() == 1 && text_is("my new er and so a") && strstr(fake.last_detail, "only a part of the text"));
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 1 && strstr(fake.last_detail, "the text from before is gone too"));
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(!fake.modified && strcmp(fake_contents("/a.txt"), "\xEF\xBB\xBFmy new er and so a") == 0 && !fake_contents("/orphan/1"));
+    type("5");
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 1 && strstr(fake.last_detail, "Your changes will be lost"));
+    stop();
+}
+
+static void test_reloading_half_written(void) {
+    fake_file("/a.txt", "abcd");
+    fake.shared = "/a.txt";
+    fake.shared_fails = true;
+    start("/a.txt");
+    type("1");
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    fake_answer(DONT_SAVE);
+    run_action("workspace: reload");
+    CHECK(text_is("1a") && !fake.modified && !fake_contents("/recovery/1") && !fake_contents("/recovery/2"));
+    type("2");
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 1 && strstr(fake.last_detail, "Your changes will be lost"));
+    stop();
+}
+
+static void test_recovery_after_save_as(void) {
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    fake.shared = "/b.txt";
+    start("/a.txt");
+    type("my ");
+    fake_wait(1.1);
+    CHECK(strstr(fake_contents("/recovery/1"), "/a.txt"));
+
+    // The recovery file is about the new file, also if nothing could be written.
+    fake_choose("/b.txt");
+    fake.writes_fail = true;
+    app_command(COMMAND_SAVE_AS);
+    fake_wait(5);
+    CHECK(strstr(fake_contents("/recovery/1"), "/b.txtmy a") && strcmp(fake_contents("/a.txt"), "a") == 0);
+    stop();
+}
+
 static void test_recovering_tabs(void) {
     fake_file("/a.txt", "a");
     fake_file("/b.txt", "b");
@@ -3444,7 +3941,7 @@ static void match_columns(const unsigned char *text, size_t length, const unsign
     for (size_t i = 0; i < length; i++) {
         size_t same = 0;
 
-        while (i >= match_end && same < query_length && i + same < length &&
+        while (same < query_length && i + same < length &&
                symbols[text[i + same]].letter == symbols[query[same]].letter) {
             same++;
         }
@@ -3489,10 +3986,12 @@ static void fuzz_matches(uint64_t seed) {
     static char bytes[LINES * (LONGEST * 3 + 1)];
     uint64_t state = seed * 2654435761u + 88172645463325252ull;
     size_t size = 0;
+    // With few of them, nearly all matches overlap.
+    size_t variety = 1 + random_number(&state) % (sizeof symbols / sizeof *symbols);
 
     for (size_t line = 0; line < LINES; line++) {
         for (size_t i = 0; i < lengths[line]; i++) {
-            text[line][i] = (unsigned char)(random_number(&state) % (sizeof symbols / sizeof *symbols));
+            text[line][i] = (unsigned char)(random_number(&state) % variety);
         }
 
         size += write_symbols(text[line], lengths[line], bytes + size);
@@ -3528,6 +4027,14 @@ static void fuzz_matches(uint64_t seed) {
         }
     }
 
+    stop();
+}
+
+static void test_hidden_characters(void) {
+    fake_file("/ \xCC\x81.txt", "a \xCC\x82" "b\x7F\x01");
+    start("/ \xCC\x81.txt");
+    CHECK(is_drawn(" \xCC\x81") && is_drawn(" \xCC\x82") && !is_drawn(" "));
+    CHECK(is_drawn("␡") && is_drawn("␁") && !is_drawn("\x7F"));
     stop();
 }
 
@@ -3698,6 +4205,36 @@ static void test_installed_language(void) {
     app_command(COMMAND_FIRST_TAB);
     CHECK(color_of('c') != color_of('1'));
     stop();
+}
+
+static void test_installed_language_in_changes(void) {
+    static const char *const names[] = {"javascript", "markdown"};
+
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        Language *language = language_called(names[i]);
+        Language known = *language;
+        language->installed = language->prepared = false;
+        language->rules = NULL;
+        fake_file("/w/a.md", "```js\nconst a = 8;\n```\n");
+        fake.committed = "```js\nconst a = 9;\n```\n";
+        fake.compared = ":100644 100644 aa 00 M\na.md\n";
+        start("/w");
+        run_action("git: show changes");
+        fake_finish_work();
+        uint32_t in_list = color_of('8');
+        app_open("/w/a.md");
+        app_draw();
+        fake_finish_work();
+        click_bar(1);
+        uint32_t above = color_of('9');
+        CHECK(in_list == above);
+        *language = known;
+        language_installed();
+        CHECK(color_of('9') != above);
+        app_command(COMMAND_FIRST_TAB);
+        CHECK(current_listing() && color_of('8') != in_list && color_of('9') != in_list);
+        stop();
+    }
 }
 
 static void undo_held(void) {
@@ -7232,11 +7769,34 @@ typedef struct {
     bool columns[SIDEWAYS_LINES + 1][SIDEWAYS_COLUMNS];
 } Marked;
 
-typedef enum { USED, UNDERLINED, SELECTED } Mark;
+typedef enum { USED, UNDERLINED, SELECTED, FOUND } Mark;
+
+// What is composed at the head looks as if it had been typed there.
+typedef struct {
+    const Buffer *text;
+    size_t head;
+    size_t length;
+    int tab_width;
+} Typed;
+
+static size_t typed_column(const Typed *typed, size_t line, size_t offset, bool end) {
+    Place place = walk_to_offset(typed->text, line, offset, typed->tab_width);
+    char cluster[CLUSTER_LIMIT];
+
+    if (end && place.offset < offset) {
+        size_t size = walk_cluster(typed->text, place.offset, cluster);
+        place.column += walk_columns(cluster, size, place.column, typed->tab_width);
+    }
+
+    return place.column;
+}
 
 // The columns that a range marks. An underline is never narrower than one column, and a selected newline takes one.
-static void mark(Marked *marked, const Editor *editor, size_t start, size_t end, Mark kind) {
-    const Buffer *buffer = editor->buffer;
+static void mark(Marked *marked, const Typed *typed, size_t start, size_t end, Mark kind) {
+    const Buffer *buffer = typed->text;
+    start += start >= typed->head ? typed->length : 0;
+    end += end > typed->head ? typed->length : 0;
+    end = end > start ? end : start;
 
     for (size_t line = buffer_line_at(buffer, start); line <= buffer_line_at(buffer, end); line++) {
         size_t line_start = buffer_line_start(buffer, line);
@@ -7250,8 +7810,8 @@ static void mark(Marked *marked, const Editor *editor, size_t start, size_t end,
             continue;
         }
 
-        size_t from = walk_to_offset(buffer, line, first, editor->tab_width).column;
-        size_t to = walk_to_offset(buffer, line, last, editor->tab_width).column;
+        size_t from = typed_column(typed, line, first, false);
+        size_t to = typed_column(typed, line, last, true);
         to += newline || (kind == UNDERLINED && to == from);
         CHECK(to <= SIDEWAYS_COLUMNS);
         memset(marked->columns[line] + from, true, to - from);
@@ -7259,7 +7819,8 @@ static void mark(Marked *marked, const Editor *editor, size_t start, size_t end,
 }
 
 static void check_marked(const Marked *marked, const Frame *frame, const View *view, float text_left, Mark kind) {
-    uint32_t color = kind == SELECTED ? theme_for(false)->selection : theme_for(false)->same_name;
+    const Theme *theme = theme_for(false);
+    uint32_t color = kind == SELECTED ? theme->selection : kind == FOUND ? theme->search_result : theme->same_name;
     static Marked drawn;
     memset(&drawn, 0, sizeof drawn);
 
@@ -7282,6 +7843,16 @@ static int by_start(const void *a, const void *b) {
     size_t y = ((const Problem *)b)->start;
 
     return (x > y) - (x < y);
+}
+
+static size_t count_characters(const Frame *frame) {
+    size_t count = 0;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        count += frame->items[i].text_length > 0;
+    }
+
+    return count;
 }
 
 // A view that is scrolled sideways has to show what one shows that is wide enough for all of the text.
@@ -7347,9 +7918,12 @@ static void fuzz_sideways(uint64_t seed) {
         editor_select(&editor, *composition || random_number(&random) % 3 == 0 ? head : anchor, head);
         editor_compose(&editor, "", 0, 0);
         Match link = {uses[0].start, uses[0].end};
+        // The last ones are parts of a character.
+        static const char *const queries[] = {"", "ab", "ab", "e", "\xCC\x81", "ae"};
+        const char *query = queries[random_number(&random) % 6];
         DrawOptions options = {
-            .query = "ab",
-            .query_length = random_number(&random) % 2 ? 2 : 0,
+            .query = query,
+            .query_length = strlen(query),
             .problems = problems,
             .problem_count = random_number(&random) % (PROBLEMS + 1),
             .uses = uses,
@@ -7364,30 +7938,43 @@ static void fuzz_sideways(uint64_t seed) {
         // What is composed is there as well as the text around it, unless that is inside a character.
         Place cursor = walk_to_offset(editor.buffer, buffer_line_at(editor.buffer, head), head, editor.tab_width);
         bool shows = *composition && cursor.offset == head;
-        size_t text_alone = frame.count;
+        size_t text_alone = count_characters(&frame);
         editor_compose(&editor, composition, strlen(composition), strlen(composition));
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
-        CHECK(frame.count >= text_alone + shows);
+        CHECK(count_characters(&frame) >= text_alone + shows);
+        size_t added = shows ? strlen(composition) : 0;
+        Buffer *copy = buffer_copy(editor.buffer);
+        buffer_replace(copy, head, head, composition, added);
+        Typed typed = {copy, head, added, editor.tab_width};
         static Marked marked;
         memset(&marked, 0, sizeof marked);
 
         for (size_t i = 0; i < options.problem_count; i++) {
-            mark(&marked, &editor, problems[i].start, problems[i].end, UNDERLINED);
+            mark(&marked, &typed, problems[i].start, problems[i].end, UNDERLINED);
         }
 
         check_marked(&marked, &frame, &view, text_left, UNDERLINED);
         memset(&marked, 0, sizeof marked);
 
         for (size_t i = 0; i < options.use_count; i++) {
-            mark(&marked, &editor, uses[i].start, uses[i].end, USED);
+            mark(&marked, &typed, uses[i].start, uses[i].end, USED);
         }
 
         check_marked(&marked, &frame, &view, text_left, USED);
         memset(&marked, 0, sizeof marked);
         const Selection *selection = &editor.selections[0];
-        mark(&marked, &editor, selection_start(selection), selection_end(selection), SELECTED);
+        mark(&marked, &typed, selection_start(selection), selection_end(selection), SELECTED);
         check_marked(&marked, &frame, &view, text_left, SELECTED);
+        memset(&marked, 0, sizeof marked);
+        Match match = {0};
+
+        while (find_first(editor.buffer, query, options.query_length, match.end, length, &match)) {
+            mark(&marked, &typed, match.start, match.end, FOUND);
+        }
+
+        check_marked(&marked, &frame, &view, text_left, FOUND);
+        buffer_free(copy);
         static Picture wanted;
         static Picture picture;
         take_picture(&wanted, &frame, &view, text_left, from, to);
@@ -7416,8 +8003,10 @@ int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
     test_action_names();
+    test_languages_at_start();
     test_missing_language();
     use_languages("build/home");
+    app_prepare();
     test_missing_server();
     test_waits_for_programs();
     test_servers_there();
@@ -7450,6 +8039,8 @@ int main(int count, char **arguments) {
     test_waiting_for_git();
     test_saving_ignore_rules();
     test_watching();
+    test_refreshing_in_background();
+    test_changes_before_shown();
     test_long_sidebar();
     test_sidebar_width();
     test_zoomed_sidebar();
@@ -7462,6 +8053,8 @@ int main(int count, char **arguments) {
     test_missing_settings_folder();
     test_beside_sidebar();
     test_opening_several();
+    test_opening_many();
+    test_saving_while_opening();
     test_saving_all();
     test_panel();
     test_reload();
@@ -7477,6 +8070,11 @@ int main(int count, char **arguments) {
     test_line_endings();
     test_new_document();
     test_recovery();
+    test_saving_shared();
+    test_failing_shared();
+    test_failing_shared_while_recovering();
+    test_reloading_half_written();
+    test_recovery_after_save_as();
     test_recovering_tabs();
     test_encodings();
     test_find();
@@ -7485,11 +8083,13 @@ int main(int count, char **arguments) {
         fuzz_matches(seed);
     }
 
+    test_hidden_characters();
     test_input_methods();
     test_pairs();
     test_pairs_in_code();
     test_colors_of_next_frame();
     test_installed_language();
+    test_installed_language_in_changes();
     test_mouse();
     test_changing_during_drag();
     test_colors();

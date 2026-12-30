@@ -7,7 +7,7 @@ description: How Swan colours code with Tree-sitter without slowing down typing.
 
 Colours should appear with the letter you type, but parsing a large file takes too long to do on every key press. Swan uses Tree-sitter to parse only what changed, and moves to the background when even that is too slow. The code is in `src/language/syntax/`. To add a language, see [languages.md](languages.md).
 
-After an edit, Swan shifts the colours it already has and gives Tree-sitter 1 ms on the main thread. That is enough for most files. Otherwise the parse carries on in the background, and starts again if the text has changed by the time it is done.
+After an edit, Swan shifts the colours it already has and gives Tree-sitter 1 ms on the main thread. That is enough for most files. Otherwise the background starts that parse over, with the same old tree. Continuing it would save the first millisecond, but then Tree-sitter can recover from broken code in another way, and the same file would not always get the same colours. The background parses again if the text has changed by the time it is done.
 
 Telling Tree-sitter about an edit takes time for every node that was removed, up to a second when most of a huge file is deleted. So if an edit removes many nodes, Swan first parses around what is gone: the old tree still has it, and the parser gets the text with a hole of the same size that it skips. The new tree has nothing in the hole, so telling Tree-sitter that it closes is quick. A normal parse follows, because a few grammars look at columns or at where a range begins, and because Tree-sitter counts the hole when it weighs up broken code. Until that is done, the colours come from the first of the two.
 
@@ -20,6 +20,8 @@ Typing on never stops a parse, however long it takes. Some large files are slow 
 If the typo stays, nothing would stop its parse. So one ends after ten seconds, and one more for each megabyte, which is several times what the slowest real files take. The old colours then stay and move along with the text, as they do during any parse, and the next edit tries again. A file that opens with such a typo in it has no colours until then.
 
 The whole file is parsed, but colours are only looked up near the screen, in blocks of 50 lines. Very long lines are looked up in smaller pieces, because one minified line can hold the whole file. This follows [Zed's approach](https://github.com/zed-industries/zed/blob/51241d4560e98778bbf56a645655652b45993e96/crates/language/src/buffer.rs#L1868).
+
+Tree-sitter compiles the colour rules of a language before it can use them, which takes 40 ms for Objective-C. Nothing keeps the result between two starts. So Swan loads all your languages in the background while it makes its window, which takes longer. Their grammars are loaded one after another, because macOS can take 100 ms to check one that is new to it, and the main thread would have to wait for all that are ahead of its own. All twenty of Swan's languages together take almost 20 MB, also those that you don't use then. One that you described yourself waits until a file needs it, because a grammar that crashes would otherwise keep Swan from starting. If a file needs one that isn't done, the main thread compiles it too and doesn't wait, so that the file never shows without its colours.
 
 Files over 64 MB get no colours. A syntax tree takes about 30 times the memory of its text, so a 64 MB file already needs about 2 GB.
 
