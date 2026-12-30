@@ -135,6 +135,15 @@ static size_t draw_text(const Row *row, size_t line, float y) {
     return place.column;
 }
 
+static void draw_columns(const Row *row, float y, size_t from, size_t to, uint32_t color) {
+    float x = fmaxf(column_x(row, from), row->start);
+    float right = fminf(column_x(row, to), row->end);
+
+    if (right > x) {
+        frame_rectangle(row->frame, x, y, right - x, row->view->font.line_height, color);
+    }
+}
+
 static void draw_range(const Row *row, size_t line, float y, size_t start, size_t end, uint32_t color) {
     const Buffer *buffer = row->editor->buffer;
     size_t line_start = buffer_line_start(buffer, line);
@@ -148,12 +157,7 @@ static void draw_range(const Row *row, size_t line, float y, size_t start, size_
     int tab_width = row->editor->tab_width;
     size_t from = start > line_start ? walk_to_offset(buffer, line, start, tab_width).column : 0;
     size_t to = walk_to_offset(buffer, line, end < line_end ? end : line_end, tab_width).column + continues;
-    float x = fmaxf(column_x(row, from), row->start);
-    float right = fminf(column_x(row, to), row->end);
-
-    if (right > x) {
-        frame_rectangle(row->frame, x, y, right - x, row->view->font.line_height, color);
-    }
+    draw_columns(row, y, from, to, color);
 }
 
 static void draw_link_line(const Row *row, size_t first, size_t last) {
