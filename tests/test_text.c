@@ -5,6 +5,8 @@
 #include "editor/text/unicode.h"
 #include "editor/text/walk.h"
 
+#include <malloc/malloc.h>
+
 static Buffer *buffer_of(const char *text) {
     char *bytes = malloc(strlen(text) + 1);
     memcpy(bytes, text, strlen(text));
@@ -543,6 +545,89 @@ static void test_places_after_undo(void) {
     }
 }
 
+static Buffer *accented_lines(size_t lines, size_t length) {
+    size_t total = lines * (length + 1);
+    char *bytes = malloc(total);
+
+    for (size_t start = 0; start < total; start += length + 1) {
+        for (size_t i = 0; i < length; i += 2) {
+            memcpy(bytes + start + i, "é", 2);
+        }
+
+        bytes[start + length] = '\n';
+    }
+
+    return buffer_new(bytes, total);
+}
+
+// Undo and redo hand places back and forth, and may not lose any on the way.
+static void test_places_after_many_undos(void) {
+    enum { LINES = 40, LENGTH = 200000, FAR = LENGTH / 32 };
+    Buffer *buffer = accented_lines(LINES, LENGTH);
+    size_t total = buffer_length(buffer);
+
+    for (size_t line = 0; line < LINES; line++) {
+        walk_to_offset(buffer, line, SIZE_MAX, 4);
+    }
+
+    Buffer *before = buffer_copy(buffer);
+    buffer_replace(buffer, 0, total, "x", 1);
+
+    for (int round = 0; round < 6; round++) {
+        Buffer *after = buffer_copy(buffer);
+        buffer_restore(buffer, before);
+        buffer_free(before);
+
+        for (size_t offset = 0; offset < total; offset += 500) {
+            size_t start = buffer_line_start(buffer, buffer_line_at(buffer, offset));
+            CHECK(offset - buffer_recall(buffer, start, 4, offset, SIZE_MAX).offset < FAR);
+        }
+
+        // Looking around adds places, and these may not push out the others.
+        walk_to_offset(buffer, (size_t)round, (size_t)round * (LENGTH + 1) + LENGTH / 3, 4);
+        before = buffer_copy(buffer);
+        buffer_restore(buffer, after);
+        buffer_free(after);
+    }
+
+    buffer_free(before);
+    buffer_free(buffer);
+}
+
+static size_t memory_in_use(void) {
+    malloc_statistics_t statistics;
+    malloc_zone_statistics(NULL, &statistics);
+
+    return statistics.size_in_use;
+}
+
+// The history has a copy for every step, also when all lines on a tall screen are long.
+static void test_memory_of_copies(void) {
+    enum { LINES = 100, LENGTH = 40000, STEPS = 200, MOST = 4096 };
+    Buffer *buffer = accented_lines(LINES, LENGTH);
+    Buffer *copies[STEPS];
+
+    for (size_t line = 0; line < LINES; line++) {
+        walk_to_offset(buffer, line, SIZE_MAX, 4);
+    }
+
+    size_t used = memory_in_use();
+
+    for (size_t step = 0; step < STEPS; step++) {
+        copies[step] = buffer_copy(buffer);
+        buffer_replace(buffer, LENGTH / 2 + step, LENGTH / 2 + step, "x", 1);
+        walk_to_offset(buffer, 0, LENGTH / 2 + step + 400, 4);
+    }
+
+    CHECK(memory_in_use() - used < STEPS * MOST);
+
+    for (size_t step = 0; step < STEPS; step++) {
+        buffer_free(copies[step]);
+    }
+
+    buffer_free(buffer);
+}
+
 static void test_places_of_lines(void) {
     enum { GAP = 100, LENGTH = 50 * GAP };
     Places *places = places_new();
@@ -572,6 +657,8 @@ int main(int count, char **arguments) {
     test_place_before_split_accent();
     test_places_everywhere();
     test_places_after_undo();
+    test_places_after_many_undos();
+    test_memory_of_copies();
     test_places_of_lines();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
