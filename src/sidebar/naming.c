@@ -31,7 +31,6 @@ static char *typed_name(void) {
     return name;
 }
 
-// The system would take more names than this, but not ones that anybody could find again.
 static bool is_usable(const char *name, size_t length) {
     for (size_t i = 0; i < length; i++) {
         if ((unsigned char)name[i] < ' ' || name[i] == 0x7F || name[i] == '/') {
@@ -99,7 +98,6 @@ void name_again(const char *path) {
     naming.folder = platform_is_folder(path);
     const char *name = name_of(own);
     open_field(name);
-    // Only what comes before the ending, which most new names keep.
     const char *dot = naming.folder ? NULL : strrchr(name, '.');
     editor_select(&naming.field, 0, dot && dot > name ? (size_t)(dot - name) : strlen(name));
     show_change();

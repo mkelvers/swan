@@ -17,27 +17,27 @@
 typedef struct {
     char *before;
     char *after;
-    char *trash; // Where it is while it has no path.
+    char *trash;
 } FileChange;
 typedef struct Batch {
     FileChange *changes;
     size_t count;
     bool undoing;
-    bool again; // It was done before.
+    bool again;
     bool pasting; // The clipboard is of no use afterwards.
-    bool permanent; // Its files are deleted for good, so it can't be undone.
+    bool permanent;
     struct Batch *next;
 } Batch;
 typedef struct {
     Batch *batch;
     char **sources;
-    char (*errors)[ERROR_LIMIT]; // Empty for those that succeeded.
+    char (*errors)[ERROR_LIMIT];
     uintptr_t session;
 } CopyJob;
 typedef struct {
     Batch *batch;
     Followers *followers; // Found while the files are still there.
-    char (*errors)[ERROR_LIMIT]; // Empty for those that succeeded.
+    char (*errors)[ERROR_LIMIT];
     size_t place;
     uintptr_t session;
 } DeleteJob;
@@ -48,10 +48,9 @@ typedef struct {
 } Failures;
 
 static struct {
-    // Each leads to the one before it.
     Batch *done;
     Batch *undone;
-    Batch *waiting; // For a file that is being saved.
+    Batch *waiting;
     uintptr_t session;
 } history;
 
@@ -301,7 +300,6 @@ static void deleted(void *context) {
     size_t selected = selected_place();
     Failures failures = {0};
 
-    // Whoever has gone on typing or selected something else keeps it.
     bool stayed = in_sidebar() && !is_naming() && (selected == job->place || selected == SIZE_MAX);
 
     for (size_t i = 0; i < count; i++) {
@@ -315,7 +313,6 @@ static void deleted(void *context) {
         free_followers(&job->followers[i]);
     }
 
-    // A folder can have lost some of its files even if it failed.
     if (job->session == history.session) {
         refresh_sidebar_now();
 
@@ -331,7 +328,7 @@ static void deleted(void *context) {
     tell_failures(&failures);
 }
 
-// Takes the batch. A large folder can take long.
+// Takes the batch.
 static void start_deleting(Batch *batch) {
     DeleteJob *job = allocate(sizeof *job);
     *job = (DeleteJob){batch, allocate(batch->count * sizeof *job->followers),
@@ -464,7 +461,6 @@ static size_t stem_of(const char *name, bool folder) {
     return dot && dot > name ? (size_t)(dot - name) : strlen(name);
 }
 
-// Without what an earlier copy added, so that a copy of "a copy" is "a copy 2".
 static size_t without_copy(const char *name, size_t stem) {
     static const char suffix[] = " copy";
     size_t length = stem;
@@ -489,7 +485,6 @@ static bool is_free(const Batch *batch, const char *path) {
     return !exists(platform_stamp(path));
 }
 
-// A path in the folder that neither the disk nor the batch has yet.
 static char *free_path(const Batch *batch, const char *source, const char *folder) {
     const char *name = name_of(source);
     char *path = path_in_folder(folder, name);
@@ -602,7 +597,6 @@ static void copied(void *context) {
     bool current = job->session == history.session;
     free(job);
 
-    // They belong to a workspace that is gone.
     if (!current) {
         free_batch(batch);
         return;
@@ -610,7 +604,6 @@ static void copied(void *context) {
 
     refresh_sidebar_now();
 
-    // Whoever has gone on typing keeps the cursor.
     if (batch->count > 0 && in_sidebar() && !is_naming()) {
         show_targets(batch, SIZE_MAX);
     }

@@ -28,7 +28,6 @@ static uint64_t hash_of(const char *path) {
     return hash;
 }
 
-// The ones that Zed hides.
 static bool is_hidden(const char *name) {
     static const char *const hidden[] = {".git", ".svn", ".hg", ".jj", ".sl", ".repo", "CVS", ".DS_Store", "Thumbs.db"};
 

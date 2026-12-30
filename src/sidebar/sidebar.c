@@ -30,25 +30,21 @@
 #define NARROWEST 120.0f
 #define ROOM_FOR_TEXT 240.0f
 #define EDGE_REACH 4.0f
-// A busy program can change files all the time.
 #define REFRESH_SECONDS 1.0
 
 static struct {
     Tree tree;
-    float columns; // The width that was chosen, or 0. A narrow window shows less of it.
+    float columns;
     double scroll; // In rows, so that it stays in place when the size of the text changes.
     bool has_mouse;
     float x;
     float y;
-    // The row of the current file, as long as the current tab has this path.
     char *found_for;
     size_t found;
     bool focused;
-    // The row that the arrows move from, and the other end of what is selected with Shift. NULL if there is none.
     char *cursor;
     char *anchor;
     PlatformWatch *watch;
-    // Where Git keeps what is staged and which commit is the last one, if that is outside the workspace.
     PlatformWatch *git_watch;
     char *git_folder;
     bool refresh_planned;
@@ -56,7 +52,6 @@ static struct {
     bool question_planned;
 } sidebar;
 
-// Only one question at a time.
 static struct {
     Tree tree;
     char *folder;
@@ -187,7 +182,7 @@ static size_t index_of(const char *path) {
     return SIZE_MAX;
 }
 
-// Where the field for a name is, or SIZE_MAX. The one for a new name moves the rows from there on down.
+// SIZE_MAX without a field. The one for a new name moves the rows from there on down.
 static size_t name_row(void) {
     if (!is_naming() || old_name_path()) {
         return is_naming() ? index_of(old_name_path()) : SIZE_MAX;
@@ -223,7 +218,6 @@ static void rows_changed(void) {
     free(sidebar.found_for);
     sidebar.found_for = NULL;
 
-    // Its folder may be gone.
     if (is_naming() && name_row() == SIZE_MAX) {
         cancel_name();
     }
@@ -251,14 +245,12 @@ static bool shows_contents(const char *folder, size_t length) {
     return false;
 }
 
-// Whether Git may have another answer after a change in a folder whose contents don't show.
 static bool may_change_colors(const char *path) {
     // Of what Git does for itself, only what is directly in its folder counts.
     if (strstr(path, "/.git/")) {
         return false;
     }
 
-    // Building a project can change files there all the time.
     for (size_t i = 0; i < sidebar.tree.count; i++) {
         if (sidebar.tree.rows[i].ignored && rest_of_path(sidebar.tree.rows[i].path, path)) {
             return false;
@@ -291,7 +283,6 @@ static void folder_changed(void *context, const char *path) {
     size_t length = strlen(path);
     size_t rules_length = strlen(rules);
 
-    // Git changes its own folder often, but only this part has rules about what to ignore.
     if (length > rules_length && strcmp(path + length - rules_length, rules) == 0) {
         length -= rules_length;
     }
@@ -587,7 +578,6 @@ void open_sidebar_menu(float x, float y) {
     } else if (!sidebar.tree.rows[index].selected) {
         select_row(index);
     } else {
-        // New things go where the click was.
         set_path(&sidebar.cursor, sidebar.tree.rows[index].path);
     }
 
@@ -894,7 +884,6 @@ bool run_in_sidebar(Command command, bool extend) {
         act(ACT_REDO);
         return true;
     default:
-        // The other keys would change the text, which doesn't have the cursor now.
         return command_edits(command);
     }
 }
@@ -970,7 +959,6 @@ static size_t current_row(void) {
     return sidebar.found;
 }
 
-// Everything that is in the folder, so that it is clear where the files go.
 static void draw_drop_folder(Frame *frame, const Theme *theme, Box list) {
     if (!drop_folder()) {
         return;
@@ -1008,7 +996,6 @@ static void draw_rows(Frame *frame, const Theme *theme, Box list) {
 
     draw_drop_folder(frame, theme, list);
 
-    // One more, for the space above the first row.
     for (size_t i = sidebar.scroll < 1 ? 0 : (size_t)sidebar.scroll - 1; i < sidebar.tree.count + added; i++) {
         double top = row_top(i);
         size_t index = i - (added && i > name);
@@ -1043,7 +1030,6 @@ void draw_sidebar(Frame *frame, const Theme *theme) {
     }
 
     Box list = list_box();
-    // The window may have grown, or the list become shorter.
     scroll_to(sidebar.scroll);
     draw_file_list(frame, theme, list.width, app.height);
     draw_rows(frame, theme, list);

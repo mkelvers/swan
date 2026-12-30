@@ -15,5 +15,4 @@ typedef enum {
     ACT_REDO,
 } Act;
 bool can_act(Act what);
-// Does nothing if it can't.
 void act(Act what);

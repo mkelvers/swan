@@ -23,7 +23,7 @@ static struct {
     float x;
     float y;
     bool moving;
-    char *folder; // Under the mouse, or NULL.
+    char *folder;
     double since;
     bool fits;
 } drag;

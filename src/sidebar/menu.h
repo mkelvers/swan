@@ -7,7 +7,6 @@
 void open_menu(float x, float y);
 void close_menu(void);
 bool has_menu(void);
-// Returns false if the command isn't for the menu.
 bool run_in_menu(Command command);
 void select_in_menu(float x, float y);
 void choose_in_menu(void);
