@@ -70,6 +70,24 @@ typedef struct {
 // Code in another language that isn't. It is found by its text, wherever that moves.
 typedef struct ShortCode ShortCode;
 
+// That of all files together, so that many open ones take no more memory than one.
+typedef struct {
+    ShortCode *lists[SHORT_CODE_LISTS]; // By their text.
+    ShortCode *newest; // The one used last.
+    ShortCode *oldest;
+    size_t bytes;
+    // Each use is counted, so that these tell whether a block still has all that it needs.
+    size_t uses;
+    size_t forgotten; // Everything up to this use.
+    size_t arrived; // From the background.
+    size_t shown; // The use after which this frame needs everything, and that of the one before.
+    size_t shown_before;
+    bool missing; // From what was looked up last.
+    bool needed; // Without waiting for the background.
+} KeptCode;
+
+extern KeptCode kept;
+
 struct Syntax {
     TSParser *parser;
     TSTree *tree;
@@ -80,24 +98,10 @@ struct Syntax {
     Job *job;
     const Language *language;
     TSQueryCursor *cursors[DEPTH_LIMIT]; // One for each depth, as the outer ones wait for those inside.
-    TSParser *code_parser; // The other one may be busy in the background.
     Syntax *around; // Of the file that this is a part of, or NULL.
     int depth;
     Part parts[PART_LIMIT];
     size_t part_count;
-    ShortCode *short_code[SHORT_CODE_LISTS]; // By their text.
-    ShortCode *newest_code; // The one used last.
-    ShortCode *oldest_code;
-    size_t short_code_bytes;
-    // The code of a file is counted as it is used, so that these tell whether a block still has all that it needs.
-    size_t uses;
-    size_t forgotten; // Everything up to this use.
-    size_t arrived; // From the background.
-    size_t frame;
-    size_t shown; // The use after which that frame needs everything, and that of the one before.
-    size_t shown_before;
-    bool code_missing; // From what was looked up last.
-    bool code_needed; // Without waiting for the background.
     Block blocks[BLOCK_LIMIT]; // A ring, from the oldest on.
     size_t oldest_block;
     size_t block_count;
@@ -122,10 +126,7 @@ bool follow_text(Syntax *syntax, const Buffer *before, const Buffer *after);
 bool edit_beside_gap(Syntax *syntax, const Buffer *text);
 // Code that is a part of another text, whose colours are looked up again once it is parsed.
 Syntax *open_code(Syntax *around, const Language *language, const Buffer *text, int depth);
-// The outermost one, which keeps the short code for all.
-Syntax *file_of(Syntax *syntax);
 // Returns NULL while it is parsed in the background. Delete it afterwards.
 TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node, size_t start);
 // Keeps what was used since then, as it is in sight.
-void show_short_code(Syntax *syntax, size_t since);
-void forget_short_code(Syntax *file);
+void show_short_code(size_t since);
