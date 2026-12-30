@@ -12,12 +12,14 @@ typedef struct {
     int tab_width;
     size_t count;
     size_t capacity;
+    size_t recent; // Where the last place was found, which is close to what the view shows.
     Place *places; // Counted from the start of the line.
 } Line;
 
 struct Places {
     size_t count;
-    Line lines[LINE_LIMIT]; // Most recently used first.
+    size_t capacity;
+    Line *lines; // Most recently used first.
 };
 
 static void remove_line(Places *places, size_t index) {
@@ -28,7 +30,7 @@ static void remove_line(Places *places, size_t index) {
 
 Places *places_new(void) {
     Places *places = allocate(sizeof *places);
-    places->count = 0;
+    *places = (Places){0};
 
     return places;
 }
@@ -38,6 +40,7 @@ void places_free(Places *places) {
         free(places->lines[i].places);
     }
 
+    free(places->lines);
     free(places);
 }
 
@@ -57,6 +60,52 @@ static size_t count_until(const Line *line, size_t offset, size_t column) {
     }
 
     return low;
+}
+
+Places *places_copy(const Places *places) {
+    // Shorter lines are walked again in no time.
+    enum { SHORTEST = 32, SPREAD = 64, NEAR = 4 };
+    size_t total = 0;
+    size_t lines = 0;
+
+    for (size_t i = 0; i < places->count; i++) {
+        if (places->lines[i].count >= SHORTEST) {
+            total += places->lines[i].count;
+            lines++;
+        }
+    }
+
+    if (lines == 0) {
+        return NULL;
+    }
+
+    Places *copy = places_new();
+    copy->capacity = lines;
+    copy->lines = allocate(lines * sizeof *copy->lines);
+    size_t step = total / SPREAD + 1;
+
+    for (size_t i = 0; i < places->count; i++) {
+        const Line *line = &places->lines[i];
+
+        if (line->count < SHORTEST) {
+            continue;
+        }
+
+        Line *kept = &copy->lines[copy->count++];
+        size_t recent = count_until(line, line->recent, SIZE_MAX);
+        *kept = *line;
+        kept->count = 0;
+        kept->capacity = line->count / step + 2 * NEAR + 1;
+        kept->places = allocate(kept->capacity * sizeof *kept->places);
+
+        for (size_t j = 0; j < line->count; j++) {
+            if ((line->count - 1 - j) % step == 0 || (j + NEAR >= recent && j < recent + NEAR)) {
+                kept->places[kept->count++] = line->places[j];
+            }
+        }
+    }
+
+    return copy;
 }
 
 void places_edit(Places *places, size_t start, size_t end, size_t length) {
@@ -113,6 +162,11 @@ void places_add(Places *places, size_t line_start, int tab_width, size_t gap, Pl
             remove_line(places, LINE_LIMIT - 1);
         }
 
+        if (places->count == places->capacity) {
+            places->capacity = places->capacity ? places->capacity * 2 : 4;
+            places->lines = reallocate(places->lines, places->capacity * sizeof *places->lines);
+        }
+
         memmove(&places->lines[1], &places->lines[0], places->count * sizeof *places->lines);
         places->lines[0] = (Line){.start = line_start, .tab_width = tab_width};
         places->count++;
@@ -136,10 +190,33 @@ void places_add(Places *places, size_t line_start, int tab_width, size_t gap, Pl
     line->count++;
 }
 
+void places_restore(Places *places, const Places *source, size_t start, size_t end, size_t gap) {
+    for (size_t i = source->count; i > 0; i--) {
+        const Line *line = &source->lines[i - 1];
+
+        if (line->start > end) {
+            continue;
+        }
+
+        size_t first = start > line->start ? count_until(line, start - line->start, SIZE_MAX) : 0;
+
+        for (size_t j = first; j < line->count; j++) {
+            Place place = {line->start + line->places[j].offset, line->places[j].column};
+            places_add(places, line->start, line->tab_width, gap, place);
+        }
+    }
+}
+
 Place places_find(Places *places, size_t line_start, int tab_width, size_t offset_limit, size_t column_limit) {
-    const Line *line = offset_limit >= line_start ? line_of(places, line_start, tab_width) : NULL;
+    Line *line = offset_limit >= line_start ? line_of(places, line_start, tab_width) : NULL;
     size_t count = line ? count_until(line, offset_limit - line_start, column_limit) : 0;
 
-    return count > 0 ? (Place){line_start + line->places[count - 1].offset, line->places[count - 1].column}
-                     : (Place){line_start, 0};
+    if (count == 0) {
+        return (Place){line_start, 0};
+    }
+
+    Place place = line->places[count - 1];
+    line->recent = place.offset;
+
+    return (Place){line_start + place.offset, place.column};
 }
