@@ -4,12 +4,19 @@
 
 #include <string.h>
 
-static bool matches_at(const Buffer *buffer, size_t offset, const char *query, size_t length, size_t *end) {
+// `text` holds the first `available` bytes at `offset`.
+static bool matches_at(const Buffer *buffer, size_t offset, const char *text, size_t available, const char *query,
+                       size_t length, size_t *end) {
     size_t position = 0;
 
     while (position < length) {
         char bytes[4];
-        size_t available = buffer_read(buffer, offset, sizeof bytes, bytes);
+
+        // Reading the buffer is slow, so it is only for characters that a piece may cut.
+        if (available < sizeof bytes) {
+            available = buffer_read(buffer, offset, sizeof bytes, bytes);
+            text = bytes;
+        }
 
         if (available == 0) {
             return false;
@@ -18,14 +25,16 @@ static bool matches_at(const Buffer *buffer, size_t offset, const char *query, s
         size_t query_size;
         size_t text_size;
         uint32_t wanted = unicode_decode(query + position, length - position, &query_size);
-        uint32_t found = unicode_decode(bytes, available, &text_size);
+        uint32_t found = unicode_decode(text, available, &text_size);
 
-        if (unicode_fold(wanted) != unicode_fold(found)) {
+        if (wanted != found && unicode_fold(wanted) != unicode_fold(found)) {
             return false;
         }
 
         position += query_size;
         offset += text_size;
+        text += text_size;
+        available -= text_size;
     }
 
     *end = offset;
@@ -76,7 +85,8 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
             size_t offset = from + (size_t)(cursor - chunk);
             bool continuation = ((unsigned char)*cursor & 0xC0) == 0x80;
 
-            if ((plain || !continuation) && matches_at(buffer, offset, query, length, &match->end)) {
+            if ((plain || !continuation) &&
+                matches_at(buffer, offset, cursor, available - (size_t)(cursor - chunk), query, length, &match->end)) {
                 match->start = offset;
                 return true;
             }
