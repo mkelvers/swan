@@ -781,6 +781,46 @@ static void test_quiet_looks_at_other_indexes(void) {
     check_quiet("same time", "same time/.git", SINCE_COMMIT, "*changed.c");
 }
 
+// Git runs these when it writes to the index. The repository can choose them in three ways.
+static void test_hooks_of_repository(void) {
+    make_repository("hooks");
+    COMMIT("hooks");
+    make_changes("hooks");
+    char program[2 * PATH_MAX];
+    snprintf(program, sizeof program, "#!/bin/sh\ntouch '%s'\n", in_folder("hooks/ran"));
+
+    for (int i = 0; i < 3; i++) {
+        static const char *const places[] = {"hooks/.git/hooks/post-index-change", "hooks/.git/other/post-index-change",
+                                             "hooks/.git/program"};
+        write_text(places[i], program);
+        CHECK(chmod(in_folder(places[i]), 0700) == 0);
+
+        if (i == 1) {
+            GIT("hooks", "config", "core.hooksPath", in_folder("hooks/.git/other"));
+        } else if (i == 2) {
+            GIT("hooks", "config", "core.hooksPath", "/dev/null");
+            GIT("hooks", "config", "hook.own.event", "post-index-change");
+            GIT("hooks", "config", "hook.own.command", in_folder(places[i]));
+        }
+
+        save_same(LATEST + i, "hooks");
+        check_quiet("hooks", "hooks/.git", SINCE_COMMIT, CHANGES);
+        CHECK(platform_stamp(in_folder("hooks/ran")).file == 0);
+
+        // It does run when nothing stops it.
+        char *output;
+        size_t length;
+        const char *const unsafe[] = {"git", "-C", in_folder("hooks"), "diff", "--raw", NULL};
+        CHECK(platform_filter(unsafe, "", 0, &output, &length) == 0);
+        free(output);
+
+        // Older ones don't know the last way.
+        const char *const known[] = {"git", "-C", in_folder("hooks"), "hook", "list", "post-index-change", NULL};
+        CHECK(platform_stamp(in_folder("hooks/ran")).file != 0 || (i == 2 && !platform_run(known)));
+        unlink(in_folder("hooks/ran"));
+    }
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
@@ -800,5 +840,6 @@ int main(int count, char **arguments) {
     test_quiet_looks();
     test_quiet_looks_elsewhere();
     test_quiet_looks_at_other_indexes();
+    test_hooks_of_repository();
     printf("tracking: passed\n");
 }
