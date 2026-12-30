@@ -17,6 +17,8 @@ struct ProblemsJob {
     unsigned source;
     Problem *problems;
     size_t count;
+    Change *changes; // Those of the document since then.
+    size_t change_count;
 };
 
 static void free_problems(Problem *problems, size_t count) {
@@ -48,7 +50,7 @@ void clear_problems(Document *document) {
     document->problem_count = 0;
 }
 
-static int by_place(const void *a, const void *b) {
+static int by_text(const void *a, const void *b) {
     const Problem *x = a;
     const Problem *y = b;
 
@@ -56,15 +58,19 @@ static int by_place(const void *a, const void *b) {
         return x->start < y->start ? -1 : 1;
     }
 
-    if (x->severity != y->severity) {
-        return x->severity < y->severity ? -1 : 1;
-    }
-
     if (x->end != y->end) {
         return x->end < y->end ? -1 : 1;
     }
 
     return strcmp(x->message, y->message);
+}
+
+static int by_severity(const void *a, const void *b) {
+    const Problem *x = a;
+    const Problem *y = b;
+    bool together = x->start == y->start && x->severity != y->severity;
+
+    return together ? (int)x->severity - (int)y->severity : by_text(a, b);
 }
 
 Document *find_document(Server *server, const char *path) {
@@ -90,10 +96,10 @@ static void forget_from(Document *document, unsigned source) {
     document->problem_count = kept;
 }
 
-static void put_in_order(Problem *problems, size_t count) {
+static void put_in_order(Problem *problems, size_t count, int (*order)(const void *, const void *)) {
     for (size_t i = 1; i < count; i++) {
-        if (by_place(&problems[i - 1], &problems[i]) > 0) {
-            qsort(problems, count, sizeof *problems, by_place);
+        if (order(&problems[i - 1], &problems[i]) > 0) {
+            qsort(problems, count, sizeof *problems, order);
             return;
         }
     }
@@ -124,7 +130,7 @@ static Problem *place_problems(const Buffer *text, yyjson_val *list, unsigned so
     }
 
     free(ranges);
-    put_in_order(problems, *count);
+    put_in_order(problems, *count, by_text);
 
     return problems;
 }
@@ -133,14 +139,15 @@ static Problem *place_problems(const Buffer *text, yyjson_val *list, unsigned so
 static void use_problems(Document *document, Problem *found, size_t found_count, unsigned source) {
     forget_from(document, source);
     // An edit can bring them to the same place in another order.
-    put_in_order(document->problems, document->problem_count);
+    put_in_order(document->problems, document->problem_count, by_text);
+    put_in_order(found, found_count, by_text);
     Problem *others = document->problems;
     size_t other_count = document->problem_count;
     Problem *all = allocate((other_count + found_count) * sizeof *all);
     size_t count = 0;
 
     for (size_t i = 0, j = 0; i < other_count || j < found_count;) {
-        int order = i == other_count ? 1 : j == found_count ? -1 : by_place(&others[i], &found[j]);
+        int order = i == other_count ? 1 : j == found_count ? -1 : by_text(&others[i], &found[j]);
         all[count] = order <= 0 ? others[i++] : found[j++];
 
         if (order == 0) {
@@ -153,6 +160,7 @@ static void use_problems(Document *document, Problem *found, size_t found_count,
 
     free(others);
     free(found);
+    put_in_order(all, count, by_severity);
     document->problems = all;
     document->problem_count = count;
     platform_redraw();
@@ -191,6 +199,15 @@ static size_t move_all(Problem *problems, size_t count, Change change) {
 
 void move_problems(Document *document, Change change) {
     document->problem_count = move_all(document->problems, document->problem_count, change);
+
+    for (size_t i = 0; i < 2; i++) {
+        ProblemsJob *job = document->problem_jobs[i];
+
+        if (job) {
+            job->changes = reallocate(job->changes, (job->change_count + 1) * sizeof *job->changes);
+            job->changes[job->change_count++] = change;
+        }
+    }
 }
 
 static void read_many(void *context) {
@@ -202,13 +219,12 @@ static void read_many(void *context) {
 static void many_read(void *context) {
     ProblemsJob *job = context;
     Document *document = job->document;
-    Change change;
 
     if (document) {
         *job_of(document, job->source) = NULL;
 
-        if (buffer_difference(job->text, document->text, &change)) {
-            job->count = move_all(job->problems, job->count, change);
+        for (size_t i = 0; i < job->change_count; i++) {
+            job->count = move_all(job->problems, job->count, job->changes[i]);
         }
 
         use_problems(document, job->problems, job->count, job->source);
@@ -217,6 +233,7 @@ static void many_read(void *context) {
     }
 
     buffer_free(job->text);
+    free(job->changes);
     free(job);
 }
 
