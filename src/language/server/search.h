@@ -9,8 +9,8 @@ void end_search(Server *server);
 void file_was_read(Server *server, const char *path);
 // `finished` means that the server has read every file that it was given for its index.
 void index_moved(Server *server, bool finished);
-// Call it when a file has another stamp than the one that the server read. A search doesn't end before it is read
-// again.
+// Call it only for a file that find_read knows, when its stamp is another one. A search doesn't end before the file is
+// read again.
 void read_changed(Server *server, const char *path, FileStamp stamp);
 // Takes the list.
 void answer_search(Server *server, ReferenceList list);

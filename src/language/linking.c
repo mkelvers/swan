@@ -12,7 +12,7 @@ enum { NAME_REACH = 1024 };
 static struct {
     Match place;
     bool pointing;
-    char *path; // NULL while nobody knows where it leads.
+    char *path; // NULL until the server answers, and also after it if the link leads nowhere.
     Position start;
     Position end;
 } pointed;

@@ -9,4 +9,5 @@ bool led_to(const Server *server, const char *path);
 void read_uses(Server *server, yyjson_val *result);
 // Call it once the server is ready.
 void ask_waiting(Server *server);
+// Not those about references, problems or suggestions.
 void forget_answers(Server *server);

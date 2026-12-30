@@ -17,7 +17,7 @@
 #include <string.h>
 
 enum { ARGUMENT_LIMIT = 32, START_LIMIT = 3 };
-// Reading 60 MB takes 30 ms, so larger messages are read in the background.
+// Anything larger is read in the background, as 60 MB takes 30 ms.
 enum { READ_AT_ONCE = 256 * 1024 };
 
 struct ReadingJob {
