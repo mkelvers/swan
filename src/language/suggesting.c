@@ -115,7 +115,7 @@ void suggest_after_deleting(void) {
     }
 }
 
-static int by_place(const void *a, const void *b) {
+static int last_first(const void *a, const void *b) {
     const TextEdit *x = a;
     const TextEdit *y = b;
 
@@ -173,7 +173,8 @@ static void accept_suggestion(void) {
         edits[0].end++;
     }
 
-    qsort(edits, suggestion->edit_count, sizeof *edits, by_place);
+    // From the end of the text to its start, so that no edit moves another.
+    qsort(edits, suggestion->edit_count, sizeof *edits, last_first);
     editor_checkpoint(editor, EDIT_OTHER, head);
 
     for (size_t i = 0; i < suggestion->edit_count; i++) {
