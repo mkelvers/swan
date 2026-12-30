@@ -549,6 +549,108 @@ static void test_questions(void) {
     fake_reset();
 }
 
+static void test_project_roots(void) {
+    static const char *const made[][2] = {
+        {"/rust/Cargo.toml",
+         "[workspace]\nmembers = [\"crates/*\", \"out/in\"]\nexclude = [\"crates/apart\", \"./out/\", 7]\n"},
+        {"/rust/crates/a/Cargo.toml", "[package]\n"},
+        {"/rust/crates/apart/Cargo.toml", "[package]\n"},
+        {"/rust/crates/apart2/Cargo.toml", "[package]\n"},
+        {"/rust/out/Cargo.toml", "[package]\n"},
+        {"/rust/out/in/Cargo.toml", "[package]\n"},
+        {"/rust/fuzz/Cargo.toml", "[package]\n[workspace]\n"},
+        {"/rust/broken/Cargo.toml", "[workspace\n"},
+        {"/home/Cargo.toml", "[package]\n"},
+        {"/home/Cargo.lock", ""},
+        {"/home/alone/Cargo.toml", "[package]\n"},
+        {"/user/Cargo.toml", "[workspace]\n"},
+        {"/user/.cargo/registry/a/Cargo.toml", "[package]\n"},
+        {"/go/go.work", ""},
+        {"/go/go.mod", ""},
+        {"/go/a/go.mod", ""},
+        {"/module/go.mod", ""},
+        {"/module/tools/go.mod", ""},
+        {"/web/package.json", ""},
+        {"/web/tsconfig.json", ""},
+        {"/web/apps/a/tsconfig.json", ""},
+        {"/web/apps/b/package.json", ""},
+    };
+    static const struct {
+        const char *path;
+        const char *root;
+    } cases[] = {
+        {"/rust/build.rs", "/rust"},
+        {"/rust/crates/a/src/a.rs", "/rust"},
+        {"/rust/crates/apart/src/a.rs", "/rust/crates/apart"},
+        {"/rust/crates/apart2/src/a.rs", "/rust"},
+        {"/rust/out/a.rs", "/rust/out"},
+        {"/rust/out/in/a.rs", "/rust"},
+        {"/rust/fuzz/a.rs", "/rust/fuzz"},
+        {"/rust/broken/a.rs", "/rust"},
+        {"/home/alone/src/a.rs", "/home/alone"},
+        {"/user/.cargo/registry/a/src/a.rs", "/user/.cargo/registry/a"},
+        {"/lone/a.rs", "/lone"},
+        {"/go/a/b/a.go", "/go"},
+        {"/module/a.go", "/module"},
+        {"/module/tools/a.go", "/module/tools"},
+        {"/web/apps/a/src/a.ts", "/web/apps/a"},
+        {"/web/apps/b/src/a.ts", "/web/apps/b"},
+        {"/web/apps/c/a.ts", "/web"},
+    };
+    Buffer *text = text_of("");
+
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        for (size_t j = 0; j < sizeof made / sizeof *made; j++) {
+            fake_file(made[j][0], made[j][1]);
+        }
+
+        Server *server = server_open(NULL, cases[i].path, text);
+
+        if (strcmp(fake.program_folder, cases[i].root) != 0) {
+            fprintf(stderr, "%s is in %s, and not in %s\n", cases[i].path, fake.program_folder, cases[i].root);
+            exit(1);
+        }
+
+        server_close(server);
+        fake_reset();
+    }
+
+    buffer_free(text);
+}
+
+static void test_there_and_back(void) {
+    fake_file("/work/Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\n");
+    fake_file("/work/a/Cargo.toml", "[package]\n");
+    fake_file("/work/b/Cargo.toml", "[package]\n");
+    fake_file("/registry/c/Cargo.toml", "[package]\n");
+    Buffer *text = text_of("");
+    Server *server = server_open(NULL, "/work/a/a.rs", text);
+    begin_server("{\"textDocumentSync\":2,\"definitionProvider\":true}");
+    server = server_open(server, "/work/b/b.rs", text);
+    server = server_open(server, "/work/a/a.rs", text);
+    CHECK(fake.programs_started == 1);
+
+    // Nobody else knows how this project uses what a definition led to.
+    CHECK(!server_fits(server, "/registry/c/c.rs", text));
+    CHECK(server_define(server, "/work/a/a.rs", 0, defined));
+    CHECK(say_result("textDocument/definition", "{\"uri\":\"file:///registry/c/c.rs\"}"));
+    CHECK(server_fits(server, "/registry/c/c.rs", text) && !server_fits(server, "/registry/c/d.rs", text));
+    server = server_open(server, "/registry/c/c.rs", text);
+    CHECK(server_find_link(server, "/registry/c/c.rs", 0, defined));
+    CHECK(say_result("textDocument/definition", "{\"uri\":\"file:///registry/c/d.rs\"}"));
+    server = server_open(server, "/registry/c/d.rs", text);
+    server = server_open(server, "/registry/c/c.rs", text);
+    server = server_open(server, "/work/a/a.rs", text);
+    CHECK(fake.programs_started == 1);
+
+    // A file that was opened by itself is a project of its own.
+    server = server_open(server, "/registry/c/e.rs", text);
+    CHECK(fake.programs_started == 2 && strcmp(fake.program_folder, "/registry/c") == 0);
+    server_close(server);
+    buffer_free(text);
+    fake_reset();
+}
+
 static void test_uses(void) {
     static const char method[] = "textDocument/documentHighlight";
     static const char uses[] = "[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}},"
@@ -864,6 +966,8 @@ int main(int count, char **arguments) {
         test_suggestions();
         test_filter();
         test_questions();
+        test_project_roots();
+        test_there_and_back();
             test_trouble();
         test_uses();
         test_references();

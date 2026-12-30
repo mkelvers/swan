@@ -118,6 +118,11 @@ static bool fits(const Server *server, const Language *language, const char *pat
         return false;
     }
 
+    // Only this project says how it uses the file, such as with which versions and settings.
+    if (led_to(server, path)) {
+        return true;
+    }
+
     if (in_project) {
         return strcmp(server->root, root) == 0 && (server->in_project || !options_name_lone_file(language));
     }
@@ -254,6 +259,12 @@ void server_close(Server *server) {
     free(server->root);
     free(server->lone_file);
     free_headers(server);
+
+    for (size_t i = 0; i < server->led_count; i++) {
+        free(server->led[i]);
+    }
+
+    free(server->led);
     forget_read(server, NULL);
 
     if (server->receiving) {
