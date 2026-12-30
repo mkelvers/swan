@@ -51,8 +51,7 @@ def check_drawing(checker):
             continue
 
         text = checker.bytes_of("text")
-        colors = checker.get("colors") if len(text) <= 2 * MB else {}
-        kinds = kinds_by_byte(colors["kinds"], len(text)) if colors.get("status") == "parsed" else None
+        frames = []
 
         for at in dict.fromkeys([0, len(text) // 2, len(text)]):
             at = character_start(text, at)
@@ -60,9 +59,13 @@ def check_drawing(checker):
             screen = compare_cursor(checker, name, text, at)
             compare_drawn(checker, screen, name, text)
             compare_numbers(checker, screen, name, text)
+            frames.append((place_line(checker), screen["kinds"], drawn_colors(checker, screen, text)))
 
-            if kinds:
-                compare_text_colors(checker, screen, name, text, kinds)
+        # Only now, because Swan parses all short code to answer this, also what the frames would have waited for.
+        colors = checker.get("colors") if len(text) <= 2 * MB else {}
+
+        if colors.get("status") == "parsed":
+            compare_text_colors(checker, name, frames, kinds_by_byte(colors["kinds"], len(text)))
 
         compare_selection(checker, name, text)
 
@@ -116,23 +119,31 @@ def compare_numbers(checker, screen, name, text):
     checker.compare({line: str(line) for line, _ in lines}, {line: number_at(ends, round(y * 2), right) for line, y in lines}, against="the lines of the text")
 
 
-def compare_text_colors(checker, screen, name, text, kinds):
-    """The colour that each character has on the screen. Which one it has to have is compared by itself."""
+def drawn_colors(checker, screen, text):
+    """The place in the text of each character on the screen, and its colour, by line."""
     editor = checker.state["editor"]
-    checker.about = ("text colours", name)
     rows = texts_by_line(screen, editor)
-    expected, found = {}, {}
+    drawn = {}
 
     for line, start, end, y in whole_lines(checker, text):
         if ASCII.fullmatch(text, start, end):
             cells = cells_of(rows.get(round(y * 2), []), editor)
             columns = columns_of(text[start:end], editor["tab_width"])
-            seen = [(columns[i], kinds[start + i]) for i in range(end - start) if text[start + i] not in b"\t " and columns[i] in cells]
-            expected[line + 1] = [screen["kinds"][kind] for _, kind in seen]
-            found[line + 1] = [cells[column][1] for column, _ in seen]
+            drawn[line + 1] = [(start + i, cells[columns[i]][1]) for i in range(end - start) if text[start + i] not in b"\t " and columns[i] in cells]
 
-    if any(expected.values()):
-        checker.compare(expected, found, against="the parse of the text", where={"line": place_line(checker)})
+    return drawn
+
+
+def compare_text_colors(checker, name, frames, kinds):
+    """Which colour each character has to have is compared by itself."""
+    checker.about = ("text colours", name)
+
+    for at, colors, drawn in frames:
+        expected = {line: [colors[kinds[offset]] for offset, _ in characters] for line, characters in drawn.items()}
+        found = {line: [color for _, color in characters] for line, characters in drawn.items()}
+
+        if any(expected.values()):
+            checker.compare(expected, found, against="the parse of the text", where={"line": at})
 
 
 def compare_cursor(checker, name, text, at):
