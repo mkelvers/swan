@@ -10,13 +10,7 @@ static TSPoint point_at(const Buffer *text, size_t offset) {
     return (TSPoint){(uint32_t)line, (uint32_t)(offset - buffer_line_start(text, line))};
 }
 
-void move_tree(TSTree *tree, const Buffer *before, const Buffer *after) {
-    Change change;
-
-    if (!buffer_difference(before, after, &change)) {
-        return;
-    }
-
+static void edit_tree(TSTree *tree, const Buffer *before, const Buffer *after, Change change) {
     TSInputEdit edit = {
         .start_byte = (uint32_t)change.start,
         .old_end_byte = (uint32_t)change.old_end,
@@ -26,6 +20,14 @@ void move_tree(TSTree *tree, const Buffer *before, const Buffer *after) {
         .new_end_point = point_at(after, change.new_end),
     };
     ts_tree_edit(tree, &edit);
+}
+
+void move_tree(TSTree *tree, const Buffer *before, const Buffer *after) {
+    Change change;
+
+    if (buffer_difference(before, after, &change)) {
+        edit_tree(tree, before, after, change);
+    }
 }
 
 static size_t place_after(size_t place, Change change) {
@@ -67,8 +69,8 @@ bool follow_text(Syntax *syntax, const Buffer *before, const Buffer *after) {
     if (syntax->tree && changed && change.old_end - change.start > LARGE_REMOVAL) {
         newest = buffer_copy(after);
         syntax->gap = change;
-    } else if (syntax->tree) {
-        move_tree(syntax->tree, before, after);
+    } else if (syntax->tree && changed) {
+        edit_tree(syntax->tree, before, after, change);
     }
 
     set_text(syntax, buffer_copy(newest ? before : after));
