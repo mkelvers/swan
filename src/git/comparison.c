@@ -209,7 +209,8 @@ static void leave_out_converted(const char *folder, Entries *entries) {
 
 // Asks about all the old texts at once.
 static bool ask_about(const char *folder, const Entries *entries, const char *how, char **output, size_t *length) {
-    char *question = allocate(entries->count * HASH_LIMIT);
+    // A line break takes the place of the end of each, and the last one still has its own.
+    char *question = allocate(entries->count * HASH_LIMIT + 1);
     size_t used = 0;
 
     for (size_t i = 0; i < entries->count; i++) {
