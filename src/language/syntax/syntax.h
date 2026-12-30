@@ -15,7 +15,6 @@ typedef enum {
     KIND_COUNT,
 } Kind;
 typedef struct Syntax Syntax;
-// Gets every language ready in the background, before the first file needs one.
 void syntax_prepare(void);
 Syntax *syntax_open(const char *path, const Buffer *text);
 void syntax_close(Syntax *syntax);

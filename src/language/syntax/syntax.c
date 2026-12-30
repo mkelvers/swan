@@ -20,7 +20,10 @@ void syntax_prepare(void) {
     Language *languages = languages_all(&count);
 
     for (size_t i = 0; i < count; i++) {
-        prepare_ahead(&languages[i]);
+        // A grammar of your own that crashes must not do so at every start.
+        if (languages[i].recipe) {
+            prepare_ahead(&languages[i]);
+        }
     }
 }
 
