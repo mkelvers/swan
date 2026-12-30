@@ -5079,7 +5079,47 @@ static void test_waiting_for_references(void) {
     fake_answer(DONT_SAVE);
     stop();
 
-    enum { OPEN, OPEN_AND_RETURN, FROM_LIST, NEW, CLOSE, TYPE, BACK, FIND, PANEL, WORKSPACE, CASES };
+    // A change by another program doesn't get in the way, even if the place to go back to is gone.
+    start_with_uses();
+    find_uses(1);
+    fake_file("/w/a.c", "new");
+    app_set_active(true);
+    CHECK(shows("new"));
+    fake_finish_work();
+    CHECK(current_listing() && lists("b.c\none;\ntwo;\n\nlink.c\nint one;\nint two;"));
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0 && cursor_offset() == 3);
+    stop();
+
+    // Work can end while a question is open.
+    start_with_uses();
+    app_command(COMMAND_DOCUMENT_END);
+    type("// unsaved");
+    find_uses(0);
+    fake.while_asking = fake_finish_work;
+    fake_answer(CANCEL);
+    CHECK(!app_may_close() && !current_listing() && tab_count() == 1);
+    fake_answer(DONT_SAVE);
+    stop();
+
+    enum {
+        OPEN,
+        OPEN_AND_RETURN,
+        FROM_LIST,
+        NEW,
+        CLOSE,
+        TYPE,
+        TYPE_AND_UNDO,
+        COMPOSE,
+        CLICK,
+        BACK,
+        FIND,
+        FIND_AND_RETURN,
+        PANEL,
+        PANEL_AND_RETURN,
+        SIDEBAR,
+        WORKSPACE,
+        CASES
+    };
 
     for (int i = 0; i < CASES; i++) {
         start_with_uses();
@@ -5115,14 +5155,36 @@ static void test_waiting_for_references(void) {
         case TYPE:
             type("x");
             break;
+        case TYPE_AND_UNDO:
+            type("x");
+            app_command(COMMAND_UNDO);
+            break;
+        case COMPOSE:
+            app_compose("x", 1, 1);
+            break;
+        case CLICK:
+            app_mouse_down(500, 300, 1, false);
+            app_mouse_up();
+            break;
         case BACK:
             CHECK(app_key('-', MODIFIER_CONTROL));
             break;
         case FIND:
             app_command(COMMAND_FIND);
             break;
+        case FIND_AND_RETURN:
+            app_command(COMMAND_FIND);
+            app_command(COMMAND_CANCEL);
+            break;
         case PANEL:
             app_command(COMMAND_PANEL);
+            break;
+        case PANEL_AND_RETURN:
+            app_command(COMMAND_PANEL);
+            app_command(COMMAND_CANCEL);
+            break;
+        case SIDEBAR:
+            app_command(COMMAND_SIDEBAR);
             break;
         case WORKSPACE:
             app_open("/other");
