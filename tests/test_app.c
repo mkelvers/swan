@@ -606,7 +606,6 @@ static void test_opening_many(void) {
     start("/a.txt");
     app_open("/b.txt");
 
-    // Another program replaced the file of a tab, before the files are opened or while an error is shown.
     replace_a();
     app_open_all((const char *[]){"/link.txt", "/c.txt"}, 2);
     CHECK(tab_count() == 3);
@@ -614,7 +613,6 @@ static void test_opening_many(void) {
     app_open_all((const char *[]){"/bad.txt", "/link.txt", "/c.txt"}, 3);
     CHECK(tab_count() == 3 && fake.questions == 1);
 
-    // Or it writes into the file while others are opened.
     fake_file("/new.txt", "new");
     fake.while_reading = write_into_a;
     app_open_all((const char *[]){"/a.txt", "/new.txt", "/link.txt"}, 3);
@@ -634,7 +632,6 @@ static void test_opening_many(void) {
     app_open("/disk/a.txt");
     CHECK(tab_count() == 5 && strcmp(current_path(), "/disk/a.txt") == 0);
 
-    // Two paths to a file that no tab has yet.
     fake_file("/d.txt", "d");
     fake_link("/also-d.txt", "/d.txt");
     app_open_all((const char *[]){"/d.txt", "/also-d.txt"}, 2);
@@ -2368,7 +2365,6 @@ static void test_refreshing_in_background(void) {
     fake_wait(5);
     CHECK(is_grey("old.o"));
 
-    // The window doesn't wait for the list, which shows as it was until then.
     int lists = fake.lists;
     fake.busy = true;
     fake_file("/project/new.txt", "");
@@ -2377,7 +2373,6 @@ static void test_refreshing_in_background(void) {
     app_set_active(true);
     CHECK(fake.lists == lists && !is_listed("new.txt") && is_listed("b.txt"));
 
-    // What is selected meanwhile stays selected.
     click_name("b.txt");
     app_command(COMMAND_SIDEBAR);
     CHECK(is_selected("b.txt"));
@@ -2386,7 +2381,6 @@ static void test_refreshing_in_background(void) {
     CHECK(is_listed("new.txt") && is_grey("old.o") && !is_grey("new.txt"));
     CHECK(is_selected("b.txt") && !is_selected("new.txt"));
 
-    // A folder that is opened meanwhile stays open.
     fake_wait(5);
     fake.busy = true;
     fake_file("/project/newer.txt", "");
@@ -2435,7 +2429,6 @@ static void test_changes_before_shown(void) {
     start("/project");
     fake_wait(5);
 
-    // The change came after the folder was read, so it is read once more.
     app_set_active(false);
     app_set_active(true);
     fake.before_shown = add_late_file;
@@ -3486,7 +3479,6 @@ static void test_saving_shared(void) {
     fake.shared = "/a.txt";
     start("/a.txt");
 
-    // Undo brings back what the file has, but the copy stays while the save writes into it.
     type("my ");
     fake_wait(1.1);
     CHECK(fake_contents("/recovery/1") && !fake_contents("/recovery/2"));
@@ -3502,7 +3494,6 @@ static void test_saving_shared(void) {
     fake_finish_work();
     CHECK(!fake_contents("/recovery/1"));
 
-    // So does typing, and that is recovered too.
     app_command(COMMAND_DOCUMENT_START);
     type("1");
     app_command(COMMAND_SAVE);
@@ -4891,7 +4882,6 @@ static void test_suggestions(void) {
     type("p");
     type("r");
     CHECK(say_suggestions(items) && shows("printf int") && shows("primes") && !shows("zebra"));
-    // The first answer was complete, so Swan doesn't ask again.
     type("i");
     CHECK(!say_suggestions(items) && shows("private"));
     type("v");
@@ -5702,7 +5692,6 @@ static void test_colors_of_many_files(void) {
     stop();
 }
 
-// The files are read in the background, and until that is done the user can go on with something else.
 static void test_waiting_for_references(void) {
     start_with_uses();
 
@@ -5739,7 +5728,6 @@ static void test_waiting_for_references(void) {
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0 && cursor_offset() == 3);
     stop();
 
-    // Nor before the server has answered, whichever of the questions it is at. It is asked again about the new text.
     for (int i = 0; i < 2; i++) {
         start_with_uses();
         define_on(1);
@@ -5757,7 +5745,6 @@ static void test_waiting_for_references(void) {
         stop();
     }
 
-    // But a name that is gone has no uses.
     start_with_uses();
     define_on(1);
     Sent sent = take_sent();
@@ -6879,7 +6866,6 @@ static void test_slow_list(void) {
     fake_wait(5);
     CHECK(say_references(uses, uses, false) && !current_listing());
     read_one();
-    // Swan already wanted to know more before it began to make the list.
     CHECK(say_references(uses, uses, false));
     read_one();
     fake.busy = true;

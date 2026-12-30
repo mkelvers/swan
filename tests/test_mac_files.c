@@ -115,7 +115,6 @@ static void test_shared(void) {
     CHECK(link(path, other) == 0 && chmod(path, 0751) == 0 && platform_stamp(path).shared);
     int64_t file = platform_stamp(path).file;
 
-    // Both names get a longer text, and a shorter one.
     CHECK(save_shared(path, large, &stamp, error) && holds(path, 'l', 5000000) && holds(other, 'l', 5000000));
     CHECK(save_shared(other, small, &stamp, error) && holds(path, 's', 1000) && holds(other, 's', 1000));
     struct stat status;
@@ -132,7 +131,6 @@ static void test_shared(void) {
 
     CHECK(save_shared(path, small, &stamp, error));
 
-    // Nor does a file that grows a little each time.
     for (size_t i = 0; i < 20; i++) {
         buffer_replace(small, 0, 0, "s", 1);
         CHECK(save_shared(path, small, &stamp, error) && stat(path, &status) == 0);
@@ -151,7 +149,6 @@ static void test_shared(void) {
     CHECK(save_shared(path, large, &stamp, error) && holds(other, 'l', 5000000));
     CHECK(stat(path, &status) == 0 && status.st_blocks <= taken);
 
-    // A file with one name is replaced, as ever.
     CHECK(unlink(other) == 0 && save_shared(path, small, &stamp, error) && holds(path, 's', 1020));
     CHECK(platform_stamp(path).file != file);
     buffer_free(small);

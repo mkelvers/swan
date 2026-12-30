@@ -736,7 +736,6 @@ static void test_questions(void) {
     check_definition(server, "null", "nowhere:0:0-0:0");
     check_definition(server, "{\"uri\":\"jar:x\"}", "nowhere:0:0-0:0");
 
-    // Swan asks for a link with a question of its own.
     CHECK(server_define(server, "/a.c", 0, defined) && server_find_link(server, "/a.c", 0, defined));
     Sent sent = take_sent();
     CHECK(sent.count == 2 && request_id(sent_at(&sent, 0)) != request_id(sent_at(&sent, 1)));

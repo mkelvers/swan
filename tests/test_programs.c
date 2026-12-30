@@ -709,7 +709,6 @@ static void check_downloads(void) {
             continue;
         }
 
-        // It is only used once somebody has seen that it works.
         CHECK(!*download_error && strcmp(new_version, "1") == 0 && !server_command(language, &command));
         accept_version(&source, new_version);
         CHECK(server_command(language, &command) && !command.script);
@@ -727,7 +726,6 @@ static void check_downloads(void) {
     shell("cd \"$HOME/Library/Application Support/Swan/Servers\";"
           "[ \"$(echo *)\" = 'gz-1 gz.versions plain-1 plain.versions tar-1 tar.versions zip-1 zip.versions' ]");
 
-    // Another Swan may be running the version before, so that one stays.
     CHECK(language_server_source(language_for("a.zip"), &source));
 
     for (const char *version = "2"; *version; version = *version == '2' ? "3" : "") {

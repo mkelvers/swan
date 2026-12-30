@@ -38,42 +38,42 @@ typedef struct {
     char pasted[FILE_LIMIT][256];
     size_t pasted_count;
     bool pasted_cut;
-    bool changes_fail; // Nothing can be made, moved or deleted.
+    bool changes_fail;
     int trashed;
     bool writes_fail;
     const char *shared; // A file that has other names.
     int shared_writes;
-    void (*before_shared)(void); // What happens before the next write into it.
-    bool shared_fails; // Writing into it stops in the middle.
+    void (*before_shared)(void);
+    bool shared_fails;
     bool copies_fail;
-    double filter_seconds; // What each program takes.
+    double filter_seconds;
     double look_seconds; // How much later it is after each look at the clock.
     double show_seconds; // How long the main thread is busy before it shows what was done in the background.
     void (*before_shown)(void); // What happens between the next work in the background and showing it.
     bool busy; // Work in the background doesn’t get done.
     bool quit;
     int questions;
-    void (*while_asking)(void); // What happens while the next question is open.
-    void (*while_reading)(void); // What happens while the next file is read.
+    void (*while_asking)(void);
+    void (*while_reading)(void);
     char last_question[256];
     char last_detail[256];
-    const char *orphans[4]; // Work that an earlier run left behind.
+    const char *orphans[4];
     int recoveries;
     const char *folder; // One that is empty, unless files are in it.
     const char *unreadable; // A folder that can't be listed, or a file that can't be read.
     const char *locked; // A folder that can't be entered, so nobody can tell what is in it.
     char watched[256]; // Empty while nothing is watched, apart from the home folder.
-    int lists; // How many folders were read.
-    int stamps; // How often the disk was asked about a file.
+    int lists;
+    int stamps;
     const char *ignored; // What Git ignores in the workspace, such as ./out.
     const char *status; // What Git says about the files that differ from the last commit, one on each line.
     const char *committed; // Every file in the last commit, or NULL if it has none.
     bool endings_converted; // Git makes "\n" of each "\r\n" in the files.
     const char *compared; // What Git says about the files that differ from a commit. Each has a line before its path.
     const char *fresh; // The files that Git doesn't have, one on each line.
-    bool main_missing; // The repository has no main branch.
+    bool main_missing;
     const char *git_folder; // Only if it is outside the workspace.
-    int filters; // How often platform_filter was used.
+    int filters;
     Appearance appearance;
     bool start_shown;
     int redraws;
