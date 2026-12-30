@@ -249,7 +249,7 @@ def compare_drawn(checker, screen, name, text):
 
     checker.about = ("blank characters", name)
     answer = checker.get("blank")
-    blank = [item for item in answer["blank"] if not (item["text"].isspace() or unicodedata.category(item["text"][0]) in ("Cf", "Zs", "Mn", "Cn", "Co"))]
+    blank = [item for item in answer["blank"] if not (item["text"].isspace() or unicodedata.category(item["text"][0]) in ("Zs", "Mn", "Cn", "Co"))]
 
     if not answer["checked"]:
         checker.result("not_tested", reason="nothing was drawn")

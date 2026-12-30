@@ -63,7 +63,7 @@ def damaged_text(folder):
 
 
 def hidden_characters(folder):
-    write(folder, "hidden.txt", "a \u0301b\ndelete \x7f and start \x01\n")
+    write(folder, "hidden.txt", "a \u0301b\ndelete \x7f and start \x01\nnext line \x85 and separator \u2028\nno width \u200b and mark \ufeff\n")
 
 
 def many_changes(folder):
@@ -139,7 +139,7 @@ CASES = {
     "searching a very long line": (long_line, "javascript", "search,speed"),
     "searching for letters with a second sign": (other_letters, "c", "search", "the matches there are beside wide characters"),
     "a screen full of different characters": (many_characters, "c", "drawing"),
-    "an accent after a space, and the delete character": (hidden_characters, "c", "drawing"),
+    "an accent after a space, and characters without a picture": (hidden_characters, "c", "drawing"),
     "copying text that isn't UTF-8": (damaged_text, "c", "editing"),
     "thousands of changed files": (many_changes, "c", "speed"),
     "restoring a line with another line ending": (mixed_line_endings, "c", "line marks"),

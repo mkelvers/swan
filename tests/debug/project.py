@@ -23,12 +23,19 @@ def lines_in(data):
     return [line[:-1] if line.endswith(b"\r") else line for line in lines] + ([last] if last else [])
 
 
+INVISIBLE = re.compile("[\x80-\x9f\xad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff0-\ufffc\U00013430-\U0001343f"
+                       "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e001f\U000e0080-\U000e00ff\U000e01f0-\U000e0fff]|^[\u200c\u200d]"
+                       "|\u115f(?![\u1100-\u11ff])|(?<![\u1100-\u11ff])\u1160(?![\u1100-\u11ff])")
+
+
 def with_pictures(text):
+    text = INVISIBLE.sub("\u2b1a", re.sub("[\x85\u2028\u2029]", "\u2424", text))
+
     return "".join("\u2421" if c == "\x7f" else chr(0x2400 + ord(c)) if c < " " and c != "\t" else c for c in text)
 
 
 def shown(data):
-    """How Swan shows bytes: one sign for each that isn't UTF-8, and pictures for control characters."""
+    """How Swan shows bytes: one sign for each that isn't UTF-8, and pictures for control characters and others that a font has nothing for."""
     text = re.sub("[\udc80-\udcff]", "\ufffd", data.decode("utf-8", "surrogateescape"))
 
     return with_pictures(text)
