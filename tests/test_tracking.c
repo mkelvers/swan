@@ -737,6 +737,15 @@ static void test_quiet_looks_at_other_indexes(void) {
     make_changes("sparse");
     check_quiet("sparse", "sparse/.git", SINCE_COMMIT, CHANGES);
 
+    // Git would add the folders of a whole index as objects, to make it a sparse one.
+    make_repository("narrow");
+    COMMIT("narrow");
+    GIT("narrow", "sparse-checkout", "set", "--cone", "folder");
+    make_changes("narrow");
+    GIT("narrow", "add", "folder/changed.c");
+    GIT("narrow", "config", "index.sparse", "true");
+    check_quiet("narrow", "narrow/.git", SINCE_COMMIT, CHANGES);
+
     make_repository("conflict");
     COMMIT("conflict");
     GIT("conflict", "checkout", "--quiet", "-b", "other");
