@@ -62,14 +62,17 @@ static struct {
     char *git_folder;
     bool running;
     bool outdated;
-    double asked;
+    double took;
     double answered;
 } question;
 
 static void find_in_background(void *context) {
+    // Only what Git takes, because the main thread can be too busy to show the answer for much longer.
+    double start = platform_time();
     const char *const arguments[] = {"rev-parse", "--absolute-git-dir", NULL};
     question.git_folder = platform_has_program("git") ? git_line(question.folder, arguments) : NULL;
     track_rows(&question.tree, question.folder);
+    question.took = platform_time() - start;
 }
 
 static void plan_question(double pause);
@@ -127,7 +130,6 @@ static void ask_git(void) {
 
     if (!question.running && sidebar.tree.count > 0) {
         question.running = true;
-        question.asked = platform_time();
         question.tree = tree_copy(&sidebar.tree);
         question.folder = duplicate(workspace_folder());
         platform_background(find_in_background, show_answer, NULL);
@@ -142,7 +144,7 @@ static void ask_as_planned(void *context) {
 // At least so long after the last answer. Git can take long in a large project, and shouldn't be busy all the time.
 static void plan_question(double pause) {
     double wait = question.running ? 0 : question.answered - platform_time();
-    wait += question.running ? 0 : fmax(pause, 2 * (question.answered - question.asked));
+    wait += question.running ? 0 : fmax(pause, 2 * question.took);
 
     if (wait <= 0) {
         ask_git();
