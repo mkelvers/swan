@@ -216,7 +216,7 @@ static pid_t start(char **command) {
 // The one that hangs or takes too much is among these. The time is how long each has run, and the memory is in KiB.
 static void list_programs(pid_t group) {
     char command[128];
-    snprintf(command, sizeof command, "ps -o etime=,rss=,command= -g %d | grep ' build/' | cut -c 1-120 >&2", group);
+    snprintf(command, sizeof command, "ps -o etime=,rss=,command= -g %d | grep '[0-9] build/' | cut -c 1-120 >&2", group);
     system(command);
 }
 
