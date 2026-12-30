@@ -28,6 +28,7 @@ static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 static pthread_t main_thread;
 static double now;
 static double seconds_per_look;
+static double background_seconds_per_look;
 
 double platform_time(void) {
     if (!pthread_equal(pthread_self(), main_thread)) {
@@ -99,7 +100,7 @@ static bool finish_one(void) {
     } else if (work) {
         waiting = work->next;
         double pace = seconds_per_look;
-        seconds_per_look = 0;
+        seconds_per_look = background_seconds_per_look;
         work->work(work->context);
         seconds_per_look = pace;
     }
@@ -1061,6 +1062,49 @@ static void test_undo_of_one_unparsed_edit(void) {
     seconds_per_look = 0;
 }
 
+// Otherwise a typo could keep a processor core busy for minutes after the last key.
+static void test_parse_reaches_limit(void) {
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, "int a;", 6);
+    Syntax *syntax = syntax_open("a.c", text);
+    seconds_per_look = 1;
+    background_seconds_per_look = LIMIT_SECONDS * 2;
+    buffer_replace(text, 0, 0, "\n(", 2);
+    syntax_update(syntax, text);
+    CHECK(syntax->job);
+    finish_one();
+    CHECK(!syntax->job && syntax_kind_at(syntax, 1) == KIND_TEXT && syntax_kind_at(syntax, 2) == KIND_KEYWORD);
+    syntax_update(syntax, text);
+    CHECK(!syntax->job);
+
+    // What was typed meanwhile gets a chance of its own.
+    buffer_replace(text, 0, 0, "(", 1);
+    syntax_update(syntax, text);
+    buffer_replace(text, 0, 0, "\n", 1);
+    syntax_update(syntax, text);
+    finish_one();
+    CHECK(syntax->job);
+    background_seconds_per_look = 0;
+    finish_work();
+    check_tree(syntax, text);
+    syntax_close(syntax);
+
+    background_seconds_per_look = LIMIT_SECONDS * 2;
+    syntax = syntax_open("a.c", text);
+    finish_work();
+    CHECK(!syntax->tree && !syntax->job && syntax_kind_at(syntax, 3) == KIND_TEXT);
+    background_seconds_per_look = 0;
+    buffer_replace(text, 0, 3, "", 0);
+    syntax_update(syntax, text);
+    finish_work();
+    check_tree(syntax, text);
+    CHECK(syntax_kind_at(syntax, 0) == KIND_KEYWORD);
+    syntax_close(syntax);
+    buffer_free(text);
+    finish_work();
+    seconds_per_look = 0;
+}
+
 // Each step back is an older text, but only the first of them undoes what is being parsed.
 static void test_undo_held_down(void) {
     static const char *const texts[] = {"int a;", "int b;", "int c;"};
@@ -1916,6 +1960,7 @@ int main(int count, char **arguments) {
     test_edits_during_a_parse();
     test_undo_of_one_unparsed_edit();
     test_undo_held_down();
+    test_parse_reaches_limit();
     test_typing_at_gap();
     test_typing_over_much();
     test_after_gap();
