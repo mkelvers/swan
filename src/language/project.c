@@ -454,12 +454,13 @@ static void add_header(Search *search, char quote, const char *path, const char 
 
     if (quote == '"') {
         add_option(search, "-iquote", path, length);
-    } else if (hides || !first_name) {
+    } else if (first_name) {
+        // clangd leaves out the uses of what is in a folder of the system, and -idirafter makes it one.
+        add_option(search, hides ? "-idirafter" : "-I", path, length);
+    } else {
         add_option(search, "-idirafter", path, length);
         // Otherwise it counts as one of the system, and clangd leaves out the uses of its macros.
         add_option(search, "--no-system-header-prefix=", include, strlen(include));
-    } else {
-        add_option(search, "-I", path, length);
     }
 }
 
@@ -552,6 +553,33 @@ static void find_header(Search *search, const char *quoted, bool ignored, size_t
     free_strings(&found);
 }
 
+static bool is_searched_first(const Strings *headers, const char *folder) {
+    for (size_t i = 0; i < headers->count; i++) {
+        if (strncmp(headers->items[i], "-I", 2) == 0 && strcmp(headers->items[i] + 2, folder) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Clang searches a folder with both options last.
+static void keep_first_places(Strings *headers) {
+    const char *last = "-idirafter";
+    Strings kept = {0};
+
+    for (size_t i = 0; i < headers->count; i++) {
+        const char *option = headers->items[i];
+
+        if (strncmp(option, last, strlen(last)) != 0 || !is_searched_first(headers, option + strlen(last))) {
+            add(&kept, duplicate(option));
+        }
+    }
+
+    free_strings(headers);
+    *headers = kept;
+}
+
 static void find_headers(Search *search) {
     qsort(search->other_names.items, search->other_names.count, sizeof(char *), by_name);
 
@@ -573,6 +601,7 @@ static void find_headers(Search *search) {
 
     qsort(search->headers.items, search->headers.count, sizeof(char *), by_depth);
     keep_different(&search->headers);
+    keep_first_places(&search->headers);
 }
 
 static void add_file(ServerFile **files, size_t *count, const char *path, FileStamp stamp) {
