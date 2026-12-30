@@ -4196,7 +4196,7 @@ static size_t underlined(void) {
 
     for (size_t i = 0; i < frame->count; i++) {
         const DrawItem *item = &frame->items[i];
-        steps += item->height == 1 && item->width < 1 && item->color == theme_for(false)->danger;
+        steps += item->height == 1 && item->width < 1 && item->color == theme_for(false)->error;
     }
 
     return steps;
@@ -6201,7 +6201,7 @@ static void check_marked(const Marked *marked, const Frame *frame, const View *v
     for (size_t i = 0; i < frame->count; i++) {
         const DrawItem *item = &frame->items[i];
 
-        if (underline ? item->height == 1 && item->width < 1 : item->color == theme_for(false)->use) {
+        if (underline ? item->height == 1 && item->width < 1 : item->color == theme_for(false)->same_name) {
             size_t line = (size_t)((item->y - VIEW_TOP) / view->font.line_height);
             size_t from = (size_t)((item->x - text_left) / view->font.cell_width);
             size_t to = (size_t)ceil((double)((item->x + item->width - text_left) / view->font.cell_width));
