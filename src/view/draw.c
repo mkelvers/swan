@@ -258,16 +258,20 @@ static bool has_stray_joiner(const char *cluster, size_t size) {
         return false;
     }
 
+    bool stray = false;
+
     for (size_t i = step; i < size; i += step) {
         uint32_t point = unicode_decode(cluster + i, size - i, &step);
         bool joiner = point == 0x200C || point == 0x200D;
 
-        if (joiner || is_tag(point) || (is_selector(point) && !(may_be_keycap && point <= 0xFE0F))) {
-            return true;
+        if (may_join(point) && !draws_nothing(point)) {
+            return false;
         }
+
+        stray |= joiner || is_tag(point) || (is_selector(point) && !(may_be_keycap && point <= 0xFE0F));
     }
 
-    return false;
+    return stray;
 }
 
 static bool may_join_next(const Buffer *buffer, size_t offset) {
