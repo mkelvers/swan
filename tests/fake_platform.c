@@ -164,6 +164,7 @@ bool fake_finish_one(void) {
     job_count--;
     memmove(jobs, jobs + 1, job_count * sizeof *jobs);
     job.work(job.context);
+    now += fake.show_seconds;
     job.done(job.context);
 
     return true;
@@ -832,6 +833,7 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
 
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
     fake.filters++;
+    now += fake.filter_seconds;
 
     if (has_argument(arguments, "--absolute-git-dir")) {
         print(fake.git_folder ? fake.git_folder : "", '\n', output, output_length);

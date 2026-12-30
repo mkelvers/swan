@@ -217,6 +217,15 @@ static void test_conversation(void) {
     CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "textDocument/didSave"));
     free_sent(&sent);
 
+    // Two tabs can have the same path, and share the document that the server has.
+    Buffer *other = text_of("int b;\n");
+    server_update(server, other);
+    buffer_free(other);
+    server_update(server, text);
+    sent = take_sent();
+    CHECK(sent.count == 2 && is_call(sent_at(&sent, 1), "textDocument/didChange"));
+    free_sent(&sent);
+
     // Every question from the server gets an answer.
     say("{\"id\":\"q\",\"method\":\"workspace/configuration\",\"params\":{\"items\":[{},{}]}}");
     say("{\"id\":7,\"method\":\"client/registerCapability\",\"params\":{}}");
