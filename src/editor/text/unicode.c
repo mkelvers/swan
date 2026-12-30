@@ -113,6 +113,12 @@ static bool joins_hangul(uint32_t previous, uint32_t next) {
     }
 }
 
+// Whether two characters are one cluster whatever comes before them, except for control characters.
+static bool always_joins(uint32_t previous, uint32_t next) {
+    return next == BREAK_EXTEND || next == BREAK_ZWJ || next == BREAK_SPACINGMARK || previous == BREAK_PREPEND ||
+           joins_hangul(previous, next);
+}
+
 size_t unicode_cluster(const char *text, size_t length) {
     if (length == 0) {
         return 0;
@@ -140,14 +146,11 @@ size_t unicode_cluster(const char *text, size_t length) {
             return end;
         }
 
-        bool extends = next == BREAK_EXTEND || next == BREAK_ZWJ || next == BREAK_SPACINGMARK;
         bool flag = next == BREAK_REGIONAL_INDICATOR && regional % 2 == 1;
         bool emoji_sequence = pictograph_joined && (properties & PICTOGRAPH);
         bool conjunct = consonant && linked && (properties & CONSONANT);
-        bool joined = extends || flag || emoji_sequence || conjunct || previous == BREAK_PREPEND ||
-                      joins_hangul(previous, next);
 
-        if (!joined) {
+        if (!flag && !emoji_sequence && !conjunct && !always_joins(previous, next)) {
             return end;
         }
 
@@ -172,23 +175,22 @@ size_t unicode_cluster(const char *text, size_t length) {
     return end;
 }
 
-static bool stands_alone(uint32_t properties) {
-    uint32_t break_class = properties & BREAK_MASK;
-
-    return break_class == BREAK_OTHER || break_class == BREAK_LV || break_class == BREAK_LVT;
-}
-
 bool unicode_breaks(uint32_t before, uint32_t after) {
     uint32_t left = properties_of(before);
     uint32_t right = properties_of(after);
+    uint32_t previous = left & BREAK_MASK;
+    uint32_t next = right & BREAK_MASK;
 
-    if (stands_alone(left) && stands_alone(right)) {
-        return true;
+    if (is_control(previous) || is_control(next)) {
+        return previous != BREAK_CR || next != BREAK_LF;
     }
 
-    // An emoji or a consonant can join with one from further back.
-    return (right & BREAK_MASK) == BREAK_OTHER && !(right & (PICTOGRAPH | CONSONANT)) &&
-           (left & BREAK_MASK) != BREAK_PREPEND;
+    // These depend on what comes before them.
+    bool flag = previous == BREAK_REGIONAL_INDICATOR && next == BREAK_REGIONAL_INDICATOR;
+    bool emoji_sequence = previous == BREAK_ZWJ && (right & PICTOGRAPH);
+    bool conjunct = (left & (LINKER | CONJUNCT_EXTEND)) && (right & CONSONANT);
+
+    return !flag && !emoji_sequence && !conjunct && !always_joins(previous, next);
 }
 
 int unicode_width(const char *cluster, size_t length) {

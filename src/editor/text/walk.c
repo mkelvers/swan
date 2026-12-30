@@ -47,7 +47,11 @@ static bool always_stops(const Buffer *buffer, size_t from, size_t offset) {
     size_t middle = offset - start;
     size_t length = buffer_read(buffer, start, middle + 4, text);
 
-    if (middle == 0 || length <= middle || ((unsigned char)text[middle] & 0xC0) == 0x80) {
+    if (middle == 0 || length == middle) {
+        return true;
+    }
+
+    if (((unsigned char)text[middle] & 0xC0) == 0x80) {
         return false;
     }
 
