@@ -175,8 +175,8 @@ static bool has_old_text(const Entry *entry) {
     return entry->file.old.there && !entry->file.opaque;
 }
 
-// What Git has of those is not what was in the file.
-static void leave_out_converted(const char *folder, Entries *entries) {
+// What Git has of some files is not what was in them.
+static void read_conversions(const char *folder, Entries *entries) {
     size_t start = strlen(folder);
     start += start == 0 || folder[start - 1] != '/';
     char *paths = NULL;
@@ -196,14 +196,15 @@ static void leave_out_converted(const char *folder, Entries *entries) {
         length += size;
     }
 
-    bool *converted = find_conversions(folder, paths, length, entries->count);
+    Conversion *conversions = find_conversions(folder, paths, length, entries->count);
 
     for (size_t i = 0; i < entries->count; i++) {
         Entry *entry = &entries->entries[i];
-        entry->file.opaque |= entry->file.old.there && converted[i];
+        entry->file.opaque |= entry->file.old.there && conversions[i].opaque;
+        entry->file.endings = conversions[i].endings;
     }
 
-    free(converted);
+    free(conversions);
     free(paths);
 }
 
@@ -289,6 +290,74 @@ static void read_old_texts(const char *folder, Entries *entries) {
     free(output);
 }
 
+static Entry *find_entry(const Entries *entries, const char *path) {
+    Entry key = {.file = {.path = (char *)path}};
+
+    return entries->count > 0 ? bsearch(&key, entries->entries, entries->count, sizeof key, by_path) : NULL;
+}
+
+static bool is_guessed(const Entry *entry) {
+    return entry && has_old_text(entry) && entry->file.endings == ENDINGS_GUESSED;
+}
+
+// What Git already has of a file is what was added for the next commit, which can differ from the old text.
+static void settle_guesses(const char *folder, const char *commit, Entries *entries) {
+    // Turned around, the old side is what was added.
+    const char *const question[] = {"diff", "--cached", "-R", "--raw", "-z", "--no-abbrev", "--no-renames",
+                                    "--no-ext-diff", "--relative", commit, "--", ".", NULL};
+    Entries added = {0};
+    bool guesses = false;
+    bool differ = false;
+
+    for (size_t i = 0; i < entries->count; i++) {
+        guesses |= is_guessed(&entries->entries[i]);
+    }
+
+    if (!guesses) {
+        return;
+    }
+
+    char *output;
+    size_t length;
+
+    if (git_ask(folder, question, "", 0, &output, &length) == 0) {
+        read_changed(&added, folder, output, length);
+    }
+
+    free(output);
+
+    if (added.count > 0) {
+        qsort(added.entries, added.count, sizeof *added.entries, by_path);
+
+        for (size_t i = 0; i < added.count; i++) {
+            Entry *entry = &added.entries[i];
+            entry->file.opaque |= !is_guessed(find_entry(entries, entry->file.path));
+            differ |= has_old_text(entry);
+        }
+    }
+
+    if (differ) {
+        read_old_texts(folder, &added);
+    }
+
+    for (size_t i = 0; i < entries->count; i++) {
+        ComparedFile *file = &entries->entries[i].file;
+        const Entry *other = find_entry(&added, file->path);
+        const OldText *text = other && other->file.old.text ? &other->file.old : &file->old;
+
+        if (text->text) {
+            file->endings = settle_endings(file->endings, text->text, text->length);
+        }
+    }
+
+    for (size_t i = 0; i < added.count; i++) {
+        free(added.entries[i].file.path);
+        free(added.entries[i].file.old.text);
+    }
+
+    free(added.entries);
+}
+
 CompareResult compare_files(const char *folder, Since since, Comparison *comparison) {
     *comparison = (Comparison){0};
     char *commit = NULL;
@@ -329,13 +398,12 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
         free(output);
     }
 
-    free(commit);
-
     if (entries.count > 0) {
         qsort(entries.entries, entries.count, sizeof *entries.entries, by_path);
         join_same(&entries);
-        leave_out_converted(folder, &entries);
+        read_conversions(folder, &entries);
         read_old_texts(folder, &entries);
+        settle_guesses(folder, commit, &entries);
     }
 
     comparison->files = allocate(entries.count * sizeof *comparison->files);
@@ -346,6 +414,7 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
     }
 
     free(entries.entries);
+    free(commit);
 
     return compared ? COMPARED : NO_REPOSITORY;
 }

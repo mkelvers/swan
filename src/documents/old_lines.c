@@ -18,6 +18,7 @@
 struct OldLines {
     OpenChange shown;
     Buffer *text;
+    Endings endings;
     uint64_t version; // Of the marks that it was last matched with.
 };
 
@@ -70,6 +71,7 @@ static void follow_change(const Marks *marks) {
     }
 
     old->version = marks->version;
+    old->endings = marks->endings;
     const LineChange *was = &old->shown.change;
     Change change;
     bool committed = !marks->old || buffer_difference(old->text, marks->old, &change);
@@ -161,6 +163,7 @@ void click_change(float x, float y) {
     current_tab()->old_lines = old;
     old->version = marks.version;
     old->text = buffer_copy(marks.old);
+    old->endings = marks.endings;
     old->shown = (OpenChange){*change, old->text, syntax_open(app.left.path, old->text), false};
     set_gap(change->start, change->old_count);
     size_t start = buffer_line_start(app.left.editor.buffer, line_of(change));
@@ -171,63 +174,24 @@ void click_change(float x, float y) {
     refresh(app.left.editor.revision);
 }
 
-// Counts a line that both texts have, unless it is the last of one of them and has no break.
-static void count_ending(const Buffer *text, size_t old_line, size_t line, size_t *same, size_t *other) {
-    const Buffer *now = app.left.editor.buffer;
-
-    if (old_line + 1 >= buffer_line_count(text) || line + 1 >= buffer_line_count(now)) {
-        return;
-    }
-
-    size_t old_length = buffer_line_start(text, old_line + 1) - buffer_line_end(text, old_line);
-    size_t length = buffer_line_start(now, line + 1) - buffer_line_end(now, line);
-    *(old_length == length ? same : other) += 1;
-}
-
-// Git or another program can have converted the line endings of the whole file. The lines around the changes tell, and
-// looking at all of them would take seconds in a long file.
-static bool has_other_endings(const Buffer *text, const LineChange *list, size_t count) {
-    size_t same = 0;
-    size_t other = 0;
-
-    for (size_t i = 0; i < count; i++) {
-        const LineChange *change = &list[i];
-        count_ending(text, change->old_start + change->old_count, change->start + change->count, &same, &other);
-
-        if (change->start > 0) {
-            count_ending(text, change->old_start - 1, change->start - 1, &same, &other);
-        }
-    }
-
-    // Without any such lines, it can still have been Git, which only makes "\r\n" out of "\n".
-    return same + other > 0 ? other > same : strcmp(app.left.editor.newline, "\r\n") == 0;
-}
-
 static size_t line_start_or_end(const Buffer *text, size_t line) {
     return line < buffer_line_count(text) ? buffer_line_start(text, line) : buffer_length(text);
 }
 
-static void restore(const Buffer *text, LineChange change, bool converts) {
+static void restore(const Buffer *text, const LineChange *change, bool converted) {
     Editor *editor = &app.left.editor;
-    size_t end = line_start_or_end(editor->buffer, change.start + change.count);
-
-    // The line before the last ones can have got or lost its break with them.
-    if (end == buffer_length(editor->buffer) && change.start > 0) {
-        change.start--;
-        change.old_start--;
-        change.old_count++;
-    }
-
-    size_t start = line_start_or_end(editor->buffer, change.start);
-    size_t old_start = line_start_or_end(text, change.old_start);
-    size_t length = line_start_or_end(text, change.old_start + change.old_count) - old_start;
+    size_t start = line_start_or_end(editor->buffer, change->start);
+    size_t end = line_start_or_end(editor->buffer, change->start + change->count);
+    size_t old_start = line_start_or_end(text, change->old_start);
+    size_t length = line_start_or_end(text, change->old_start + change->old_count) - old_start;
     char *lines = allocate(length);
     buffer_read(text, old_start, length, lines);
 
-    if (converts) {
-        char *converted = match_newlines(editor, lines, length, &length);
+    // Git makes "\n" of each "\r\n" in the file, so its lines have to become like the others again.
+    if (converted && strcmp(editor->newline, "\r\n") == 0) {
+        char *matched = match_newlines(editor, lines, length, &length);
         free(lines);
-        lines = converted;
+        lines = matched;
     }
 
     editor_change(editor, start, end, lines, length);
@@ -235,7 +199,7 @@ static void restore(const Buffer *text, LineChange change, bool converts) {
 }
 
 // As one edit. Those that aren't wanted have been left out of the list.
-static void restore_all(const Buffer *text, const LineChange *list, size_t count, bool converts) {
+static void restore_all(const Buffer *text, const LineChange *list, size_t count, bool converted) {
     Editor *editor = &app.left.editor;
 
     if (count == 0) {
@@ -248,7 +212,7 @@ static void restore_all(const Buffer *text, const LineChange *list, size_t count
 
     // From the end, so that the others keep their places.
     for (size_t i = count; i-- > 0;) {
-        restore(text, list[i], converts);
+        restore(text, &list[i], converted);
     }
 
     close_old_lines();
@@ -261,15 +225,20 @@ static void restore_all(const Buffer *text, const LineChange *list, size_t count
 
 void restore_changes(void) {
     const Editor *editor = &app.left.editor;
-    const Buffer *text = current_tab() && !editor->read_only ? visible_marks().old : NULL;
 
-    if (!text) {
+    if (!current_tab() || editor->read_only) {
+        return;
+    }
+
+    Marks marks = visible_marks();
+
+    if (!marks.old) {
         return;
     }
 
     size_t count;
-    LineChange *list = compare_with(text, &count);
-    bool converts = has_other_endings(text, list, count);
+    bool converted;
+    LineChange *list = compare_with(marks.old, marks.endings, &count, &converted);
     size_t start = selection_start(&editor->selections[0]);
     size_t end = selection_end(&editor->selections[0]);
     size_t first = buffer_line_at(editor->buffer, start);
@@ -287,7 +256,7 @@ void restore_changes(void) {
         }
     }
 
-    restore_all(text, list, kept, converts);
+    restore_all(marks.old, list, kept, converted);
     free(list);
 }
 
@@ -309,8 +278,8 @@ void click_restore(void) {
     const OldLines *old = current();
     const LineChange *was = &old->shown.change;
     size_t count;
-    LineChange *list = compare_with(old->text, &count);
-    bool converts = has_other_endings(old->text, list, count);
+    bool converted;
+    LineChange *list = compare_with(old->text, old->endings, &count, &converted);
     size_t kept = 0;
 
     for (size_t i = 0; i < count; i++) {
@@ -321,7 +290,7 @@ void click_restore(void) {
 
     // Closing the change frees its text.
     Buffer *text = buffer_copy(old->text);
-    restore_all(text, list, kept, converts);
+    restore_all(text, list, kept, converted);
     buffer_free(text);
     free(list);
 }
