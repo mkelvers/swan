@@ -17,17 +17,26 @@ static bool reads(const char *text, double font_size, ThemeSetting theme) {
            settings.view.font_size == (float)font_size && settings.view.theme == theme;
 }
 
-static bool complains(const char *text, const char *wanted) {
-    Settings settings = {.view = {.font_size = -1, .theme = THEME_LIGHT}};
+// Begins with a size of 20 and the light theme.
+static bool complains(const char *text, const char *wanted, double font_size, ThemeSetting theme) {
+    Settings settings = {.view = {.font_size = 20, .theme = THEME_LIGHT}};
     problems[0] = 0;
-    bool right = settings_read(text, strlen(text), &settings, hear);
+    bool readable = settings_read(text, strlen(text), &settings, hear);
 
-    if (!strstr(problems, wanted)) {
+    if (strcmp(problems, wanted) != 0) {
         fprintf(stderr, "said: %s", problems);
         return false;
     }
 
-    return !right && settings.view.font_size == -1 && settings.view.theme == THEME_LIGHT;
+    return readable && settings.view.font_size == (float)font_size && settings.view.theme == theme;
+}
+
+static bool is_unreadable(const char *text, const char *wanted) {
+    Settings settings = {.view = {.font_size = 20, .theme = THEME_LIGHT}};
+    problems[0] = 0;
+
+    return !settings_read(text, strlen(text), &settings, hear) && strstr(problems, wanted) &&
+           settings.view.font_size == 20 && settings.view.theme == THEME_LIGHT;
 }
 
 static void test_reading(void) {
@@ -38,20 +47,44 @@ static void test_reading(void) {
     CHECK(reads("font_size = 13.5\ntheme = \"system\"\n", 13.5, THEME_SYSTEM));
 }
 
+#define WRONG_SIZE "font_size has to be a number from 8 to 40\n"
+#define WRONG_THEME "theme has to be \"system\", \"light\" or \"dark\"\n"
+
 static void test_problems(void) {
-    static const char size[] = "font_size has to be a number from 8 to 40\n";
-    static const char theme[] = "theme has to be \"system\", \"light\" or \"dark\"\n";
-    CHECK(complains("font_size = 7.9", size) && complains("font_size = 41", size));
-    CHECK(complains("font_size = \"13\"", size) && complains("font_size = nan", size));
-    CHECK(complains("[font_size]\na = 1", size) && complains("font_size = [13]", size));
-    CHECK(complains("theme = \"blue\"", theme) && complains("theme = 1", theme) && complains("theme = \"\"", theme));
-    CHECK(complains("fontsize = 13", "there is no setting called “fontsize”"));
-    CHECK(complains("[editor]\nfont_size = 13", "there is no setting called “editor”"));
-    CHECK(complains("theme = \"dark\"\nfont_size =\n", "line 2"));
-    CHECK(complains("font_size = 13\nfont_size = 14\n", "line 2"));
+    // A wrong value stays as it was, and one that is missing is the default.
+    static const char *const sizes[] = {"7.9", "41", "\"13\"", "nan", "[13]", "true"};
+    static const char *const themes[] = {"\"blue\"", "1", "\"\"", "\"Dark\""};
+    char text[64];
+
+    for (size_t i = 0; i < sizeof sizes / sizeof *sizes; i++) {
+        snprintf(text, sizeof text, "# Mine\n\nfont_size = %s\n", sizes[i]);
+        CHECK(complains(text, "line 3: " WRONG_SIZE, 20, THEME_SYSTEM));
+    }
+
+    for (size_t i = 0; i < sizeof themes / sizeof *themes; i++) {
+        snprintf(text, sizeof text, "font_size = 30\r\ntheme = %s", themes[i]);
+        CHECK(complains(text, "line 2: " WRONG_THEME, 30, THEME_LIGHT));
+    }
+
+    CHECK(complains("theme = \"dark\"\n[font_size]\na = 1", "line 2: " WRONG_SIZE, 20, THEME_DARK));
+    CHECK(complains("font_size.a = 1", "line 1: " WRONG_SIZE, 20, THEME_SYSTEM));
+
+    // The line is that of the name.
+    CHECK(complains("\nfontsize = 14", "line 2: there is no setting called “fontsize”\n", 13, THEME_SYSTEM));
+    CHECK(complains("\nfonts = [\n1,\n]", "line 2: there is no setting called “fonts”\n", 13, THEME_SYSTEM));
+    CHECK(complains("\n\na.b = 1", "line 3: there is no setting called “a”\n", 13, THEME_SYSTEM));
+    CHECK(complains("font_size = 14\n[editor]\nfont_size = 15", "line 2: there is no setting called “editor”\n", 14,
+                    THEME_SYSTEM));
+    CHECK(complains("\n[[editor]]\na = 1\n[[editor]]", "line 2: there is no setting called “editor”\n", 13,
+                    THEME_SYSTEM));
 
     // Each one is told.
-    CHECK(complains("font_size = 1\ntheme = 2\nx = 3\n", size) && strstr(problems, theme) && strstr(problems, "“x”"));
+    CHECK(complains("font_size = 1\ntheme = 2\nx = 3\n",
+                    "line 1: " WRONG_SIZE "line 2: " WRONG_THEME "line 3: there is no setting called “x”\n", 20,
+                    THEME_LIGHT));
+
+    CHECK(is_unreadable("theme = \"dark\"\nfont_size =\n", "line 2"));
+    CHECK(is_unreadable("font_size = 13\nfont_size = 14\n", "line 2"));
 }
 
 static bool becomes(const char *text, double value, const char *wanted) {

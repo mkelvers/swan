@@ -13,6 +13,7 @@ typedef struct {
     const char *name;
     const char *wanted; // As a message says it.
     size_t place; // In Settings.
+    size_t size;
     SettingKind kind;
     double least;
     double most;
@@ -20,7 +21,8 @@ typedef struct {
     const char *const *choices; // Ends with a NULL. The value is the index of one.
 } Setting;
 Settings settings_default(void);
-// Reports every problem. If there is one, it returns false and leaves the settings alone.
+// Reports every problem. A setting with a wrong value stays as it is, and one that isn't in the text gets its default.
+// If the text isn't TOML, it returns false and leaves all of them alone.
 bool settings_read(const char *text, size_t length, Settings *settings, void (*report)(const char *problem));
 typedef struct {
     size_t start;

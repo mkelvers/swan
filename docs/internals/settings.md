@@ -21,7 +21,7 @@ There is one file for each part of Swan, named after its folder in `src/`. `view
 
 Swan watches `~/.swan`, and makes it at start if it is missing, so a change applies no matter which program saved it. If `settings.toml` is a symlink, Swan also watches the folder of the file it leads to.
 
-The file applies as a whole or not at all. While anything in it is wrong, the last settings that worked stay, and the red dot lists every problem. A missing file is not a problem: it means the defaults.
+One mistake shouldn't hold back the rest of the file. A setting with a wrong value keeps the last one that worked, which is the default when Swan starts, and everything else applies. The red dot lists every wrong value and unknown name with its line. If the file isn't TOML, nothing in it applies, because Swan can't tell what it was meant to say. A missing file is not a problem: it means the defaults.
 
 ## Zooming
 
