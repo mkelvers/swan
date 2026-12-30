@@ -490,6 +490,8 @@ static void settle_guesses(const GitPlace *place, const char *commit, Entries *e
 
         for (size_t i = 0; i < added.count; i++) {
             Entry *entry = &added.entries[i];
+            // A link has no line endings.
+            entry->file.old.there &= !entry->file.opaque;
             entry->file.opaque |= !is_guessed(find_entry(entries, entry->file.path));
             differ |= has_old_text(entry);
         }
@@ -502,8 +504,9 @@ static void settle_guesses(const GitPlace *place, const char *commit, Entries *e
     for (size_t i = 0; i < entries->count; i++) {
         ComparedFile *file = &entries->entries[i].file;
         const Entry *other = find_entry(&added, file->path);
-        // The index has no text of a link, or of what the current branch deleted, so nothing with "\r\n" either.
-        const OldText *text = other ? &other->file.old : &file->old;
+        // Large ones aren't read, and most likely end like the old text.
+        bool large = other && other->file.old.there && !other->file.old.text;
+        const OldText *text = other && !large ? &other->file.old : &file->old;
 
         if (text->text) {
             file->endings = settle_endings(file->endings, text->text, text->length);

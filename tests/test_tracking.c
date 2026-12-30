@@ -494,6 +494,31 @@ static void test_long_hashes(void) {
     check_committed("hashes/a", "one\n");
 }
 
+// The index has a text that is too large to read, so that only the old one says how it ends.
+static void test_large_index(void) {
+    enum { LINES = 6 << 20 };
+    char *large = malloc(LINES * 3 + 1);
+    CHECK(large);
+
+    for (size_t i = 0; i < LINES; i++) {
+        memcpy(large + i * 3, "a\r\n", 4);
+    }
+
+    GIT(".", "init", "--quiet", in_folder("large"));
+    write_text("large/a.c", "a\r\nb\r\n");
+    COMMIT("large");
+    write_text("large/a.c", large);
+    GIT("large", "add", "a.c");
+    GIT("large", "config", "core.autocrlf", "true");
+    write_text("large/a.c", "a\r\nc\r\n");
+    Comparison since;
+    CHECK(compare_files(in_folder("large"), SINCE_COMMIT, &since) == COMPARED);
+    const ComparedFile *file = compared(&since, "large/a.c");
+    CHECK(was(file, "a\r\nb\r\n") && file->endings == ENDINGS_KEPT);
+    comparison_free(&since);
+    free(large);
+}
+
 // Git has only a pointer to such a file, or another form of it.
 static void test_conversions(void) {
     static const char *const names[] = {"large.bin", "gone.bin", "id.c", "encoded.c", "folder/a.c", "blåbær\n.bin"};
@@ -1314,6 +1339,7 @@ int main(int count, char **arguments) {
     test_comparison();
     test_old_texts();
     test_long_hashes();
+    test_large_index();
     test_conversions();
     test_endings(count > 2 ? strtoull(arguments[2], NULL, 10) : 4);
     test_program_of_repository();
