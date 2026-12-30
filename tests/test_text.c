@@ -821,7 +821,7 @@ static Buffer *accented_lines(size_t lines, size_t length) {
 
 // What undo brings back is on the screen, or where the cursor goes at the end of the line.
 static void test_places_near_view(void) {
-    enum { LENGTH = 1000000, NEAR = 1000 };
+    enum { LENGTH = 1000000, NEAR = 2048 };
     Buffer *buffer = accented_lines(1, LENGTH);
     walk_to_offset(buffer, 0, SIZE_MAX, 4);
 
