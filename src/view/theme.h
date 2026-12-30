@@ -29,8 +29,8 @@ typedef struct {
     uint32_t kinds[KIND_COUNT];
     uint32_t logo[3]; // From the lightest to the darkest.
 } Theme;
-// Reads the themes that are part of Swan. If one is missing or has a mistake, Swan can't draw and stops.
+// Ends Swan if one of its own themes is missing or has a mistake.
 void start_themes(void);
-// Returns false if there is a problem, and leaves the theme alone then.
+// Returns false and leaves the theme alone if there is a problem.
 bool theme_read(const char *text, size_t length, Theme *theme, char problem[ERROR_LIMIT]);
 const Theme *theme_for(bool dark);

@@ -9,7 +9,7 @@ typedef struct {
     bool enabled;
 } MenuRow;
 typedef struct {
-    // Where it was opened. It goes to the other side if there is no room.
+    // Where it was opened. The menu is on the other side if there is no room.
     float x;
     float y;
     const MenuRow *rows;
