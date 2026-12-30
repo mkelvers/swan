@@ -114,8 +114,8 @@ void pairs_type(Editor *editor, const char *text, size_t length, bool may_add) {
         return;
     }
 
-    // Undo takes back both sides at once.
     char pair[] = {typed, close};
+    // Otherwise undo would also take back what was typed before the pair.
     editor->last_edit = EDIT_NONE;
     editor_checkpoint(editor, EDIT_TYPE, head);
     editor_change(editor, head, head, pair, 2);

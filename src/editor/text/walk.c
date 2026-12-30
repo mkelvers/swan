@@ -122,6 +122,7 @@ size_t walk_previous(const Buffer *buffer, size_t offset) {
 static Kind kind_of(char character) {
     unsigned char byte = (unsigned char)character;
     unsigned char lower = byte | 0x20;
+    // Without branches, the compiler can compare many bytes at once.
     bool newline = (byte == '\n') | (byte == '\r');
     bool space = (byte == ' ') | (byte == '\t');
     bool name = ((lower >= 'a') & (lower <= 'z')) | ((byte >= '0') & (byte <= '9')) | (byte == '_');
@@ -336,6 +337,7 @@ static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, s
             place.offset += plain - 1;
             place.column += plain - 1;
         } else if (room > 1 && alone && (unsigned char)chunk[0] >= 0x20) {
+            // Not further than the next place to remember, because this isn't as fast as plain text.
             size_t limit = remember_from - place.offset;
             size_t columns;
             place.offset += unicode_simple(chunk, available, limit < room ? limit : room, &columns);
