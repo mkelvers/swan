@@ -26,7 +26,7 @@ static struct {
     bool dragging;
     float pressed_x;
     float drag_x;
-    float grabbed;
+    float grab_offset;
 } bar;
 
 static float bar_width(void) {
@@ -116,13 +116,13 @@ bool click_tab_bar(float x) {
     // This may scroll the tab into view, and it has to be dragged from there.
     follow_current();
     bar.pressed_x = x;
-    bar.grabbed = x - app.left.x + bar.scroll - left_of_current();
+    bar.grab_offset = x - app.left.x + bar.scroll - left_of_current();
 
     return true;
 }
 
 static float held_at(void) {
-    return bar.drag_x - app.left.x - bar.grabbed;
+    return bar.drag_x - app.left.x - bar.grab_offset;
 }
 
 static bool dragged_fits(void) {
