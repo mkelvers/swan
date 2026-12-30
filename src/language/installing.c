@@ -111,7 +111,7 @@ static void fail(const Step *step, const char *error) {
 static void show_step(const Step *step) {
     if (step->missing || installing.asked) {
         float part = (float)(installing.current + 1) / (float)(installing.count + 1);
-        show_progress(installing.before + (1 - installing.before) * part);
+        show_progress(PROGRESS_INSTALLING, installing.before + (1 - installing.before) * part);
     }
 }
 
@@ -120,7 +120,7 @@ static void end_steps(void) {
         servers_checked();
     }
 
-    show_progress(0);
+    show_progress(PROGRESS_INSTALLING, 0);
     stop_installing();
 }
 
@@ -211,7 +211,7 @@ static void begin(bool asked) {
     if (installing.count > 0) {
         next_step();
     } else {
-        show_progress(0);
+        show_progress(PROGRESS_INSTALLING, 0);
         stop_installing();
     }
 }
@@ -221,7 +221,7 @@ static void language_progress(size_t current, size_t count) {
 
     if (current < count) {
         installing.before = share;
-        show_progress(share * (float)(current + 1) / (float)(count + 1));
+        show_progress(PROGRESS_INSTALLING, share * (float)(current + 1) / (float)(count + 1));
     } else {
         begin(false);
     }

@@ -17,7 +17,7 @@ typedef struct {
 } Failure;
 
 static struct {
-    float done;
+    float done[PROGRESS_KINDS];
     Failure failures[FAILURE_LIMIT];
     size_t failure_count;
     Note note;
@@ -73,8 +73,8 @@ static void update(void) {
     platform_redraw();
 }
 
-void show_progress(float done) {
-    notice.done = done;
+void show_progress(Progress what, float done) {
+    notice.done[what] = done;
     platform_redraw();
 }
 
@@ -166,8 +166,10 @@ void click_notice(void) {
 void draw_notice(Frame *frame, const Theme *theme) {
     View view = whole_window();
 
-    if (notice.done > 0) {
-        frame_rectangle(frame, 0, 0, view_snap(&view, (double)(view.width * notice.done)), 2, theme->accent);
+    for (size_t i = 0; i < PROGRESS_KINDS; i++) {
+        if (notice.done[i] > 0) {
+            frame_rectangle(frame, 0, 0, view_snap(&view, (double)(view.width * notice.done[i])), 2, theme->accent);
+        }
     }
 
     if (notice.failure_count == 0) {
