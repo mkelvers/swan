@@ -29,7 +29,6 @@ redo = "cmd+shift+z"
 cut = "cmd+x"
 copy = "cmd+c"
 paste = "cmd+v"
-cancel = "escape"
 
 [cursor]
 left = ["left", "ctrl+b"]
@@ -76,6 +75,7 @@ focus = "cmd+shift+e"
 
 [view]
 show_command_panel = "cmd+shift+p"
+close_popup = "escape"
 zoom_in = ["cmd+=", "cmd+shift+=", "cmd++"]
 zoom_out = "cmd+-"
 reset_zoom = "cmd+0"
