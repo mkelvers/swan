@@ -123,7 +123,7 @@ static void store(const char *path, char *bytes, size_t length) {
     file->target[0] = 0;
     file->bytes = bytes;
     file->length = length;
-    file->stamp = (FileStamp){next_stamp, (int64_t)length, next_stamp};
+    file->stamp = (FileStamp){.file = next_stamp, .size = (int64_t)length, .modified = next_stamp};
     next_stamp++;
 }
 
@@ -135,6 +135,12 @@ void fake_file_bytes(const char *path, const char *bytes, size_t length) {
 
 void fake_file(const char *path, const char *text) {
     fake_file_bytes(path, text, strlen(text));
+}
+
+void fake_rewrite(const char *path, const char *text) {
+    int64_t file = file_at(path)->stamp.file;
+    fake_file(path, text);
+    file_at(path)->stamp.file = file;
 }
 
 void fake_link(const char *path, const char *target) {
@@ -164,6 +170,13 @@ bool fake_finish_one(void) {
     job_count--;
     memmove(jobs, jobs + 1, job_count * sizeof *jobs);
     job.work(job.context);
+
+    if (fake.before_shown) {
+        void (*happens)(void) = fake.before_shown;
+        fake.before_shown = NULL;
+        happens();
+    }
+
     now += fake.show_seconds;
     job.done(job.context);
 
@@ -377,6 +390,7 @@ bool platform_is_missing(const char *path) {
 
 FileStamp platform_stamp(const char *path) {
     FakeFile *file = file_at(path);
+    fake.stamps++;
 
     if (is_locked(path)) {
         return (FileStamp){0};
@@ -391,7 +405,9 @@ FileStamp platform_stamp(const char *path) {
     }
 
     if (file || !platform_is_folder(path)) {
-        return file ? file->stamp : (FileStamp){0};
+        FileStamp stamp = file ? file->stamp : (FileStamp){0};
+        stamp.shared = file && fake.shared && strcmp(fake.shared, path) == 0;
+        return stamp;
     }
 
     char folder[256];
@@ -428,6 +444,17 @@ bool platform_is_folder(const char *path) {
     }
 
     return found;
+}
+
+bool platform_is_link(const char *path) {
+    const FakeFile *file = file_at(path);
+    bool link = file && *file->target;
+
+    for (size_t i = 0; !link && i < folder_link_count; i++) {
+        link = strcmp(folder_links[i].path, path) == 0;
+    }
+
+    return link;
 }
 
 static void add_entry(FolderEntry *entries, size_t *count, const char *name, size_t length, bool folder, int64_t file) {
@@ -497,7 +524,7 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         return true;
     }
 
-    if (!file && in_home(path)) {
+    if (!file && in_home(path) && access(path, F_OK) == 0) {
         *bytes = read_file(path, length);
         return true;
     }
@@ -516,6 +543,12 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         return true;
     }
 
+    if (fake.while_reading) {
+        void (*happen)(void) = fake.while_reading;
+        fake.while_reading = NULL;
+        happen();
+    }
+
     if (!file || is_locked(path) || (fake.unreadable && strcmp(fake.unreadable, path) == 0)) {
         snprintf(error, ERROR_LIMIT, file ? "You aren't allowed to." : "No such file.");
         return false;
@@ -531,7 +564,7 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
 
 bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length, const Buffer *text,
                     FileStamp *stamp, char error[ERROR_LIMIT]) {
-    if (fake.writes_fail && kind == WRITE_DOCUMENT) {
+    if ((fake.writes_fail && kind <= WRITE_SHARED) || (fake.copies_fail && kind == WRITE_COPY)) {
         snprintf(error, ERROR_LIMIT, "The disk is full.");
         return false;
     }
@@ -540,8 +573,26 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
     char *bytes = calloc(length + 1, 1);
     memcpy(bytes, prefix, prefix_length);
     buffer_read(text, 0, buffer_length(text), bytes + prefix_length);
-    store(path, bytes, length);
+
+    if (kind == WRITE_SHARED) {
+        void (*happens)(void) = fake.before_shared;
+        fake.shared_writes++;
+        fake.before_shared = NULL;
+
+        if (happens) {
+            happens();
+        }
+    }
+
+    bool stops = kind == WRITE_SHARED && fake.shared_fails;
+    bytes[stops ? length / 2 : length] = 0;
+    store(path, bytes, stops ? length / 2 : length);
     *stamp = platform_stamp(path);
+
+    if (stops) {
+        snprintf(error, ERROR_LIMIT, "The disk is full.");
+        return false;
+    }
 
     return true;
 }

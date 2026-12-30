@@ -64,6 +64,7 @@ static void measure(const char *path) {
     enum { COUNT = 200 };
     double times[COUNT];
     Samples samples = {times, COUNT};
+    app_prepare();
     window_open();
     Renderer *renderer = [window_view() valueForKey:@"renderer"];
     double start = milliseconds();
