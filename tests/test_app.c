@@ -511,6 +511,58 @@ static void test_opening_several(void) {
     stop();
 }
 
+static int stamps_for_opening(size_t count) {
+    enum { MOST = 200 };
+    static char names[MOST][16];
+    const char *paths[MOST];
+
+    for (size_t i = 0; i < count; i++) {
+        snprintf(names[i], sizeof names[i], "/%zu.txt", i);
+        fake_file(names[i], "a");
+        paths[i] = names[i];
+    }
+
+    start(NULL);
+    int before = fake.stamps;
+    app_open_all(paths, count);
+    int stamps = fake.stamps - before;
+    CHECK(tab_count() == count);
+    stop();
+
+    return stamps;
+}
+
+static void replace_a(void) {
+    fake_file("/a.txt", "newer");
+    fake_link("/link.txt", "/a.txt");
+}
+
+static void test_opening_many(void) {
+    CHECK(stamps_for_opening(200) <= 2 * stamps_for_opening(100) + 10);
+
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    fake_file("/c.txt", "c");
+    fake_file_bytes("/bad.txt", "\xFF\xFE" "a", 3);
+    start("/a.txt");
+    app_open("/b.txt");
+
+    // Another program replaced the file of a tab, before the files are opened or while an error is shown.
+    replace_a();
+    app_open_all((const char *[]){"/link.txt", "/c.txt"}, 2);
+    CHECK(tab_count() == 3);
+    fake.while_asking = replace_a;
+    app_open_all((const char *[]){"/bad.txt", "/link.txt", "/c.txt"}, 3);
+    CHECK(tab_count() == 3 && fake.questions == 1);
+
+    // Two paths to a file that no tab has yet.
+    fake_file("/d.txt", "d");
+    fake_link("/also-d.txt", "/d.txt");
+    app_open_all((const char *[]){"/d.txt", "/also-d.txt"}, 2);
+    CHECK(tab_count() == 4);
+    stop();
+}
+
 static void test_saving_all(void) {
     fake.folder = "/project";
     fake_file("/a.txt", "a");
@@ -7462,6 +7514,7 @@ int main(int count, char **arguments) {
     test_missing_settings_folder();
     test_beside_sidebar();
     test_opening_several();
+    test_opening_many();
     test_saving_all();
     test_panel();
     test_reload();
