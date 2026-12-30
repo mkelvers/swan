@@ -831,8 +831,9 @@ static void test_endings(uint64_t rounds) {
 static void check_large(const char *name, const char *old, const char *added, Endings expected) {
     enum { LARGE = COMPARED_LIMIT + 1 };
     char path[64];
-    snprintf(path, sizeof path, "%s/a [b]*.c", name);
+    snprintf(path, sizeof path, "%s/e\xCC\x81 [b]*.c", name);
     GIT(".", "init", "--quiet", in_folder(name));
+    GIT(name, "config", "core.precomposeunicode", "false");
     GIT(name, "config", "core.autocrlf", "false");
     write_text(path, old);
     COMMIT(name);
@@ -848,9 +849,11 @@ static void check_large(const char *name, const char *old, const char *added, En
     GIT(name, "add", "--all");
     write_text(path, "one\r\nthree\r\n");
     GIT(name, "config", "core.autocrlf", "true");
+    GIT(name, "config", "core.precomposeunicode", "true");
     Comparison since;
-    CHECK(compare_files(in_folder(name), SINCE_COMMIT, &since) == COMPARED && since.count == 1);
-    CHECK(was(&since.files[0], old) && since.files[0].endings == expected);
+    CHECK(compare_files(in_folder(name), SINCE_COMMIT, &since) == COMPARED);
+    const ComparedFile *file = compared(&since, path);
+    CHECK(was(file, old) && file->endings == expected);
     comparison_free(&since);
 }
 
@@ -859,6 +862,22 @@ static void test_large_texts_in_index(void) {
     check_large("large pairs", "one\ntwo\n", "one\r\n", ENDINGS_KEPT);
     check_large("large mixed", "one\ntwo\n", "one\r\ntwo\n", ENDINGS_KEPT);
     check_large("large lines", "one\r\ntwo\r\n", "one\n", ENDINGS_GUESSED);
+}
+
+static void test_lost_text_in_index(void) {
+    GIT(".", "init", "--quiet", in_folder("lost pairs"));
+    GIT("lost pairs", "config", "core.autocrlf", "false");
+    write_text("lost pairs/a.c", "one\r\ntwo\r\n");
+    COMMIT("lost pairs");
+    write_text("lost pairs/a.c", "one\r\ntwo\r\nthree\r\n");
+    GIT("lost pairs", "add", "a.c");
+    lose_object("lost pairs", ":a.c");
+    write_text("lost pairs/a.c", "one\r\nnew\r\n");
+    GIT("lost pairs", "config", "core.autocrlf", "true");
+    Comparison since;
+    CHECK(compare_files(in_folder("lost pairs"), SINCE_COMMIT, &since) == COMPARED && since.count == 1);
+    CHECK(was(&since.files[0], "one\r\ntwo\r\n") && since.files[0].endings == ENDINGS_KEPT);
+    comparison_free(&since);
 }
 
 // Git fetches a text that it doesn't have, with a program that the repository can choose.
@@ -1376,6 +1395,7 @@ int main(int count, char **arguments) {
     test_conversions();
     test_endings(count > 2 ? strtoull(arguments[2], NULL, 10) : 4);
     test_large_texts_in_index();
+    test_lost_text_in_index();
     test_program_of_repository();
     test_missing_text();
     test_quiet_looks();
