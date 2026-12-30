@@ -14,7 +14,7 @@ You can open a folder, single files, or both, so Swan keeps the two apart. A wor
 | none | some | the current file |
 | open | some | the sidebar and the current file |
 
-Opening a workspace closes every tab, even if it is the same folder again. Closing the last tab leaves the workspace open. Swan doesn't remember either one after it quits.
+Opening a workspace closes every tab, even if it is the same folder again. So if files and folders are opened together, Swan opens the files and leaves the folders out. Closing the last tab leaves the workspace open. Swan doesn't remember either one after it quits.
 
 ## Tabs
 
