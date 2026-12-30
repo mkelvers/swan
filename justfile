@@ -43,10 +43,10 @@ jobs := "5"
 # This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
 low_priority := "nice -n 10"
 # What Swan reads while it runs. The tests find them in build/ too.
-resources := "build/icons build/recipes build/shaders build/themes build/icon.svg build/keys"
+resources := "build/icons build/recipes build/shaders build/themes build/keys"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes shaders themes drawing keys
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons data
     rm -rf {{app}}/Contents/Resources
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
@@ -74,7 +74,7 @@ guard:
     mv "$target" build/guard
 
 [private]
-test-all: compile-libraries install-languages file-icons recipes shaders themes drawing keys make-settings
+test-all: compile-libraries install-languages file-icons data make-settings
     tests/unless_passed.sh just run-tests
 
 [private]
@@ -117,7 +117,7 @@ run-tests: compile-tests
     echo "all tests passed"
 
 [private]
-compile-debug code out flags: guard compile-libraries install-languages file-icons shaders themes drawing keys
+compile-debug code out flags: guard compile-libraries install-languages file-icons data
     @tests/debug/build.sh '{{code}}' '{{out}}' '{{cflags}}' '{{flags}}' '{{libraries}}' '{{frameworks}}' {{jobs}}
 
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
@@ -190,7 +190,7 @@ compile-tests: compile-libraries make-settings
 
 # The tests use the languages that Swan itself installs from resources/languages/languages.toml.
 [private]
-install-languages: recipes compile-libraries (compile "install_languages" memory_checks syntax mac_files "tests/install_languages.c" libraries)
+install-languages: data compile-libraries (compile "install_languages" memory_checks syntax mac_files "tests/install_languages.c" libraries)
     #!/bin/sh
     set -eu
     # Making them takes much longer than all tests, so a new worktree takes those of another one.
@@ -248,39 +248,21 @@ make-settings: compile-libraries
     done
     mv "$made/"* build/generated/
 
-# Puts the languages that Swan knows where the app and the tests find them.
+# Puts what Swan reads while it runs where the app and the tests find it. Apple's command line tools can't compile the
+# shaders, so Swan does it when it starts.
 [private]
-recipes:
-    rm -rf build/recipes
-    mkdir -p build/recipes
+data:
+    #!/bin/sh
+    set -eu
+    for folder in keys themes; do
+        rm -rf build/$folder
+        mkdir -p build/$folder
+        cp -R resources/$folder/ build/$folder/
+    done
+    rm -rf build/recipes build/shaders
+    mkdir -p build/recipes build/shaders
     cp -R resources/languages/ build/recipes/
-
-# Apple's command line tools can't compile these, so Swan does it when it starts.
-[private]
-shaders:
-    rm -rf build/shaders
-    mkdir -p build/shaders
     cp -R src/platform/mac/shaders/ build/shaders/
-
-# Puts the colours where the app and the tests find them.
-[private]
-themes:
-    rm -rf build/themes
-    mkdir -p build/themes
-    cp -R resources/themes/ build/themes/
-
-# The start view draws the swan from the icon.
-[private]
-drawing:
-    mkdir -p build
-    cp src/platform/mac/icon.svg build/icon.svg
-
-# Puts the keys where the app and the tests find them.
-[private]
-keys:
-    rm -rf build/keys
-    mkdir -p build/keys
-    cp -R resources/keys/ build/keys/
 
 # Puts the icons for files where the app and the tests find them.
 [private]
@@ -307,10 +289,10 @@ file-icons:
 icon:
     #!/bin/sh
     set -eu
-    [ build/Swan.icns -nt src/platform/mac/icon.svg ] && exit
+    [ build/Swan.icns -nt resources/icons/swan.svg ] && exit
     mkdir -p build/swan.iconset
     for size in 128 256 512; do
-        sips -s format png -z $size $size src/platform/mac/icon.svg --out build/swan.iconset/icon_${size}x$size.png
-        sips -s format png -z $((size * 2)) $((size * 2)) src/platform/mac/icon.svg --out build/swan.iconset/icon_${size}x$size@2x.png
+        sips -s format png -z $size $size resources/icons/swan.svg --out build/swan.iconset/icon_${size}x$size.png
+        sips -s format png -z $((size * 2)) $((size * 2)) resources/icons/swan.svg --out build/swan.iconset/icon_${size}x$size@2x.png
     done > /dev/null
     iconutil --convert icns build/swan.iconset --output build/Swan.icns
