@@ -6434,6 +6434,7 @@ static void test_references_without_project(void) {
     CHECK(has_option(&sent, "/w/src/a.c", "-iquote/w/src") && has_option(&sent, "/w/src/a.c", "-I/w/lib"));
     CHECK(has_option(&sent, "/w/src/a.c", "-I/w/other"));
     CHECK(has_option(&sent, "/w/src/a.c", "-idirafter/w/own") && has_option(&sent, "/w/src/a.c", "-xc"));
+    CHECK(has_option(&sent, "/w/src/a.c", "--no-system-header-prefix=more.h"));
     free_sent(&sent);
 
     // The server reads every file with the word before it is asked again, and closes each one that it has read.
@@ -6612,6 +6613,34 @@ static void test_index_links_inside(void) {
     CHECK(has_option(&sent, "/w/src/a.c", "-I/w/build/include") && !has_option(&sent, "/w/src/a.c", "-I/w/lib/y"));
     CHECK(has_option(&sent, "/w/src/deep/one.h", "-c") && !has_option(&sent, "/w/include/own/a.c", "-xc"));
     CHECK(!has_option(&sent, "/w/again/a.c", "-xc") && !has_option(&sent, "/w/lib/x/two/a.c", "-xc"));
+    free_sent(&sent);
+    stop();
+}
+
+// The headers of the system include each other, and must not find those of the project.
+static void test_names_of_system_headers(void) {
+    fake_file("/w/a.c", "#include <alloca.h>\n#include <port.h>\n#include <wrap.h>\n#include <linked.h>\n#include <own.h>");
+    fake_file("/w/compat/alloca.h", "#include <malloc.h>\n");
+    fake_file("/w/port/port.h", "");
+    fake_file("/w/port/sys/time.h", "");
+    fake_file("/w/wrap/wrap.h", "");
+    fake_file("/w/wrap/stdio.h", "# include_next <stdio.h>\n");
+    fake_file("/w/linked/linked.h", "");
+    fake_file("/w/other/types.h", "");
+    fake_folder_link("/w/linked/sys", "/w/other");
+    fake_file("/w/own/own.h", "");
+    fake_file("/w/own/time.h.c", "");
+    fake_file("/w/own/deep/time.h", "");
+    start("/w");
+    app_open("/w/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/w/a.c", "-idirafter/w/compat") && !has_option(&sent, "/w/a.c", "-I/w/compat"));
+    CHECK(!has_option(&sent, "/w/a.c", "--no-system-header-prefix=alloca.h"));
+    CHECK(has_option(&sent, "/w/a.c", "-idirafter/w/port") && has_option(&sent, "/w/a.c", "-idirafter/w/linked"));
+    CHECK(has_option(&sent, "/w/a.c", "--no-system-header-prefix=port.h"));
+    CHECK(has_option(&sent, "/w/a.c", "-I/w/wrap") && has_option(&sent, "/w/a.c", "-I/w/own"));
     free_sent(&sent);
     stop();
 }
@@ -6853,6 +6882,29 @@ static void test_references_through_link(void) {
         define_on(0);
         answer_definition("/link/a.c", 0, 4);
         CHECK(lists_references(only_other ? uses : own, uses, false) && current_listing() && listed_files() == 2);
+        stop();
+    }
+}
+
+// The server reads the system's string.h instead of the one of the project, and doesn't say so.
+static void test_names_in_hidden_headers(void) {
+    static const SaidPlace use[] = {{"/w/b.c", 0, 0, 3}, {0}};
+    char uses[PLACES_LIMIT];
+    list_places(uses, use);
+
+    for (int hidden = 0; hidden < 2; hidden++) {
+        fake_file("/w/src/a.c", "#include <string.h>\nint one;\n");
+        fake_file("/w/b.c", "one;\n");
+        fake_file("/w/compat/string.h", hidden ? "#define two one\n" : "// one\n");
+        start("/w");
+        app_open("/w/src/a.c");
+        app_resize(1000, 600, 2);
+        begin_server(finds_references);
+        fake_finish_work();
+        look_for_one();
+        fake_finish_work();
+        read_all(uses);
+        CHECK(current_listing() && listed_files() == 1 && shows_more() == hidden);
         stop();
     }
 }
@@ -8459,6 +8511,8 @@ int main(int count, char **arguments) {
     test_index_linked_root();
     test_index_links_inside();
     test_headers_behind_links();
+    test_names_of_system_headers();
+    test_names_in_hidden_headers();
     test_references_through_link();
     test_reading_ahead();
     test_many_references();
