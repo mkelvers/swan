@@ -10,6 +10,8 @@ void forget_read(Server *server, const char *path);
 void forget_all_read(Server *server);
 // After an edit or a stop in the middle, nobody can tell which text of the file the server has.
 void doubt_read(Server *server, const char *path);
+// Its places are those of an older text, so it has to be read again.
+void outdate_read(Server *server, const char *path);
 // The next question about references has every file read again that has the name in it.
 void read_again(Server *server);
 bool has_stamp(FileStamp stamp);

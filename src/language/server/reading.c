@@ -82,6 +82,14 @@ void doubt_read(Server *server, const char *path) {
     add_read(server, (ReadFile){.path = duplicate(path), .outdated = true});
 }
 
+void outdate_read(Server *server, const char *path) {
+    size_t place = place_of(server, path);
+
+    if (place < server->read_count && strcmp(server->read[place].path, path) == 0) {
+        server->read[place].outdated = true;
+    }
+}
+
 void read_again(Server *server) {
     for (size_t i = 0; i < server->read_count; i++) {
         server->read[i].outdated = true;

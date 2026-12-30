@@ -237,7 +237,7 @@ void read_changed(Server *server, const char *path, FileStamp stamp) {
     const ReadFile *read = find_read(server, path);
 
     if (search->going && has_stamp(stamp) && !read->outdated) {
-        add_read(server, (ReadFile){.path = duplicate(path), .stamp = read->stamp, .outdated = true});
+        outdate_read(server, path);
         add_file(search, (ReadFile){.path = duplicate(path), .stamp = stamp});
         search->complete = false;
         moved(search);
