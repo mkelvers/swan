@@ -36,6 +36,7 @@ void listing_add_use(Listing *list, Use use);
 // Lets go of the whole text of a source if it can be read again. That happens when its lines come into sight, and they
 // have no colors if the file has changed by then.
 void listing_forget_text(Listing *list, size_t source);
+void listing_language_installed(Listing *list);
 // An empty line, unless the list is still empty.
 void listing_add_gap(Listing *list);
 // Nothing can be added after that, and only then can it go into a tab.

@@ -25,6 +25,7 @@ FileStamp seen_platform_stamp(const char *path) {
     add_reason(&event, stamp.file != 0, errno, "platform_stamp");
     json_text(&event.fields, "path", path);
     json_number(&event.fields, "size", (double)stamp.size);
+    json_flag(&event.fields, "shared", stamp.shared);
     event_end(&event);
 
     return stamp;
@@ -48,6 +49,16 @@ bool seen_platform_is_folder(const char *path) {
     event_end(&event);
 
     return folder;
+}
+
+bool seen_platform_is_link(const char *path) {
+    Event event = event_begin("file.is_link");
+    bool link = platform_is_link(path);
+    json_text(&event.fields, "path", path);
+    json_flag(&event.fields, "link", link);
+    event_end(&event);
+
+    return link;
 }
 
 static char *path_event(const char *kind, const char *name, const char *path, char *result, const char *function) {
@@ -101,6 +112,13 @@ char *seen_platform_temporary_folder(void) {
     return path_event("place.temporary", "path", NULL, platform_temporary_folder(), "platform_temporary_folder");
 }
 
+void seen_platform_delete_leftovers(const char *folder) {
+    Event event = event_begin("file.delete_leftovers");
+    platform_delete_leftovers(folder);
+    json_text(&event.fields, "path", folder);
+    event_end(&event);
+}
+
 char *seen_platform_resource(const char *name) {
     return path_event("place.resource", "name", name, platform_resource(name), "platform_resource");
 }
@@ -147,7 +165,7 @@ bool seen_platform_write(const char *path, WriteKind kind, const char *prefix, s
     bool ok = platform_write(path, kind, prefix, prefix_length, text, stamp, error);
     changed();
     json_text(&event.fields, "path", path);
-    json_text(&event.fields, "for", kind == WRITE_DOCUMENT ? "document" : "recovery");
+    json_text(&event.fields, "for", kind == WRITE_DOCUMENT ? "document" : kind == WRITE_SHARED ? "shared document" : "recovery");
     json_number(&event.fields, "bytes", (double)(prefix_length + buffer_length(text)));
 
     if (!ok) {

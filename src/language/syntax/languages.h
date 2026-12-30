@@ -1,5 +1,8 @@
 #pragma once
 
+#include "platform/platform.h"
+
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -11,7 +14,8 @@ typedef struct {
     bool recipe; // Swan's own, and not from your languages.toml.
     char *folder; // Where it is installed.
     bool installed;
-    bool prepared;
+    atomic_bool prepared;
+    struct Prepared *_Atomic ahead; // From the background, until somebody needs the language.
     const struct TSLanguage *grammar;
     struct TSQuery *rules; // NULL if the language is broken.
     unsigned char *kinds;  // What each name in the rules stands for.
@@ -68,9 +72,9 @@ bool is_checksum(const char *text);
 // What clang calls the language, or NULL if clang isn't what compiles it.
 const char *language_for_clang(const Language *language);
 bool language_has(const Language *language, const char *name, const char *value);
-// Both return NULL and report the problem if it can't be done.
-const struct TSLanguage *language_load_grammar(const Language *language);
-char *language_read_rules(const Language *language, size_t *length);
+// Both return NULL and give the problem if it can't be done. Any thread can call them.
+const struct TSLanguage *language_load_grammar(const Language *language, char problem[ERROR_LIMIT]);
+char *language_read_rules(const Language *language, size_t *length, char problem[ERROR_LIMIT]);
 void language_report(const Language *language, const char *problem);
 // Also tells somebody else about every problem, and not only the terminal. NULL ends that.
 void languages_report_to(void (*heard)(const char *name, const char *problem));

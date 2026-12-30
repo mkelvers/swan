@@ -22,7 +22,7 @@ cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter " + own_heade
 memory_checks := "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 thread_checks := "-g -O1 -fsanitize=thread"
 # Tiny pieces put a boundary almost everywhere.
-small := "-DPIECE_LIMIT=64"
+small := "-DPIECE_LIMIT=64 -DINDENT_BLOCK=32 -DINDENT_GAP=8"
 small_syntax := small + " -DSYNTAX_LIMIT=120000 -DBLOCK_BYTES=500 -DMANY_NODES=100"
 
 text := "src/editor/text/*.c"
