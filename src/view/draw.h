@@ -13,22 +13,21 @@ typedef enum {
     LINE_CHANGED,
     LINE_REMOVED,
 } LineState;
-// For a text that is put together from several files.
 typedef struct {
     Syntax *syntax; // NULL if its file has none.
     size_t start;   // In its file.
     size_t number;  // 0 if none is shown.
     size_t muted;   // So many bytes at its start are muted.
     bool strong;
-    bool name; // The line is the name of a file.
-    LineState state; // For the color of a file name, or what is behind another line.
+    bool name;
+    LineState state;
 } ListedLine;
-// Its old lines are in the gap of the view.
+// The view needs a gap for its old lines.
 typedef struct {
     LineChange change;
     const Buffer *text; // The old text.
-    Syntax *syntax;     // Of the old text.
-    bool pointed;       // The mouse is over the restore button.
+    Syntax *syntax;
+    bool pointed;
 } OpenChange;
 typedef struct {
     Syntax *syntax;
@@ -45,9 +44,8 @@ typedef struct {
     const LineChange *changes; // Sorted by line.
     size_t change_count;
     const OpenChange *open_change; // NULL if there is none.
-    bool more; // There is more than the text has.
+    bool more;
 } DrawOptions;
-// Stays in sight for as long as the change does.
 Box restore_button(const View *view, const LineChange *change);
 void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *theme, DrawOptions options);
 typedef struct {
@@ -55,7 +53,7 @@ typedef struct {
     bool cursor_visible;
     bool missing;
 } FindBarState;
-// These are for a field with one line. The box is where its text goes.
+// These are only for a field with one line.
 size_t field_offset(const View *view, const Editor *field, Box text, float x);
 Box field_cursor(const View *view, const Editor *field, Box text);
 void draw_field(Frame *frame, const View *view, const Editor *field, const Theme *theme, Box text, const char *hint,

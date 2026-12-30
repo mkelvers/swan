@@ -92,7 +92,6 @@ void draw_suggestions(Frame *frame, const View *view, const Theme *theme, Box bo
         size_t detail = suggestion->detail ? columns_of(suggestion->detail, DETAIL_LIMIT) : 0;
         draw_words(frame, view, box.x + across, y, suggestion->label, room, theme->kinds[suggestion->kind]);
 
-        // A type that is cut short says little.
         if (detail > 0 && detail <= free_room) {
             float x = box.x + across + (float)(room - detail) * cell;
             draw_words(frame, view, x, y, suggestion->detail, DETAIL_LIMIT, theme->muted);

@@ -36,7 +36,6 @@ Box menu_box(const View *view, const Menu *menu) {
         top = top > room ? fmaxf(margin, room) : top;
     }
 
-    // In a window that is lower than the menu, the selected row has to stay in sight.
     if (room < margin && menu->selected < menu->count) {
         float bottom = row_top(view, menu->selected) + row_height(view) + edge;
         top = fminf(margin, view->height - margin - bottom);

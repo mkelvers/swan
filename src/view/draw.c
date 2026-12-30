@@ -123,7 +123,6 @@ static Place past_composition(const Shown *shown, Place place) {
     return place.offset == shown->composed.offset ? shown->composed : place;
 }
 
-// Goes on to where a range starts, or to the right edge.
 static Place walk_to_start(const Row *row, const Shown *shown, Place place, size_t offset) {
     while (place.offset < offset && column_x(row, place.column) < row->end) {
         Place next = walk_over_next(row, past_composition(shown, place));
@@ -139,8 +138,7 @@ static Place walk_to_start(const Row *row, const Shown *shown, Place place, size
     return offset < shown->composed.offset ? place : past_composition(shown, place);
 }
 
-// Goes on to where a range ends, or to the end of the line or the right edge. A part of a character can't be marked, so
-// that is all of it.
+// A part of a character can't be marked, so that is all of it.
 static Place walk_to_end(const Row *row, const Shown *shown, Place place, size_t offset) {
     size_t end = offset < shown->end ? offset : shown->end;
 
@@ -275,7 +273,6 @@ static void draw_columns(const Row *row, float y, size_t from, size_t to, uint32
     }
 }
 
-// Returns where it begins, for the next range to go on from.
 static Place draw_range(const Row *row, size_t line, Place last, size_t start, size_t end, uint32_t color) {
     const Shown *shown = shown_line(row, line);
     bool continues = end > shown->end && line + 1 < buffer_line_count(row->editor->buffer);
@@ -314,7 +311,6 @@ static uint32_t severity_color(const Theme *theme, Severity severity) {
     return severity == PROBLEM_ERROR ? theme->error : severity == PROBLEM_WARNING ? theme->warning : theme->muted;
 }
 
-// Returns where it begins, for the next problem to go on from.
 static Place draw_wave(const Row *row, size_t line, Place last, const Problem *problem) {
     const Shown *shown = shown_line(row, line);
 

@@ -162,7 +162,6 @@ static void draw_shade(const Popup *popup, Box box) {
     frame_rectangle(popup->frame, box.x, box.y, box.width, box.height, popup->theme->background);
 }
 
-// Reaches into the empty lines around the code.
 static void draw_block(const Popup *popup, const Layout *layout, size_t first, size_t count, float y) {
     const float beside = 6;
     const float above = 4;
@@ -191,7 +190,6 @@ static void draw_blocks(const Popup *popup, const Layout *layout, size_t top) {
     }
 }
 
-// Returns false if no other part of the row has the look.
 static bool next_part(const Popup *popup, TextRow row, unsigned look, size_t *offset, size_t *column, size_t *start,
                       size_t *columns) {
     bool found = false;
@@ -247,7 +245,6 @@ static void draw_selection(const Popup *popup, TextRow row, float y, Match selec
         i += size;
     }
 
-    // A selected line break shows as one more column.
     end += row.next > row.end && row.end >= selected.start && row.end < selected.end;
 
     if (end > start && selected.start < row.next) {

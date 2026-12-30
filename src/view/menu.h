@@ -9,7 +9,7 @@ typedef struct {
     bool enabled;
 } MenuRow;
 typedef struct {
-    // Where it was opened. The menu is on the other side if there is no room.
+    // Where it was opened. menu_box says where it is.
     float x;
     float y;
     const MenuRow *rows;
@@ -17,6 +17,5 @@ typedef struct {
     size_t selected; // SIZE_MAX if none is.
 } Menu;
 Box menu_box(const View *view, const Menu *menu);
-// Returns false if no row is there.
 bool menu_row_at(const View *view, const Menu *menu, float x, float y, size_t *row);
 void draw_menu(Frame *frame, const View *view, const Theme *theme, const Menu *menu);

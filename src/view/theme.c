@@ -57,7 +57,7 @@ static_assert(COLOR_COUNT == sizeof(Theme) / sizeof(uint32_t), "every colour in 
 static Theme dark_theme;
 static Theme light_theme;
 
-// Without a name, asks about the section itself.
+// `name` is NULL to ask about the section itself.
 static bool is_known(const char *section, const char *name) {
     for (size_t i = 0; i < COLOR_COUNT; i++) {
         if (strcmp(colors[i].section, section) == 0 && (!name || strcmp(colors[i].name, name) == 0)) {

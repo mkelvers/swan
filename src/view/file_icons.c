@@ -22,7 +22,7 @@ static struct {
     bool loaded;
     yyjson_doc *theme;
     yyjson_doc *more;
-    Table files; // The key is the name of an icon.
+    Table files;
     Table names;
     Table endings; // Without the first dot.
 } icons;
@@ -141,7 +141,6 @@ const char *file_icon(const char *name) {
     while (length > 0) {
         const char *icon = find(&icons.names, name, length);
 
-        // The longest ending comes first, because .d.ts isn't just .ts.
         for (size_t i = 0; i < length && !icon; i++) {
             if (name[i] == '.') {
                 icon = find(&icons.endings, name + i + 1, length - i - 1);

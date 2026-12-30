@@ -25,7 +25,6 @@ static float columns_across(const View *view, float width) {
 }
 
 static float indent_of(const View *view, float width, size_t depth) {
-    // Names that are very deep stay in sight.
     return fmaxf(0, fminf((float)(INDENT_COLUMNS * depth), columns_across(view, width) - NAME_COLUMN - SHORTEST_NAME));
 }
 
