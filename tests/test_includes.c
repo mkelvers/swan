@@ -83,6 +83,23 @@ static bool exists(const char *path) {
     return file;
 }
 
+// Only src/settings knows all settings. Any other folder gets no more than its own.
+static bool is_for_others(const char *path, const char *name) {
+    char part[NAME_LIMIT];
+    size_t folder = strcspn(path + strlen("src/"), "/");
+
+    if (strncmp(path, "src/settings/", strlen("src/settings/")) == 0) {
+        return false;
+    }
+
+    if (strcmp(name, "settings/settings.h") == 0 || strcmp(name, "generated/settings.h") == 0) {
+        return true;
+    }
+
+    return path[strlen("src/") + folder] && sscanf(name, "generated/%127[a-z]_settings.h", part) == 1 &&
+           (strlen(part) != folder || strncmp(path + strlen("src/"), part, folder) != 0);
+}
+
 static bool may_include(const char *path, const char *line) {
     char name[NAME_LIMIT];
     bool in_folder = strchr(path + strlen("src/"), '/');
@@ -91,7 +108,15 @@ static bool may_include(const char *path, const char *line) {
         return allows(&standard, name) || allows(find_rule(libraries, sizeof libraries / sizeof *libraries, path), name);
     }
 
-    if (!in_folder || sscanf(line, "#include \"%127[^\"]", name) != 1) {
+    if (sscanf(line, "#include \"%127[^\"]", name) != 1) {
+        return true;
+    }
+
+    if (is_for_others(path, name)) {
+        return false;
+    }
+
+    if (!in_folder) {
         return true;
     }
 
@@ -137,7 +162,15 @@ int main(int count, char **paths) {
     CHECK(!may_include("src/sidebar/tree.c", "#include \"sides.h\""));
     CHECK(!may_include("src/settings/settings.c", "#include \"sides.h\""));
     CHECK(may_include("src/settings/applying.c", "#include \"sides.h\""));
+    CHECK(may_include("src/settings/settings.c", "#include \"generated/settings_table.h\""));
     CHECK(!may_include("src/settings/building/a.c", "#include \"editor/text/allocate.h\""));
+    CHECK(may_include("src/view/a.c", "#include \"generated/view_settings.h\""));
+    CHECK(!may_include("src/view/a.c", "#include \"generated/editor_settings.h\""));
+    CHECK(!may_include("src/language/a.c", "#include \"generated/view_settings.h\""));
+    CHECK(!may_include("src/language/a.c", "#include \"settings/settings.h\""));
+    CHECK(may_include("src/language/a.c", "#include \"settings/applying.h\""));
+    CHECK(may_include("src/sides.c", "#include \"generated/view_settings.h\""));
+    CHECK(!may_include("src/sides.c", "#include \"generated/settings.h\""));
     CHECK(!may_include("src/language/server/a.c", "#include \"language/suggesting.h\""));
     CHECK(may_include("src/language/suggesting.c", "#include \"language/server/server.h\""));
     CHECK(!may_include("src/unknown/a.c", "#include \"editor/text/buffer.h\""));
