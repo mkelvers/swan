@@ -5,6 +5,7 @@
 
 typedef struct {
     char *path;
+    uint64_t path_hash;
     size_t depth;
     bool folder;
     bool open;
@@ -19,6 +20,7 @@ typedef struct {
     TreeRow *rows;
     size_t count;
     size_t capacity;
+    uint64_t version; // Another one after rows came, went, moved, opened or closed.
 } Tree;
 // Starts again, with every folder closed.
 bool tree_read(Tree *tree, const char *folder, char error[ERROR_LIMIT]);
@@ -32,5 +34,7 @@ void tree_refresh(Tree *tree, const char *folder);
 void tree_move(Tree *tree, const char *from, const char *to);
 // Takes over what Git said about the rows that are in both.
 void tree_learn(Tree *tree, const Tree *answer);
+// Replaces the rows with those of a copy that was refreshed, and takes them. What Git said and what is selected stays.
+void tree_take(Tree *tree, Tree *refreshed);
 Tree tree_copy(const Tree *tree);
 void tree_free(Tree *tree);

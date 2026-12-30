@@ -60,12 +60,14 @@ typedef struct {
     int64_t file;
     int64_t size;
     int64_t modified;
+    bool shared; // It has other names, and those have the same text.
 } FileStamp;
 #define ERROR_LIMIT 256
 FileStamp platform_stamp(const char *path);
 // False as well if Swan can't tell, such as in a folder that it may not enter.
 bool platform_is_missing(const char *path);
 bool platform_is_folder(const char *path);
+bool platform_is_link(const char *path);
 // An owned path with links resolved, or NULL if it cannot be resolved.
 char *platform_resolve(const char *path);
 // An owned copy in which an accent is part of its letter, as Git writes paths. The disk can have it as a character of
@@ -82,8 +84,12 @@ bool platform_list(const char *path, FolderEntry **entries, size_t *count, char 
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]);
 typedef enum {
     WRITE_DOCUMENT,
+    // It can end up half written, so the text has to be safe somewhere else first.
+    WRITE_SHARED,
     WRITE_RECOVERY,
+    WRITE_COPY, // A recovery file that survives a power cut.
 } WriteKind;
+// The stamp is also set if it fails after the file may have changed.
 bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length, const Buffer *text,
                     FileStamp *stamp, char error[ERROR_LIMIT]);
 void platform_delete(const char *path);
@@ -95,6 +101,9 @@ char *platform_recovery_orphan(void);
 char *platform_config_folder(void);
 char *platform_data_folder(void);
 char *platform_temporary_folder(void);
+// Deletes everything in the folder that has a name from platform_temporary_folder and was made by a Swan that is gone.
+// NULL is the place where those folders are. It can take long, so call it in the background.
+void platform_delete_leftovers(const char *folder);
 // It stays empty, because nobody can write to it.
 const char *platform_empty_folder(void);
 // The path of a file that is part of Swan.

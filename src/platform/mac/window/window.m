@@ -49,7 +49,6 @@ void window_open(void) {
     window.delegate = delegate;
     window.contentView = view;
     [window center];
-    [window setFrameAutosaveName:@"Editor"];
     [window makeFirstResponder:view];
 }
 
