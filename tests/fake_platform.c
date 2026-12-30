@@ -376,6 +376,7 @@ bool platform_is_missing(const char *path) {
 
 FileStamp platform_stamp(const char *path) {
     FakeFile *file = file_at(path);
+    fake.stamps++;
 
     if (is_locked(path)) {
         return (FileStamp){0};

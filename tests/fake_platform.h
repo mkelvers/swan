@@ -55,6 +55,7 @@ typedef struct {
     const char *locked; // A folder that can't be entered, so nobody can tell what is in it.
     char watched[256]; // Empty while nothing is watched, apart from the home folder.
     int lists; // How many folders were read.
+    int stamps; // How often the disk was asked about a file.
     const char *ignored; // What Git ignores in the workspace, such as ./out.
     const char *status; // What Git says about the files that differ from the last commit, one on each line.
     const char *committed; // Every file in the last commit, or NULL if it has none.
