@@ -21,7 +21,7 @@ Files over 64 MB get no colours. A syntax tree takes about 30 times the memory o
 
 HTML has CSS and JavaScript in it, and Markdown can have any language. The colour rules mark such code, and Swan parses it with a grammar of its own.
 
-Most of it is short, and every paragraph of Markdown counts as such code. Swan keeps the trees of what it showed lately and finds them by the text they were made from. So an edit only has to parse the paragraph that it is in, and nothing has to follow the others as they move. The main thread parses for about half a millisecond in each frame, and what is left goes to the background.
+Most of it is short, and every paragraph of Markdown counts as such code. Swan keeps the trees of what it showed lately and finds them by the text they were made from. So an edit only has to parse the paragraph that it is in, and nothing has to follow the others as they move. The ones used longest ago go first, but never those that the last few frames looked up, or a full screen would lose its colours with every key. The main thread parses for about half a millisecond in each frame, and what is left goes to the background.
 
 Parsing all of a longer piece after each edit would be slow, so that gets its own tree, which follows edits in the same way as the file's. Pairs, comments and strings follow the language at the cursor.
 
