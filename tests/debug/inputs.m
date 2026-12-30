@@ -491,6 +491,49 @@ static const char *get(yyjson_val *input) {
     return ok ? NULL : "there is no such answer now";
 }
 
+static const char *use_server(yyjson_val *input, void (*use)(PlatformProcess *, const char *, yyjson_val *)) {
+    PlatformProcess *process = app.server ? app.server->process : NULL;
+    const char *method = text_of(input, "method");
+
+    if (!process || !method) {
+        return "no language server runs, or it has no method";
+    }
+
+    use(process, method, yyjson_obj_get(input, "params"));
+
+    return NULL;
+}
+
+static const char *stand_in(yyjson_val *input) {
+    static const char *const kinds[] = {"result", "error"};
+    const char *method = text_of(input, "method");
+    char *answer = NULL;
+
+    for (size_t i = 0; i < 2; i++) {
+        yyjson_val *value = yyjson_obj_get(input, kinds[i]);
+
+        if (value) {
+            char *text = yyjson_val_write(value, 0, NULL);
+            asprintf(&answer, "\"%s\":%s", kinds[i], text);
+            free(text);
+        }
+    }
+
+    if (!method) {
+        return "it has no method";
+    }
+
+    answer_instead(method, answer);
+
+    return NULL;
+}
+
+static const char *close_tab(void) {
+    [(id)window_view() performClose:nil];
+
+    return NULL;
+}
+
 bool has_turns(yyjson_val *input) {
     const char *name = text_of(input, "do");
 
@@ -541,10 +584,20 @@ const char *run_input(yyjson_val *input) {
         app_set_active(yyjson_get_bool(yyjson_obj_get(input, "on")));
     } else if (strcmp(name, "clipboard") == 0) {
         return use_clipboard(input);
+    } else if (strcmp(name, "close_tab") == 0) {
+        return close_tab();
     } else if (strcmp(name, "get") == 0) {
         return get(input);
+    } else if (strcmp(name, "ask") == 0) {
+        return use_server(input, ask_server);
+    } else if (strcmp(name, "say") == 0) {
+        return use_server(input, server_says);
+    } else if (strcmp(name, "stand_in") == 0) {
+        return stand_in(input);
     } else if (strcmp(name, "record_text") == 0) {
         records_text = yyjson_get_bool(yyjson_obj_get(input, "on"));
+    } else if (strcmp(name, "quit") == 0) {
+        pending.quit = app_may_close();
     } else if (strcmp(name, "settle") == 0) {
         pump(number_of(input, "least", 0));
     } else {
