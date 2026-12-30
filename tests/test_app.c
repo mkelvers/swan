@@ -5417,6 +5417,8 @@ static void test_waiting_for_references(void) {
     // But a name that is gone has no uses.
     start_with_uses();
     define_on(1);
+    Sent sent = take_sent();
+    free_sent(&sent);
     fake_file("/w/a.c", "int one;\n");
     app_set_active(true);
     CHECK(!say_result("textDocument/definition", "null") && !has_popup());
