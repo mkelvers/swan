@@ -501,6 +501,11 @@ static void fuzz_find(uint64_t seed) {
             size = 1 + random_number(&random) % length;
             memcpy(text + length, text, size);
         }
+
+        // Both are read as the same character, but no match begins with the second one.
+        for (size_t i = 0; i < length; i++) {
+            text[i] = text[i] == '\xFF' && random_number(&random) % 8 == 0 ? '\x80' : text[i];
+        }
     }
 
     Buffer *buffer = buffer_of(text, length);
@@ -551,6 +556,23 @@ static void fuzz_find(uint64_t seed) {
         CHECK(matches == 0 || (match.start == last.start && match.end == last.end));
     }
 
+    buffer_free(buffer);
+}
+
+// The first bytes that look like the query begin inside a character, and overlap a real match.
+static void test_find_in_damaged_text(void) {
+    char text[2 + 5 * 11];
+    memset(text, '\xFF', sizeof text);
+    text[2] = '\x80';
+
+    for (size_t end = 12; end < sizeof text; end += 11) {
+        text[end] = 'b';
+    }
+
+    Buffer *buffer = buffer_of(text, sizeof text);
+    Match match;
+    CHECK(find_first(buffer, text + 13, 44, 0, sizeof text, &match));
+    CHECK(match.start == 13 && match.end == 57);
     buffer_free(buffer);
 }
 
@@ -668,6 +690,7 @@ int main(int count, char **arguments) {
     test_find();
     test_find_other_forms();
     test_find_across_blocks();
+    test_find_in_damaged_text();
     test_keymap();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
