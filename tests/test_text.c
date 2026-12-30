@@ -111,6 +111,18 @@ static void check_difference(const Buffer *before, const Model *old, const Buffe
     CHECK(same || (change.start == start && change.old_end == old->length - tail && change.new_end == new->length - tail));
 }
 
+// Random text never has so many in a row.
+static void test_only_newlines(void) {
+    for (size_t length = 0; length < 1000; length++) {
+        char *bytes = malloc(length + 1);
+        memset(bytes, '\n', length);
+        Buffer *buffer = buffer_new(bytes, length);
+        CHECK(buffer_line_count(buffer) == length + 1);
+        CHECK(buffer_line_at(buffer, length) == length);
+        buffer_free(buffer);
+    }
+}
+
 static void fuzz_buffer(uint64_t seed) {
     static const char alphabet[] = "ab \n\n\r\t\xC3\xA9\xF0\x9F\x98\x80";
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 1;
@@ -522,6 +534,7 @@ static void test_places_stay_near(void) {
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 40;
+    test_only_newlines();
     test_official_clusters();
     test_decode();
     test_width_and_case();
