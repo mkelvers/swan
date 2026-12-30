@@ -36,7 +36,7 @@ int platform_ask(const char *title, const char *detail, const char *const *butto
 
     NSWindow *window = window_view().window;
 
-    // A window has one sheet at a time, and a question can come while another is open.
+    // A window can only have one sheet, and a question can come while another is open.
     if (!window.visible || window.attachedSheet) {
         return (int)([alert runModal] - NSAlertFirstButtonReturn);
     }

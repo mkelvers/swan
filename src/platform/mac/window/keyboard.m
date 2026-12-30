@@ -44,8 +44,8 @@ static uint32_t key_of(NSEvent *event) {
     case 111:
         return KEY_F12;
     default: {
-        // Some layouts have other letters while Command is held, so that shortcuts
-        // work with a Russian or Greek keyboard. Control needs those letters too.
+        // Some layouts have other letters while Command is held, so that shortcuts work with a Russian or Greek
+        // keyboard. Control needs those letters too.
         uint32_t key = character_of(event, event.modifierFlags & NSEventModifierFlagCommand);
         bool foreign = key > 0x7F && event.modifierFlags & NSEventModifierFlagControl;
 
@@ -124,8 +124,7 @@ static bool run_shortcut(NSEvent *event) {
     [NSCursor setHiddenUntilMouseMoves:YES];
     bool command = event.modifierFlags & NSEventModifierFlagCommand;
 
-    // While text is being composed, every key goes to the input method first. After a
-    // dead key it may accept the accent and leave the key itself to the editor.
+    // After a dead key the input method may accept the accent and leave the key itself to the editor.
     if ([self hasMarkedText]) {
         reported = false;
         [self interpretKeyEvents:@[ event ]];

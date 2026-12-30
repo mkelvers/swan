@@ -4,7 +4,7 @@
 #include "editor/text/unicode.h"
 #include "platform/platform.h"
 
-static NSInteger cut_count = -1; // The change count of the clipboard when files were last cut.
+static NSInteger cut_count = -1; // The changeCount of the clipboard when files were last cut.
 // Other programs only get valid text, but moving damaged text within Swan must not change it.
 static NSPasteboardType const exact_bytes = @"local.swan.editor.bytes";
 
