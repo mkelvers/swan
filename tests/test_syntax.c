@@ -267,17 +267,19 @@ static void hear(const char *name, const char *problem) {
 }
 
 static void test_prepared_ahead(void) {
+    // All of them together need more memory than the tests have beside each other.
+    enum { COUNT = 3 };
     size_t count;
     Language *languages = languages_all(&count);
-    CHECK(count > 0);
+    CHECK(count > COUNT);
 
-    for (size_t i = 0; i < count; i++) {
+    for (size_t i = 0; i < COUNT; i++) {
         prepare_ahead(&languages[i]);
     }
 
     finish_work();
 
-    for (size_t i = 0; i < count; i++) {
+    for (size_t i = 0; i < COUNT; i++) {
         CHECK(languages[i].ahead && !languages[i].rules);
         CHECK(prepare_language(&languages[i]) && !languages[i].ahead);
     }
