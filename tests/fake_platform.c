@@ -778,16 +778,28 @@ static int print_objects(bool texts, const char *input, size_t length, char **ou
     return 0;
 }
 
-// No file has any.
-static int print_attributes(const char *paths, size_t length, char **output, size_t *output_length) {
-    static const char none[] = "path\0attribute\0unspecified";
-    *output = calloc(length * 3 + 1, sizeof none);
+// No file has any, apart from the one that converts line endings.
+static int print_attributes(const char *const *arguments, const char *paths, size_t length, char **output,
+                            size_t *output_length) {
+    enum { SIZE = 64 };
+    const char *const *names = arguments;
+    size_t count = 0;
+
+    while (strcmp(*names++, "--stdin") != 0) {
+    }
+
+    while (names[count]) {
+        count++;
+    }
+
+    *output = calloc(length * count + 1, SIZE);
     *output_length = 0;
 
     for (const char *path = paths; path < paths + length; path += strlen(path) + 1) {
-        for (int i = 0; i < 3; i++) {
-            memcpy(*output + *output_length, none, sizeof none);
-            *output_length += sizeof none;
+        for (size_t i = 0; i < count; i++) {
+            bool set = fake.endings_converted && strcmp(names[i], "text") == 0;
+            *output_length += (size_t)snprintf(*output + *output_length, SIZE, "path%c%s%c%s", 0, names[i], 0,
+                                               set ? "set" : "unspecified") + 1;
         }
     }
 
@@ -827,7 +839,7 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
     }
 
     if (has_argument(arguments, "check-attr")) {
-        return print_attributes(length > 0 ? input : "", length, output, output_length);
+        return print_attributes(arguments, length > 0 ? input : "", length, output, output_length);
     }
 
     if (has_argument(arguments, "cat-file")) {

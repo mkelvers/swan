@@ -50,13 +50,17 @@ The bars beside the line numbers show what changed in the current file, before y
 
 The comparison first pairs the lines that both texts have exactly once, and only looks for the fewest changes between those. That is fast for long files, and keeps a new function in one piece. A file that the last commit doesn't have gets no bars, as every line would have one. Neither does one above 16 MB.
 
-Git can also have another text than the disk: a pointer for a file in Git LFS, or one that `ident` or `working-tree-encoding` changes. Only a filter can turn the first back into the file, and Swan runs none for this, as the repository can choose which. The old lines would be wrong, and restoring them would break the file. So `src/git/conversions.c` asks Git which files have such an attribute, and those get no bars. Line endings don't matter, as the comparison ignores them.
+Git can also have another text than the disk: a pointer for a file in Git LFS, or one that `ident` or `working-tree-encoding` changes. Only a filter can turn the first back into the file, and Swan runs none for this, as the repository can choose which. The old lines would be wrong, and restoring them would break the file. So `src/git/conversions.c` asks Git which files have such an attribute, and those get no bars.
+
+A line that only ends differently has changed too, and so has the last one when its break comes or goes. But Git can be set to turn each “\r\n” on the disk into “\n”, and then a file can have other endings everywhere without a change. Swan does the same to the text before it compares it, so that the bars show what `git diff` would. Git has no command that says what it would make of a text that isn't saved, so `src/git/endings.c` repeats its rule. With `text=auto` or `core.autocrlf` Git leaves a file alone if it looks binary, or if it already has it with “\r\n”. What counts for that is what was added for the next commit, not the last commit.
+
+If a file is marked as `text` but was committed with “\r\n”, all of its lines have bars, as the next commit would change them all. `git status` may only say so once the file has been written again.
 
 A click on a bar shows the old lines above the new ones. They aren't part of the text, so the cursor, searching and saving know nothing about them. Instead, the view has a gap of some rows above a line. Anything that turns a line into a place in the window, or back, has to go through `src/view/layout.c`, which skips the gap.
 
 The open change follows the text by its lines in the old version, because typing doesn't move those. After a commit it goes by the new ones instead. If the change is gone, it closes. It belongs to its tab, so it is still open when you come back to the tab, and closes with it.
 
-“Restore” beside the open change puts its old lines back, and “git: restore” does it for every change that the selection touches. Swan compares the texts again first, as the bars can be a few keys behind and the wrong lines would be replaced. Each line keeps the line ending that it had, so Git no longer counts it as changed. Only where the endings around the changes differ from the commit, as when Git converted them, does it get those of the file. It is an edit like any other, so undo brings the changes back.
+“Restore” beside the open change puts its old lines back, and “git: restore” does it for every change that the selection touches. Swan compares the texts again first, as the bars can be a few keys behind and the wrong lines would be replaced. Each line gets the bytes that it had, with its line ending. Only in a file with “\r\n” that Git converts does it get that ending again, which Git doesn't count as a change. It is an edit like any other, so undo brings the changes back.
 
 ### The list of changes
 

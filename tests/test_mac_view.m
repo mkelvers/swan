@@ -378,6 +378,7 @@ static void test_start_view(NSString *folder) {
     StartView *start = start_view();
     CHECK(start && window.titleVisibility == NSWindowTitleHidden);
     CHECK([start.accessibilityLabel isEqualToString:@"Open"]);
+    CHECK([[start valueForKey:@"shapes"] count] == 5);
     CHECK(window.firstResponder == window_view());
     CHECK([window.backgroundColor isEqual:color_from(theme_for(view_is_dark(window_view()))->background)]);
 
