@@ -1,5 +1,7 @@
 #import "view.h"
 
+#import "window.h"
+
 #import <QuartzCore/CAMetalLayer.h>
 
 #import "pointer.h"
@@ -143,13 +145,16 @@ NSColor *color_from(uint32_t color) {
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    NSURL *url = [NSURL URLFromPasteboard:sender.draggingPasteboard];
+    NSDictionary *only_files = @{NSPasteboardURLReadingFileURLsOnlyKey : @YES};
+    NSArray<NSURL *> *urls = [sender.draggingPasteboard readObjectsForClasses:@[ NSURL.class ] options:only_files];
 
-    if (!url.isFileURL) {
+    if (urls.count == 0) {
         return NO;
     }
 
-    app_open(url.fileSystemRepresentation);
+    const char **paths = paths_of(urls);
+    app_open_all(paths, urls.count);
+    free(paths);
 
     return YES;
 }

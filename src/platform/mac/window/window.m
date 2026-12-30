@@ -3,6 +3,7 @@
 #import "start_view.h"
 
 #include "app.h"
+#include "editor/text/allocate.h"
 
 @interface WindowDelegate : NSObject <NSWindowDelegate>
 @end
@@ -52,6 +53,16 @@ void window_open(void) {
 
 EditorView *window_view(void) {
     return view;
+}
+
+const char **paths_of(NSArray<NSURL *> *urls) {
+    const char **paths = allocate(urls.count * sizeof *paths);
+
+    for (NSUInteger i = 0; i < urls.count; i++) {
+        paths[i] = urls[i].fileSystemRepresentation;
+    }
+
+    return paths;
 }
 
 char *platform_resource(const char *name) {
