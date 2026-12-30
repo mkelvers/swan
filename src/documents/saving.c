@@ -51,7 +51,11 @@ static void save_done(void *context) {
     if (succeeded) {
         tab->saved = job->revision;
         side_of(tab)->stamp = job->stamp;
-        tab->half_written = false;
+
+        if (tab->half_written) {
+            tab->half_written = false;
+            outdate_recovery(tab);
+        }
 
         if (tab == current_tab()) {
             server_saved(app.server);
