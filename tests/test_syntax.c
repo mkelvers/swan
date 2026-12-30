@@ -158,7 +158,9 @@ static char *flatten(const Buffer *text) {
 static void check_kinds(Syntax *syntax, const Buffer *text) {
     size_t length = buffer_length(text);
     unsigned char *expected = calloc(length + 1, 1);
+    syntax->code_missing = false;
     size_t count = length > 0 ? find_matches(syntax, 0, length) : 0;
+    bool complete = !syntax->code_missing;
 
     for (size_t i = 0; i < count; i++) {
         Match match = syntax->matches[i];
@@ -170,6 +172,7 @@ static void check_kinds(Syntax *syntax, const Buffer *text) {
 
     for (size_t i = 0; i < length; i++) {
         CHECK(syntax_kind_at(syntax, i) == expected[i]);
+        CHECK(!complete || syntax_in_code(syntax, i) == (expected[i] != KIND_STRING && expected[i] != KIND_COMMENT));
     }
 
     size_t bytes = 0;
@@ -560,18 +563,19 @@ static void test_short_code_forgotten(void) {
     finish_work();
 }
 
-// A bracket in a string gets no other one, even if many keys come before the next frame.
+// Swan knows that it is in a string, even if many keys come before the next frame.
 static void test_typing_in_short_code(void) {
-    enum { INSIDE = 17 };
+    enum { INSIDE = 19 };
     Buffer *text = buffer_new(NULL, 0);
-    replace_all(text, "```js\nlet a = 'hello';\n```\n", 28);
-    Syntax *syntax = syntax_open("a.md", text);
+    replace_all(text, "<script>let a = 'hello';</script>\n", 34);
+    Syntax *syntax = syntax_open("a.html", text);
     finish_work();
     seconds_per_look = 0.0004;
 
     for (int i = 0; i < 10; i++) {
         syntax_kind_at(syntax, 0);
-        CHECK(!syntax_may_pair(syntax, INSIDE, '('));
+        CHECK(i % 2 ? !syntax_may_pair(syntax, INSIDE, '(') : !syntax_in_code(syntax, INSIDE - 1));
+        CHECK(!syntax->code_needed);
         buffer_replace(text, INSIDE, INSIDE, "x", 1);
         syntax_update(syntax, text);
     }
