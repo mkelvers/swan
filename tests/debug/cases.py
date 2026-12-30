@@ -105,6 +105,13 @@ def converted_by_git(folder):
     write(folder, "letters.txt", "one\ntwo\nthree\nfour\n")
 
 
+def many_answers(folder):
+    write(folder, "comment.c", "int number; /* %s*/\n" % ("some words in a comment " * 35_000))
+
+    for i in range(300):
+        write(folder, "part%d.c" % i, "int part%d(void) {\n    return %d;\n}\n" % (i, i) * 300)
+
+
 CASES = {
     # What it is about: the project, the languages and the checks that could see it. Then how the reason starts if a check rightly can't say anything.
     "typing in a long script inside a page": (embedded_code, "html,javascript,css", "editing,colours"),
@@ -119,4 +126,5 @@ CASES = {
     "a repository with SHA-256 names": (longer_names_in_git, "c", "sidebar,line marks,changes list"),
     "a file that was only saved again": (saved_again, "c", "changes list"),
     "files that Git converts": (converted_by_git, "c", "line marks,changes list", "Git converts this file"),
+    "thousands of problems and uses": (many_answers, "c", "speed"),
 }
