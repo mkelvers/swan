@@ -137,7 +137,6 @@ void buffer_free(Buffer *buffer) {
 }
 
 void buffer_restore(Buffer *buffer, const Buffer *source) {
-    assert(buffer->storage == source->storage);
     Change change;
 
     if ((buffer->places || source->places) && buffer_difference(buffer, source, &change)) {
@@ -152,10 +151,13 @@ void buffer_restore(Buffer *buffer, const Buffer *source) {
         }
     }
 
-    Node *previous = buffer->root;
+    Buffer previous = *buffer;
+    source->storage->owners++;
     buffer->root = retain_pieces(source->root);
+    buffer->storage = source->storage;
     buffer->version = source->version;
-    release_pieces(previous);
+    release_pieces(previous.root);
+    release_storage(previous.storage);
 }
 
 void buffer_replace(Buffer *buffer, size_t start, size_t end, const char *text, size_t length) {

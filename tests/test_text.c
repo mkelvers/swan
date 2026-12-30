@@ -674,6 +674,24 @@ static void test_places_after_edit_and_undo(void) {
     buffer_free(buffer);
 }
 
+// Two tabs of the same file are one file for its server, so it can get the text of the other one.
+static void test_restore_of_another_text(void) {
+    enum { LENGTH = 200000 };
+    Buffer *buffer = accented_lines(1, LENGTH);
+    walk_to_offset(buffer, 0, LENGTH, 4);
+    Buffer *other = accented_lines(1, LENGTH);
+    buffer_replace(other, LENGTH / 2, LENGTH / 2, "xx", 2);
+    walk_to_offset(other, 0, LENGTH, 4);
+    size_t length = buffer_length(other);
+    buffer_restore(buffer, other);
+    buffer_free(other);
+    CHECK(buffer_length(buffer) == length);
+    CHECK(walk_to_offset(buffer, 0, LENGTH + 2, 4).column == LENGTH / 2 + 2);
+    buffer_replace(buffer, 0, 0, "y", 1);
+    CHECK(buffer_length(buffer) == length + 1);
+    buffer_free(buffer);
+}
+
 static size_t memory_in_use(void) {
     malloc_statistics_t statistics;
     malloc_zone_statistics(NULL, &statistics);
@@ -749,6 +767,7 @@ int main(int count, char **arguments) {
         test_places_after_undo();
         test_places_after_many_undos();
         test_places_after_edit_and_undo();
+        test_restore_of_another_text();
         test_memory_of_copies();
     }
 
