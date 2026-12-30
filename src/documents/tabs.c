@@ -58,13 +58,13 @@ bool keep_stamps(bool keep) {
     return kept;
 }
 
-static FileStamp stamp_in_round(Tab *tab) {
-    if (tab->found_in != tabs.round) {
-        tab->found = platform_stamp(side_of(tab)->path);
-        tab->found_in = tabs.round;
+static bool may_have(Tab *tab, FileStamp stamp) {
+    if (tab->asked_in != tabs.round) {
+        tab->file = platform_stamp(side_of(tab)->path).file;
+        tab->asked_in = tabs.round;
     }
 
-    return tab->found;
+    return exists(stamp) && tab->file == stamp.file;
 }
 
 Tab *tab_of(const char *path) {
@@ -74,7 +74,7 @@ Tab *tab_of(const char *path) {
     for (size_t i = 0; i < tabs.count; i++) {
         const char *own = side_of(tabs.list[i])->path;
 
-        if (own && (strcmp(own, path) == 0 || (exists(stamp) && same_stamp(stamp, stamp_in_round(tabs.list[i]))))) {
+        if (own && (strcmp(own, path) == 0 || (may_have(tabs.list[i], stamp) && same_stamp(stamp, platform_stamp(own))))) {
             return tabs.list[i];
         }
     }

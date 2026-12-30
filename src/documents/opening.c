@@ -23,12 +23,19 @@
 #include <math.h>
 #include <string.h>
 
-void tell(const char *title, const char *detail) {
-    static const char *const buttons[] = {"OK"};
+// Anything can happen while a question is open, also in the background.
+static int ask(const char *title, const char *detail, const char *const *buttons, int count) {
     forget_definition();
     bool kept = keep_stamps(false);
-    platform_ask(title, detail, buttons, 1);
+    int answer = platform_ask(title, detail, buttons, count);
     keep_stamps(kept);
+
+    return answer;
+}
+
+void tell(const char *title, const char *detail) {
+    static const char *const buttons[] = {"OK"};
+    ask(title, detail, buttons, 1);
 }
 
 void tell_unopened(const char *path, const char *error) {
@@ -59,9 +66,7 @@ int ask_about(const char *title, const char *const *names, size_t count, const c
     }
 
     snprintf(text + length, size - length, "%s%s", listed > 0 ? "\n" : "", detail);
-    // Work in the background can end while the question is open.
-    forget_definition();
-    int answer = platform_ask(title, text, buttons, button_count);
+    int answer = ask(title, text, buttons, button_count);
     free(text);
 
     return answer;
