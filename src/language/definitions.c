@@ -369,6 +369,12 @@ void define_at(size_t offset, size_t from) {
     }
 }
 
+bool awaits_definition(DefinitionPlace *place) {
+    *place = (DefinitionPlace){definition.offset, definition.from};
+
+    return server_is_defining(app.server);
+}
+
 void go_to_definition(size_t offset, const char *path, Position start, Position end) {
     forget_definition();
     definition.offset = offset;
