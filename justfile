@@ -80,6 +80,7 @@ run-tests: compile-tests
     set -eu
     {
         # The slowest come first, so that none of them is left to run alone at the end.
+        echo "build/mac_view characters"
         echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
         echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
         # The ones that need much memory are mixed with small ones.
