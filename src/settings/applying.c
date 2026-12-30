@@ -28,7 +28,7 @@ static struct {
     PlatformWatch *linked_watch;
     FileStamp stamp;
     Settings working;
-    bool unsaved;     // The size of the text isn't in the file.
+    bool unsaved;
     double zoomed;
     bool waiting;
     SaveJob *writing; // NULL unless the size is on its way to the file.
@@ -334,7 +334,7 @@ static void save_size(bool now) {
     SettingEdit edit;
     bool possible = settings_edit(file.bytes, file.length, SETTING_FONT_SIZE, (double)app.font_size, &edit);
 
-    // `unsaved` stays true if the file is wrong, so that Swan tries again once it is right.
+    // It stays unsaved if the file is wrong, so that Swan tries again once it is right.
     if (!possible || !edit.text[0]) {
         free(file.bytes);
         own.unsaved = !possible;

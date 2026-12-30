@@ -12,7 +12,7 @@ typedef enum {
 typedef struct {
     const char *name;
     const char *wanted; // Completes "has to be …" in a message.
-    size_t place; // The offset in Settings.
+    size_t place;
     size_t size;
     SettingKind kind;
     double least;
