@@ -122,6 +122,47 @@ static void make_room(Tree *tree, size_t count) {
     }
 }
 
+static size_t end_of(const Tree *tree, size_t index) {
+    size_t end = index + 1;
+
+    while (end < tree->count && tree->rows[end].depth > tree->rows[index].depth) {
+        end++;
+    }
+
+    return end;
+}
+
+// Takes the rows of the other tree.
+static void put_in(Tree *tree, size_t index, Tree *added) {
+    make_room(tree, added->count);
+    memmove(tree->rows + index + added->count, tree->rows + index, (tree->count - index) * sizeof *tree->rows);
+
+    if (added->count > 0) {
+        memcpy(tree->rows + index, added->rows, added->count * sizeof *tree->rows);
+    }
+
+    tree->count += added->count;
+    tree->version = next_version();
+    free(added->rows);
+    *added = (Tree){0};
+}
+
+static Tree take_out(Tree *tree, size_t start, size_t end) {
+    Tree taken = {0};
+    make_room(&taken, end - start);
+
+    if (end > start) {
+        memcpy(taken.rows, tree->rows + start, (end - start) * sizeof *tree->rows);
+    }
+
+    taken.count = end - start;
+    memmove(tree->rows + start, tree->rows + end, (tree->count - end) * sizeof *tree->rows);
+    tree->count -= taken.count;
+    tree->version = next_version();
+
+    return taken;
+}
+
 static bool add_contents(Tree *tree, const char *folder, size_t depth, Known known, bool *repository,
                          char error[ERROR_LIMIT]) {
     FolderEntry *entries;
@@ -195,32 +236,15 @@ bool tree_open(Tree *tree, size_t index, char error[ERROR_LIMIT]) {
         inside.rows[i].ignored = row->ignored;
     }
 
-    make_room(tree, inside.count);
-    memmove(tree->rows + after + inside.count, tree->rows + after, (tree->count - after) * sizeof *tree->rows);
-
-    if (inside.count > 0) {
-        memcpy(tree->rows + after, inside.rows, inside.count * sizeof *tree->rows);
-    }
-
-    tree->count += inside.count;
-    tree->version = next_version();
-    free(inside.rows);
+    put_in(tree, after, &inside);
 
     return true;
 }
 
 void tree_close(Tree *tree, size_t index) {
-    size_t after = index + 1;
-    size_t end = after;
-
-    while (end < tree->count && tree->rows[end].depth > tree->rows[index].depth) {
-        free(tree->rows[end++].path);
-    }
-
-    memmove(tree->rows + after, tree->rows + end, (tree->count - end) * sizeof *tree->rows);
-    tree->count -= end - after;
+    Tree inside = take_out(tree, index + 1, end_of(tree, index));
+    tree_free(&inside);
     tree->rows[index].open = false;
-    tree->version = next_version();
 }
 
 void tree_refresh(Tree *tree, const char *folder) {
