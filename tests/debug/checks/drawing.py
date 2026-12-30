@@ -1,5 +1,3 @@
-"""What is drawn, against the text and the pixels."""
-
 import collections, json, os, re, unicodedata
 
 from checker import place_line
@@ -7,7 +5,7 @@ from checks.colors import kinds_by_byte
 from checks.sidebar import tell_git, watch_rows
 from project import character_start, columns_of, MB, shown
 
-ASCII = re.compile(rb"[\t -~]*")  # Only of these is it known in which column each of them has to be.
+ASCII = re.compile(rb"[\t -~]*")  # Only Swan can say in which column other characters are.
 
 
 def visible_lines(checker, text):
@@ -33,7 +31,6 @@ def visible_lines(checker, text):
 
 
 def whole_lines(checker, text):
-    """Those that aren't cut at the top or the bottom, with where they are."""
     editor = checker.state["editor"]
 
     for line, start, end in visible_lines(checker, text):
@@ -61,7 +58,6 @@ def check_drawing(checker):
             compare_numbers(checker, screen, name, text)
             frames.append((place_line(checker), screen["kinds"], drawn_colors(checker, screen, text)))
 
-        # Only now, because Swan parses all short code to answer this, also what the frames would have waited for.
         colors = checker.get("colors") if len(text) <= 2 * MB else {}
 
         if colors.get("status") == "parsed":
@@ -71,7 +67,6 @@ def check_drawing(checker):
 
 
 def cells_of(items, editor):
-    """The letter and the colour in each column."""
     cells = {}
 
     for item in items:
@@ -82,14 +77,13 @@ def cells_of(items, editor):
 
 
 def in_columns(part, items, editor, first, last):
-    """The line as it should be and as it is drawn, with spaces between."""
     wanted = {column: (chr(byte),) for byte, column in zip(part, columns_of(part, editor["tab_width"])) if byte not in b"\t "}
 
     return tuple("".join(cells.get(i, " ")[0] for i in range(first, last)).rstrip() for cells in (wanted, cells_of(items, editor)))
 
 
 def texts_by_line(screen, editor):
-    """Without the line numbers. The edge can cut the first character of a line that is scrolled."""
+    """The edge can cut the first character of a line that is scrolled."""
     rows = collections.defaultdict(list)
 
     for item in screen["texts"]:
@@ -120,7 +114,6 @@ def compare_numbers(checker, screen, name, text):
 
 
 def drawn_colors(checker, screen, text):
-    """The place in the text of each character on the screen, and its colour, by line."""
     editor = checker.state["editor"]
     rows = texts_by_line(screen, editor)
     drawn = {}
@@ -135,7 +128,6 @@ def drawn_colors(checker, screen, text):
 
 
 def compare_text_colors(checker, name, frames, kinds):
-    """Which colour each character has to have is compared by itself."""
     checker.about = ("text colours", name)
 
     for at, colors, drawn in frames:
@@ -147,7 +139,6 @@ def compare_text_colors(checker, name, frames, kinds):
 
 
 def compare_cursor(checker, name, text, at):
-    """Returns the screen with it."""
     for _ in range(5):
         screen = checker.get("screen")
         seen = checker.state["private"]["blinking.c"]["cursor"]["blinks"] % 2 == 0
@@ -155,7 +146,7 @@ def compare_cursor(checker, name, text, at):
         if seen:
             break
 
-        # It is visible again right after this. To wait would take long while another program writes files.
+        # The cursor is visible again right after this. To wait would take long while another program writes files.
         checker.do({"do": "select", "start": at, "settle": False})
 
     editor = checker.state["editor"]
@@ -178,7 +169,6 @@ def compare_cursor(checker, name, text, at):
 
 
 def compare_selection(checker, name, text):
-    """A part from the middle on, over a few lines."""
     first = character_start(text, len(text) // 2)
     last = character_start(text, min(len(text), first + 300))
 
@@ -198,7 +188,7 @@ def compare_selection(checker, name, text):
             continue
 
         found[line + 1] = boxes.get(round(y * 2))
-        goes_on = last > end and end < len(text)  # Then the line break is selected too.
+        goes_on = last > end and end < len(text)  # The line break is selected too.
 
         if last > start and (first < end or first == end and goes_on):
             columns = columns_of(text[start:end], editor["tab_width"])
@@ -259,7 +249,7 @@ def compare_drawn(checker, screen, name, text):
 
 
 def icon_of(name, theme):
-    """What the icon theme says: the whole name, then its longest ending, and then the same without its last part."""
+    """The icon theme wants the whole name first, then its longest ending, and then the same without its last part."""
     lower = lambda text: "".join(letter.lower() if letter.isascii() else letter for letter in text)
     name = lower(name)
 
@@ -284,7 +274,7 @@ def icon_theme(folder):
 
 
 def name_in_row(name, depth, room):
-    """The columns that a row of the sidebar has to show. Swan keeps very deep names in sight."""
+    """Swan keeps very deep names in sight."""
     column = min(2 * depth, room - 11) + 3
     name = re.sub("[\udc80-\udcff]", "\ufffd", re.sub("[\0- ]", " ", name))
 
@@ -292,7 +282,6 @@ def name_in_row(name, depth, room):
 
 
 def compare_sidebar(checker, when, clicked):
-    """Its rows from the top, as far as they fit."""
     screen = checker.get("screen")
     width = next(box["width"] for box in screen["boxes"] if box["x"] == 0 and box["y"] == 0 and box["color"] == "panel")
     icons = {icon["y"]: icon["name"] for icon in screen["icons"] if icon["x"] < width}
@@ -354,7 +343,6 @@ def check_icons(checker):
     compare_sidebar(checker, "when the project opens", None)
     clicked = None
 
-    # Those with a change in them show more colours.
     for _ in range(2):
         closed = [row for row in checker.state["rows"][:15] if row["folder"] and not row["open"] and row["git"] != "ignored"]
 

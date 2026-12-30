@@ -1,5 +1,3 @@
-"""The files of a project that the checks look at, and what several of them need to read text and ask Git."""
-
 import itertools, os, random, re, subprocess
 
 from session import GIT, is_large, languages_of
@@ -13,7 +11,7 @@ def text_of(data):
 
 
 def is_text(data):
-    """Whether Swan opens it, which refuses UTF-16."""
+    """Swan refuses UTF-16."""
     return b"\0" not in data[:8000] and not data.startswith((b"\xff\xfe", b"\xfe\xff"))
 
 
@@ -24,7 +22,7 @@ def lines_in(data):
 
 
 def shown(data):
-    """How Swan shows bytes: one sign for each that isn't UTF-8, and pictures for control characters."""
+    """Swan shows one sign for each byte that isn't UTF-8, and pictures for control characters."""
     text = re.sub("[\udc80-\udcff]", "\ufffd", data.decode("utf-8", "surrogateescape"))
 
     return "".join(chr(0x2400 + ord(c)) if ord(c) < 32 and c != "\t" else c for c in text)
@@ -38,7 +36,7 @@ def first_difference(one, other):
 
 
 class Project:
-    """What the checks have in common. Nothing here changes the project."""
+    """The checks share it, so nothing here may change the project."""
 
     def __init__(self, folder, options, files=10, seed=1, case=None):
         self.folder = os.path.realpath(folder)
@@ -53,7 +51,8 @@ class Project:
         if self.in_git:
             entries = names_in(git(self.folder, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--no-renames", "--ignore-submodules"))
             touched = {entry.split(" ", 8 if entry[0] == "1" else 10)[-1]: entry[2:4] for entry in entries if entry[:1] in ("1", "u")}
-            # A new file has no old text. Git also lists one whose name another has here, because the disk doesn't tell upper case from lower.
+            # A new file has no old text. Git also lists one whose name another has here, because the disk doesn't tell
+            # upper case from lower.
             names = [name for name, state in touched.items() if "M" in state and "A" not in state and "U" not in state
                      and self.is_text(name) and os.path.basename(name) in os.listdir(os.path.dirname(self.path(name)))]
             random.Random(seed).shuffle(names)
@@ -71,7 +70,7 @@ class Project:
         return itertools.islice((other for other in names if self.language(other) == wanted and self.is_text(other)), limit)
 
     def small(self, folder):
-        """A project of its own with the chosen files, for the checks that change them."""
+        """For the checks that change files. Returns itself if the whole project is small enough to copy."""
         if not is_large(self.folder):
             return self
 
@@ -108,7 +107,7 @@ class Project:
             return is_text(file.read(8000))
 
     def choose(self, limit):
-        """A few that are likely to be hard: the biggest, the longest line, damaged, mixed line endings, and some of each language."""
+        """Those that are likely to be hard: the biggest, the longest line, damaged, mixed line endings, and some of each language."""
         names = names_in(git(self.folder, "ls-files", "-z", "-co", "--exclude-standard")) if self.in_git else [
             os.path.relpath(os.path.join(root, name), self.folder) for root, folders, files in os.walk(self.folder) for name in files]
         sizes = {}
@@ -122,7 +121,7 @@ class Project:
         order = lambda name: (-sizes[name], name)
         self.largest = sorted((name for name in sizes if sizes[name] < 16 * MB), key=order)[:20]
         self.largest = [name for name in self.largest if self.is_text(name)][:1]
-        big = sorted((name for name in sizes if sizes[name] < 4 * MB), key=order)  # With checks for memory mistakes, more takes minutes.
+        big = sorted((name for name in sizes if sizes[name] < 4 * MB), key=order)  # With checks for memory mistakes, larger files take minutes.
         pool = sorted(name for name in big if sizes[name])
         random.Random(self.seed).shuffle(pool)
         texts = {}
@@ -167,7 +166,8 @@ class Project:
 
 
 def git(folder, *arguments, data=None, environment=None, copy=False):
-    # Even a question would write to the index of the project otherwise. But then git diff also has files that are the same.
+    # Without the first option even a question would write to the index of the project, and without the second git diff
+    # also has files that are the same.
     return subprocess.run([GIT, "--no-optional-locks", "-c", "diff.autoRefreshIndex=%s" % str(copy).lower(), "-C", folder, *arguments], input=data, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, env=environment or os.environ).stdout
 

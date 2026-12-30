@@ -1,12 +1,9 @@
-"""The line marks and the list of changes, against Git."""
-
 import collections, os, re, shlex
 
 from project import is_text, lines_in, MB, names_in, shown, text_of
 
 
 def old_texts(checker, objects):
-    """What Git has of each of these, by the names that it has for them."""
     answer = checker.git("cat-file", "--batch", data=b"".join(name + b"\n" for name in objects))
     texts, at = [], 0
 
@@ -21,7 +18,6 @@ def old_texts(checker, objects):
 
 
 def converted_by_git(checker, names):
-    """Files that Git has another text of, in more than the line endings, with the reason."""
     asked = "\0".join(names).encode("utf-8", "surrogateescape")
     answer = names_in(checker.git("check-attr", "-z", "--stdin", "filter", "ident", "working-tree-encoding", data=asked))
 
@@ -30,7 +26,6 @@ def converted_by_git(checker, names):
 
 
 def without_endings(checker, name, *texts):
-    """Swan leaves out what Git would convert anyway, and only that."""
     attribute = checker.git("ls-files", "--eol", "--", name).decode("utf-8", "replace").partition("attr/")[2].split("\t")[0].strip()
     converts = attribute not in ("", "-text") or checker.git("config", "core.autocrlf").strip() in (b"true", b"input")
 
@@ -59,7 +54,7 @@ def check_changes_list(checker):
     for i, (action, base) in enumerate(bases if shared else 2 * bases):
         checker.about = ("changes list", action)
 
-        if i:  # Once without a new file, as only the others have an old text that Swan asks for.
+        if i:  # The first time without a new file, as Swan asks Git for the old text of the others only.
             checker.do({"do": "write", "path": "swan-debug.txt", "text": "one\ntwo\n"})
 
         states, objects, special = {}, {}, set()
@@ -69,19 +64,20 @@ def check_changes_list(checker):
             old_mode, mode, old, _, kind = header[1:].split()
             name = name.decode("utf-8", "surrogateescape")
 
-            if kind != b"U":  # Such a file comes a second time.
+            if kind != b"U":  # Git lists such a file a second time.
                 states[name] = {b"A": "added", b"D": "removed"}.get(kind, "changed")
 
                 if old.strip(b"0"):
                     objects[name] = old
 
             if {old_mode, mode} - {b"100644", b"100755", b"000000"}:
-                special.add(name)  # A link or a repository.
+                special.add(name)
 
         for name in names_in(checker.git("ls-files", "-zo", "--exclude-standard")):
             states[name] = "changed" if name in states else "added"
 
-        # Git writes down that a file was only saved again, and an agent that commits at that moment finds it locked.
+        # When a file was only saved again, Git writes that to the index, and an agent that commits at that moment finds
+        # it locked.
         same = [name for name in names_in(checker.git("ls-files", "-z")) if name not in states and not os.path.islink(checker.path(name))][:1]
         index = checker.git("rev-parse", "--git-path", "index").decode().strip()
 
@@ -115,13 +111,13 @@ def check_changes_list(checker):
             elif line["text"] or line["number"] or line["state"] != "same":
                 lines.append(line)
 
-        # A name can have a line break, for which there is no room in the list.
+        # The list has no room for a line break in a name.
         in_list = lambda name: re.sub("[\r\n]", " ", name)
         checker.compare({in_list(name): state for name, state in states.items()}, {name: state for name, (state, _) in files.items()}, against="git diff --raw")
         old = dict(zip(objects, old_texts(checker, list(objects.values()))))
         converted = converted_by_git(checker, [name for name in states if name in objects])
         wrong, without = {}, {}
-        old_total = total = 0  # Swan leaves out what comes after 64 MB of texts, and what it leaves out doesn't count.
+        old_total = total = 0  # Swan leaves out what comes after 64 MB of texts, and doesn't count it.
 
         for name in sorted(states, key=os.fsencode):
             state, lines = files.get(in_list(name), (None, []))
@@ -156,7 +152,7 @@ def check_changes_list(checker):
 
 
 def compare_listed(lines, new, old):
-    """Takes the listed lines back out of the new text, which has to give the old one."""
+    """To take the listed lines back out of the new text has to give the old one."""
     result, at = [], 0
 
     for line in lines:
@@ -187,8 +183,7 @@ def shown_plain(data):
 
 
 def change_some(checker):
-    """What an agent does to a file: takes out a line, changes one, and adds one."""
-    names = [name for name in checker.shared.to_change if os.path.basename(name) != ".gitattributes"]  # It says how the others are read.
+    names = [name for name in checker.shared.to_change if os.path.basename(name) != ".gitattributes"]  # It says how Git reads the others.
 
     for name in names:
         lines = checker.disk(name).split(b"\n")
@@ -210,7 +205,6 @@ def change_some(checker):
 
 
 def compare_bars(checker, name, disk, changes):
-    """The bars beside the line numbers, where one of the changes is."""
     start = sum(len(line) + 1 for line in text_of(disk).split(b"\n")[:changes[0]["line"] - 1])
     checker.do({"do": "select", "start": min(start, len(text_of(disk)))})
     screen, editor = checker.get("screen"), checker.state["editor"]
@@ -255,7 +249,6 @@ def check_marks(checker):
             result += new_lines[at:change["line"] - 1] + old_lines[change["old_line"] - 1:change["old_line"] - 1 + change["old_lines"]]
             at = change["line"] - 1 + change["lines"]
 
-        # Swan has only the text in Git, and leaves alone what it can't compare with it.
         if name in converted and not marks["changes"]:
             checker.result("not_tested", reason="Git converts this file, so Swan doesn't compare it: %s" % converted[name])
         else:
@@ -273,7 +266,6 @@ def check_marks(checker):
             checker.result("not_tested", reason="Git converts this file, so Swan doesn't restore it: %s" % converted[name])
             continue
 
-        # Line endings that Git would convert anyway are no change.
         checker.compare(*without_endings(checker, name, text_of(old), restored), against="git cat-file --filters")
         checker.compare([], checker.state["marks"]["changes"], against="git, which has the same text again")
         checker.do({"do": "command", "name": "undo"})

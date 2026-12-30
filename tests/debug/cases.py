@@ -1,4 +1,4 @@
-"""Small projects in which Swan was wrong once. They only bring the text: the same checks as everywhere find the mistake."""
+"""The cases only bring the text: the same checks as everywhere find the mistake."""
 
 import os, random, subprocess
 
@@ -113,7 +113,8 @@ def many_answers(folder):
 
 
 CASES = {
-    # What it is about: the project, the languages and the checks that could see it. Then how the reason starts if a check rightly can't say anything.
+    # What was wrong: the project, the languages, the checks that can see it, and how the reason starts if a check
+    # rightly can't say anything.
     "typing in a long script inside a page": (embedded_code, "html,javascript,css", "editing,colours"),
     "a typo in a file with a long list in a text": (list_in_text, "go", "editing"),
     "searching a large file": (large_file, "c", "speed"),
