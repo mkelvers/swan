@@ -3040,16 +3040,28 @@ static void test_line_endings(void) {
     CHECK(has_text("a.txt\none\ntwo\nTWO\nthree"));
     stop();
 
-    // Another program that changes all endings doesn't move what is at the cursor.
+    // The cursor follows its line when another program also changes how that ends.
     fake.committed = NULL;
-    fake_file("/project/a.txt", "one\ntwo\nthree\n");
-    start("/project/a.txt");
-    app_command(COMMAND_DOWN);
-    app_command(COMMAND_DOWN);
-    fake_file("/project/a.txt", "new\r\none\r\ntwo\r\nthree\r\n");
-    app_set_active(true);
-    CHECK(has_text("new\r\none\r\ntwo\r\nthree\r\n") && cursor_line() == 3);
-    stop();
+    static const char *const edits[][2] = {
+        {"one\ntwo\nlast", "one\ntwo\nnew\nmore\nlast\n"},
+        {"one\ntwo\nlast\n", "one\ntwo\nnew\nmore\nlast"},
+        {"one\ntwo\nlast\n", "one\r\ntwo\r\nnew\r\nmore\r\nlast\r\n"},
+        {"one\ntwo\nlast", "one\r\nTWO\r\nnew\r\nmore\r\nlast\r\n"},
+    };
+
+    for (size_t i = 0; i < sizeof edits / sizeof *edits; i++) {
+        fake_file("/project/a.txt", edits[i][0]);
+        start("/project/a.txt");
+        app_command(COMMAND_DOWN);
+        app_command(COMMAND_DOWN);
+        app_command(COMMAND_RIGHT);
+        fake_file("/project/a.txt", edits[i][1]);
+        app_set_active(true);
+        const Editor *editor = &app.left.editor;
+        size_t head = editor->selections[0].head;
+        CHECK(has_text(edits[i][1]) && cursor_line() == 4 && head == buffer_line_start(editor->buffer, 4) + 1);
+        stop();
+    }
 }
 
 static LineState state_of(size_t line) {

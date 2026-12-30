@@ -278,21 +278,30 @@ static bool same_line(const Buffer *old, size_t old_line, const Buffer *now, siz
     return same;
 }
 
+// How a line ends doesn't matter for where it went.
+static char *text_to_follow(const Buffer *buffer, size_t *length) {
+    char *text = allocate(buffer_length(buffer) + 1);
+    *length = unify_endings(text, buffer_read(buffer, 0, buffer_length(buffer), text));
+
+    if (*length > 0 && text[*length - 1] != '\n') {
+        text[(*length)++] = '\n';
+    }
+
+    return text;
+}
+
 // Where the lines went that were at the top of the window and at the cursor.
 static void follow_lines(const Buffer *old, const Buffer *now, size_t *top, size_t *cursor) {
-    size_t old_length = buffer_length(old);
-    size_t length = buffer_length(now);
-
     // Reading so much would hold up the window.
-    if (old_length > FOLLOW_LIMIT || length > FOLLOW_LIMIT) {
+    if (buffer_length(old) > FOLLOW_LIMIT || buffer_length(now) > FOLLOW_LIMIT) {
         return;
     }
 
-    char *old_text = text_of(old, 0, old_length);
-    char *text = text_of(now, 0, length);
+    size_t old_length;
+    size_t length;
     size_t count;
-    old_length = unify_endings(old_text, old_length);
-    length = unify_endings(text, length);
+    char *old_text = text_to_follow(old, &old_length);
+    char *text = text_to_follow(now, &length);
     LineChange *changes = lines_compare(old_text, old_length, text, length, &count);
     *top = lines_follow(changes, count, *top);
     *cursor = lines_follow(changes, count, *cursor);
