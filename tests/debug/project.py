@@ -1,0 +1,207 @@
+"""The files of a project that the checks look at, and what several of them need to read text and ask Git."""
+
+import itertools, os, random, re, subprocess
+
+from session import GIT, is_large, languages_of
+
+HIDDEN = {".git", ".svn", ".hg", ".jj", ".sl", ".repo", "CVS", ".DS_Store", "Thumbs.db"}
+MB = 1 << 20
+
+
+def text_of(data):
+    return data[3:] if data.startswith(b"\xef\xbb\xbf") else data
+
+
+def is_text(data):
+    """Whether Swan opens it, which refuses UTF-16."""
+    return b"\0" not in data[:8000] and not data.startswith((b"\xff\xfe", b"\xfe\xff"))
+
+
+def lines_in(data):
+    *lines, last = text_of(data).split(b"\n")
+
+    return [line[:-1] if line.endswith(b"\r") else line for line in lines] + ([last] if last else [])
+
+
+def shown(data):
+    """How Swan shows bytes: one sign for each that isn't UTF-8, and pictures for control characters."""
+    text = re.sub("[\udc80-\udcff]", "\ufffd", data.decode("utf-8", "surrogateescape"))
+
+    return "".join(chr(0x2400 + ord(c)) if ord(c) < 32 and c != "\t" else c for c in text)
+
+
+def first_difference(one, other):
+    length = min(len(one), len(other))
+    at = next((i for i in range(length) if one[i] != other[i]), length)
+
+    return at
+
+
+class Project:
+    """What the checks have in common. Nothing here changes the project."""
+
+    def __init__(self, folder, options, files=10, seed=1, case=None):
+        self.folder = os.path.realpath(folder)
+        self.options = options
+        self.seed = seed
+        self.case = case
+        self.languages = languages_of(options["source"])
+        self.in_git = bool(os.path.exists(self.folder + "/.git") and git(self.folder, "rev-parse", "--verify", "-q", "HEAD"))
+        self.files = self.choose(files)
+        self.changed, self.to_change = [], []
+
+        if self.in_git:
+            entries = names_in(git(self.folder, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--no-renames", "--ignore-submodules"))
+            touched = {entry.split(" ", 8 if entry[0] == "1" else 10)[-1]: entry[2:4] for entry in entries if entry[:1] in ("1", "u")}
+            # A new file has no old text. Git also lists one whose name another has here, because the disk doesn't tell upper case from lower.
+            names = [name for name, state in touched.items() if "M" in state and "A" not in state and "U" not in state
+                     and self.is_text(name) and os.path.basename(name) in os.listdir(os.path.dirname(self.path(name)))]
+            random.Random(seed).shuffle(names)
+            self.changed = names[:4]
+            tracked = set(names_in(git(self.folder, "ls-files", "-z")))
+            self.to_change = [name for name in self.files if name in tracked and name not in touched][:3]
+
+    def path(self, name):
+        return os.path.join(self.folder, name)
+
+    def same_language(self, name, limit):
+        wanted = self.language(name)
+        names = names_in(git(self.folder, "ls-files", "-z")) if self.in_git else os.listdir(self.folder)
+
+        return itertools.islice((other for other in names if self.language(other) == wanted and self.is_text(other)), limit)
+
+    def small(self, folder):
+        """A project of its own with the chosen files, for the checks that change them."""
+        if not is_large(self.folder):
+            return self
+
+        names = [name for name in dict.fromkeys(self.files + self.changed + [".gitattributes", ".gitignore"]) if os.path.isfile(self.path(name))]
+        old = {name: git(self.folder, "cat-file", "blob", "HEAD:" + name) for name in names} if self.in_git else {}
+        now = {name: open(self.path(name), "rb").read() for name in names}
+
+        def write(texts):
+            for name, data in texts.items():
+                os.makedirs(os.path.dirname(os.path.join(folder, name)), exist_ok=True)
+
+                with open(os.path.join(folder, name), "wb") as file:
+                    file.write(data)
+
+        write({name: data for name, data in old.items() if data})
+
+        if self.in_git:
+            for arguments in (["init", "-q"], ["add", "-A", "-f"], ["-c", "user.name=swan-debug", "-c", "user.email=debug@example.com", "commit", "-q", "-m", "first"]):
+                git(folder, *arguments)
+
+        write(now)
+        small = Project(folder, self.options, files=len(self.files), seed=self.seed, case=self.case)
+        small.files = self.files
+
+        return small
+
+    def is_text(self, name):
+        path = self.path(name)
+
+        if os.path.islink(path) or not os.path.isfile(path) or not os.access(path, os.R_OK):
+            return False
+
+        with open(path, "rb") as file:
+            return is_text(file.read(8000))
+
+    def choose(self, limit):
+        """A few that are likely to be hard: the biggest, the longest line, damaged, mixed line endings, and some of each language."""
+        names = names_in(git(self.folder, "ls-files", "-z", "-co", "--exclude-standard")) if self.in_git else [
+            os.path.relpath(os.path.join(root, name), self.folder) for root, folders, files in os.walk(self.folder) for name in files]
+        sizes = {}
+
+        for name in names:
+            path = self.path(name)
+
+            if not os.path.islink(path) and os.path.isfile(path) and os.access(path, os.R_OK) and not set(name.split("/")) & HIDDEN and name.isprintable():
+                sizes[name] = os.path.getsize(path)
+
+        order = lambda name: (-sizes[name], name)
+        self.largest = sorted((name for name in sizes if sizes[name] < 16 * MB), key=order)[:20]
+        self.largest = [name for name in self.largest if self.is_text(name)][:1]
+        big = sorted((name for name in sizes if sizes[name] < 4 * MB), key=order)  # With checks for memory mistakes, more takes minutes.
+        pool = sorted(name for name in big if sizes[name])
+        random.Random(self.seed).shuffle(pool)
+        texts = {}
+
+        for name in dict.fromkeys(big[:20] + pool[:1500]):
+            data = open(self.path(name), "rb").read()
+
+            if is_text(data):
+                texts[name] = data
+
+        chosen = []
+
+        def add(names, count):
+            for name in names:
+                if count and name in texts and name not in chosen:
+                    chosen.append(name)
+                    count -= 1
+
+        add(big, 1)
+        add(sorted(texts, key=lambda name: -max(map(len, texts[name].split(b"\n")))), 1)
+        add([name for name in texts if not is_utf8(texts[name])], 1)
+        add([name for name in texts if 0 < texts[name].count(b"\r\n") != texts[name].count(b"\n")], 1)
+        add([name for name in texts if not texts[name].isascii() and is_utf8(texts[name])], 1)
+        kinds = {}
+
+        for name in sorted(texts, key=lambda name: -sizes[name]):
+            kinds.setdefault(self.language(name), []).append(name)
+
+        for wanted in range(3):
+            for language, names in sorted(kinds.items(), key=lambda item: item[0] or "~"):
+                if len(names) > wanted:
+                    add([names[len(names) * wanted // 3]], 1)
+
+        return chosen[:limit]
+
+    def language(self, name):
+        base = os.path.basename(name)
+        found = next((language for language, details in self.languages.items() for pattern in details["files"]
+                      if (base.endswith(pattern[1:]) if pattern.startswith("*") else base == pattern)), None)
+
+        return "objc" if found == "c" and base.endswith(".h") and "objc" in self.options["languages"] else found
+
+
+def git(folder, *arguments, data=None, environment=None, copy=False):
+    # Even a question would write to the index of the project otherwise. But then git diff also has files that are the same.
+    return subprocess.run([GIT, "--no-optional-locks", "-c", "diff.autoRefreshIndex=%s" % str(copy).lower(), "-C", folder, *arguments], input=data, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, env=environment or os.environ).stdout
+
+
+def names_in(output):
+    return [name for name in output.decode("utf-8", "surrogateescape").split("\0") if name]
+
+
+def is_utf8(data):
+    try:
+        data.decode()
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
+def size_of(value):
+    return {"count": len(value)} if isinstance(value, (list, dict, bytes)) else value
+
+
+def character_start(text, at):
+    while 0 < at < len(text) and text[at] & 0xC0 == 0x80:
+        at -= 1
+
+    return at - 1 if 0 < at < len(text) and text[at - 1:at + 1] == b"\r\n" else at
+
+
+def columns_of(line, tab_width):
+    if b"\t" not in line:
+        return range(len(line) + 1)
+
+    columns = [0]
+
+    for byte in line:
+        columns.append(columns[-1] + (tab_width - columns[-1] % tab_width if byte == 9 else 1))
+
+    return columns

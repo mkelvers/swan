@@ -2,7 +2,7 @@
 
 import concurrent.futures, json, os, re, shutil, subprocess
 
-from complete import ANSWERS, INPUTS, KINDS, missing, TOLD
+from complete import ANSWERS, HIDDEN_STATE, hidden_state, INPUTS, KINDS, missing, TOLD
 from session import build, CHECKED, Failed, git_is_lost, kept_copy, remove, REPOSITORY, Session
 
 SOURCE = """#include <stdio.h>
@@ -19,10 +19,6 @@ int main(void) {
 """
 
 # What nothing can show from outside, with the reason.
-HIDDEN_STATE = {
-    "editor/text/pieces.c next_random.state": "it only balances a tree, whose text is described",
-    "editor/editor.c next_revision.revision": "every tab has the revision that it was given",
-}
 NEVER_SEEN = {
     "app.broken": "a part of Swan has to be missing, which ends it",
     "file.move": "only a finished download is moved, which needs the internet",
@@ -53,6 +49,13 @@ def calls(state, function):
     return any(event.get("function") == function for event in state["events"])
 
 
+def answered(what):
+    """Whether it came with something in it."""
+    of_all = {"seq", "t", "kind", "cause", "thread", "source", "in", "ok", "ms", "error"}
+
+    return lambda state: any(event["kind"] == "answer." + what and set(event) - of_all and os.path.exists(event.get("path", "/")) for event in state["events"])
+
+
 # Each input, the answers it needs, and what has to be true after it of the state and of the events that it caused.
 EVERYTHING = [
     ({"do": "record_text", "on": True}, [], None),
@@ -69,8 +72,9 @@ EVERYTHING = [
     ({"do": "ask", "method": "textDocument/hover", "params": {"textDocument": {"uri": "file://$PROJECT/main.c"}, "position": {"line": 2, "character": 12}}}, [], lambda s: any(event["kind"] == "server.answered" for event in s["events"])),
     ({"do": "say", "method": "textDocument/publishDiagnostics", "params": {"uri": "file://$PROJECT/main.c", "diagnostics": []}}, [], lambda s: s["server"]["problem_count"] == 0),
     ({"do": "stand_in", "method": "textDocument/hover", "error": {"code": -1, "message": "no"}}, [], None),
-    ({"do": "command", "name": "describe"}, [], None),
+    ({"do": "command", "name": "describe"}, [], lambda s: s["popup"]["text"] == "No information found."),
     ({"do": "stand_in", "method": "textDocument/hover"}, [], None),
+    ({"do": "command", "name": "describe"}, [], lambda s: "number" in s["popup"]["text"]),
     ({"do": "signal", "to": "server", "name": "KILL"}, [], lambda s: s["server"]["starts"] == 2),
     ({"do": "open", "path": "notes.txt"}, [], lambda s: len(s["tabs"]) == 3),
     ({"do": "scroll", "y": 300}, [], lambda s: s["editor"]["scroll_y"] == 300),
@@ -111,7 +115,7 @@ EVERYTHING = [
     ({"do": "action", "name": "settings: open"}, [], None),
     ({"do": "shell", "run": "printf 'languages = [\"c\"]\\n[language.broken]\\nfiles = [\"*.broken\"]\\ngrammar = { git = \"/nowhere\", rev = \"%s\" }\\n' 1234567890123456789012345678901234567890 > $HOME/.swan/languages.toml"}, [], None),
     ({"do": "action", "name": "git: show changes"}, [], lambda s: s["listing"]),
-    ({"do": "get", "what": "listing"}, [], None),
+    ({"do": "get", "what": "listing"}, [], answered("listing")),
     ({"do": "dark", "on": True}, [], lambda s: calls(s, "app_set_dark")),
     ({"do": "focus", "on": False}, [], lambda s: calls(s, "app_set_active")),
     ({"do": "focus", "on": True}, [], lambda s: calls(s, "app_set_active")),
@@ -196,7 +200,7 @@ def use_everything(folder, failures, seen, inputs):
 
             if message.get("paths") == ["folder/inner.c", "main.c"]:
                 for what in sorted(ANSWERS - {"listing"}):
-                    run({"do": "get", "what": what, "to": session.run + "/answer"}, [], None)
+                    run({"do": "get", "what": what, "to": session.run + "/answer." + what}, [], answered(what))
 
         session.do({"do": "quit"}, ["Save"])
 
@@ -371,13 +375,11 @@ def selftest(folder, log):
         if event["kind"] == "app.call":
             functions.add(event["function"])
 
-    for what, name, why in missing(session.program + "/not_recorded"):
-        failures.append({"what": what, "name": name, "why": why})
-
-    wrong("app function", set(open(session.program + "/app").read().split()) - functions, "no input leads to it, so add one to EVERYTHING in tests/debug/selftest.py")
     hidden = set(open(session.program + "/hidden").read().splitlines())
-    wrong("state", hidden - set(HIDDEN_STATE), "it is inside a function, so nothing describes it. Move it out, or say in HIDDEN_STATE in tests/debug/selftest.py why nobody needs it")
-    wrong("state", set(HIDDEN_STATE) - hidden, "it is gone, so its reason can go too")
+    failures += [{"what": what, "name": name, "why": why} for what, name, why in missing(session.program + "/not_recorded") + hidden_state(hidden)]
+
+    wrong("state", set(HIDDEN_STATE) - hidden, "it is gone, so its reason in HIDDEN_STATE in tests/debug/complete.py can go too")
+    wrong("app function", set(open(session.program + "/app").read().split()) - functions, "no input leads to it, so add one to EVERYTHING in tests/debug/selftest.py")
     elsewhere = {"system.refused", "run.failed", "run.replayed", "run.left_out", "run.result", "state.full"} | {kind for kind in KINDS if kind.startswith("check.")}
     wrong("event", KINDS - seen - set(NEVER_SEEN) - elsewhere, "no input leads to it, so add one to EVERYTHING in tests/debug/selftest.py, or say in NEVER_SEEN why not")
     wrong("event", seen - TOLD - KINDS, "docs/internals/debugging.md doesn't have it")
