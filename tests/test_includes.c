@@ -35,6 +35,7 @@ static const Rule folders[] = {
 static const Rule libraries[] = {
     {"src/language/syntax/languages.c", {"tomlc17.h"}},
     {"src/settings/settings.", {"tomlc17.h"}},
+    {"src/editor/keymap.", {"tomlc17.h"}},
     {"src/language/syntax/", {"tree_sitter/api.h"}},
     {"src/language/server/options.", {"tomlc17.h", "yyjson.h"}},
     {"src/language/server/paths.", {"tomlc17.h"}},
@@ -139,6 +140,7 @@ int main(int count, char **paths) {
     CHECK(!may_include("src/app.c", "#include <yyjson.h>"));
     CHECK(may_include("src/language/server/server.c", "#include <yyjson.h>"));
     CHECK(!may_include("src/view/draw.c", "#include <yyjson.h>"));
+    CHECK(!may_include("src/editor/editor.c", "#include <tomlc17.h>"));
     int wrong = 0;
 
     for (int i = 1; i < count; i++) {

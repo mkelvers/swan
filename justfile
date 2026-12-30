@@ -41,10 +41,10 @@ jobs := "5"
 # This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
 low_priority := "nice -n 10"
 # What Swan reads while it runs. The tests find them in build/ too.
-resources := "build/icons build/recipes build/shaders build/themes build/icon.svg"
+resources := "build/icons build/recipes build/shaders build/themes build/icon.svg build/keys"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes shaders themes drawing
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes shaders themes drawing keys
     rm -rf {{app}}/Contents/Resources
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
@@ -72,7 +72,7 @@ guard:
     mv "$target" build/guard
 
 [private]
-test-all: compile-libraries install-languages file-icons recipes shaders themes drawing
+test-all: compile-libraries install-languages file-icons recipes shaders themes drawing keys
     tests/unless_passed.sh just run-tests
 
 [private]
@@ -167,7 +167,7 @@ compile-tests: compile-libraries
     tests/compile.sh '{{cflags}}' '{{mac_libraries}}' {{jobs}} <<'END'
     text | -O2 | {{text}} tests/test_text.c
     text_small | {{memory_checks}} {{small}} | {{text}} tests/test_text.c
-    editor | {{memory_checks}} {{small}} | {{editor}} {{fake_platform}} tests/test_editor.c
+    editor | {{memory_checks}} {{small}} | {{editor}} {{fake_platform}} tests/test_editor.c {{libraries}}
     app | {{memory_checks}} {{small}} | {{core}} {{fake_platform}} tests/test_app.c {{libraries}}
     includes | {{memory_checks}} | tests/test_includes.c
     grammars | {{memory_checks}} | {{text}} {{mac_files}} src/language/syntax/languages.c tests/test_grammars.c {{libraries}}
@@ -255,6 +255,13 @@ themes:
 drawing:
     mkdir -p build
     cp src/platform/mac/icon.svg build/icon.svg
+
+# Puts the keys where the app and the tests find them.
+[private]
+keys:
+    rm -rf build/keys
+    mkdir -p build/keys
+    cp -R resources/keys/ build/keys/
 
 # Puts the icons for files where the app and the tests find them.
 [private]
