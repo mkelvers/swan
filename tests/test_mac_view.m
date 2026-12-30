@@ -45,23 +45,26 @@ static NSMutableData *pixels_of(Renderer *drawing, const Frame *frame, size_t wi
 }
 
 static void write_picture(NSString *path, float width, float height, bool dark) {
-    app_resize(width, height, 2);
-    app_set_dark(dark);
-    size_t columns = (size_t)width * 2;
-    size_t rows = (size_t)height * 2;
-    size_t stride = columns * 4;
-    NSMutableData *pixels = pixels_of(renderer, app_draw(), columns, rows);
-    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef context =
-        CGBitmapContextCreate(pixels.mutableBytes, columns, rows, 8, stride, space,
-                              (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-    CGImageRef image = CGBitmapContextCreateImage(context);
-    NSData *png = [[[NSBitmapImageRep alloc] initWithCGImage:image] representationUsingType:NSBitmapImageFileTypePNG
-                                                                                  properties:@{}];
-    CHECK([png writeToFile:path atomically:YES]);
-    CGImageRelease(image);
-    CGContextRelease(context);
-    CGColorSpaceRelease(space);
+    // One takes many megabytes, which would stay until the program ends.
+    @autoreleasepool {
+        app_resize(width, height, 2);
+        app_set_dark(dark);
+        size_t columns = (size_t)width * 2;
+        size_t rows = (size_t)height * 2;
+        size_t stride = columns * 4;
+        NSMutableData *pixels = pixels_of(renderer, app_draw(), columns, rows);
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef context =
+            CGBitmapContextCreate(pixels.mutableBytes, columns, rows, 8, stride, space,
+                                  (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+        CGImageRef image = CGBitmapContextCreateImage(context);
+        NSData *png = [[[NSBitmapImageRep alloc] initWithCGImage:image] representationUsingType:NSBitmapImageFileTypePNG
+                                                                                      properties:@{}];
+        CHECK([png writeToFile:path atomically:YES]);
+        CGImageRelease(image);
+        CGContextRelease(context);
+        CGColorSpaceRelease(space);
+    }
 }
 
 static NSString *line_before_cursor(void) {
@@ -884,15 +887,17 @@ static void check_icons(Characters *characters, NSString *project, NSString *lis
         CHECK([lists[key] count] > 0);
 
         for (NSString *name in lists[key]) {
-            NSString *file = [key isEqual:@"fileNames"] ? name : [@"a." stringByAppendingString:name];
-            NSString *icon = @(file_icon(file.UTF8String));
-            CHECK(!is_empty(characters, icon.UTF8String));
-            // Some also need a folder, which Swan doesn't look at.
-            CHECK([name containsString:@"/"] || [lists[key][name] isEqual:@"file"] || ![icon isEqual:@"file.svg"]);
+            @autoreleasepool {
+                NSString *file = [key isEqual:@"fileNames"] ? name : [@"a." stringByAppendingString:name];
+                NSString *icon = @(file_icon(file.UTF8String));
+                CHECK(!is_empty(characters, icon.UTF8String));
+                // Some also need a folder, which Swan doesn't look at.
+                CHECK([name containsString:@"/"] || [lists[key][name] isEqual:@"file"] || ![icon isEqual:@"file.svg"]);
 
-            if (![name containsString:@"/"] && ![drawn containsObject:icon]) {
-                [drawn addObject:icon];
-                CHECK([NSData.data writeToFile:[project stringByAppendingPathComponent:file] atomically:NO]);
+                if (![name containsString:@"/"] && ![drawn containsObject:icon]) {
+                    [drawn addObject:icon];
+                    CHECK([NSData.data writeToFile:[project stringByAppendingPathComponent:file] atomically:NO]);
+                }
             }
         }
     }
@@ -949,13 +954,15 @@ static void check_screen(const uint32_t *characters, size_t count, NSString *tex
     CHECK([pixels_of(whole, &frame, width, height) isEqualToData:pixels] && texture_of(whole, texture) == before);
 
     for (size_t i = 0; i < count; i += FEW) {
-        Renderer *part = [Renderer new];
-        [part loadFont:13 scale:2];
-        size_t some = MIN(count - i, (size_t)FEW);
-        fill_frame(&frame, font, characters, i, some);
-        NSRange rows = NSMakeRange(i / COLUMNS * line, (some + COLUMNS - 1) / COLUMNS * line);
-        NSData *expected = [pixels_of(part, &frame, width, height) subdataWithRange:rows];
-        CHECK([[pixels subdataWithRange:rows] isEqualToData:expected]);
+        @autoreleasepool {
+            Renderer *part = [Renderer new];
+            [part loadFont:13 scale:2];
+            size_t some = MIN(count - i, (size_t)FEW);
+            fill_frame(&frame, font, characters, i, some);
+            NSRange rows = NSMakeRange(i / COLUMNS * line, (some + COLUMNS - 1) / COLUMNS * line);
+            NSData *expected = [pixels_of(part, &frame, width, height) subdataWithRange:rows];
+            CHECK([[pixels subdataWithRange:rows] isEqualToData:expected]);
+        }
     }
 
     frame_free(&frame);
@@ -1095,8 +1102,12 @@ int main(int count, char **arguments) {
         app_open(path.fileSystemRepresentation);
         CHECK(!start_view());
         test_window_draws();
-        test_many_characters();
-        test_too_many_characters();
+        @autoreleasepool {
+            test_many_characters();
+        }
+        @autoreleasepool {
+            test_too_many_characters();
+        }
         test_language_loads();
         test_tab_clicks(folder);
         test_undo_during_drag();
