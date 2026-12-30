@@ -11,7 +11,7 @@ Many worktrees test on the same Mac at once. Together they could use all its mem
 
 `tests/guard.c` runs every check. It holds a lock that all worktrees share, limits time and memory, and refuses to start while Swan is open. Waiting guards start in the order they came. They find that order in the process table, where every guard that has the lock file open is in line since it was started. A killed one is then gone by itself, and guards from older branches are in the same line, although they don't keep to it.
 
-A keeper process waits beside each check. When the guard ends for any reason, also when it is killed, the keeper stops what is left and removes the temporary files. It holds the lock until then.
+A keeper process waits beside each check. When the guard ends for any reason, also when it is killed, the keeper stops what is left and removes the temporary files. It holds the lock until then. A check that is stopped for its time or memory lists the programs that were running, because the cause is among them.
 
 We don't run several checks side by side. One check already uses as many processes as we allow, so sharing would make each of them slower, and would need a second limit on memory.
 
