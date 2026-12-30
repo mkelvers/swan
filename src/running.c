@@ -273,10 +273,6 @@ void app_command(Command command) {
 }
 
 bool app_key(uint32_t key, unsigned modifiers) {
-    if (in_sidebar()) {
-        forget_definition();
-    }
-
     if (has_panel() && (key == KEY_ENTER || key == KEY_TAB)) {
         if (key == KEY_ENTER) {
             run_selected();
@@ -301,11 +297,13 @@ bool app_key(uint32_t key, unsigned modifiers) {
     }
 
     if (in_sidebar() && key == KEY_ENTER && modifiers == 0) {
+        forget_definition();
         act(ACT_RENAME);
         return true;
     }
 
     if (in_sidebar() && key == 'd' && modifiers == MODIFIER_COMMAND) {
+        forget_definition();
         act(ACT_DUPLICATE);
         return true;
     }
