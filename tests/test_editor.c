@@ -421,6 +421,29 @@ static void test_find_other_forms(void) {
     }
 }
 
+// The search skips blocks of 32 bytes, so a letter outside ASCII can be in the block after the start of its match.
+static void test_find_across_blocks(void) {
+    enum { OFFSETS = 66, LONGEST = 70 };
+
+    for (size_t length = 2; length <= LONGEST; length++) {
+        for (size_t start = 0; start < OFFSETS; start++) {
+            size_t place = 1 + start % (length - 1);
+            char query[LONGEST];
+            char text[256];
+            memset(query, 'a', length);
+            query[place] = 'k';
+            memset(text, '.', sizeof text);
+            memset(text + start, 'a', length + 2);
+            memcpy(text + start + place, "\u212A", 3);
+            Buffer *buffer = buffer_of(text, sizeof text);
+            Match match;
+            CHECK(find_first(buffer, query, length, 0, sizeof text, &match));
+            CHECK(match.start == start && match.end == start + length + 2);
+            buffer_free(buffer);
+        }
+    }
+}
+
 static bool model_match(const char *text, size_t length, size_t start, const char *query, size_t query_length, Match *match) {
     size_t offset = start;
 
@@ -631,6 +654,7 @@ int main(int count, char **arguments) {
     test_clipboard();
     test_find();
     test_find_other_forms();
+    test_find_across_blocks();
     test_keymap();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
