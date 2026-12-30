@@ -71,11 +71,13 @@ char *unicode_repair(const char *text, size_t length, size_t *repaired_length) {
     return repaired;
 }
 
-static uint32_t properties_of(uint32_t point) {
-    if (point >= 0x20 && point < 0x7F) {
-        return BREAK_OTHER;
-    }
+typedef struct {
+    uint32_t first;
+    uint32_t last;
+    uint32_t properties;
+} Range;
 
+static Range range_of(uint32_t point) {
     size_t low = 0;
     size_t high = COUNT(property_ranges);
 
@@ -89,9 +91,18 @@ static uint32_t properties_of(uint32_t point) {
         }
     }
 
-    bool found = low < COUNT(property_ranges) && point >= property_ranges[low].first;
+    if (low < COUNT(property_ranges) && point >= property_ranges[low].first) {
+        return (Range){property_ranges[low].first, property_ranges[low].last, property_ranges[low].properties};
+    }
 
-    return found ? property_ranges[low].properties : BREAK_OTHER;
+    uint32_t first = low > 0 ? property_ranges[low - 1].last + 1 : 0;
+    uint32_t last = low < COUNT(property_ranges) ? property_ranges[low].first - 1 : UINT32_MAX;
+
+    return (Range){first, last, BREAK_OTHER};
+}
+
+static uint32_t properties_of(uint32_t point) {
+    return point >= 0x20 && point < 0x7F ? BREAK_OTHER : range_of(point).properties;
 }
 
 static bool is_control(uint32_t break_class) {
@@ -170,6 +181,50 @@ size_t unicode_cluster(const char *text, size_t length) {
         regional = next == BREAK_REGIONAL_INDICATOR ? regional + 1 : 0;
         previous = next;
         end += size;
+    }
+
+    return end;
+}
+
+static bool stands_alone(uint32_t properties) {
+    uint32_t break_class = properties & BREAK_MASK;
+
+    return break_class == BREAK_OTHER || break_class == BREAK_LV || break_class == BREAK_LVT;
+}
+
+size_t unicode_simple(const char *text, size_t length, size_t limit, size_t *columns) {
+    enum { MOST_PLAIN = 32 };
+    Range range = {.first = 1};
+    size_t end = 0;
+    size_t width = 0;
+    size_t plain_count = 0;
+    *columns = 0;
+
+    // Whether a character is one cluster is only known once the next one is, which has up to four bytes.
+    for (size_t i = 0; i + 4 <= length;) {
+        size_t size;
+        uint32_t point = unicode_decode(text + i, length - i, &size);
+        bool plain = point >= 0x20 && point < 0x7F;
+
+        if (!plain && (point < range.first || point > range.last)) {
+            range = range_of(point);
+        }
+
+        uint32_t properties = plain ? BREAK_OTHER : range.properties;
+
+        if (!stands_alone(properties)) {
+            break;
+        }
+
+        end = i;
+        *columns += width;
+        width = properties & WIDE ? 2 : 1;
+        i += size;
+        plain_count = plain ? plain_count + 1 : 0;
+
+        if (i > limit || plain_count == MOST_PLAIN) {
+            break;
+        }
     }
 
     return end;

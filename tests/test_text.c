@@ -599,7 +599,7 @@ static size_t random_text(uint64_t *random, size_t pieces, char *out) {
     // accents, flags, families, Hangul, Devanagari, a prepended mark, damaged bytes.
     static const char *const parts[] = {
         "a", "plain text ", "\t", "漢", "😀", "\xCC\x81", "🇩", "🇰", "👩", "\xE2\x80\x8D", "\xEF\xB8\x8F",
-        "ᄀ", "ᅡ", "ᆨ", "क", "\xE0\xA5\x8D", "\xD8\x80", "\r", "\xF0\x9F", "\x80", "\xFF",
+        "ᄀ", "ᅡ", "ᆨ", "한", "하", "é", "क", "ि", "\xE0\xA5\x8D", "🏽", "\xD8\x80", "\r", "\xF0\x9F", "\x80", "\xFF",
     };
     size_t length = 0;
 
@@ -610,6 +610,37 @@ static size_t random_text(uint64_t *random, size_t pieces, char *out) {
     }
 
     return length;
+}
+
+// Many characters are walked through at once, but the last one before others can still join with them.
+static void test_long_runs(void) {
+    static const char *const parts[] = {"a", "é", "ж", "漢", "한", "하", "क", "😀", "\t", "🇩", "\xFF"};
+    static const char *const ends[] = {"", "\xCC\x81", "ᆨ", "\xE2\x80\x8D😀", "\xEF\xB8\x8F", "\xD8\x80", "a", "\t", "\xE6\xBC",
+                                       "\xCD\xAF", "\xD2\x83"};
+
+    for (size_t i = 0; i < sizeof parts / sizeof *parts * (sizeof ends / sizeof *ends); i++) {
+        const char *part = parts[i / (sizeof ends / sizeof *ends)];
+        const char *end = ends[i % (sizeof ends / sizeof *ends)];
+        char *bytes = malloc(300);
+        size_t length = 0;
+
+        while (length < 150) {
+            memcpy(bytes + length, part, strlen(part));
+            length += strlen(part);
+        }
+
+        memcpy(bytes + length, end, strlen(end));
+        length += strlen(end);
+        memset(bytes + length, 'b', 70);
+        length += 70;
+        Buffer *buffer = buffer_new(bytes, length);
+
+        for (size_t offset = 0; offset <= length; offset++) {
+            check_places(buffer, offset, offset % 3, 4);
+        }
+
+        buffer_free(buffer);
+    }
 }
 
 static void fuzz_places(uint64_t seed) {
@@ -935,6 +966,7 @@ int main(int count, char **arguments) {
     test_width_and_case();
     test_walk();
     test_place_before_split_accent();
+    test_long_runs();
     test_words_in_odd_places();
     test_work_in_long_words();
     test_places_of_lines();
