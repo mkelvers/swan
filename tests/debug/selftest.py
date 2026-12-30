@@ -2,7 +2,7 @@
 
 import concurrent.futures, json, os, re, shutil, subprocess
 
-from complete import ANSWERS, INPUTS, KINDS, missing, TOLD
+from complete import ANSWERS, hidden_state, INPUTS, KINDS, missing, TOLD
 from session import build, CHECKED, Failed, git_is_lost, kept_copy, remove, REPOSITORY, Session
 
 SOURCE = """#include <stdio.h>
@@ -19,10 +19,6 @@ int main(void) {
 """
 
 # What nothing can show from outside, with the reason.
-HIDDEN_STATE = {
-    "editor/text/pieces.c next_random.state": "it only balances a tree, whose text is described",
-    "editor/editor.c next_revision.revision": "every tab has the revision that it was given",
-}
 NEVER_SEEN = {
     "app.broken": "a part of Swan has to be missing, which ends it",
     "file.move": "only a finished download is moved, which needs the internet",
@@ -379,13 +375,10 @@ def selftest(folder, log):
         if event["kind"] == "app.call":
             functions.add(event["function"])
 
-    for what, name, why in missing(session.program + "/not_recorded"):
-        failures.append({"what": what, "name": name, "why": why})
+    hidden = set(open(session.program + "/hidden").read().splitlines())
+    failures += [{"what": what, "name": name, "why": why} for what, name, why in missing(session.program + "/not_recorded") + hidden_state(hidden)]
 
     wrong("app function", set(open(session.program + "/app").read().split()) - functions, "no input leads to it, so add one to EVERYTHING in tests/debug/selftest.py")
-    hidden = set(open(session.program + "/hidden").read().splitlines())
-    wrong("state", hidden - set(HIDDEN_STATE), "it is inside a function, so nothing describes it. Move it out, or say in HIDDEN_STATE in tests/debug/selftest.py why nobody needs it")
-    wrong("state", set(HIDDEN_STATE) - hidden, "it is gone, so its reason can go too")
     elsewhere = {"system.refused", "run.failed", "run.replayed", "run.left_out", "run.result", "state.full"} | {kind for kind in KINDS if kind.startswith("check.")}
     wrong("event", KINDS - seen - set(NEVER_SEEN) - elsewhere, "no input leads to it, so add one to EVERYTHING in tests/debug/selftest.py, or say in NEVER_SEEN why not")
     wrong("event", seen - TOLD - KINDS, "docs/internals/debugging.md doesn't have it")

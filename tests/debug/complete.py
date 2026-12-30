@@ -20,6 +20,12 @@ INPUTS = names_in(r'strcmp\(name, "([a-z0-9_]+)"\)', HERE + "/inputs.m") - {"rig
 ANSWERS = names_in(r'strcmp\(what, "([a-z0-9_]+)"\)', *PROGRAM)
 TOLD = {name.strip("`") for name in re.findall(r"`[a-z0-9_.]+`", open(REPOSITORY + "/docs/internals/debugging.md").read())}
 TOLD |= {"answer." + name for name in TOLD}
+# What nothing can show from outside, with the reason.
+HIDDEN_STATE = {
+    "editor/text/pieces.c next_random.state": "it only balances a tree, whose text is described",
+    "editor/editor.c next_revision.revision": "every tab has the revision that it was given",
+    "language/syntax/short_code.c parse_now.parser": "it keeps nothing of the code that it has parsed",
+}
 
 
 def missing(not_recorded):
@@ -40,8 +46,32 @@ def missing(not_recorded):
            [("input", name, undocumented) for name in sorted((INPUTS | ANSWERS) - TOLD)]
 
 
+def hidden_state(hidden):
+    """The same for variables inside functions."""
+    return [("state", name, "it is inside a function, so nothing describes it. Move it out, or say in HIDDEN_STATE in tests/debug/complete.py why nobody needs it") for name in sorted(hidden - set(HIDDEN_STATE))] + \
+           [("state", name, "it is gone, so its reason in HIDDEN_STATE in tests/debug/complete.py can go too") for name in sorted(set(HIDDEN_STATE) - hidden)]
+
+
+def hidden_in_source():
+    """The compiler knows them exactly, but only self-test compiles. In code that is formatted, only a function has such an indented line."""
+    found = set()
+
+    for path in glob.glob(REPOSITORY + "/src/**/*.c", recursive=True):
+        name = os.path.relpath(path, REPOSITORY + "/src")
+        function = None
+
+        for line in open(path) if not name.startswith(("platform/", "settings/building/")) else ():
+            function = re.match(r"\w.*?(\w+)\(", line) or function
+            variable = re.match(r"\s+(?:_Thread_local )?static ([^=;\[]*?)(\w+)(?: = |[;,\[])", line)
+
+            if variable and function and not re.search(r"\*const $" if "*" in variable.group(1) else r"\bconst\b", variable.group(1)):
+                found.add("%s %s.%s" % (name, function.group(1), variable.group(2)))
+
+    return found
+
+
 if __name__ == "__main__":
-    found = missing(sys.argv[1])
+    found = missing(sys.argv[1]) + hidden_state(hidden_in_source())
 
     for what, name, why in found:
         print("%s %s: %s" % (what, name, why))
