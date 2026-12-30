@@ -1,6 +1,7 @@
 """Each compares what Swan says with an answer that Swan has no part in."""
 
 from checks.colors import check_colors
+from checks.commands import check_commands
 from checks.drawing import check_drawing, check_icons
 from checks.editing import check_editing, check_recovery
 from checks.git import check_changes_list, check_marks
@@ -25,5 +26,5 @@ CHECKS = [
     ("sidebar", check_sidebar, False), ("outside changes", check_outside_changes, True), ("file actions", check_file_actions, True),
     ("icons", check_icons, False), ("line marks", check_marks, True), ("changes list", check_changes_list, True), ("colours", check_colors, False),
     ("drawing", check_drawing, False), ("search", check_search, False), ("editing", check_editing, True), ("server", check_server, False),
-    ("recovery", check_recovery, False),
+    ("recovery", check_recovery, False), ("commands", check_commands, True),
 ]
