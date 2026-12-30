@@ -1,6 +1,6 @@
 """Small projects in which Swan was wrong once. They only bring the text: the same checks as everywhere find the mistake."""
 
-import os, random
+import os, random, subprocess
 
 WORDS = "alpha beta gamma count value while return node list index".split()
 
@@ -11,6 +11,12 @@ def write(folder, name, data):
 
     with open(path, "wb") as file:
         file.write(data if isinstance(data, bytes) else data.encode())
+
+
+def commit(folder):
+    for arguments in (["init", "-q"], ["config", "gc.auto", "0"], ["add", "-A"],
+                      ["-c", "user.name=swan-debug", "-c", "user.email=debug@example.com", "commit", "-q", "-m", "first"]):
+        subprocess.run(["git", "-C", folder, *arguments], check=True, stdout=subprocess.DEVNULL)
 
 
 def prose(size, seed=1):
@@ -56,6 +62,17 @@ def damaged_text(folder):
     write(folder, "damaged.txt", b"cafe\xa9 \xe4\xb8\xad\xe6\x96\x87\n\xff\xfe broken \xc3( here\nlast\n")
 
 
+def many_changes(folder):
+    for i in range(2_000):
+        write(folder, "%02d/%d.txt" % (i % 100, i), prose(30_000, i % 50))
+
+    commit(folder)
+
+    for i in range(2_000):
+        with open("%s/%02d/%d.txt" % (folder, i % 100, i), "ab") as file:
+            file.write(b"one more\n")
+
+
 CASES = {
     # What it is about: the project, the languages and the checks that could see it. Then how the reason starts if a check rightly can't say anything.
     "typing in a long script inside a page": (embedded_code, "html,javascript,css", "editing,colours"),
@@ -65,4 +82,5 @@ CASES = {
     "searching for letters with a second sign": (other_letters, "c", "search", "the matches there are beside wide characters"),
     "a screen full of different characters": (many_characters, "c", "drawing"),
     "copying text that isn't UTF-8": (damaged_text, "c", "editing"),
+    "thousands of changed files": (many_changes, "c", "speed"),
 }
