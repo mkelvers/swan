@@ -6619,28 +6619,44 @@ static void test_index_links_inside(void) {
 
 // The headers of the system include each other, and must not find those of the project.
 static void test_names_of_system_headers(void) {
-    fake_file("/w/a.c", "#include <alloca.h>\n#include <port.h>\n#include <wrap.h>\n#include <linked.h>\n#include <own.h>");
+    fake_file("/w/a.c", "#include <alloca.h>\n#include <port.h>\n#include <linked.h>\n"
+                        "#include <own.h>\n#include <poll.h>\n#include <made.h>");
     fake_file("/w/compat/alloca.h", "#include <malloc.h>\n");
     fake_file("/w/port/port.h", "");
     fake_file("/w/port/sys/time.h", "");
-    fake_file("/w/wrap/wrap.h", "");
-    fake_file("/w/wrap/stdio.h", "# include_next <stdio.h>\n");
     fake_file("/w/linked/linked.h", "");
     fake_file("/w/other/types.h", "");
     fake_folder_link("/w/linked/sys", "/w/other");
     fake_file("/w/own/own.h", "");
     fake_file("/w/own/time.h.c", "");
     fake_file("/w/own/deep/time.h", "");
+    fake_file("/w/events/poll.h", "");
+    fake_file("/w/build/made.h", "");
+    fake_file("/w/build/stdio.h", "");
+    fake.ignored = "./build";
     start("/w");
     app_open("/w/a.c");
     begin_server(finds_references);
     fake_finish_work();
     Sent sent = take_sent();
-    CHECK(has_option(&sent, "/w/a.c", "-idirafter/w/compat") && !has_option(&sent, "/w/a.c", "-I/w/compat"));
-    CHECK(!has_option(&sent, "/w/a.c", "--no-system-header-prefix=alloca.h"));
-    CHECK(has_option(&sent, "/w/a.c", "-idirafter/w/port") && has_option(&sent, "/w/a.c", "-idirafter/w/linked"));
+    static const char *const after[] = {"compat", "port", "linked", "build"};
+    static const char *const before[] = {"own", "events"};
+    char option[64];
+
+    for (size_t i = 0; i < sizeof after / sizeof *after; i++) {
+        snprintf(option, sizeof option, "-idirafter/w/%s", after[i]);
+        CHECK(has_option(&sent, "/w/a.c", option));
+    }
+
+    for (size_t i = 0; i < sizeof before / sizeof *before; i++) {
+        snprintf(option, sizeof option, "-I/w/%s", before[i]);
+        CHECK(has_option(&sent, "/w/a.c", option));
+    }
+
+    // The system can have no alloca.h, and then it is the project's.
+    CHECK(has_option(&sent, "/w/a.c", "--no-system-header-prefix=alloca.h"));
     CHECK(has_option(&sent, "/w/a.c", "--no-system-header-prefix=port.h"));
-    CHECK(has_option(&sent, "/w/a.c", "-I/w/wrap") && has_option(&sent, "/w/a.c", "-I/w/own"));
+    CHECK(!has_option(&sent, "/w/a.c", "--no-system-header-prefix=own.h"));
     free_sent(&sent);
     stop();
 }
@@ -6888,14 +6904,15 @@ static void test_references_through_link(void) {
 
 // The server reads the system's string.h instead of the one of the project, and doesn't say so.
 static void test_names_in_hidden_headers(void) {
+    enum { NOT_THERE, HIDDEN, QUOTED, CASES };
     static const SaidPlace use[] = {{"/w/b.c", 0, 0, 3}, {0}};
     char uses[PLACES_LIMIT];
     list_places(uses, use);
 
-    for (int hidden = 0; hidden < 2; hidden++) {
+    for (int i = 0; i < CASES; i++) {
         fake_file("/w/src/a.c", "#include <string.h>\nint one;\n");
-        fake_file("/w/b.c", "one;\n");
-        fake_file("/w/compat/string.h", hidden ? "#define two one\n" : "// one\n");
+        fake_file("/w/b.c", i == QUOTED ? "one;\n#include \"compat/string.h\"\n" : "one;\n");
+        fake_file("/w/compat/string.h", i == NOT_THERE ? "// one\n" : "#define two one\n");
         start("/w");
         app_open("/w/src/a.c");
         app_resize(1000, 600, 2);
@@ -6904,7 +6921,7 @@ static void test_names_in_hidden_headers(void) {
         look_for_one();
         fake_finish_work();
         read_all(uses);
-        CHECK(current_listing() && listed_files() == 1 && shows_more() == hidden);
+        CHECK(current_listing() && listed_files() == 1 && shows_more() == (i == HIDDEN));
         stop();
     }
 }
