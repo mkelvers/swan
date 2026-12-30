@@ -57,7 +57,7 @@ static struct {
     float drag_offset;
     int clicks;
     Match origin;
-    uint64_t revision;
+    uint64_t drag_revision;
     bool drag_ticking;
 } mouse;
 
@@ -137,7 +137,7 @@ static Match unit_at(size_t offset, int clicks) {
 }
 
 static bool still_drags_text(void) {
-    if (mouse.drag == DRAG_TEXT && app.left.editor.revision != mouse.revision) {
+    if (mouse.drag == DRAG_TEXT && app.left.editor.revision != mouse.drag_revision) {
         mouse.drag = DRAG_NONE;
     }
 
@@ -357,7 +357,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 
     mouse.drag = DRAG_TEXT;
     mouse.clicks = clicks;
-    mouse.revision = app.left.editor.revision;
+    mouse.drag_revision = app.left.editor.revision;
     mouse.origin = unit_at(view_offset_at(&app.left.view, &app.left.editor, left, top), clicks);
 
     if (extend) {
