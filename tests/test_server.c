@@ -1240,14 +1240,14 @@ static void test_searching(void) {
     CHECK(answer_with(SEARCH_DONE));
 
     // Another project can come while the index still reads for the last search.
-    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files + 3, 100, false));
-    CHECK(hear().indexed == 100);
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files + 3, 40, false));
+    CHECK(hear().indexed == 40);
     server = server_open(server, "/other/a.c", text);
-    server_read_ahead(server, changed + 150, 100);
+    server_read_ahead(server, changed + 150, 40);
     told = hear();
-    CHECK(told.indexed >= 200);
+    CHECK(told.indexed >= 80);
     index_says("end");
-    CHECK(server_search_references(server, "/other/a.c", 0, by) && server_search_in(server, changed + 150, 100, false));
+    CHECK(server_search_references(server, "/other/a.c", 0, by) && server_search_in(server, changed + 150, 40, false));
     CHECK(answer_with(SEARCH_DONE));
     server_close(server);
     free_files(files, FILES);

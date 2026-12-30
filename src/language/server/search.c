@@ -11,8 +11,8 @@
 #include <string.h>
 
 // clangd reads files for its index many times faster than files that are open, and with much less memory. What it reads
-// at once is one message, in which every file has all options for the headers. In Linux that is 4 MB for 100 files.
-enum { INDEX_LIMIT = 100 };
+// at once is one message, in which every file has all options for the headers. In Linux that is 2 MB for 50 files.
+enum { INDEX_LIMIT = 50 };
 // 300 files of Linux took clangd over 3 GB.
 enum { OPEN_LIMIT = 8 };
 #define QUIET_SECONDS 20
