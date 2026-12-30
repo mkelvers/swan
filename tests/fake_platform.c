@@ -772,6 +772,22 @@ static int print_objects(bool texts, const char *input, size_t length, char **ou
     return 0;
 }
 
+// No file has any.
+static int print_attributes(const char *paths, size_t length, char **output, size_t *output_length) {
+    static const char none[] = "path\0attribute\0unspecified";
+    *output = calloc(length * 3 + 1, sizeof none);
+    *output_length = 0;
+
+    for (const char *path = paths; path < paths + length; path += strlen(path) + 1) {
+        for (int i = 0; i < 3; i++) {
+            memcpy(*output + *output_length, none, sizeof none);
+            *output_length += sizeof none;
+        }
+    }
+
+    return 0;
+}
+
 int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
                     size_t *output_length) {
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
@@ -802,6 +818,10 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
     if (has_argument(arguments, "symbolic-ref")) {
         print("", 0, output, output_length);
         return 1;
+    }
+
+    if (has_argument(arguments, "check-attr")) {
+        return print_attributes(length > 0 ? input : "", length, output, output_length);
     }
 
     if (has_argument(arguments, "cat-file")) {

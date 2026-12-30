@@ -1,5 +1,6 @@
 #include "comparison.h"
 
+#include "conversions.h"
 #include "editor/text/allocate.h"
 #include "git.h"
 
@@ -174,6 +175,38 @@ static bool has_old_text(const Entry *entry) {
     return entry->file.old.there && !entry->file.opaque;
 }
 
+// What Git has of those is not what was in the file.
+static void leave_out_converted(const char *folder, Entries *entries) {
+    size_t start = strlen(folder);
+    start += start == 0 || folder[start - 1] != '/';
+    char *paths = NULL;
+    size_t length = 0;
+    size_t capacity = 0;
+
+    for (size_t i = 0; i < entries->count; i++) {
+        const char *path = entries->entries[i].file.path + start;
+        size_t size = strlen(path) + 1;
+
+        if (length + size > capacity) {
+            capacity = (length + size) * 2;
+            paths = reallocate(paths, capacity);
+        }
+
+        memcpy(paths + length, path, size);
+        length += size;
+    }
+
+    bool *converted = find_conversions(folder, paths, length, entries->count);
+
+    for (size_t i = 0; i < entries->count; i++) {
+        Entry *entry = &entries->entries[i];
+        entry->file.opaque |= entry->file.old.there && converted[i];
+    }
+
+    free(converted);
+    free(paths);
+}
+
 // Asks about all the old texts at once.
 static bool ask_about(const char *folder, const Entries *entries, const char *how, char **output, size_t *length) {
     char *question = allocate(entries->count * HASH_LIMIT);
@@ -299,6 +332,7 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
     if (entries.count > 0) {
         qsort(entries.entries, entries.count, sizeof *entries.entries, by_path);
         join_same(&entries);
+        leave_out_converted(folder, &entries);
         read_old_texts(folder, &entries);
     }
 
