@@ -831,9 +831,10 @@ static void test_endings(uint64_t rounds) {
 static void check_large(const char *name, const char *old, const char *added, Endings expected) {
     enum { LARGE = COMPARED_LIMIT + 1 };
     char path[64];
-    snprintf(path, sizeof path, "%s/e\xCC\x81 [b]*.c", name);
+    char inner[64];
+    snprintf(inner, sizeof inner, "%s/e\xCC\x81", name);
+    snprintf(path, sizeof path, "%s/a [b]*.c", inner);
     GIT(".", "init", "--quiet", in_folder(name));
-    GIT(name, "config", "core.precomposeunicode", "false");
     GIT(name, "config", "core.autocrlf", "false");
     write_text(path, old);
     COMMIT(name);
@@ -849,9 +850,8 @@ static void check_large(const char *name, const char *old, const char *added, En
     GIT(name, "add", "--all");
     write_text(path, "one\r\nthree\r\n");
     GIT(name, "config", "core.autocrlf", "true");
-    GIT(name, "config", "core.precomposeunicode", "true");
     Comparison since;
-    CHECK(compare_files(in_folder(name), SINCE_COMMIT, &since) == COMPARED);
+    CHECK(compare_files(in_folder(inner), SINCE_COMMIT, &since) == COMPARED);
     const ComparedFile *file = compared(&since, path);
     CHECK(was(file, old) && file->endings == expected);
     comparison_free(&since);
