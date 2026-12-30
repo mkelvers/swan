@@ -232,7 +232,25 @@ void install_servers(void) {
     begin(true);
 }
 
+static void delete_leftovers(void *context) {
+    platform_delete_leftovers(NULL);
+    char *data = platform_data_folder();
+    static const char *const places[] = {"Servers", "Languages"};
+
+    for (size_t i = 0; data && i < sizeof places / sizeof *places; i++) {
+        char *place = path_join(data, places[i]);
+        platform_delete_leftovers(place);
+        free(place);
+    }
+
+    free(data);
+}
+
+static void leftovers_deleted(void *context) {
+}
+
 void start_installing(void) {
+    platform_background(delete_leftovers, leftovers_deleted, NULL);
     languages_report_to(show_failure);
     install_languages(language_installed, language_progress);
 }

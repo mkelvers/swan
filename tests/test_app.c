@@ -74,6 +74,43 @@ static void test_missing_language(void) {
     CHECK(unlink(path) == 0 && rmdir(home) == 0);
 }
 
+static void test_leftovers(void) {
+    char home[] = "build/leftovers-home-XXXXXX";
+    CHECK(mkdtemp(home));
+    link_folder("resources/languages", home, ".swan");
+    // Swan looks for languages once, so this needs a Swan of its own.
+    pid_t child = fork();
+    CHECK(child >= 0);
+
+    if (child == 0) {
+        static const char *const places[] = {"temporary", "Library/Application Support/Swan/Servers",
+                                             "Library/Application Support/Swan/Languages"};
+        char paths[3][PATH_MAX];
+        char temporary[PATH_MAX];
+        CHECK(realpath(home, temporary) && strlcat(temporary, "/temporary", sizeof temporary) < sizeof temporary);
+
+        for (int i = 0; i < 3; i++) {
+            // No process has a number this high.
+            snprintf(paths[i], sizeof paths[i], "%s/%s/swan-editor-999999-abcdef", home, places[i]);
+            CHECK(platform_make_folder(paths[i]));
+        }
+
+        CHECK(setenv("HOME", home, 1) == 0 && setenv("TMPDIR", temporary, 1) == 0);
+        start(NULL);
+        stop();
+
+        for (int i = 0; i < 3; i++) {
+            CHECK(access(paths[i], F_OK) != 0);
+        }
+
+        _exit(0);
+    }
+
+    int result;
+    CHECK(waitpid(child, &result, 0) == child && result == 0);
+    platform_delete_folder(home);
+}
+
 static void install_servers(void) {
     app_command(COMMAND_PANEL);
     type("install servers");
@@ -7417,6 +7454,7 @@ int main(int count, char **arguments) {
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
     test_action_names();
     test_missing_language();
+    test_leftovers();
     use_languages("build/home");
     test_missing_server();
     test_waits_for_programs();
