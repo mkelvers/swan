@@ -24,13 +24,19 @@ static const char *read_text(void *context, uint32_t offset, TSPoint position, u
         return "";
     }
 
+    size_t skipped = job->hole_end - job->hole_start;
+    size_t place = offset >= job->hole_end ? offset - skipped : offset;
     size_t available;
-    const char *chunk = buffer_chunk(job->text, offset, &available);
+    const char *chunk = buffer_chunk(job->text, place, &available);
 
     // Tree-sitter needs a whole character at once, but it may be split across pieces.
     if (available < sizeof job->joined) {
-        available = buffer_read(job->text, offset, sizeof job->joined, job->joined);
+        available = buffer_read(job->text, place, sizeof job->joined, job->joined);
         chunk = job->joined;
+    }
+
+    if (offset < job->hole_start && available > job->hole_start - offset) {
+        available = job->hole_start - offset;
     }
 
     job->read_start = offset;
@@ -46,8 +52,7 @@ static bool should_stop(TSParseState *state) {
     return atomic_load(&job->cancelled) || platform_time() >= job->deadline;
 }
 
-static void run_job(void *context) {
-    Job *job = context;
+static void parse_job(Job *job) {
     job->cut_short = false;
     job->result = ts_parser_parse_with_options(job->parser, job->previous,
                                                (TSInput){job, read_text, TSInputEncodingUTF8, NULL},
@@ -62,6 +67,50 @@ static void run_job(void *context) {
     if (job->cut_short || (!job->result && atomic_load(&job->cancelled))) {
         ts_parser_reset(job->parser);
     }
+}
+
+// The old tree still has what was removed, so the text gets a hole there that the parser skips. What is left of it in the
+// new tree is small enough to take out. A few grammars look at columns or at where a range begins, and broken code is
+// weighed up with the hole in it, so this is only the first step.
+static void parse_around_gap(Job *job, const Buffer *before, Change gap) {
+    TSTree *previous = job->previous;
+    TSPoint point = point_at(job->text, gap.new_end);
+    TSPoint last = {UINT32_MAX, UINT32_MAX};
+    job->hole_start = gap.new_end;
+    job->hole_end = gap.new_end + gap.old_end - gap.start;
+    uint32_t start = (uint32_t)job->hole_start;
+    uint32_t end = (uint32_t)job->hole_end;
+    TSRange ranges[] = {{{0, 0}, point, 0, start}, {point, last, end, UINT32_MAX}};
+    ts_parser_set_included_ranges(job->parser, ranges, 2);
+    job->previous = ts_tree_copy(previous);
+    edit_tree(job->previous, before, job->text, (Change){gap.start, gap.start, gap.new_end});
+    parse_job(job);
+    ts_tree_delete(job->previous);
+    job->previous = previous;
+
+    if (job->result) {
+        ts_tree_edit(job->result, &(TSInputEdit){start, end, start, point, point, point});
+        delete_tree(previous);
+        job->previous = job->result;
+        job->result = NULL;
+    } else {
+        ts_parser_reset(job->parser);
+        job->moves_from = buffer_copy(before);
+    }
+
+    job->hole_start = 0;
+    job->hole_end = 0;
+    ts_parser_set_included_ranges(job->parser, NULL, 0);
+}
+
+static void run_job(void *context) {
+    Job *job = context;
+
+    if (job->moves_from) {
+        move_tree(job->previous, job->moves_from, job->text);
+    }
+
+    parse_job(job);
 }
 
 static void delete_in_background(void *tree) {
@@ -83,34 +132,9 @@ void delete_tree(TSTree *tree) {
 static void free_job(Job *job) {
     delete_tree(job->previous);
     delete_tree(job->result);
+    buffer_free(job->moves_from);
     buffer_free(job->text);
     free(job);
-}
-
-static TSPoint point_at(const Buffer *text, size_t offset) {
-    size_t line = buffer_line_at(text, offset);
-
-    return (TSPoint){(uint32_t)line, (uint32_t)(offset - buffer_line_start(text, line))};
-}
-
-bool move_tree(TSTree *tree, const Buffer *before, const Buffer *after) {
-    Change change;
-
-    if (!buffer_difference(before, after, &change)) {
-        return false;
-    }
-
-    TSInputEdit edit = {
-        .start_byte = (uint32_t)change.start,
-        .old_end_byte = (uint32_t)change.old_end,
-        .new_end_byte = (uint32_t)change.new_end,
-        .start_point = point_at(before, change.start),
-        .old_end_point = point_at(before, change.old_end),
-        .new_end_point = point_at(after, change.new_end),
-    };
-    ts_tree_edit(tree, &edit);
-
-    return true;
 }
 
 static void job_done(void *context) {
@@ -133,7 +157,7 @@ static void job_done(void *context) {
         buffer_free(syntax->parsed);
         syntax->parsed = job->text;
         job->text = NULL;
-        finished = !move_tree(syntax->tree, syntax->parsed, syntax->text);
+        finished = !follow_text(syntax, syntax->parsed, newest_text(syntax));
 
         for (Syntax *file = syntax; file; file = file->around) {
             forget_blocks(file);
@@ -150,9 +174,10 @@ static void job_done(void *context) {
 }
 
 void start_parsing(Syntax *syntax) {
-    if (buffer_length(syntax->text) > SYNTAX_LIMIT) {
+    if (buffer_length(newest_text(syntax)) > SYNTAX_LIMIT) {
         delete_tree(syntax->tree);
         syntax->tree = NULL;
+        follow_text(syntax, syntax->text, newest_text(syntax));
         buffer_free(syntax->parsed);
         syntax->parsed = NULL;
         forget_blocks(syntax);
@@ -164,11 +189,24 @@ void start_parsing(Syntax *syntax) {
         .syntax = syntax,
         .parser = syntax->parser,
         .previous = syntax->tree ? ts_tree_copy(syntax->tree) : NULL,
-        .text = buffer_copy(syntax->text),
+        .text = buffer_copy(newest_text(syntax)),
         .deadline = platform_time() + TRY_SECONDS,
     };
     syntax->job = job;
-    run_job(job);
+
+    if (syntax->newest) {
+        parse_around_gap(job, syntax->text, syntax->gap);
+
+        if (!job->moves_from) {
+            delete_tree(syntax->tree);
+            syntax->tree = ts_tree_copy(job->previous);
+            follow_text(syntax, syntax->newest, syntax->newest);
+        }
+    }
+
+    if (!job->moves_from) {
+        run_job(job);
+    }
 
     if (job->result) {
         job_done(job);

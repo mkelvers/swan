@@ -30,7 +30,10 @@ typedef struct {
     TSParser *parser;
     TSTree *previous;
     TSTree *result;
+    Buffer *moves_from; // The text of the previous tree, if that still has to be moved.
     Buffer *text;
+    size_t hole_start; // The parser counts these bytes, but the text doesn't have them.
+    size_t hole_end;
     double deadline;
     atomic_bool cancelled;
     bool cut_short;
@@ -94,7 +97,9 @@ extern KeptCode kept;
 struct Syntax {
     TSParser *parser;
     TSTree *tree;
-    Buffer *text;
+    Buffer *text; // The one that the tree belongs to.
+    Buffer *newest; // NULL if it is the same.
+    Change gap; // From that text to the newest one, if they differ.
     Buffer *parsed; // The text that the tree was made from, before the edits since then.
     Job *job;
     const Language *language;
@@ -118,8 +123,15 @@ void start_parsing(Syntax *syntax);
 void stop_parsing(Syntax *syntax);
 // Freeing the tree of a large file can take a quarter of a second.
 void delete_tree(TSTree *tree);
-// Returns false if the texts are the same.
-bool move_tree(TSTree *tree, const Buffer *before, const Buffer *after);
+void move_tree(TSTree *tree, const Buffer *before, const Buffer *after);
+TSPoint point_at(const Buffer *text, size_t offset);
+void edit_tree(TSTree *tree, const Buffer *before, const Buffer *after, Change change);
+const Buffer *newest_text(const Syntax *syntax);
+// The tree is of the text before. It isn't moved if much was removed, as that would take long, but keeps that text with a
+// gap in it. Returns false if the texts are the same.
+bool follow_text(Syntax *syntax, const Buffer *before, const Buffer *after);
+// Moves the tree along with a small edit away from the gap, so that all other colours stay. Returns false if it can't.
+bool edit_beside_gap(Syntax *syntax, const Buffer *text);
 // Code that is a part of another text, whose colours are looked up again once it is parsed.
 Syntax *open_code(Syntax *around, const Language *language, const Buffer *text, int depth);
 // Returns NULL while it is parsed in the background. Delete it afterwards.
