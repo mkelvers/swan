@@ -93,6 +93,8 @@ char *platform_recovery_orphan(void);
 char *platform_config_folder(void);
 char *platform_data_folder(void);
 char *platform_temporary_folder(void);
+// It stays empty, because nobody can write to it.
+const char *platform_empty_folder(void);
 // The path of a file that is part of Swan.
 char *platform_resource(const char *name);
 bool platform_make_folder(const char *path);
