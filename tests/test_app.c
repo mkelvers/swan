@@ -49,6 +49,35 @@ static const char *current_path(void) {
     return !current_tab() ? fake.title : app.left.path ? app.left.path : "";
 }
 
+static void test_languages_at_start(void) {
+    char home[] = "build/start-home-XXXXXX";
+    CHECK(mkdtemp(home));
+    // Swan looks for languages once, so this needs a Swan of its own.
+    pid_t child = fork();
+    CHECK(child >= 0);
+
+    if (child == 0) {
+        use_c(home);
+        char path[PATH_MAX];
+        snprintf(path, sizeof path, "%s/.swan/languages.toml", home);
+        FILE *file = fopen(path, "w");
+        CHECK(file && fputs("languages = [\"c\", \"nosuch\"]\n", file) >= 0 && fclose(file) == 0);
+        app_prepare();
+        Language *c = language_called("c");
+        fake_finish_work();
+        CHECK(c->ahead && !c->rules);
+        fake_file("/a.c", "int a;\n");
+        start("/a.c");
+        CHECK(!c->ahead && c->rules && shows("●"));
+        stop();
+        _exit(0);
+    }
+
+    int result;
+    CHECK(waitpid(child, &result, 0) == child && result == 0);
+    platform_delete_folder(home);
+}
+
 // Files are fake here, so an install would be missing some. Later runs would take it for a complete one.
 static void test_missing_language(void) {
     char home[] = "build/empty-home-XXXXXX";
@@ -7974,8 +8003,10 @@ int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
     test_action_names();
+    test_languages_at_start();
     test_missing_language();
     use_languages("build/home");
+    app_prepare();
     test_missing_server();
     test_waits_for_programs();
     test_servers_there();

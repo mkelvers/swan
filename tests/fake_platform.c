@@ -523,7 +523,7 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         return true;
     }
 
-    if (!file && in_home(path)) {
+    if (!file && in_home(path) && access(path, F_OK) == 0) {
         *bytes = read_file(path, length);
         return true;
     }

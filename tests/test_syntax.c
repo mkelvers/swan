@@ -258,6 +258,59 @@ static void test_languages(void) {
     buffer_free(text);
 }
 
+static int problems;
+
+static void hear(const char *name, const char *problem) {
+    (void)name;
+    (void)problem;
+    problems++;
+}
+
+static void test_prepared_ahead(void) {
+    enum { COUNT = 3 };
+    size_t count;
+    Language *languages = languages_all(&count);
+    CHECK(count > COUNT);
+
+    for (size_t i = 0; i < COUNT; i++) {
+        prepare_ahead(&languages[i]);
+    }
+
+    finish_work();
+
+    for (size_t i = 0; i < COUNT; i++) {
+        CHECK(languages[i].ahead && !languages[i].rules);
+        CHECK(prepare_language(&languages[i]) && !languages[i].ahead);
+    }
+
+    Language late = languages[0];
+    late.prepared = false;
+    prepare_ahead(&late);
+    CHECK(prepare_language(&late));
+    const struct TSQuery *rules = late.rules;
+    finish_work();
+    CHECK(late.rules == rules && !late.ahead);
+    late.prepared = false;
+    prepare_ahead(&late);
+    finish_work();
+    CHECK(late.ahead);
+    late.prepared = true;
+    prepare_ahead(&late);
+    finish_work();
+    CHECK(!late.ahead);
+
+    Language broken = languages[0];
+    broken.folder = "build/no such folder";
+    broken.prepared = false;
+    broken.rules = NULL;
+    languages_report_to(hear);
+    prepare_ahead(&broken);
+    finish_work();
+    CHECK(broken.ahead && problems == 0);
+    CHECK(!prepare_language(&broken) && !prepare_language(&broken) && problems == 1);
+    languages_report_to(NULL);
+}
+
 static Buffer *join_code(const Example *examples, size_t count) {
     Buffer *text = buffer_new(NULL, 0);
 
@@ -1959,6 +2012,9 @@ int main(int count, char **arguments) {
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
     main_thread = pthread_self();
     use_languages("build/home");
+    threaded = true;
+    test_prepared_ahead();
+    threaded = false;
     test_languages();
     test_split_characters();
 
