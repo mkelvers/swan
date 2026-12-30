@@ -11,6 +11,7 @@
 #include "documents/tabs.h"
 #include "editor/text/allocate.h"
 #include "dragging.h"
+#include "git/folder.h"
 #include "git/git.h"
 #include "language/information.h"
 #include "language/suggesting.h"
@@ -86,7 +87,7 @@ static void find_in_background(void *context) {
 static void plan_question(double pause);
 
 static void git_folder_changed(void *context, const char *path) {
-    if (strcmp(path, sidebar.git_folder) == 0) {
+    if (strcmp(path, sidebar.git_folder) == 0 && git_folder_differs(path)) {
         plan_question(REFRESH_SECONDS);
     }
 }
@@ -264,7 +265,7 @@ static bool may_change_colors(const char *path) {
         }
     }
 
-    return true;
+    return strcmp(name_of(path), ".git") != 0 || git_folder_differs(path);
 }
 
 static void refresh_as_planned(void *context) {
@@ -315,6 +316,7 @@ void restart_sidebar(void) {
     bool readable = true;
     platform_unwatch(sidebar.watch);
     stop_git_watch();
+    git_folders_forget();
     // It starts before the list is read, so that no change is missed.
     sidebar.watch = folder ? platform_watch(folder, folder_changed, NULL) : NULL;
 
@@ -1050,6 +1052,7 @@ void draw_sidebar(Frame *frame, const Theme *theme) {
 void stop_sidebar(void) {
     platform_unwatch(sidebar.watch);
     stop_git_watch();
+    git_folders_forget();
     tree_free(&sidebar.tree);
     free(sidebar.found_for);
     free(sidebar.cursor);

@@ -2,6 +2,7 @@
 
 #include "git/committed.h"
 #include "git/comparison.h"
+#include "git/folder.h"
 #include "git/index.h"
 #include "git/git.h"
 #include "git/lines.h"
@@ -1158,6 +1159,38 @@ static void test_quiet_looks_at_other_indexes(void) {
     check_quiet("same time", "same time/.git", SINCE_COMMIT, "*changed.c");
 }
 
+static void test_split_folder(void) {
+    make_repository("parted");
+    COMMIT("parted");
+    char git_folder[PATH_MAX];
+    snprintf(git_folder, sizeof git_folder, "%s", in_folder("parted/.git"));
+    CHECK(git_folder_differs(git_folder) && git_folder_differs(git_folder));
+    GIT("parted", "update-index", "--split-index");
+    CHECK(git_folder_differs(git_folder) && !git_folder_differs(git_folder));
+    char *shared = git_line(in_folder("parted"), (const char *const[]){"rev-parse", "--shared-index-path", NULL});
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/%s", in_folder("parted"), shared);
+    free(shared);
+    int64_t before = platform_stamp(path).modified;
+    check_changes("parted", SINCE_COMMIT, "");
+    CHECK(platform_stamp(path).modified != before && !git_folder_differs(git_folder));
+
+    write_text("parted/changed.c", "new");
+    GIT("parted", "add", "changed.c");
+    CHECK(git_folder_differs(git_folder) && !git_folder_differs(git_folder));
+    GIT("parted", "commit", "--quiet", "--message=test");
+    CHECK(git_folder_differs(git_folder) && !git_folder_differs(git_folder));
+    GIT("parted", "reset", "--quiet", "--soft", "HEAD^");
+    CHECK(git_folder_differs(git_folder) && !git_folder_differs(git_folder));
+    GIT("parted", "update-ref", "HEAD", "HEAD@{1}");
+    CHECK(git_folder_differs(git_folder) && !git_folder_differs(git_folder));
+    GIT("parted", "config", "core.autocrlf", "true");
+    CHECK(git_folder_differs(git_folder) && !git_folder_differs(git_folder));
+    GIT("parted", "update-index", "--no-split-index");
+    CHECK(git_folder_differs(git_folder));
+    git_folders_forget();
+}
+
 static void test_paths_through_link(void) {
     make_repository("led to");
     CHECK(symlink("led to/folder", in_folder("leads")) == 0);
@@ -1405,6 +1438,7 @@ int main(int count, char **arguments) {
     test_quiet_looks();
     test_quiet_looks_elsewhere();
     test_quiet_looks_at_other_indexes();
+    test_split_folder();
     test_paths_through_link();
     test_path_with_line_break();
     test_compressed_index();

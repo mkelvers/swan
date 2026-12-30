@@ -2198,6 +2198,38 @@ static void test_git_states(void) {
     fake_change("/project/src");
     fake_wait(5);
     CHECK(listed("src").color == theme->text && fake.lists == lists);
+
+    fake.status = "u UU N... 1 1 1 1 a b c src/a.c\n";
+    fake_file("/project/out/inner/.git/HEAD", "1");
+    fake_change("/project/out/inner/.git");
+    fake_wait(5);
+    CHECK(listed("src").color == theme->text);
+    fake.status = "";
+
+    // Git gives the shared part of a split index a new time when it only reads it.
+    static const char *const places[] = {"/repository/.git/worktrees/project", "/project/src/inner/.git"};
+
+    for (size_t i = 0; i < sizeof places / sizeof *places; i++) {
+        char index[64];
+        char shared[64];
+        snprintf(index, sizeof index, "%s/index", places[i]);
+        snprintf(shared, sizeof shared, "%s/sharedindex.a", places[i]);
+        fake_file(index, "1");
+        fake_file(shared, "1");
+        fake_change(places[i]);
+        fake_wait(5);
+        fake.status = "u UU N... 1 1 1 1 a b c src/a.c\n";
+        fake_file(shared, "1");
+        fake_change(places[i]);
+        fake_wait(5);
+        CHECK(listed("src").color == theme->text);
+        fake_file(index, "1");
+        fake_change(places[i]);
+        fake_wait(5);
+        CHECK(listed("src").color == theme->error);
+        fake.status = "";
+    }
+
     stop();
 }
 
