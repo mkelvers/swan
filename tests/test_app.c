@@ -5396,6 +5396,33 @@ static void test_waiting_for_references(void) {
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0 && cursor_offset() == 3);
     stop();
 
+    // Nor before the server has answered, whichever of the questions it is at. It is asked again about the new text.
+    for (int i = 0; i < 2; i++) {
+        start_with_uses();
+        define_on(1);
+
+        if (i == 1) {
+            answer_definition("/w/a.c", 1, 4);
+        }
+
+        fake_file("/w/a.c", "// new\nint one;\nint two;\n// more\n");
+        app_set_active(true);
+        CHECK(!answer_references(1));
+        answer_uses(2);
+        fake_finish_work();
+        CHECK(current_listing() && strcmp(display_name(current_tab()), "two") == 0 && tab_count() == 2);
+        CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0 && cursor_offset() == 23);
+        stop();
+    }
+
+    // But a name that is gone has no uses.
+    start_with_uses();
+    define_on(1);
+    fake_file("/w/a.c", "int one;\n");
+    app_set_active(true);
+    CHECK(!say_result("textDocument/definition", "null") && !has_popup());
+    stop();
+
     // Work can end while a question is open.
     start_with_uses();
     app_command(COMMAND_DOCUMENT_END);
