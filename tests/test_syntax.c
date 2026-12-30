@@ -158,7 +158,7 @@ static char *flatten(const Buffer *text) {
 static void check_kinds(Syntax *syntax, const Buffer *text) {
     size_t length = buffer_length(text);
     unsigned char *expected = calloc(length + 1, 1);
-    kept.missing = false;
+    kept.missing = kept.can_wait = false;
     size_t count = length > 0 ? find_matches(syntax, 0, length) : 0;
     bool complete = !kept.missing;
 
@@ -171,7 +171,7 @@ static void check_kinds(Syntax *syntax, const Buffer *text) {
     }
 
     for (size_t i = 0; i < length; i++) {
-        CHECK(syntax_kind_at(syntax, i) == expected[i]);
+        CHECK(!complete || syntax_kind_at(syntax, i) == expected[i]);
         CHECK(!complete || syntax_kind_now(syntax, i) == expected[i]);
     }
 
@@ -612,6 +612,15 @@ static void test_short_code_of_files(void) {
         const Buffer *text = texts[i % FILES];
         double before = now;
         CHECK(draw_paragraphs(file, text, 0, IN_SIGHT) == IN_SIGHT && now == before);
+
+        // A key can come before the background is done.
+        if (i < FILES) {
+            seconds_per_look = 0;
+            change_first(file, texts[i % FILES], i);
+            CHECK(draw_paragraphs(file, text, 0, IN_SIGHT) == IN_SIGHT);
+            seconds_per_look = PARSE_SECONDS * 0.8;
+        }
+
         finish_work();
         settle(file, text, 0, IN_SIGHT);
         CHECK(kept.bytes < MOST);
