@@ -8180,18 +8180,17 @@ static void fuzz_sideways(uint64_t seed) {
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
 
-        // What is composed is there as well as the text around it, unless that is inside a character.
+        // Inside a character, what is composed is there as if the cursor were before it.
         Place cursor = walk_to_offset(editor.buffer, buffer_line_at(editor.buffer, head), head, editor.tab_width);
-        bool shows = *composition && cursor.offset == head;
         size_t text_alone = count_characters(&frame);
         editor_compose(&editor, composition, strlen(composition), strlen(composition));
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
-        CHECK(count_characters(&frame) >= text_alone + shows);
-        size_t added = shows ? strlen(composition) : 0;
+        size_t added = strlen(composition);
+        CHECK(count_characters(&frame) > text_alone || added == 0);
         Buffer *copy = buffer_copy(editor.buffer);
-        buffer_replace(copy, head, head, composition, added);
-        Typed typed = {copy, head, added, editor.tab_width};
+        buffer_replace(copy, cursor.offset, cursor.offset, composition, added);
+        Typed typed = {copy, cursor.offset, added, editor.tab_width};
         static Marked marked;
         memset(&marked, 0, sizeof marked);
 
