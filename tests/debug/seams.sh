@@ -3,9 +3,11 @@
 # Usage: seams.sh <folder for them>
 set -eu
 
-names() { sed 's|//.*||' "$1" | grep -oE "\b$2_[a-z0-9_]+\(" | tr -d '(' | sort -u; }
-grep -ohE '^[^/ ].*\bseen_platform_[a-z0-9_]+\(' tests/debug/*.[cm] | grep -oE 'platform_[a-z0-9_]+\(' | tr -d '(' | sort -u > "$1/recorded"
+# A name in a comment isn't a function.
+names() { perl -0777 -pe 's{/\*.*?\*/|//[^\n]*}{}gs' "$1" | grep -oE "\b$2_[A-Za-z0-9_]+ *\(" | tr -d ' (' | sort -u; }
+grep -ohE '^([^/ ].*\b)?seen_platform_[A-Za-z0-9_]+ *\(' tests/debug/*.[cm] | grep -oE 'platform_[A-Za-z0-9_]+ *\(' | tr -d ' (' | sort -u > "$1/recorded"
 names src/platform/platform.h platform > "$1/platform"
+names src/app.h app > "$1/app"
 grep -vxFf "$1/recorded" "$1/platform" > "$1/not_recorded" || true
 {
     echo '#pragma once'
@@ -24,9 +26,9 @@ grep -vxFf "$1/recorded" "$1/platform" > "$1/not_recorded" || true
     echo '#pragma once'
     echo '#include "app.h"'
     echo 'void app_called(const char *file, int line, const char *caller, const char *name);'
-    names src/app.h app | while read -r name; do
+    while read -r name; do
         echo "#define $name (app_called(__FILE__, __LINE__, __func__, \"$name\"), $name)"
-    done
+    done < "$1/app"
 } > "$1/app_seam.h"
 {
     grep -oE '^ *COMMAND_[A-Z_]+' src/editor/commands.h | sed 's/.*COMMAND_//' | sort -u |

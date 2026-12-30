@@ -18,6 +18,7 @@ Put a new file with the subject it is about. It goes directly in `src/` only if 
 - `resources/` has data, such as colours, keys and the descriptions of settings, with a folder for each kind. Keep data out of the C files, and don't put it among them. Only messages, short tables that belong to an `enum` and tables that a program makes, such as `unicode_tables.h`, stay in C. Colours and keys use the format that a user would write, so that yours can come later without a second reader.
 - `build/generated/` has the C files that the build makes from data. Change the data, never those.
 - `src/platform/platform.h` has what Swan needs from the system. Each system has a folder beside it.
+- `tests/debug/` is `swan-debug`. A new function in `platform.h` needs a line in it that records it, and a new one in `app.h` an input that leads to it. `just test` and `just debug self-test` say what is missing.
 - `tests/test_includes.c` says what each folder may use. Add a new folder there and to the `justfile`. Do the same for a file in `documents` that has to work without the rest of Swan, as `document` and `recovery` do.
 
 ## Comments
