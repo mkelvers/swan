@@ -6,6 +6,7 @@
 
 #include <math.h>
 
+#define TRY_SECONDS 0.001
 #define LARGE_TREE 10000
 
 static const char *read_text(void *context, uint32_t offset, TSPoint position, uint32_t *length) {

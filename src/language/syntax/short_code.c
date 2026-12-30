@@ -6,8 +6,10 @@
 
 #include <string.h>
 
-// What is parsed while drawing one frame may take as long as a parse after an edit.
+// The main thread parses for this long while it draws a frame, as the rest of the frame needs time too.
+#define PARSE_SECONDS 0.0005
 #define FRAME_SECONDS 0.008
+#define KEPT_SECONDS 0.25
 
 struct ShortCode {
     ShortCode *next;
@@ -92,7 +94,7 @@ static size_t size_of(const ShortCode *code) {
     return sizeof *code + code->length;
 }
 
-// What was used in the last second stays, or more code than fits would be parsed again for every frame.
+// What was used just now stays, or more code than fits would be parsed again for every frame.
 static void forget_oldest(Syntax *syntax, double now) {
     while (syntax->short_code_bytes > SHORT_CODE_BYTES) {
         ShortCode **oldest = NULL;
@@ -105,7 +107,7 @@ static void forget_oldest(Syntax *syntax, double now) {
             }
         }
 
-        if (!oldest || now - (*oldest)->used < 1) {
+        if (!oldest || now - (*oldest)->used < KEPT_SECONDS) {
             return;
         }
 
@@ -172,7 +174,7 @@ static bool parse_now(Syntax *syntax, ShortCode *code, double now) {
         spent = 0;
     }
 
-    if (spent > TRY_SECONDS) {
+    if (spent > PARSE_SECONDS) {
         return false;
     }
 

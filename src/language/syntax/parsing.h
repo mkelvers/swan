@@ -21,9 +21,7 @@
 #define BLOCKS_BYTES (BLOCK_BYTES * 64)
 
 // As much as a large screen can be full of.
-#define SHORT_CODE_BYTES BLOCKS_BYTES
-// How long the main thread may parse.
-#define TRY_SECONDS 0.001
+#define SHORT_CODE_BYTES (BLOCKS_BYTES / 2)
 
 enum { BLOCK_LIMIT = 1024, PART_LIMIT = 16, DEPTH_LIMIT = 4, SHORT_CODE_LISTS = 256 };
 
