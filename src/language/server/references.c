@@ -139,15 +139,20 @@ bool waits_for_references(const Server *server) {
     return server->references.requests[WITH_DECLARATIONS] || server->references.requests[WITHOUT_DECLARATIONS];
 }
 
-// A file that has changed since the server read it is read again if the name is in it. If it still isn't, the name is
-// gone, and maybe the file too.
-static void leave_out_gone(const Server *server, ReferenceList *list) {
+// A search reads a file again that has changed since the server read it. For other questions, the name can be gone, and
+// maybe the file too.
+static void leave_out_gone(Server *server, ReferenceList *list) {
     size_t kept = 0;
 
     for (size_t i = 0, end; i < list->count; i = end) {
         const char *path = list->places[i].path;
         const ReadFile *read = find_read(server, path);
-        bool gone = read && has_stamp(read->stamp) && !same_stamps(platform_stamp(path), read->stamp);
+        FileStamp now = read && has_stamp(read->stamp) ? platform_stamp(path) : (FileStamp){0};
+        bool gone = read && has_stamp(read->stamp) && !same_stamps(now, read->stamp);
+
+        if (gone) {
+            read_changed(server, path, now);
+        }
 
         for (end = i + 1; end < list->count && strcmp(list->places[end].path, path) == 0;) {
             end++;

@@ -232,6 +232,18 @@ bool server_hurry_search(Server *server) {
     return true;
 }
 
+void read_changed(Server *server, const char *path, FileStamp stamp) {
+    Search *search = &server->search;
+    const ReadFile *read = find_read(server, path);
+
+    if (search->going && has_stamp(stamp) && !read->outdated) {
+        add_read(server, (ReadFile){.path = duplicate(path), .stamp = read->stamp, .outdated = true});
+        add_file(search, (ReadFile){.path = duplicate(path), .stamp = stamp});
+        search->complete = false;
+        moved(search);
+    }
+}
+
 void answer_search(Server *server, const Reference *places, size_t count) {
     ReferenceSearch by = server->search.by;
     bool over = server->search.complete;
