@@ -46,15 +46,22 @@ static unsigned char case_bit(unsigned char lower) {
     return lower >= 'a' && lower <= 'z' ? 'a' - 'A' : 0;
 }
 
-static bool can_start(unsigned char byte, unsigned char first) {
+static bool can_start(const char *text, size_t available, unsigned char first) {
+    unsigned char byte = (unsigned char)text[0];
+
     if (first == NOT_ASCII) {
         return byte >= 0xC0;
     }
 
-    // Only the Kelvin sign and the long s match an ASCII letter from outside ASCII.
-    unsigned char other = first == 'k' ? 0xE2 : first == 's' ? 0xC5 : first;
+    if ((byte | case_bit(first)) == first) {
+        return true;
+    }
 
-    return (byte | case_bit(first)) == first || byte == other;
+    // Only the Kelvin sign and the long s match an ASCII letter from outside ASCII. Their first byte alone is common in
+    // some languages.
+    const char *other = first == 'k' ? "\u212A" : first == 's' ? "\u017F" : NULL;
+
+    return other && text[0] == other[0] && (available < 2 || text[1] == other[1]);
 }
 
 // In ASCII text, a match has its letters exactly as far apart as the query does.
@@ -109,7 +116,7 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
             size_t stop = end - start < BLOCK ? end : start + BLOCK;
 
             for (size_t i = start; i < stop; i++) {
-                if (can_start((unsigned char)chunk[i], first) &&
+                if (can_start(chunk + i, available - i, first) &&
                     matches_at(buffer, from + i, chunk + i, available - i, query, length, &match->end)) {
                     match->start = from + i;
                     return true;
