@@ -147,7 +147,6 @@ void schedule_recovery(void) {
         return;
     }
 
-    // Large files take a while to write, so they are written less often.
     double delay = recovery.seconds * 10;
     recovery.scheduled = true;
     platform_after(delay > 1 ? delay : 1, write_recovery, NULL);
@@ -202,7 +201,6 @@ static void restore(Orphan *orphan) {
     add_tab();
     set_document(work->bytes, work->length, work->path, work->stamp, work->byte_order_mark);
 
-    // The orphan becomes the recovery file of the tab.
     Tab *tab = current_tab();
     tab->saved = 0;
     tab->half_written = work->half_written;

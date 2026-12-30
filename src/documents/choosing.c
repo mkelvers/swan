@@ -8,7 +8,6 @@
 #include <math.h>
 #include <string.h>
 
-// A hand is never quite still when it clicks.
 #define DRAG_DISTANCE 5.0f
 #define EDGE_WIDTH 20.0f
 #define SLOWEST_SCROLL 2.0f
@@ -24,10 +23,10 @@ static struct {
     bool has_mouse;
     float x;
     float y;
-    bool dragging; // The mouse has moved far enough to drag the current tab.
+    bool dragging;
     float pressed_x;
     float drag_x;
-    float grabbed; // Where the mouse holds the tab, from the tab's left edge.
+    float grabbed;
 } bar;
 
 static float bar_width(void) {
@@ -122,7 +121,6 @@ bool click_tab_bar(float x) {
     return true;
 }
 
-// From the left of the bar. It can be outside.
 static float held_at(void) {
     return bar.drag_x - app.left.x - bar.grabbed;
 }
@@ -138,7 +136,6 @@ static float dragged_left(void) {
     return view_snap(&app.left.view, (double)left);
 }
 
-// Less than 0 at the left edge.
 static float held_past_edge(void) {
     if (dragged_fits()) {
         return held_at() - dragged_left();
@@ -218,7 +215,6 @@ bool drop_tab(bool keep) {
     }
 
     bar.dragging = false;
-    // The tab may be partly out of view now.
     bar.followed = 0;
     platform_redraw();
 

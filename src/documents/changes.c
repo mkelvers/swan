@@ -10,7 +10,6 @@
 
 enum { LINES_AROUND = 3 };
 
-// For all files of a list together.
 #define TOTAL_LIMIT ((size_t)64 * 1024 * 1024)
 // Git looks at as much of a file to tell whether it is text.
 #define LOOKED_AT 8000
@@ -34,18 +33,17 @@ static struct {
 } job;
 
 static struct {
-    bool opening; // Somebody asked for a list that isn't there yet.
+    bool opening;
     Since since;
     bool outdated;
     bool planned;
-    double rested; // When Git may run again without a pause.
-    uint64_t tab;  // The tab with a list that was in sight last, or 0.
+    double rested;
+    uint64_t tab;
 } state;
 
 static size_t count_lines(const Buffer *text) {
     size_t count = buffer_line_count(text);
 
-    // The line break at the end of a file doesn't start a line.
     return buffer_line_start(text, count - 1) == buffer_length(text) ? count - 1 : count;
 }
 
@@ -61,7 +59,7 @@ static char *copy_text(const Buffer *text, size_t *length) {
     return bytes;
 }
 
-// Reads the text with its unsaved changes. Returns false if the list shouldn't show it. The caller frees the bytes.
+// The caller frees the bytes.
 static bool read_text(const char *path, char **bytes, size_t *length) {
     char *composed = platform_compose(path);
     const Buffer *unsaved = NULL;
@@ -91,10 +89,10 @@ static bool read_text(const char *path, char **bytes, size_t *length) {
 }
 
 typedef struct {
-    size_t source; // What a click on the lines opens, or NOWHERE.
+    size_t source; // NOWHERE if a click opens nothing.
     size_t old_source;
     size_t new_source;
-    size_t line_count; // Of the new text.
+    size_t line_count;
 } Sources;
 
 static void add_same(Listing *list, const Sources *sources, size_t line, size_t end) {
@@ -121,7 +119,7 @@ static void add_change(Listing *list, const Sources *sources, const LineChange *
 }
 
 static void add_lines(Listing *list, const Sources *sources, const LineChange *changes, size_t count) {
-    size_t shown = 0; // The lines before this one are in the list, or left out.
+    size_t shown = 0;
 
     for (size_t i = 0; i < count; i++) {
         const LineChange *change = &changes[i];
@@ -205,7 +203,7 @@ static bool lists_changes(const Listing *list) {
     return list && listing_kind(list) != LISTING_USES;
 }
 
-// Returns the workspace, or else the folder of the current file. The caller frees it. NULL if there is neither.
+// NULL without a workspace and a file. The caller frees it.
 static char *folder_to_compare(void) {
     if (workspace_folder()) {
         return duplicate(workspace_folder());
@@ -319,7 +317,6 @@ static bool is_shown(const Listing *list) {
 
 static void show_list(void) {
     char *folder = job.opening ? folder_to_compare() : NULL;
-    // Another folder may be open by now.
     bool opens = folder && strcmp(folder, job.folder) == 0;
     free(folder);
 

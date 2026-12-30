@@ -12,7 +12,7 @@
 typedef struct {
     Buffer *text; // NULL if there is none to compare with.
     Endings endings;
-    bool known; // False if there may be another commit since.
+    bool known;
 } Committed;
 
 static struct {
@@ -116,7 +116,6 @@ static void show_marks(void *context) {
         marks.count = job.count;
         marks.ready = true;
 
-        // There may be another commit since.
         if (marks.outdated) {
             job.committed.known = false;
         }

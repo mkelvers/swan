@@ -6,9 +6,9 @@
 
 typedef struct {
     uint64_t tab;
-    char *rest; // What the path of the tab has after the path that moves.
+    char *rest;
 } Follower;
-// The tabs of a file, or of everything in a folder. Find them before it moves.
+// Find them before the file moves.
 typedef struct {
     char *path;
     Follower *list;
@@ -17,7 +17,7 @@ typedef struct {
 Followers find_followers(const char *path);
 bool any_follower_saving(const Followers *followers);
 size_t count_unsaved_followers(const Followers *followers);
-// Call it after the move. The tabs keep their unsaved changes.
+// Call it after the move.
 void move_followers(const Followers *followers, const char *to);
 // Doesn't ask about unsaved changes.
 void close_followers(const Followers *followers);

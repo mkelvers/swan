@@ -10,23 +10,20 @@
 #include <math.h>
 #include <string.h>
 
-// Wider than the bars, up to the line numbers.
 #define BAR_ROOM 14
-// The mark for removed lines is thin.
 #define MARK_ROOM 6
 
 struct OldLines {
     OpenChange shown;
     Buffer *text;
     Endings endings;
-    uint64_t version; // The version of the marks that this was last matched with.
+    uint64_t version;
 };
 
 static OldLines *current(void) {
     return current_tab() ? current_tab()->old_lines : NULL;
 }
 
-// What is in the window stays there, unless it is one of the old lines.
 static void set_gap(size_t line, size_t rows) {
     View *view = &app.left.view;
     double line_height = (double)view->font.line_height;
@@ -176,7 +173,6 @@ void click_change(float x, float y) {
     set_gap(change->start, change->old_count);
     size_t start = buffer_line_start(app.left.editor.buffer, line_of(change));
     editor_select(&app.left.editor, start, start);
-    // The beginning of a long change may be out of sight.
     View *view = &app.left.view;
     view->scroll_y = fmin(view->scroll_y, (double)change->start * (double)view->font.line_height);
     refresh(app.left.editor.revision);

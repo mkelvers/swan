@@ -205,7 +205,6 @@ void app_open(const char *path) {
     leave_rows();
     char error[ERROR_LIMIT];
 
-    // A path that doesn't exist yet becomes a new document that saves there.
     if (!tab_of(path) && !exists(platform_stamp(path))) {
         add_tab();
         set_document(NULL, 0, duplicate(path), (FileStamp){0}, false);
@@ -299,7 +298,6 @@ static bool same_line(const Buffer *old, size_t old_line, const Buffer *now, siz
     return same;
 }
 
-// Where a line went doesn't depend on how it ends.
 static char *text_to_follow(const Buffer *buffer, size_t *length) {
     char *text = allocate(buffer_length(buffer) + 1);
     *length = unify_endings(text, buffer_read(buffer, 0, buffer_length(buffer), text));
@@ -381,7 +379,6 @@ void show_newer(LoadedFile file) {
         editor_change(editor, change.start, change.old_end, text, change.new_end - change.start);
         free(text);
 
-        // A selection of several lines moves with the text around it.
         if (one_line) {
             size_t last = buffer_line_count(editor->buffer) - 1;
             cursor = cursor < last ? cursor : last;
@@ -389,7 +386,6 @@ void show_newer(LoadedFile file) {
             editor_select(editor, kept ? start + anchor : start, kept ? start + head : start);
         }
 
-        // At the very top, new lines come into sight.
         if (view->scroll_y > 0) {
             view->scroll_y = fmax(0, view->scroll_y + ((double)top - (double)old_top) * line_height);
         }

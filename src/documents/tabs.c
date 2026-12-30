@@ -144,7 +144,6 @@ static void free_side(Side *side) {
     *side = (Side){.view = side->view};
 }
 
-// The window and the size of its text may have changed since the tab was current.
 static void fit_view(View *view, const View *window) {
     double line = view->scroll_y / (double)view->font.line_height;
     bool same_font = view->font.line_height == window->font.line_height;

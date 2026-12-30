@@ -11,8 +11,8 @@ typedef struct {
     Side side; // Only while another tab is current. That of the current tab is app.left.
     Listing *listing; // NULL if it is a file.
     OldLines *old_lines; // NULL if no change is open.
-    uint64_t saved; // The revision that the file has.
-    bool half_written; // The file, because a save stopped in the middle.
+    uint64_t saved;
+    bool half_written;
     bool byte_order_mark;
     SaveJob *save; // NULL unless it is being saved.
     bool save_again;
@@ -21,8 +21,8 @@ typedef struct {
     char *recovery_path;
     bool recovery_on_disk;
     uint64_t recovery_revision;
-    bool recovery_moved; // The file has another path than the one that is being written.
-    int64_t file; // As in its FileStamp. Only for tab_of.
+    bool recovery_moved;
+    int64_t file; // Only for tab_of.
     uint64_t asked_in;
 } Tab;
 size_t tab_count(void);
@@ -41,7 +41,6 @@ bool keep_stamps(bool keep);
 Side *side_of(Tab *tab);
 const char *display_name(Tab *tab);
 bool is_modified(Tab *tab);
-// Goes to the new tab, which comes after the current one.
 void add_tab(void);
 void show_tab(Tab *tab);
 void move_current_tab(size_t index);

@@ -16,7 +16,7 @@ typedef struct {
     Buffer *text;
     bool byte_order_mark;
     uint64_t revision;
-    RecoveryJob *copy; // Makes the text safe before the save writes into a file that has other names. NULL for others.
+    RecoveryJob *copy; // NULL unless the file has other names.
     FileStamp stamp;
     bool succeeded;
     char error[ERROR_LIMIT];

@@ -38,7 +38,6 @@ static void save_done(void *context) {
     bool succeeded = job->succeeded;
     bool half_written = !succeeded && exists(job->stamp);
 
-    // A tab never closes while it is being saved, but Swan can stop.
     if (!tab) {
         save_job_free(job);
         return;
@@ -102,7 +101,6 @@ static void save_done(void *context) {
     }
 }
 
-// Returns false if no other path was chosen. The tab can be gone then.
 static bool choose_path_for(uint64_t id) {
     Tab *tab = tab_with(id);
     show_tab(tab);
@@ -131,7 +129,6 @@ static bool choose_path_for(uint64_t id) {
     free(app.left.path);
     app.left.path = path;
     open_language();
-    // The save panel has already asked about replacing the file.
     app.left.stamp = platform_stamp(path);
     outdate_recovery(tab);
 

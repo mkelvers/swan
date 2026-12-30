@@ -14,7 +14,6 @@
 
 #define OPEN_SECONDS 0.004
 
-// Of texts that were read again. Their colors take many times as much.
 #ifndef READ_AGAIN_LIMIT
 #define READ_AGAIN_LIMIT ((size_t)2 * 1024 * 1024)
 #endif
@@ -23,10 +22,10 @@ typedef struct {
     char *path;
     Buffer *text;
     FileStamp stamp; // Zero if the text can't be read again.
-    size_t name; // The line with its name.
+    size_t name;
     Syntax *syntax;
-    bool colored; // Only files that were in sight are.
-    bool read_again; // Its text can go when it is out of sight.
+    bool colored;
+    bool read_again;
 } Source;
 
 typedef struct {
@@ -49,7 +48,7 @@ struct Listing {
     size_t source_capacity;
     ListedLine *lines;
     Target *targets;
-    size_t *codes;   // The source that each line is from, or NOWHERE.
+    size_t *codes;   // The source of each line, or NOWHERE.
     size_t line_count;
     size_t line_capacity;
     Use *uses;
@@ -202,7 +201,6 @@ void listing_add_gap(Listing *list) {
 }
 
 void listing_add_name(Listing *list, size_t source, LineState state) {
-    // A removed file can't be opened.
     Target target = {state == LINE_REMOVED ? NOWHERE : source, 0, false};
     const char *path = list->sources[source].path;
     const char *rest = list->folder ? rest_of_path(list->folder, path) : NULL;
@@ -387,7 +385,6 @@ static size_t line_for(const Listing *list, size_t source, size_t line) {
     return found;
 }
 
-// Returns the line that leads to the same place in another version of the list.
 static size_t line_again(const Listing *old, size_t line, const Listing *list) {
     size_t last = list->line_count - 1;
     size_t known = line < old->line_count ? line : old->line_count - 1;
@@ -569,7 +566,6 @@ void open_from_listing(size_t offset) {
         return;
     }
 
-    // The name of a file opens the first place in it.
     if (list->lines[line].name && next_place(list, line, true) > line &&
         list->targets[next_place(list, line, true)].source == list->targets[line].source) {
         line = next_place(list, line, true);
@@ -586,7 +582,6 @@ void open_from_listing(size_t offset) {
     free(path);
 }
 
-// Returns false if the line leads nowhere.
 static bool line_under(float x, float y, size_t *line) {
     const View *view = &app.left.view;
     const Listing *list = current_listing();

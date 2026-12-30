@@ -22,9 +22,9 @@ typedef enum {
 } Closing;
 
 static struct {
-    Closing waiting; // What goes on once the files are saved.
-    uint64_t tab;    // The only tab that it is about, or 0 for all.
-    char *folder;    // The workspace that opens afterwards, or NULL.
+    Closing waiting;
+    uint64_t tab;    // 0 for all.
+    char *folder;    // NULL unless a workspace opens afterwards.
     bool asking;
     bool failed;
 } closing;
@@ -92,7 +92,6 @@ static int ask(uint64_t only, size_t count) {
     return answer;
 }
 
-// Returns true if nothing would be lost, or if the user doesn't mind.
 static bool settle(uint64_t only, bool *saves) {
     size_t count = 0;
     size_t index = 0;
