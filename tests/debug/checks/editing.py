@@ -88,3 +88,40 @@ def check_editing(checker):
 
         checker.do({"do": "select", "start": 0})
         checker.write_back(name, original)
+
+
+def check_recovery(checker):
+    """Text that wasn't saved, after a crash."""
+    for name in checker.files[:2]:
+        checker.about = ("recovery", name)
+
+        if not checker.open(name):
+            continue
+
+        text = text_of(checker.disk(name))
+        checker.do({"do": "select", "start": 0})
+        checker.do({"do": "type", "text": "not saved "})
+        expected = b"not saved " + text
+
+        for _ in range(40):
+            if any(tab["current"] and tab["recovery_current"] for tab in checker.state["tabs"]):
+                break
+
+            checker.do({"do": "settle", "least": 0.5})
+        else:
+            checker.result("failed", expected="a recovery file", found=None, reason="it was not written within 20 seconds")
+            continue
+
+        checker.do({"do": "kill"}, ["Restore"])
+        checker.compare(expected, checker.bytes_of("text") if checker.state["tabs"] else b"", against="what was typed before the crash")
+        checker.about = ("recovery", name + ", with its file")
+        checker.compare([[checker.path(name), True]], [[tab["path"], tab["modified"]] for tab in checker.state["tabs"] if tab["current"]], against="the file before the crash")
+
+        while checker.state["tabs"]:
+            count = len(checker.state["tabs"])
+            checker.do({"do": "close_tab"}, ["Don\u2019t Save"] if any(tab["current"] and tab["modified"] for tab in checker.state["tabs"]) else [])
+
+            if len(checker.state["tabs"]) == count:
+                break
+
+        checker.do({"do": "restart", "paths": ["."]})
