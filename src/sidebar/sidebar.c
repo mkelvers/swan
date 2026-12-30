@@ -216,7 +216,7 @@ static void scroll_to(double scroll) {
 
 static size_t current_row(void);
 
-static void rows_changed(void) {
+static void show_rows(void) {
     free(sidebar.found_for);
     sidebar.found_for = NULL;
 
@@ -225,8 +225,12 @@ static void rows_changed(void) {
     }
 
     check_name();
-    plan_question(0);
     platform_redraw();
+}
+
+static void rows_changed(void) {
+    show_rows();
+    plan_question(0);
 }
 
 static bool shows_contents(const char *folder, size_t length) {
@@ -327,13 +331,6 @@ void restart_sidebar(void) {
     }
 }
 
-void refresh_sidebar_now(void) {
-    if (workspace_folder()) {
-        tree_refresh(&sidebar.tree, workspace_folder());
-        rows_changed();
-    }
-}
-
 static void refresh_in_background(void *context) {
     tree_refresh(&refreshing.tree, refreshing.folder);
 }
@@ -368,6 +365,11 @@ void refresh_sidebar(void) {
         refreshing.folder = duplicate(workspace_folder());
         platform_background(refresh_in_background, show_refreshed, NULL);
     }
+}
+
+void sidebar_changed(void) {
+    show_rows();
+    refresh_sidebar();
 }
 
 bool over_sidebar(float x, float y) {
@@ -628,8 +630,16 @@ char *selected_folder(void) {
     return row->folder ? duplicate(row->path) : folder_of(row->path);
 }
 
+void add_to_sidebar(const char *path) {
+    tree_add(&sidebar.tree, workspace_folder(), path);
+}
+
+void remove_from_sidebar(const char *const *paths, size_t count) {
+    tree_remove(&sidebar.tree, paths, count);
+}
+
 void move_in_sidebar(const char *from, const char *to) {
-    tree_move(&sidebar.tree, from, to);
+    tree_move(&sidebar.tree, workspace_folder(), from, to);
 }
 
 void show_in_sidebar(const char *const *paths, size_t count) {
@@ -647,7 +657,7 @@ void show_in_sidebar(const char *const *paths, size_t count) {
         }
     }
 
-    rows_changed();
+    show_rows();
 
     for (size_t i = count; i-- > 0;) {
         size_t row = index_of(paths[i]);

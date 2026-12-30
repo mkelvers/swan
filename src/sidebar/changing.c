@@ -147,6 +147,7 @@ static bool apply(FileChange *change, const char *from, const char *to, char err
         if (returned) {
             free(change->trash);
             change->trash = NULL;
+            add_to_sidebar(to);
         }
 
         return returned;
@@ -261,11 +262,26 @@ static void apply_all(Batch *batch, Failures *failures) {
         }
     }
 
+    const char **gone = allocate(count * sizeof *gone);
+    size_t gone_count = 0;
+
     for (size_t i = 0; i < count; i++) {
-        if (batch->changes[i].before || batch->changes[i].after) {
-            batch->changes[batch->count++] = batch->changes[i];
+        FileChange *change = &batch->changes[i];
+
+        if (change->before || change->after) {
+            if (!target_of(batch, change)) {
+                gone[gone_count++] = source_of(batch, change);
+            }
+
+            batch->changes[batch->count++] = *change;
         }
     }
+
+    if (gone_count > 0) {
+        remove_from_sidebar(gone, gone_count);
+    }
+
+    free(gone);
 }
 
 static void remember(Batch *batch) {
@@ -295,7 +311,8 @@ static void delete_in_background(void *context) {
 static void deleted(void *context) {
     DeleteJob *job = context;
     size_t count = job->batch->count;
-    size_t gone = 0;
+    const char **gone = allocate(count * sizeof *gone);
+    size_t gone_count = 0;
     size_t selected = selected_place();
     Failures failures = {0};
 
@@ -306,21 +323,22 @@ static void deleted(void *context) {
             add_failure(&failures, "delete", job->batch->changes[i].before, job->errors[i]);
         } else {
             close_followers(&job->followers[i]);
-            gone++;
+            gone[gone_count++] = job->batch->changes[i].before;
         }
 
         free_followers(&job->followers[i]);
     }
 
     if (job->session == history.session) {
-        // A folder can have lost some of its files even if it failed.
-        refresh_sidebar_now();
+        remove_from_sidebar(gone, gone_count);
+        sidebar_changed();
 
-        if (gone > 0 && stayed) {
+        if (gone_count > 0 && stayed) {
             select_place(job->place);
         }
     }
 
+    free(gone);
     free_batch(job->batch);
     free(job->followers);
     free(job->errors);
@@ -383,7 +401,7 @@ static bool run(Batch *batch) {
     size_t place = selected_place();
     Failures failures = {0};
     apply_all(batch, &failures);
-    refresh_sidebar_now();
+    sidebar_changed();
     bool changed = batch->count > 0;
 
     if (changed) {
@@ -422,7 +440,8 @@ static bool make(const char *path, bool (*new)(const char *path, char error[ERRO
 
     Batch *batch = new_batch(1);
     batch->changes[batch->count++] = (FileChange){.after = duplicate(path)};
-    refresh_sidebar_now();
+    add_to_sidebar(path);
+    sidebar_changed();
     show_targets(batch, SIZE_MAX);
     remember(batch);
 
@@ -602,7 +621,11 @@ static void copied(void *context) {
         return;
     }
 
-    refresh_sidebar_now();
+    for (size_t i = 0; i < batch->count; i++) {
+        add_to_sidebar(batch->changes[i].after);
+    }
+
+    sidebar_changed();
 
     if (batch->count > 0 && in_sidebar() && !is_naming()) {
         show_targets(batch, SIZE_MAX);
