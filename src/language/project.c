@@ -271,8 +271,10 @@ static bool has_word(const char *text, size_t length, const char *word) {
         }
 
         size_t end = i;
+        bool number = text[i] >= '0' && text[i] <= '9';
 
-        while (end < length && in_word(text[end])) {
+        // As in 1'000.
+        while (end < length && (in_word(text[end]) || (number && text[end] == '\''))) {
             end++;
         }
 
