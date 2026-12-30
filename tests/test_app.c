@@ -33,6 +33,7 @@ static void type(const char *text) {
 }
 
 static bool shows(const char *wanted);
+static LineState state_of(size_t line);
 static bool server_runs(void);
 
 // The title has the name of the workspace, so it doesn't say which file is current.
@@ -2932,7 +2933,7 @@ static void test_restoring_ends(void) {
     static const struct {
         const char *committed;
         const char *now;
-        const char *restored; // NULL if it is the committed text.
+        const char *converted; // What it is if Git converts the endings, or NULL if that makes no difference.
     } texts[] = {
         {"a", "a\nb", NULL},
         {"a", "a\nb\n", NULL},
@@ -2944,36 +2945,41 @@ static void test_restoring_ends(void) {
         {"a\n", "", NULL},
         {"a\nb\nc", "a\nc", NULL},
         {"a\nb", "c\n", NULL},
+        {"a", "a\n", NULL},
+        {"a\n", "a", NULL},
+        {"a\n\n", "a", NULL},
         {"a\r\nb\r\n", "a\r\nc\r\n", NULL},
         // Each line has the break that it had.
-        {"a\r\nb\r\nc\nd\r\ne\r\n", "a\r\nb\r\nC\nd\r\ne\r\n", NULL},
+        {"a\r\nb\r\nc\nd\r\ne\r\n", "a\r\nb\r\nC\nd\r\ne\r\n", "a\r\nb\r\nc\r\nd\r\ne\r\n"},
         {"a\nb\r\nc\nd\n", "a\nc\nd\n", NULL},
         {"a\nb\nc\r\nd\r\n", "a\nb\n", NULL},
         {"a\nb\r\nc", "a\nb", NULL},
-        {"a\r\nb\nc", "a\r\nb\nd\n", NULL},
-        {"a\r\nb\nc\r\n", "A\nb\nc\r\n", NULL},
-        {"a\r\nb\r\nc\r\n", "A\nb\r\nc\r\n", NULL},
-        {"a\r\nb\r\n", "x\ny\n", NULL},
+        {"a\r\nb\n", "x\ny\n", NULL},
         {"a\r\nb\r\n", "a\r", NULL},
-        // In a file where they were converted, they are like those around them.
+        {"a\nb\n", "a\r\nb\r\n", "a\r\nb\r\n"},
+        {"a\r\nb\r\n", "a\nb\n", NULL},
         {"a\nb\nc\n", "a\r\nB\r\nc\r\n", "a\r\nb\r\nc\r\n"},
         {"a\nb\nc\n", "a\r\nb", "a\r\nb\r\nc\r\n"},
-        {"a\r\nb\r\nc\r\n", "a\nc\n", "a\nb\nc\n"},
         {"a\nb\nc", "a\r\nb\r\nd\r\n", "a\r\nb\r\nc"},
         {"a\nb\n", "x\r\ny\r\n", "a\r\nb\r\n"},
+        {"a\r\nb\nc\r\n", "a\nb\nc\n", NULL},
     };
+    enum { TEXTS = sizeof texts / sizeof *texts };
 
-    for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
-        fake.committed = texts[i].committed;
-        fake_file("/project/a.txt", texts[i].now);
+    for (size_t i = 0; i < 2 * TEXTS; i++) {
+        bool converted = i >= TEXTS;
+        const char *committed = texts[i % TEXTS].committed;
+        const char *expected = converted && texts[i % TEXTS].converted ? texts[i % TEXTS].converted : committed;
+        fake.committed = committed;
+        fake.endings_converted = converted;
+        fake_file("/project/a.txt", texts[i % TEXTS].now);
         start("/project/a.txt");
         app_draw();
         fake_finish_work();
         app_command(COMMAND_SELECT_ALL);
         run_action("git: restore");
 
-        // Without a line that differs, a break at the end isn't a change.
-        if (!has_text(texts[i].restored ? texts[i].restored : texts[i].committed)) {
+        if (!has_text(expected)) {
             fprintf(stderr, "case %zu\n", i);
             CHECK(false);
         }
@@ -2981,17 +2987,81 @@ static void test_restoring_ends(void) {
         fake_answer(DONT_SAVE);
         stop();
     }
+}
 
-    // The changes that stay don't count for how the others end.
-    fake.committed = "a\nb\nc\r\nd\r\ne\r\n";
-    fake_file("/project/a.txt", "A\r\nB\r\nc\r\nD\r\ne\r\n");
+static void test_line_endings(void) {
+    const Theme *theme = theme_for(false);
+    fake_file("/project/a.txt", "one\ntwo\r\nthree\nfour");
+    fake.committed = "one\ntwo\nthree\nfour\n";
+    fake.compared = ":100644 100644 aa 00 M\na.txt\n";
     start("/project/a.txt");
     app_draw();
     fake_finish_work();
-    run_action("git: restore");
-    CHECK(has_text("a\nb\nc\r\nD\r\ne\r\n"));
+
+    // A line that only ends differently differs, and has its old one in the same place.
+    CHECK(bar_at(0) == 0 && bar_at(1) == theme->changed && bar_at(2) == 0 && bar_at(3) == theme->changed);
+    click_bar(1);
+    CHECK(old_rows() == 1);
+    run_action("git: show changes");
+    fake_finish_work();
+    CHECK(has_text("a.txt\none\ntwo\ntwo\nthree\nfour\nfour"));
+    CHECK(state_of(1) == LINE_SAME && state_of(2) == LINE_REMOVED && state_of(3) == LINE_ADDED);
+    CHECK(state_of(4) == LINE_SAME && state_of(5) == LINE_REMOVED && state_of(6) == LINE_ADDED);
+    CHECK(app_close_tab());
+
+    // What is typed counts before it is saved.
+    app_command(COMMAND_DOCUMENT_END);
+    app_command(COMMAND_NEWLINE);
+    app_draw();
+    fake_finish_work();
+    CHECK(bar_at(1) == theme->changed && bar_at(3) == 0);
+
+    // The open change takes back only its own line.
+    click_bar(1);
+    click_bar(1);
+    Box button = restore_button(&app.left.view, &(LineChange){1, 1, 1, 1});
+    app_mouse_down(app.left.x + button.x + 5, app.left.y + button.y + 5, 1, false);
+    app_mouse_up();
+    CHECK(has_text(fake.committed));
     fake_answer(DONT_SAVE);
     stop();
+
+    // Where Git converts the endings, only what else differs is a change.
+    fake.committed = "one\ntwo\nthree\n";
+    fake.compared = ":100644 100644 aa 00 M\na.txt\n";
+    fake.endings_converted = true;
+    fake_file("/project/a.txt", "one\r\nTWO\r\nthree\r\n");
+    start("/project/a.txt");
+    app_draw();
+    fake_finish_work();
+    CHECK(bar_at(0) == 0 && bar_at(1) == theme->changed && bar_at(2) == 0);
+    run_action("git: show changes");
+    fake_finish_work();
+    CHECK(has_text("a.txt\none\ntwo\nTWO\nthree"));
+    stop();
+
+    // The cursor follows its line when another program also changes how that ends.
+    fake.committed = NULL;
+    static const char *const edits[][2] = {
+        {"one\ntwo\nlast", "one\ntwo\nnew\nmore\nlast\n"},
+        {"one\ntwo\nlast\n", "one\ntwo\nnew\nmore\nlast"},
+        {"one\ntwo\nlast\n", "one\r\ntwo\r\nnew\r\nmore\r\nlast\r\n"},
+        {"one\ntwo\nlast", "one\r\nTWO\r\nnew\r\nmore\r\nlast\r\n"},
+    };
+
+    for (size_t i = 0; i < sizeof edits / sizeof *edits; i++) {
+        fake_file("/project/a.txt", edits[i][0]);
+        start("/project/a.txt");
+        app_command(COMMAND_DOWN);
+        app_command(COMMAND_DOWN);
+        app_command(COMMAND_RIGHT);
+        fake_file("/project/a.txt", edits[i][1]);
+        app_set_active(true);
+        const Editor *editor = &app.left.editor;
+        size_t head = editor->selections[0].head;
+        CHECK(has_text(edits[i][1]) && cursor_line() == 4 && head == buffer_line_start(editor->buffer, 4) + 1);
+        stop();
+    }
 }
 
 static LineState state_of(size_t line) {
@@ -6127,6 +6197,7 @@ int main(int count, char **arguments) {
     test_changes();
     test_old_lines();
     test_restoring_ends();
+    test_line_endings();
     test_new_document();
     test_recovery();
     test_recovering_tabs();
