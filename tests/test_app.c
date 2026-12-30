@@ -6366,12 +6366,14 @@ static void fuzz_sideways(uint64_t seed) {
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
 
-        // What is composed is there as well as the text around it.
+        // What is composed is there as well as the text around it, unless that is inside a character.
+        Place cursor = walk_to_offset(editor.buffer, buffer_line_at(editor.buffer, head), head, editor.tab_width);
+        bool shows = *composition && cursor.offset == head;
         size_t text_alone = frame.count;
         editor_compose(&editor, composition, strlen(composition), strlen(composition));
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
-        CHECK(frame.count >= text_alone);
+        CHECK(frame.count >= text_alone + shows);
         static Marked marked;
         memset(&marked, 0, sizeof marked);
 
@@ -6395,6 +6397,13 @@ static void fuzz_sideways(uint64_t seed) {
         draw_editor(&frame, &view, &editor, theme, options);
         CHECK(picture(&frame, &view, text_left, from, to) == wanted);
         CHECK(frame.count <= drawn);
+
+        // Drawing all that is before the edge would take long. Only what is composed there can reach into the view.
+        double before = *composition ? fmax(0, from - (double)cursor.column * 8) : 0;
+
+        for (size_t i = 0; i < frame.count; i++) {
+            CHECK((double)frame.items[i].x > (double)text_left - before - 100);
+        }
     }
 
     frame_free(&frame);
