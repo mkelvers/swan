@@ -9,3 +9,4 @@
 void list_references(const char *name, const char *path, const Buffer *text, ReferenceList places,
                      void (*ready)(Listing *list));
 void forget_reference_list(void);
+bool is_listing_references(void);

@@ -239,10 +239,17 @@ static void search_answered(ReferenceList list, SearchState state) {
 }
 
 static void hurry(void *count) {
-    if ((uintptr_t)count == search.count && server_hurry_search(app.server)) {
-        search.wait = search.wait * 2 < LONGEST_WAIT ? search.wait * 2 : LONGEST_WAIT;
-        platform_after(search.wait, hurry, count);
+    if ((uintptr_t)count != search.count || !server_is_searching(app.server)) {
+        return;
     }
+
+    // Another answer would take the place of the list that is being made. On a slow disk, none would ever be shown.
+    if (!is_listing_references()) {
+        server_hurry_search(app.server);
+    }
+
+    search.wait = search.wait * 2 < LONGEST_WAIT ? search.wait * 2 : LONGEST_WAIT;
+    platform_after(search.wait, hurry, count);
 }
 
 static char *load(const char *path, size_t *length, FileStamp *stamp) {

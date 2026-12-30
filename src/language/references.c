@@ -260,3 +260,7 @@ void forget_reference_list(void) {
         latest = NULL;
     }
 }
+
+bool is_listing_references(void) {
+    return latest;
+}
