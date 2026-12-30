@@ -200,6 +200,8 @@ static void test_ignored_paths(void) {
     write_text("list/local.h", "");
     write_text("list/inner/.gitignore", "own.c\n");
     write_text("list/inner/own.c", "");
+    write_text("list/python/.gitignore", "*\n");
+    write_text("list/python/a.c", "");
     CHECK(!holds_ignored("list", "list/out/deep/a.c"));
     GIT("list", "init", "--quiet");
     GIT("list", "add", "--force", "kept.gen.h", "out/kept.c");
@@ -212,6 +214,8 @@ static void test_ignored_paths(void) {
     CHECK(holds_ignored("list", "list/src/local.h") && !holds_ignored("list", "list/local.h"));
     CHECK(holds_ignored("list/src", "list/src/local.h") && !holds_ignored("list/src", "list/a\u030A.gen.h"));
     CHECK(!holds_ignored("list", "list/inner/own.c") && holds_ignored("list/inner", "list/inner/own.c"));
+
+    CHECK(holds_ignored("list", "list/python/a.c") && !holds_ignored("list/python", "list/python/a.c"));
 
     // Someone who opens an ignored folder wants to see what is in it.
     CHECK(!holds_ignored("list/out", "list/out/deep/a.c") && !holds_ignored("list/out/deep", "list/out/deep/a.c"));

@@ -6379,9 +6379,24 @@ static void test_growing_list(void) {
     free(all);
 }
 
-// Such as what a build makes. The others can need its headers, but the copies in it are no code of the project.
+static bool comes_before(const Sent *sent, const char *option, const char *other) {
+    for (size_t i = 0; i < sent->count; i++) {
+        char *said = yyjson_val_write(sent_at(sent, i), YYJSON_WRITE_NOFLAG, NULL);
+        const char *first = strstr(said, option);
+        const char *second = strstr(said, other);
+        bool before = first && second && first < second;
+        free(said);
+
+        if (before) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static void test_ignored_code(void) {
-    fake_file("/w/src/a.c", "#include <made.h>\n#include \"plain.h\"\nint one;\n");
+    fake_file("/w/src/a.c", "#include <made.h>\n#include \"plain.h\"\n#include \"config.h\"\nint one;\n");
     fake_file("/w/in/deep/plain.h", "int plain;\n");
     fake_file("/w/build/made.h", "#include <more.h>\n");
     fake_file("/w/build/gen/more.h", "#include <made.h>\n#include <deep/most.h>\n");
@@ -6390,6 +6405,10 @@ static void test_ignored_code(void) {
     fake_file("/w/build/copies/copy.h", "int copy;\n");
     fake_file("/w/build/copies/plain.h", "int plain;\n");
     fake_file("/w/build/a.c", "int one;\n");
+    fake_file("/w/build/config.h", "int config;\n");
+    fake_file("/w/parts/other/config.h", "int other;\n");
+    fake_file("/w/inner/.git/HEAD", "");
+    fake_file("/w/inner/build/a.c", "int one;\n");
     fake.ignored = "./build";
     start("/w");
     app_open("/w/src/a.c");
@@ -6400,6 +6419,8 @@ static void test_ignored_code(void) {
     CHECK(has_option(&sent, "/w/src/a.c", "-I/w/build/last") && has_option(&sent, "/w/src/a.c", "-iquote/w/in/deep"));
     CHECK(!has_option(&sent, "/w/src/a.c", "-iquote/w/build/copies"));
     CHECK(has_option(&sent, "/w/in/deep/plain.h", "-I/w/build"));
+    CHECK(comes_before(&sent, "\"-iquote/w/build\"", "\"-iquote/w/parts/other\""));
+    CHECK(!has_option(&sent, "/w/inner/build/a.c", "-I/w/build"));
     CHECK(!has_option(&sent, "/w/build/a.c", "-I/w/build") && !has_option(&sent, "/w/build/made.h", "-I/w/build"));
     free_sent(&sent);
     stop();
