@@ -1,0 +1,155 @@
+---
+title: Debugging Swan
+description: How swan-debug runs Swan without opening it, and its JSON format.
+---
+
+# Debugging Swan
+
+An agent can't see the window, and opening Swan disturbs whoever works at the computer. Its state is also spread over the drawing, the disk, Git and the language server, so a picture doesn't say what went wrong. `swan-debug` is a second program with Swan's own code and a window that never shows. It does what a script says and writes everything that happens as JSON.
+
+None of it is in the app. It needs Python from the command line tools, and nothing else.
+
+## Commands
+
+```sh
+just debug run ~/project script.jsonl # what a script says, or - to type the inputs
+just debug run ~/project script.jsonl --timing
+just debug replay build/debug/runs/M47jIV
+just debug install --languages json,python
+```
+
+`--source` builds another checkout, which shows whether an older or a changed Swan does the same. `--languages` sets the languages that a run knows. A language whose server isn't there has its colours but no server, because Swan would download it again in every run. `install` lets Swan download it once, for all later runs. `just debug run --help` has the rest.
+
+The exit status is 0 if all is well, 1 if an input failed, 2 if Swan stopped, and 3 if nothing answered a dialog. `replay` gives 0 if the run ended as it did before, also if that was a crash.
+
+Several runs can go on at once, as each has its own home folder, settings and clipboard. A command stops at 3 GB for all its runs together.
+
+## Output
+
+Each run has a folder in `build/debug/runs`. `events.jsonl` in it has every event, `inputs.jsonl` what was done, and `run.json` how it was started. The output only has what matters, cuts long changes of the state, and ends with `run.left_out`, which counts the rest. `--all` shows everything. A folder that nobody uses for three days goes away.
+
+Every line has these fields, and those of its kind after them:
+
+| Field | |
+| --- | --- |
+| `seq` | Its number. What the supervisor adds has a fraction. |
+| `t` | Milliseconds since the start. |
+| `kind` | `area.what`, as below. |
+| `cause` | The `seq` of what led to it: an input, or an event that arrived by itself. |
+| `thread` | `main`, `background` or `supervisor`. |
+| `source`, `in` | The line and the function in Swan that asked for it. |
+| `ok`, `error` | `error` is `null` or has a `code` and a `message`. |
+| `ms` | How long it took, or `null` for something that takes no time. |
+
+The codes are `missing`, `exists`, `no_permission`, `disk_full`, `too_large`, `failed` and `unknown`. The last one is for an error whose reason Swan itself drops. It then has `"reason": "not reported by platform_x"`. It doesn't mean that all went well.
+
+The text of files and messages is only in the log after `{"do": "record_text", "on": true}`.
+
+```sh
+log=build/debug/runs/M47jIV/events.jsonl
+jq -c 'select(.ok | not) | {seq, kind, source, error}' $log     # what failed
+jq -c 'select(.cause == 246)' $log                              # all that one input led to
+jq -c 'select(.kind == "main.busy" and .cpu_ms > 8)' $log       # what blocked the window
+jq -c 'select(.kind | startswith("server."))' $log
+jq -c 'select(.kind == "state.changed") | .changes[]' $log
+```
+
+### Events
+
+| Kind | |
+| --- | --- |
+| `input.received`, `input.done` | An input, and what it took. See [Speed](#speed). |
+| `answer.` with the `what` of a `get` | What was asked for. |
+| `outside.ran`, `wait.failed` | What `shell`, `write` or `signal` did, and an event that didn't come. |
+| `state.first`, `state.changed`, `state.private` | What is on the screen, in the tabs and in the sidebar, then only what an input changed: `path`, `from` and `to`. The private part has every variable of every module. `state.full` is how the supervisor gets it. |
+| `app.call`, `action.run`, `app.quit`, `app.broken` | The Mac code calls Swan, an action runs, Swan ends itself, or it can't work without a file of its own. |
+| `window.drawn`, `window.title`, `window.appearance`, `window.font`, `window.start_shown`, `window.start_hidden` | What the window is told. |
+| `clipboard.copy`, `clipboard.paste`, `clipboard.copy_files`, `clipboard.paste_files`, `clipboard.has_files` | `stored_bytes` is what other programs would get. The clipboard belongs to the run. |
+| `dialog.ask`, `dialog.answered`, `dialog.told` | A question with its `buttons`, its answer, and a dialog that only tells something. |
+| `file.read`, `file.write`, `file.list`, `file.stamp`, `file.is_folder`, `file.resolve`, `file.compose` | |
+| `file.new`, `file.new_folder`, `file.make_folder`, `file.move`, `file.rename`, `file.duplicate`, `file.copy`, `file.delete`, `file.delete_folder`, `file.erase`, `file.trash` | |
+| `recovery.new`, `recovery.orphan` | The files that keep unsaved text. |
+| `place.config`, `place.data`, `place.resource`, `place.temporary` | Where Swan's own files are. |
+| `system.refused` | What Swan would have passed on to macOS, as `call`. See [What a run can reach](#what-a-run-can-reach). |
+| `watch.started`, `watch.changed`, `watch.stopped` | What the system says about changes on the disk. |
+| `job.started`, `job.done`, `job.split`, `timer.set`, `timer.fired` | Work in the background, with `worked_ms`, one with many `parts` at once, and what happens later. |
+| `main.busy` | The main thread worked for more than a millisecond in one go. |
+| `program.run`, `program.filter`, `program.look`, `program.find_path`, `program.path_found`, `library.load` | Git, installers and grammars, with their arguments and exit status. |
+| `process.started`, `process.ended`, `process.stopped` | A language server, with how it ended. |
+| `server.sent`, `server.received` | Its messages. `answers` is the question, and `ms` how long the answer took. |
+| `server.answered` | The answer to a question of the script itself. |
+| `server.printed`, `server.last_words` | Its standard error, and the end of that if it stopped. |
+| `log.printed` | What Swan or a memory check printed. |
+| `run.created` | Its folder and options, and `git` if the copy of the project has no Git that is whole. A folder inside a repository has no Git in its copy, submodules of a worktree are lost, and so is what a link in its folder of Git leads to. |
+| `run.started`, `run.stopped`, `run.ended`, `run.result`, `run.left_out` | |
+| `run.failed` | Swan stopped, with the `stacks` of all threads, the `last_input` and the `recent_events`. |
+| `run.replayed` | Whether the same inputs made it fail again, and the command to do so. |
+| `run.broken_line`, `run.killed_on_purpose` | Half an event before a crash, and the input `kill`. |
+
+`run.failed` says why with its code: `crash`, `hang`, `exit`, `killed`, `memory`, `time`, `unanswered` or `not_isolated`. A failed assertion or memory check is a `crash`, with its message.
+
+## Scripts
+
+A script has one input on each line. The next one starts when Swan is done with the last: no work in the background, no answer to come, no timer, nothing to draw. Typed at `-`, an input also waits for the line after it, which could be its answer. `"settle": false` doesn't wait, and `"seconds"` is how long it waits at most, which is 20 by default. `settled` and `waiting_for` in `input.done` say how that went.
+
+```jsonl
+{"do": "open", "path": "src/main.c"}
+{"do": "move", "line": 12, "byte": 8}
+{"do": "settle", "least": 1}
+{"do": "type", "text": "x"}
+{"do": "close_tab"}
+{"do": "answer", "text": "Don’t Save"}
+```
+
+| Input | |
+| --- | --- |
+| `start` | Only as the first line: `paths` and `environment`. Otherwise Swan starts with the project. |
+| `open`, `drop` | `path` or `paths`, from the project on. `$PROJECT`, `$HOME` and `$RUN` work too. |
+| `type`, `compose` | `text`, one key at a time or `at_once`. `compose` is what an input method shows before the character is done. |
+| `key`, `command`, `action`, `menu` | `"key": "command+shift+z"`, `"name": "find_next"`, `"name": "git: show changes"`, `"name": "File > Save"`. |
+| `click`, `right_click`, `move`, `leave` | A place, and `clicks` and `modifiers`. |
+| `drag`, `scroll` | `from`, `to` and `hold`, or `x` and `y`. |
+| `select` | `start` and `end` in bytes. |
+| `resize`, `dark`, `focus` | `width` and `height`, or `on`. |
+| `clipboard`, `close_tab`, `quit` | `text` for the first. |
+| `answer` | Belongs to the input before it: the button of a dialog, or the path. Without one, the run ends, because a guess could lose files. |
+| `get` | `what`: `state`, `screen`, `blank`, `menus`, `colors`, `problems`, `suggestions`, `listing`, `languages`, `uses`, or with `to` also `text`, `clipboard` and `picture`. |
+| `ask`, `say`, `stand_in` | Asks the server directly, gives Swan a message as if from the server, or answers such a question in its place with `result` or `error`. |
+| `shell`, `write` | Another program: `run`, or `path` and `text` or `base64`. What it leaves in the background ends with the run. |
+| `signal` | Sends one with a `name` such as `KILL` `to` `swan` or `server`, because a script can't reach them. |
+| `wait`, `settle` | Until an event of a `kind` comes, `with` such fields. Or for at least so many seconds. |
+| `kill`, `restart` | Ends Swan like a crash or a quit, and starts it again. |
+| `record_text` | `on`. |
+
+A place is `x` and `y`, `on` with words that are on the screen, where the topmost ones count, `row` with a path in the sidebar, `line` and `byte`, or `sidebar_edge`. Swan scrolls to a row or a line first.
+
+## Speed
+
+`--timing` builds Swan as fast as the app and only records what each input took. `effect` is the input itself, `main` everything on the main thread until Swan was done, `longest_block` the longest turn with its function, and `all_instructions` also has the background. This adds about 3% to a scan of Linux and nothing that can be measured to typing. The usual run is for finding mistakes, not for speed: with every event and the memory checks, the scan takes twice as many instructions and typing six times.
+
+## What a run can reach
+
+A key such as Command-Option-H hides the apps of the user, and a project can start programs of its own. So two rules keep a run in its own Swan. They are against mistakes. A script or project that means harm could still get out, as it could from `just test`, so use only those that you trust. The same goes for a program that a script puts into a session of its own: it isn't ended with the run.
+
+The first is held up by the system, for Swan and for every program that it, Git, a server or a script starts. These can write only into the folder of the run and the temporary files of Swan, send signals only to what they started, and ask only three services of macOS: the one that compiles shaders, the one that reports changed files, and the list of users. `install` also gets the certificates and the settings of the network. There is no internet except for `install`. The window server, the clipboard, the Dock, other apps, and the settings are out of reach. Swan checks this before it does anything else, and ends if it can still find one of them.
+
+The second is about the inputs, and lists what is allowed, so that one that can't work says so. Each goes to code of Swan, and never through macOS:
+
+| Input | Where it goes |
+| --- | --- |
+| `key` | To the menu item with that shortcut, or to the `keyDown:` of Swan's view. What the view leaves over would go to macOS and is refused. |
+| `menu` | To the method of the item, if Swan has written it. Quit asks Swan. The others, such as Hide, Minimize and Zoom, are refused. |
+| `type`, `compose` | To the methods that an input method calls. No input method of the user takes part. |
+| `click`, `right_click`, `move`, `leave`, `drag`, `scroll` | To the methods of Swan's view, as an event that nobody posts. |
+| `drop`, `clipboard` | To the view, with a clipboard in the memory of the run. |
+| Everything else | To the functions in `app.h` and `platform.h`. |
+
+## How it works
+
+Swan's shared code only reaches the system through `platform.h`. So `build.sh` writes a small source around each file, with a header that turns every such call into one of the recorder, which notes it and calls the real Mac code. The Mac code is compiled the same way for `app.h`, and for the two system calls that start and collect a program, because it doesn't tell why one failed. A function that the recorder doesn't know is called directly. `run.created` lists it as `not_recorded`. `tests/compile.sh` then compiles only what changed, in a folder for each checkout, as it does for the tests.
+
+A module keeps its data to itself, so each one with data is compiled as a part of `module.c`, which the compiler can then describe. `details/` has what a list of variables doesn't say well, such as the rows of the sidebar.
+
+A crashed program can't be trusted to say how it crashed. Python runs Swan in a process of its own, watches its memory and time, and writes the log. A crash or a main thread that doesn't come back stops the process where it is, and `sample` reads every stack from outside.
+
+Each run gets a copy of the project. That of a large one is kept, and only files with another size or time are copied the next time.
