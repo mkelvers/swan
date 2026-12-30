@@ -42,6 +42,8 @@ A repository can name programs in its own settings that `git status` then runs. 
 
 Swan asks again after any change in the workspace, except in an ignored folder. A commit only changes Git's own folder, which can be somewhere else, as in a worktree. Swan watches that one too. It waits longer between questions if Git is slow to answer.
 
+With a split index, Git gives the shared part a new time whenever it reads the index, also for Swan. The system reports that as a change to Git's folder, so each look would start the next one. For such a repository, `src/git/folder.c` compares the names, sizes and times of what is directly in that folder, without the shared part, and Swan only looks again if they differ. Every real change shows there: a new shared part also needs a new index, and Git makes a lock beside a file before it writes it, which gives the folder itself a new time.
+
 The watcher doesn't see everything. Changes behind a symlink or in your global ignore file only show after a save or when Swan becomes active.
 
 ### Changed lines
