@@ -87,6 +87,7 @@ EVERYTHING = [
     ({"do": "menu", "name": "Edit > Paste"}, [], lambda s: s["editor"]["undo_steps"] == 2 and s["editor"]["selections"][0]["start"]["offset"] == len("pasted ")),
     ({"do": "compose", "text": "\u00b4"}, [], lambda s: s["editor"]["composing"] == "\u00b4"),
     ({"do": "type", "text": "\u00e9"}, [], lambda s: s["editor"]["composing"] == ""),
+    ({"do": "type", "text": "\ufeff"}, [], lambda s: s["editor"]["selections"][0]["start"]["offset"] == len("pasted \u00e9\ufeff".encode())),
     ({"do": "key", "key": "command+s"}, [], lambda s: not any(tab["modified"] for tab in s["tabs"])),
     ({"do": "command", "name": "save_as"}, ["$PROJECT/copy.txt"], lambda s: any(tab["name"] == "copy.txt" for tab in s["tabs"])),
     ({"do": "command", "name": "open"}, ["$PROJECT/folder"], lambda s: s["workspace"].endswith("/folder")),
