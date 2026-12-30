@@ -62,3 +62,49 @@ void turn_end(Turn turn, const char *what) {
 
     cause = turn.cause;
 }
+
+typedef struct {
+    void (*work)(void *);
+    void (*done)(void *);
+    void *context;
+    uint64_t cause;
+    uint64_t number;
+    Site site;
+    double worked;
+} Job;
+
+static void work(void *context) {
+    Job *job = context;
+    double start = now_ms();
+    cause = job->cause;
+    catch_overflow();
+    job->work(job->context);
+    cause = 0;
+    job->worked = now_ms() - start;
+}
+
+static void done(void *context) {
+    Job *job = context;
+    uint64_t before = cause;
+    cause = job->cause;
+    seen_site = job->site;
+    Event event = event_begin("job.done");
+    json_number(&event.fields, "job", (double)job->number);
+    json_number(&event.fields, "worked_ms", round(job->worked * 10) / 10);
+    event_now(&event);
+    cause = before;
+    pending.jobs--;
+    Turn turn = turn_begin(job->cause);
+    job->done(job->context);
+    turn_end(turn, job->site.function);
+    free(job);
+}
+
+void seen_platform_background(void (*function)(void *), void (*after)(void *), void *context) {
+    Job *job = allocate(sizeof *job);
+    *job = (Job){function, after, context, cause, 0, seen_site, 0};
+    Event event = event_begin("job.started");
+    job->number = event_now(&event);
+    pending.jobs++;
+    platform_background(work, done, job);
+}
