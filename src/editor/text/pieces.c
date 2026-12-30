@@ -5,18 +5,8 @@
 uint32_t count_newlines(const char *text, size_t length) {
     uint32_t count = 0;
 
-    while (length > 0) {
-        // A sum that fits in a byte lets the compiler count many characters at once.
-        uint8_t few = 0;
-        size_t some = length < UINT8_MAX ? length : UINT8_MAX;
-
-        for (size_t i = 0; i < some; i++) {
-            few += text[i] == '\n';
-        }
-
-        count += few;
-        text += some;
-        length -= some;
+    for (size_t i = 0; i < length; i++) {
+        count += text[i] == '\n';
     }
 
     return count;
