@@ -143,6 +143,8 @@ typedef void (*PlatformFunction)(void);
 // A library stays loaded until Swan quits.
 PlatformFunction platform_load(const char *path, const char *function, char error[ERROR_LIMIT]);
 void platform_background(void (*work)(void *), void (*done)(void *), void *context);
+// Does the work for every index below the count, several at once, and returns when all of it is done.
+void platform_each(void (*work)(void *context, size_t index), void *context, size_t count);
 void platform_after(double seconds, void (*callback)(void *), void *context);
 double platform_time(void);
 void platform_quit(void);

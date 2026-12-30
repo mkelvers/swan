@@ -23,6 +23,18 @@ typedef struct {
     atomic_bool cancelled;
 } Job;
 
+typedef struct {
+    const Reference *places;
+    size_t count;
+    Buffer *text; // NULL if it can't be read.
+    char *error;
+} File;
+
+typedef struct {
+    const Job *job;
+    File *files;
+} Reading;
+
 static Job *latest; // The one that somebody waits for.
 
 static size_t last_line(const Buffer *text) {
@@ -116,16 +128,27 @@ static Buffer *text_of(const Job *job, const char *path, char error[ERROR_LIMIT]
     return document_load(path, &file, error) ? buffer_new(file.bytes, file.length) : NULL;
 }
 
-static void add_source(const Job *job, const Reference *places, size_t count) {
-    char error[ERROR_LIMIT];
-    Buffer *text = text_of(job, places->path, error);
-    size_t source = listing_add_source(job->list, places->path, text);
-    listing_add_name(job->list, source, LINE_SAME);
+static void read_file(void *context, size_t index) {
+    const Reading *reading = context;
+    File *file = &reading->files[index];
 
-    if (text) {
-        add_places(job->list, source, text, places, count);
+    if (atomic_load(&reading->job->cancelled)) {
+        return;
+    }
+
+    char error[ERROR_LIMIT];
+    file->text = text_of(reading->job, file->places->path, error);
+    file->error = file->text ? NULL : duplicate(error);
+}
+
+static void add_file(Listing *list, const File *file) {
+    size_t source = listing_add_source(list, file->places->path, file->text);
+    listing_add_name(list, source, LINE_SAME);
+
+    if (file->text) {
+        add_places(list, source, file->text, file->places, file->count);
     } else {
-        add_unreadable(job->list, source, places, count, error);
+        add_unreadable(list, source, file->places, file->count, file->error);
     }
 }
 
@@ -143,12 +166,26 @@ static size_t count_in_file(const Reference *places, size_t count) {
 static void list_places(void *context) {
     Job *job = context;
     job->stamp = platform_stamp(job->path);
+    File *files = allocate(job->count * sizeof *files);
+    size_t count = 0;
 
-    for (size_t i = 0; i < job->count && !atomic_load(&job->cancelled);) {
-        size_t same = count_in_file(job->places + i, job->count - i);
-        add_source(job, job->places + i, same);
-        i += same;
+    for (size_t i = 0; i < job->count; i += files[count++].count) {
+        files[count] = (File){.places = job->places + i, .count = count_in_file(job->places + i, job->count - i)};
     }
+
+    platform_each(read_file, &(Reading){job, files}, count);
+
+    for (size_t i = 0; i < count; i++) {
+        if (atomic_load(&job->cancelled)) {
+            buffer_free(files[i].text);
+        } else {
+            add_file(job->list, &files[i]);
+        }
+
+        free(files[i].error);
+    }
+
+    free(files);
 }
 
 static void copy_places(Job *job, const Reference *places, size_t count) {

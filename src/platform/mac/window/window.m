@@ -116,6 +116,10 @@ void platform_background(void (*work)(void *), void (*done)(void *), void *conte
     });
 }
 
+void platform_each(void (*work)(void *context, size_t index), void *context, size_t count) {
+    dispatch_apply_f(count, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), context, work);
+}
+
 void platform_after(double seconds, void (*callback)(void *), void *context) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         callback(context);
