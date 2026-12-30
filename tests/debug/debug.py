@@ -419,7 +419,7 @@ def main():
             parser.error("%s doesn't exist" % path)
         elif name in ("folder", "run", "source") and not os.path.isdir(path):
             parser.error("%s isn't a folder" % path)
-        elif name == "source" and not os.path.isdir(path + "/src"):
+        elif name == "source" and not os.path.isfile(languages_in(path) + "/languages.toml"):
             parser.error("%s isn't a checkout of Swan" % path)
         elif name == "run" and not os.path.exists(path + "/run.json"):
             parser.error("%s isn't the folder of a run" % path)
