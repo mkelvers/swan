@@ -21,7 +21,7 @@ Checks run with `nice -n 10`. That is below everything else, but macOS still giv
 
 ## Compiling
 
-`tests/compile.sh` keeps an object for every source and set of flags, which the test programs share. Beside it is a stamp with everything it was made from: the flags, the compiler, the names of all headers, and the text of the source and the headers it includes. It compares text and not times, because a file can change twice within the time that a file system can tell apart, or get an old time back.
+`tests/compile.sh` keeps an object for every source and set of flags, which the test programs share. Beside it is a stamp with everything it was made from: the flags, the compiler and its environment, the names of all headers, and the text of the source and the headers it includes. It compares text and not times, because a file can change twice within the time that a file system can tell apart, or get an old time back.
 
 ## Passes
 

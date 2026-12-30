@@ -30,11 +30,15 @@ while IFS='|' read -r name flags files; do
     echo "clang $flags $3 $linked -o build/$(echo $name)" >> "$work/programs"
 done
 
-# The stamp of an object says what it is made from: its flags, the compiler, and the source with every header that Clang
-# listed for it. A new header can hide another of the same name, so the names of all headers count too.
+# The stamp of an object says what it is made from: its flags, the compiler with its environment, and the source with every
+# header that Clang listed for it. A new header can hide another of the same name, so the names of all headers count too.
 touch "$work/started"
 find src tests -name '*.[chm]' | sort | xargs sha256sum > "$work/sums"
-compiler=$({ clang --version; xcrun --show-sdk-build-version; sw_vers -buildVersion; find src tests -name '*.h' | sort; } | md5)
+compiler=$({
+    clang --version; xcrun --show-sdk-build-version; sw_vers -buildVersion
+    env | grep -E '^(SDKROOT|DEVELOPER_DIR|CPATH|.*_INCLUDE_PATH|CCC_.*)=' | sort
+    find src tests -name '*.h' | sort
+} | md5)
 
 stamps() {
     awk -F '|' -v sums="$work/sums" -v compiler="$compiler" -v write="$1" '
