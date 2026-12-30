@@ -28,7 +28,7 @@ static struct {
     PlatformWatch *linked_watch;
     FileStamp stamp;
     Settings working;
-    bool unsaved;
+    bool size_unsaved;
     double zoomed;
     bool waiting;
     SaveJob *writing; // NULL unless the size is on its way to the file.
@@ -50,7 +50,7 @@ static void save_size(bool now);
 static void save_when_quiet(void *unused) {
     (void)unused;
     double left = own.zoomed + SAVE_SECONDS - platform_time();
-    own.waiting = own.unsaved && left > 0;
+    own.waiting = own.size_unsaved && left > 0;
 
     if (own.waiting) {
         platform_after(left, save_when_quiet, NULL);
@@ -60,7 +60,7 @@ static void save_when_quiet(void *unused) {
 }
 
 static void save_soon(void) {
-    own.unsaved = true;
+    own.size_unsaved = true;
     own.zoomed = platform_time();
 
     if (!own.waiting) {
@@ -74,8 +74,8 @@ static void apply(Settings settings) {
     own.working = settings;
 
     if (settings.view.font_size != before.view.font_size) {
-        own.unsaved = false;
-    } else if (own.unsaved) {
+        own.size_unsaved = false;
+    } else if (own.size_unsaved) {
         // The file may have been wrong when the text was zoomed.
         save_soon();
     }
@@ -281,7 +281,7 @@ static void size_written(void *context) {
             change_tab(tab, job->stamp);
         }
     } else {
-        own.unsaved = true;
+        own.size_unsaved = true;
     }
 
     check_settings();
@@ -309,7 +309,7 @@ static void save_size(bool now) {
     // A size that somebody wrote into the file since then wins.
     check_settings();
 
-    if (!own.unsaved || !own.path) {
+    if (!own.size_unsaved || !own.path) {
         return;
     }
 
@@ -337,14 +337,14 @@ static void save_size(bool now) {
     // It stays unsaved if the file is wrong, so that Swan tries again once it is right.
     if (!possible || !edit.text[0]) {
         free(file.bytes);
-        own.unsaved = !possible;
+        own.size_unsaved = !possible;
         return;
     }
 
     size_t length;
     char *edited = settings_edited(file.bytes, file.length, &edit, &length);
     free(file.bytes);
-    own.unsaved = false;
+    own.size_unsaved = false;
     own.replaced = file.stamp;
     own.written = (double)app.font_size;
     own.writing = job_for(edited, length, file.byte_order_mark);
