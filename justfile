@@ -100,6 +100,7 @@ run-tests: compile-tests
         echo build/grammars $(find src -name '*.[ch]') tests/*.[ch] tests/languages/*/sample.*
         echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
         echo build/settings
+        echo build/theme
         echo build/lines 0 5000
         echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
         echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
@@ -163,6 +164,7 @@ compile-tests: compile-libraries
     syntax_threads | {{thread_checks}} {{small_syntax}} | {{syntax_test}} {{libraries}}
     languages_test | {{memory_checks}} | {{syntax}} {{mac_files}} tests/test_languages.c {{libraries}}
     settings | {{memory_checks}} | {{text}} src/settings/settings.c tests/test_settings.c {{libraries}}
+    theme | {{memory_checks}} | {{text}} {{mac_files}} src/view/theme.c tests/test_theme.c {{libraries}}
     server | {{memory_checks}} {{small}} | {{server}} {{fake_platform}} tests/test_server.c {{libraries}}
     programs | {{memory_checks}} | {{server}} {{mac_files}} tests/test_programs.c {{libraries}} -framework CoreFoundation
     mac_files | {{memory_checks}} | {{text}} {{mac_files}} tests/test_mac_files.c
