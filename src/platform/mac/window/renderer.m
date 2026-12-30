@@ -38,7 +38,6 @@ static simd_float4 premultiplied(uint32_t color) {
     NSError *error = nil;
     char *path = platform_resource("shaders/shapes.metal");
     NSString *shader = [NSString stringWithContentsOfFile:@(path) encoding:NSUTF8StringEncoding error:&error];
-    free(path);
     id<MTLLibrary> library = shader ? [_device newLibraryWithSource:shader options:nil error:&error] : nil;
     MTLRenderPipelineDescriptor *descriptor = [MTLRenderPipelineDescriptor new];
     descriptor.vertexFunction = [library newFunctionWithName:@"corner"];
@@ -50,12 +49,16 @@ static simd_float4 premultiplied(uint32_t color) {
     attachment.sourceAlphaBlendFactor = MTLBlendFactorOne;
     attachment.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
     attachment.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-    _pipeline = library ? [_device newRenderPipelineStateWithDescriptor:descriptor error:&error] : nil;
+
+    if (descriptor.vertexFunction && descriptor.fragmentFunction) {
+        _pipeline = [_device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+    }
 
     if (!_pipeline) {
-        NSLog(@"swan: can't draw: %@", error);
-        abort();
+        platform_broken(path, error ? error.localizedDescription.UTF8String : "Swan can't draw with it on this Mac.");
     }
+
+    free(path);
 
     return self;
 }
