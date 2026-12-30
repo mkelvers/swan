@@ -3,19 +3,18 @@
 #include "view/frame.h"
 #include "view/theme.h"
 
-// Problems are known already. The rest comes when the server answers.
+// The server can answer later, so has_popup can still be false after this.
 void describe_at(size_t offset, bool of_mouse);
 void open_note(const char *note);
 void open_note_at(size_t offset, const char *note);
 void go_to_problem(bool forward);
 void close_popup(void);
 bool has_popup(void);
-// The server hasn't answered yet.
 bool is_asking(void);
 bool over_popup(float x, float y);
-// What is under the mouse has to wait. Between a word and its popup it doesn't, and takes the place of the popup.
+// True if nothing else under the mouse may open a popup now. Between a word and its popup it may.
 bool popup_blocks(float x, float y);
-// Closes one that the mouse opened, a moment after the mouse has left it.
+// Closes a popup that the mouse opened, a moment after the mouse has left it.
 void move_near_popup(float x, float y);
 void scroll_popup(long rows);
 void click_popup(float x, float y, int clicks, bool extend);

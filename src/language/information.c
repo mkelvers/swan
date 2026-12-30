@@ -61,7 +61,7 @@ bool is_asking(void) {
 }
 
 static bool touches(const Problem *problem, size_t offset) {
-    // One without any text still shows under the character that it is at.
+    // A problem without any text is still shown at the character there.
     size_t end = problem->end > problem->start ? problem->end : problem->end + 1;
 
     return offset >= problem->start && offset < end;
@@ -71,7 +71,7 @@ static void add_gap(Note *note) {
     note_add(note, "\n\n", note->length > 0 ? 2 : 0, 0);
 }
 
-// Empty if there are none. The place is where all of them are.
+// Empty if there are none. `place` is where all of them overlap.
 static Note problems_at(size_t offset, Match *place) {
     size_t count;
     const Problem *problems = server_problems(app.server, app.left.path, &count);

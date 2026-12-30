@@ -1,7 +1,7 @@
 #pragma once
 
-// Installs the languages that are missing, and then their servers. Once a day it also gets newer servers.
+// Also gets newer servers, but only once a day.
 void start_installing(void);
-// Also looks for newer servers now, and says how it went.
+// Looks for newer servers even if that was done today, and says how it went.
 void install_servers(void);
 void stop_installing(void);

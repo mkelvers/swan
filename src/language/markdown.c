@@ -19,7 +19,7 @@ typedef struct {
     const char *start;
     const char *end;
     size_t indent;
-    const char *marker; // Of an item, up to its text.
+    const char *marker; // NULL unless it is an item. It ends at `start`.
     bool named;         // Says which language the code is in.
     bool apart;         // An empty line comes before it.
 } Block;
@@ -305,7 +305,6 @@ static const char *find_run(const char *start, const char *end, char byte, size_
     return NULL;
 }
 
-// Where the ** that ends the bold text is.
 static const char *find_bold_end(const char *start, const char *end) {
     if (start == end || is_space(*start)) {
         return NULL;
@@ -395,7 +394,7 @@ typedef struct {
     const char *path;
 } Style;
 
-// Returns the text after the line break, which is a space in the note unless it was meant as one.
+// A line break in Markdown is only a space, unless two spaces or a backslash come before it. Returns the text after it.
 static const char *add_line_break(Note *note, const char *start, const char *byte, const char *end, unsigned look,
                                   size_t *line_start) {
     bool hard = byte > start && (byte[-1] == '\\' || (byte - start > 1 && byte[-1] == ' ' && byte[-2] == ' '));

@@ -12,7 +12,7 @@ enum { NAME_REACH = 1024 };
 static struct {
     Match place;
     bool pointing;
-    char *path; // Where it leads, or NULL while that isn't known or if it leads nowhere.
+    char *path; // NULL while nobody knows where it leads.
     Position start;
     Position end;
 } pointed;
@@ -106,7 +106,7 @@ bool follow_link(size_t offset) {
         return false;
     }
 
-    // Going there leaves the link.
+    // Going there leaves the link, which would free the path.
     char *path = pointed.path;
     pointed.path = NULL;
     go_to_definition(offset, path, pointed.start, pointed.end);

@@ -11,14 +11,14 @@
 // A common name in Linux is in 350 MB of files.
 enum { LINES_AROUND = 2, FILES_AT_ONCE = 256, TEXT_LIMIT = 64 * 1024 * 1024 };
 
-// It has what it works with to itself.
+// Another thread works with it, so it owns everything in it.
 typedef struct {
     Listing *list;
     ReferenceList places;
     char *path; // Of the file that the server was asked from.
     FileStamp stamp;
     Buffer *text;
-    size_t text_kept; // For the colors.
+    size_t text_kept; // How much text the list keeps for its colors.
     void (*ready)(Listing *list);
     atomic_bool cancelled;
 } Job;
@@ -35,7 +35,7 @@ typedef struct {
     File *files;
 } Reading;
 
-static Job *latest; // The one that somebody waits for.
+static Job *latest; // NULL if nobody waits for a list.
 
 static size_t last_line(const Buffer *text) {
     size_t last = buffer_line_count(text) - 1;
@@ -171,7 +171,6 @@ static void add_file(Job *job, const File *file) {
     }
 }
 
-// How many of the places are in the same file as the first one.
 static size_t count_in_file(const Reference *places, size_t count) {
     size_t same = 1;
 
