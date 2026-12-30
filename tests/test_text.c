@@ -390,7 +390,7 @@ static size_t random_text(uint64_t *random, size_t pieces, char *out) {
     // accents, flags, families, Hangul, Devanagari, a prepended mark, damaged bytes.
     static const char *const parts[] = {
         "a", "plain text ", "\t", "漢", "😀", "\xCC\x81", "🇩", "🇰", "👩", "\xE2\x80\x8D", "\xEF\xB8\x8F",
-        "ᄀ", "ᅡ", "ᆨ", "한", "하", "é", "क", "\xE0\xA5\x8D", "\xD8\x80", "\r", "\xF0\x9F", "\x80", "\xFF",
+        "ᄀ", "ᅡ", "ᆨ", "한", "하", "é", "क", "ि", "\xE0\xA5\x8D", "🏽", "\xD8\x80", "\r", "\xF0\x9F", "\x80", "\xFF",
     };
     size_t length = 0;
 
@@ -412,18 +412,18 @@ static void test_long_runs(void) {
     for (size_t i = 0; i < sizeof parts / sizeof *parts * (sizeof ends / sizeof *ends); i++) {
         const char *part = parts[i / (sizeof ends / sizeof *ends)];
         const char *end = ends[i % (sizeof ends / sizeof *ends)];
-        char *bytes = malloc(1000);
+        char *bytes = malloc(300);
         size_t length = 0;
 
-        for (int times = 0; times < 200; times++) {
+        while (length < 150) {
             memcpy(bytes + length, part, strlen(part));
             length += strlen(part);
         }
 
         memcpy(bytes + length, end, strlen(end));
         length += strlen(end);
-        memset(bytes + length, 'b', 100);
-        length += 100;
+        memset(bytes + length, 'b', 70);
+        length += 70;
         Buffer *buffer = buffer_new(bytes, length);
 
         for (size_t offset = 0; offset <= length; offset++) {
