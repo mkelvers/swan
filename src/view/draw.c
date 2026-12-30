@@ -768,14 +768,7 @@ void draw_field(Frame *frame, const View *view, const Editor *field, const Theme
 
     if (cursor_visible) {
         size_t column = walk_to_offset(field->buffer, 0, selection->head, field->tab_width).column;
-        const Composition *composition = &field->composition;
-
-        for (size_t i = 0; i < composition->cursor;) {
-            size_t size = unicode_cluster(composition->text + i, composition->length - i);
-            column += walk_columns(composition->text + i, size, column, field->tab_width);
-            i += size;
-        }
-
+        column = view_composed(field, field->composition.cursor, column);
         frame_rectangle(frame, column_x(&row, column) - 1, text.y, 2, view->font.line_height, theme->accent);
     }
 }
