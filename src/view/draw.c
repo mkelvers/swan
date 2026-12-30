@@ -227,7 +227,9 @@ static void draw_problems(const Row *row, size_t first, size_t last, DrawOptions
     const Buffer *buffer = row->editor->buffer;
     size_t top = buffer_line_start(buffer, first);
     size_t bottom = buffer_line_end(buffer, last);
-    size_t visible_line = SIZE_MAX;
+    // One line can have thousands of problems, so it isn't looked up again for each of them.
+    size_t known = SIZE_MAX;
+    Match text = {0};
     Match visible = {0};
 
     // Where they overlap, the worst one has to stay visible.
@@ -239,13 +241,15 @@ static void draw_problems(const Row *row, size_t first, size_t last, DrawOptions
                 continue;
             }
 
-            size_t line = problem->start > top ? buffer_line_at(buffer, problem->start) : first;
-            size_t end = problem->end < bottom ? buffer_line_at(buffer, problem->end) : last;
+            bool within = known != SIZE_MAX && problem->start >= text.start && problem->end <= text.end;
+            size_t line = within ? known : problem->start > top ? buffer_line_at(buffer, problem->start) : first;
+            size_t end = within ? known : problem->end < bottom ? buffer_line_at(buffer, problem->end) : last;
 
             for (; line <= end; line++) {
-                if (line != visible_line) {
+                if (line != known) {
+                    text = (Match){buffer_line_start(buffer, line), buffer_line_end(buffer, line)};
                     visible = visible_part(row, line);
-                    visible_line = line;
+                    known = line;
                 }
 
                 if (problem->start <= visible.end && problem->end >= visible.start) {
