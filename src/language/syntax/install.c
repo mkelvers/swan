@@ -79,7 +79,9 @@ static bool install(const Language *language, const GrammarSource *grammar, cons
     }
 
     char *source = path_join(temporary, grammar->path ? grammar->path : ".");
-    char *unfinished = path_join(language->folder, strrchr(temporary, '/') + 1);
+    char *beside = duplicate(language->folder);
+    *strrchr(beside, '/') = 0;
+    char *unfinished = path_join(beside, strrchr(temporary, '/') + 1);
     char *parser = path_join(language->folder, PARSER_FILE);
 
     // The parser arrives last and all at once, because a language that has one counts as installed.
@@ -95,6 +97,7 @@ static bool install(const Language *language, const GrammarSource *grammar, cons
     }
 
     free(source);
+    free(beside);
     free(unfinished);
     free(parser);
 

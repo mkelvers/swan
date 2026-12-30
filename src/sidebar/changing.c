@@ -317,7 +317,7 @@ static void deleted(void *context) {
 
     // A folder can have lost some of its files even if it failed.
     if (job->session == history.session) {
-        refresh_sidebar();
+        refresh_sidebar_now();
 
         if (gone > 0 && stayed) {
             select_place(job->place);
@@ -386,7 +386,7 @@ static bool run(Batch *batch) {
     size_t place = selected_place();
     Failures failures = {0};
     apply_all(batch, &failures);
-    refresh_sidebar();
+    refresh_sidebar_now();
     bool changed = batch->count > 0;
 
     if (changed) {
@@ -425,7 +425,7 @@ static bool make(const char *path, bool (*new)(const char *path, char error[ERRO
 
     Batch *batch = new_batch(1);
     batch->changes[batch->count++] = (FileChange){.after = duplicate(path)};
-    refresh_sidebar();
+    refresh_sidebar_now();
     show_targets(batch, SIZE_MAX);
     remember(batch);
 
@@ -608,7 +608,7 @@ static void copied(void *context) {
         return;
     }
 
-    refresh_sidebar();
+    refresh_sidebar_now();
 
     // Whoever has gone on typing keeps the cursor.
     if (batch->count > 0 && in_sidebar() && !is_naming()) {

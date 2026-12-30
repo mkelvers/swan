@@ -6,6 +6,7 @@
 #include "language/syntax/syntax.c"
 
 #include <ctype.h>
+#include <math.h>
 #include <pthread.h>
 
 typedef struct Work {
@@ -28,6 +29,7 @@ static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 static pthread_t main_thread;
 static double now;
 static double seconds_per_look;
+static double background_seconds_per_look;
 
 double platform_time(void) {
     if (!pthread_equal(pthread_self(), main_thread)) {
@@ -99,7 +101,7 @@ static bool finish_one(void) {
     } else if (work) {
         waiting = work->next;
         double pace = seconds_per_look;
-        seconds_per_look = 0;
+        seconds_per_look = background_seconds_per_look;
         work->work(work->context);
         seconds_per_look = pace;
     }
@@ -256,6 +258,59 @@ static void test_languages(void) {
     syntax_update(NULL, text);
     syntax_close(NULL);
     buffer_free(text);
+}
+
+static int problems;
+
+static void hear(const char *name, const char *problem) {
+    (void)name;
+    (void)problem;
+    problems++;
+}
+
+static void test_prepared_ahead(void) {
+    enum { COUNT = 3 };
+    size_t count;
+    Language *languages = languages_all(&count);
+    CHECK(count > COUNT);
+
+    for (size_t i = 0; i < COUNT; i++) {
+        prepare_ahead(&languages[i]);
+    }
+
+    finish_work();
+
+    for (size_t i = 0; i < COUNT; i++) {
+        CHECK(languages[i].ahead && !languages[i].rules);
+        CHECK(prepare_language(&languages[i]) && !languages[i].ahead);
+    }
+
+    Language late = languages[0];
+    late.prepared = false;
+    prepare_ahead(&late);
+    CHECK(prepare_language(&late));
+    const struct TSQuery *rules = late.rules;
+    finish_work();
+    CHECK(late.rules == rules && !late.ahead);
+    late.prepared = false;
+    prepare_ahead(&late);
+    finish_work();
+    CHECK(late.ahead);
+    late.prepared = true;
+    prepare_ahead(&late);
+    finish_work();
+    CHECK(!late.ahead);
+
+    Language broken = languages[0];
+    broken.folder = "build/no such folder";
+    broken.prepared = false;
+    broken.rules = NULL;
+    languages_report_to(hear);
+    prepare_ahead(&broken);
+    finish_work();
+    CHECK(broken.ahead && problems == 0);
+    CHECK(!prepare_language(&broken) && !prepare_language(&broken) && problems == 1);
+    languages_report_to(NULL);
 }
 
 static Buffer *join_code(const Example *examples, size_t count) {
@@ -1061,6 +1116,71 @@ static void test_undo_of_one_unparsed_edit(void) {
     seconds_per_look = 0;
 }
 
+static void test_parse_reaches_limit(void) {
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, "int a;", 6);
+    Syntax *syntax = syntax_open("a.c", text);
+    seconds_per_look = 1;
+    background_seconds_per_look = LIMIT_SECONDS * 2;
+    buffer_replace(text, 0, 0, "\n(", 2);
+    syntax_update(syntax, text);
+    CHECK(syntax->job);
+    finish_one();
+    CHECK(!syntax->job && syntax_kind_at(syntax, 1) == KIND_TEXT && syntax_kind_at(syntax, 2) == KIND_TYPE);
+    syntax_update(syntax, text);
+    CHECK(!syntax->job);
+
+    buffer_replace(text, 0, 0, "(", 1);
+    syntax_update(syntax, text);
+    buffer_replace(text, 0, 0, "\n", 1);
+    syntax_update(syntax, text);
+    finish_one();
+    CHECK(syntax->job);
+    background_seconds_per_look = 0;
+    finish_work();
+    check_tree(syntax, text);
+    syntax_close(syntax);
+
+    background_seconds_per_look = LIMIT_SECONDS * 2;
+    syntax = syntax_open("a.c", text);
+    finish_work();
+    CHECK(!syntax->tree && !syntax->job && syntax_kind_at(syntax, 4) == KIND_TEXT);
+    background_seconds_per_look = 0;
+    buffer_replace(text, 0, 4, "", 0);
+    syntax_update(syntax, text);
+    finish_work();
+    check_tree(syntax, text);
+    CHECK(syntax_kind_at(syntax, 0) == KIND_TYPE);
+    syntax_close(syntax);
+    buffer_free(text);
+    finish_work();
+    seconds_per_look = 0;
+}
+
+static void test_limit_at_gap(void) {
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, "let b = [];", 11);
+
+    for (size_t i = 0; i < 4 * MANY_NODES; i++) {
+        buffer_replace(text, 9, 9, "1,", 2);
+    }
+
+    Syntax *syntax = syntax_open("a.js", text);
+    finish_work();
+    seconds_per_look = 1;
+    background_seconds_per_look = LIMIT_SECONDS * 2;
+    buffer_replace(text, 8, 9 + 8 * MANY_NODES, "", 0);
+    syntax_update(syntax, text);
+    finish_one();
+    CHECK(syntax->newest && !syntax->job);
+    syntax_update(syntax, text);
+    CHECK(!syntax->job);
+    seconds_per_look = 0;
+    background_seconds_per_look = 0;
+    syntax_close(syntax);
+    buffer_free(text);
+}
+
 // Each step back is an older text, but only the first of them undoes what is being parsed.
 static void test_undo_held_down(void) {
     static const char *const texts[] = {"int a;", "int b;", "int c;"};
@@ -1361,6 +1481,59 @@ static void test_after_gap(void) {
     buffer_free(text);
     finish_work();
     seconds_per_look = 0;
+}
+
+static void test_broken_code_after_a_pause(void) {
+    static const char code[] = "n n\n2\n2\na\na\n3a";
+    const Language *language = language_for("a.js");
+    TSParser *parser = ts_parser_new();
+    CHECK(ts_parser_set_language(parser, language->grammar));
+    TSTree *whole = ts_parser_parse_string(parser, NULL, code, sizeof code - 1);
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, code, sizeof code - 1);
+    Job job = {.parser = parser, .text = text, .deadline = platform_time()};
+    run_job(&job);
+    CHECK(!job.result && !job.cut_short);
+    job.deadline = (double)INFINITY;
+    run_job(&job);
+    CHECK(job.result && same_nodes(ts_tree_root_node(job.result), ts_tree_root_node(whole)));
+    ts_tree_delete(job.result);
+    ts_tree_delete(whole);
+    ts_parser_delete(parser);
+    buffer_free(text);
+}
+
+static void test_yaml_below_unfinished_line(void) {
+    static const char *const lines[] = {"b", "b:", "b: \"x", "b: 'x", "b: [", "b: {c"};
+
+    for (size_t i = 0; i < sizeof lines / sizeof *lines; i++) {
+        char code[32];
+        size_t length = (size_t)snprintf(code, sizeof code, "a: 1\n%s\nc: 2\nd: 3", lines[i]);
+        Buffer *text = buffer_new(NULL, 0);
+        replace_all(text, code, length);
+        Syntax *syntax = syntax_open("a.yaml", text);
+        finish_work();
+        CHECK(syntax_kind_now(syntax, length - 1) == KIND_NUMBER);
+        syntax_close(syntax);
+        buffer_free(text);
+    }
+}
+
+static void test_long_yaml(void) {
+    enum { BLANK_LINES = 40000 };
+    static const char before[] = "a:\n- b: 1\n";
+    static const char after[] = "  c: 2\n- b: 3";
+    static char code[sizeof before + BLANK_LINES + sizeof after - 2];
+    memset(code, '\n', sizeof code);
+    memcpy(code, before, sizeof before - 1);
+    memcpy(code + sizeof code - (sizeof after - 1), after, sizeof after - 1);
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, code, sizeof code);
+    Syntax *syntax = syntax_open("a.yaml", text);
+    finish_work();
+    CHECK(syntax_kind_now(syntax, sizeof code - 1) == KIND_NUMBER);
+    syntax_close(syntax);
+    buffer_free(text);
 }
 
 // The parser counts the bytes of the hole, but never gets any of them, nor what comes after it in their place.
@@ -1906,6 +2079,9 @@ int main(int count, char **arguments) {
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
     main_thread = pthread_self();
     use_languages("build/home");
+    threaded = true;
+    test_prepared_ahead();
+    threaded = false;
     test_languages();
     test_split_characters();
 
@@ -1916,10 +2092,15 @@ int main(int count, char **arguments) {
     test_edits_during_a_parse();
     test_undo_of_one_unparsed_edit();
     test_undo_held_down();
+    test_parse_reaches_limit();
+    test_limit_at_gap();
     test_typing_at_gap();
     test_typing_over_much();
     test_after_gap();
+    test_yaml_below_unfinished_line();
+    test_long_yaml();
     test_text_with_hole();
+    test_broken_code_after_a_pause();
     test_counted_nodes();
     test_whole_file_replaced();
     test_cut_colours();
