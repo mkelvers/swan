@@ -94,7 +94,8 @@ static bool is_cargo_workspace(const char *file, const char *rest) {
 
     toml_result_t manifest = toml_parse(text, length < INT32_MAX ? (int)length : INT32_MAX);
     toml_datum_t workspace = manifest.ok ? toml_get(manifest.toptab, "workspace") : (toml_datum_t){0};
-    bool holds = workspace.type == TOML_TABLE &&
+    // What Cargo keeps in the home folder is never part of a workspace there.
+    bool holds = workspace.type == TOML_TABLE && strncmp(rest, ".cargo/", 7) != 0 &&
                  (lists(toml_get(workspace, "members"), rest) || !lists(toml_get(workspace, "exclude"), rest));
     toml_free(manifest);
     free(text);
