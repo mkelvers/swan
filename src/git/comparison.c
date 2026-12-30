@@ -196,9 +196,10 @@ static size_t read_size(const char **next, const char *end) {
     const char *line = *next;
     const char *stop = memchr(line, '\n', (size_t)(end - line));
     *next = stop ? stop + 1 : end;
-    uintmax_t size;
+    // Not with sscanf, which would first measure all the texts that come after the line.
+    const char *kind = stop ? memmem(line, (size_t)(stop - line), " blob ", strlen(" blob ")) : NULL;
 
-    return stop && sscanf(line, "%*s blob %ju", &size) == 1 ? (size_t)size : SIZE_MAX;
+    return kind ? (size_t)strtoumax(kind + strlen(" blob "), NULL, 10) : SIZE_MAX;
 }
 
 // A file of any size can have changed, so the sizes come first.
