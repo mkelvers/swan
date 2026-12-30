@@ -1187,7 +1187,7 @@ static void test_lost_texts(void) {
     CHECK(symlink("same.c", in_folder("lost/link")) == 0);
     COMMIT("lost");
     // Git knows by the index that it leaves the line endings of the one that is there alone.
-    write_text("lost/.gitattributes", "ends.c text=auto\nleft* filter=own\n");
+    write_text("lost/.gitattributes", "ends.c text=auto\n\"left out/a.c\" filter=own\n");
     COMMIT("lost");
     write_text("lost/program", "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\ncat\n");
     CHECK(chmod(in_folder("lost/program"), 0700) == 0);
@@ -1205,6 +1205,9 @@ static void test_lost_texts(void) {
     check_old_text("lost", "lost/folder/changed.c", SINCE_COMMIT, "old");
     check_quiet("lost/folder", "lost/.git", SINCE_COMMIT, "*changed.c");
     CHECK(platform_stamp(in_folder("lost/ran")).file == 0);
+    // It does run when nothing stops it.
+    GIT("lost", "ls-files", "--modified");
+    CHECK(platform_stamp(in_folder("lost/ran")).file != 0);
 
     // The sidebar needs no old texts, and the bars only that of their file.
     Tree tree = OPEN("lost", NULL);
