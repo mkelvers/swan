@@ -3,7 +3,7 @@ import collections, json, os, re, unicodedata
 from checker import place_line
 from checks.colors import kinds_by_byte
 from checks.sidebar import tell_git, watch_rows
-from project import character_start, columns_of, has_doubtful_sign, MB, shown
+from project import character_start, columns_of, DOUBTFUL, MB, shown
 
 ASCII = re.compile(rb"[\t -~]*")  # Only Swan can say in which column other characters are.
 
@@ -227,7 +227,7 @@ def compare_drawn(checker, screen, name, text):
 
         wanted = "".join(shown(part).split())
 
-        if has_doubtful_sign(wanted):
+        if DOUBTFUL in wanted:
             doubtful.append(line + 1)
             continue
 
@@ -240,7 +240,7 @@ def compare_drawn(checker, screen, name, text):
         found[line + 1] = got[:same] if whole else got
 
     if doubtful:
-        checker.result("not_tested", reason="Python doesn't know a character in a line with an invisible one", where={"lines": doubtful})
+        checker.result("not_tested", reason="Python doesn't know whether a character there joins an invisible one", where={"lines": doubtful})
 
     if any(expected.values()) or any(found.values()):
         checker.compare(expected, found, against="the text", where={"line": place_line(checker)})
