@@ -9,7 +9,7 @@ typedef struct {
     size_t offset;
     size_t from;
 } DefinitionPlace;
-// Where define_at was asked, if the server hasn't answered yet.
+// Returns false if no answer is to come. Both places are in the same line.
 bool awaits_definition(DefinitionPlace *place);
 // For a definition that is known already.
 void go_to_definition(size_t offset, const char *path, Position start, Position end);

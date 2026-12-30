@@ -320,17 +320,6 @@ static void follow_lines(const Buffer *old, const Buffer *now, size_t *lines, si
     free(text);
 }
 
-// Without its line, an offset is at the start of what is there now.
-static bool follow_offset(const Buffer *old, const Buffer *now, size_t line, size_t *offset) {
-    size_t old_line = buffer_line_at(old, *offset);
-    bool same = same_line(old, old_line, now, line);
-    size_t last = buffer_line_count(now) - 1;
-    size_t start = buffer_line_start(now, line < last ? line : last);
-    *offset = same ? start + *offset - buffer_line_start(old, old_line) : start;
-
-    return same;
-}
-
 void show_newer(LoadedFile file) {
     Editor *editor = &app.left.editor;
     View *view = &app.left.view;
@@ -353,15 +342,18 @@ void show_newer(LoadedFile file) {
         double line_height = (double)view->font.line_height;
         size_t old_top = view_line_in(view, (size_t)(view->scroll_y / line_height));
         size_t old_cursor = buffer_line_at(editor->buffer, editor->selections[0].head);
-        size_t lines[] = {old_top, old_cursor, awaits ? buffer_line_at(editor->buffer, awaited.offset) : 0,
-                          awaits ? buffer_line_at(editor->buffer, awaited.from) : 0};
+        size_t lines[] = {old_top, old_cursor, awaits ? buffer_line_at(editor->buffer, awaited.offset) : 0};
+        size_t old_name = lines[2];
         follow_lines(editor->buffer, newer, lines, sizeof lines / sizeof *lines);
         size_t top = lines[0];
         size_t cursor = lines[1];
 
+        awaits = awaits && same_line(editor->buffer, old_name, newer, lines[2]);
+
         if (awaits) {
-            awaits = follow_offset(editor->buffer, newer, lines[2], &awaited.offset);
-            follow_offset(editor->buffer, newer, lines[3], &awaited.from);
+            size_t moved = buffer_line_start(newer, lines[2]) - buffer_line_start(editor->buffer, old_name);
+            awaited.offset += moved;
+            awaited.from += moved;
         }
 
         Selection selection = editor->selections[0];
