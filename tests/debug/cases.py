@@ -79,6 +79,15 @@ def mixed_line_endings(folder):
     write(folder, "mixed.txt", b"a\r\nb\r\nchanged\r\nd\r\ne\r\n")
 
 
+def extra_returns(folder):
+    write(folder, "windows.txt", b"one\r\ntwo\r\n")
+    write(folder, "converted.txt", b"one\r\ntwo\r\n")
+    write(folder, ".gitattributes", "converted.txt text\n")
+    commit(folder)
+    write(folder, "windows.txt", b"one\r\r\ntwo\r\n\r\r\nlast\r")
+    write(folder, "converted.txt", b"one\r\r\ntwo\r\n\r\r\nlast\r")
+
+
 def longer_names_in_git(folder):
     subprocess.run(["git", "-C", folder, "init", "-q", "--object-format=sha256"], check=True)
     write(folder, "notes.txt", "one\ntwo\nthree\n")
@@ -123,6 +132,7 @@ CASES = {
     "copying text that isn't UTF-8": (damaged_text, "c", "editing"),
     "thousands of changed files": (many_changes, "c", "speed"),
     "restoring a line with another line ending": (mixed_line_endings, "c", "line marks"),
+    "lines with an extra carriage return": (extra_returns, "c", "line marks,changes list"),
     "a repository with SHA-256 names": (longer_names_in_git, "c", "sidebar,line marks,changes list"),
     "a file that was only saved again": (saved_again, "c", "changes list"),
     "files that Git converts": (converted_by_git, "c", "line marks,changes list", "Git converts this file"),
