@@ -1103,7 +1103,6 @@ static void test_quiet_looks_at_other_indexes(void) {
     check_quiet("same time", "same time/.git", SINCE_COMMIT, "*changed.c");
 }
 
-// Reading a split index must not look like a change, and every change has to.
 static void test_split_folder(void) {
     make_repository("parted");
     COMMIT("parted");

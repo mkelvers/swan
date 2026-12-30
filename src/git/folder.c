@@ -27,8 +27,7 @@ static uint64_t sum_of(const char *name, FileStamp stamp) {
     return add_bytes(add_bytes(0xCBF29CE484222325, name, strlen(name)), parts, sizeof parts);
 }
 
-// Returns false if there is no split index.
-static bool sum_folder(const char *folder, uint64_t *sum) {
+static bool sum_split_folder(const char *folder, uint64_t *sum) {
     static const char shared[] = "sharedindex.";
     FolderEntry *entries;
     size_t count;
@@ -67,7 +66,7 @@ static bool sum_folder(const char *folder, uint64_t *sum) {
 bool git_folder_differs(const char *folder) {
     uint64_t sum;
 
-    if (!sum_folder(folder, &sum)) {
+    if (!sum_split_folder(folder, &sum)) {
         return true;
     }
 

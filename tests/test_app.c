@@ -2013,6 +2013,13 @@ static void test_git_states(void) {
     fake_wait(5);
     CHECK(listed("src").color == theme->text && fake.lists == lists);
 
+    fake.status = "u UU N... 1 1 1 1 a b c src/a.c\n";
+    fake_file("/project/out/inner/.git/HEAD", "1");
+    fake_change("/project/out/inner/.git");
+    fake_wait(5);
+    CHECK(listed("src").color == theme->text);
+    fake.status = "";
+
     // Git gives the shared part of a split index a new time when it only reads it.
     static const char *const places[] = {"/repository/.git/worktrees/project", "/project/src/inner/.git"};
 

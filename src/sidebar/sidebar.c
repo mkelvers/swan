@@ -250,10 +250,6 @@ static bool may_change_colors(const char *path) {
         return false;
     }
 
-    if (strcmp(name_of(path), ".git") == 0) {
-        return git_folder_differs(path);
-    }
-
     // Building a project can change files there all the time.
     for (size_t i = 0; i < sidebar.tree.count; i++) {
         if (sidebar.tree.rows[i].ignored && rest_of_path(sidebar.tree.rows[i].path, path)) {
@@ -261,7 +257,7 @@ static bool may_change_colors(const char *path) {
         }
     }
 
-    return true;
+    return strcmp(name_of(path), ".git") != 0 || git_folder_differs(path);
 }
 
 static void refresh_as_planned(void *context) {
