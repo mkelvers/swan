@@ -16,6 +16,8 @@ typedef struct {
 } Followers;
 // One for each path.
 Followers *find_followers(const char *const *paths, size_t count);
+// Whether both are directly in the same folder.
+bool are_together(const char *one, const char *other);
 bool any_follower_saving(const Followers *followers);
 size_t count_unsaved_followers(const Followers *followers);
 // Call it after the move.

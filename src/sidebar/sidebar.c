@@ -6,6 +6,7 @@
 #include "blinking.h"
 #include "changing.h"
 #include "documents/changes.h"
+#include "documents/following.h"
 #include "documents/marking.h"
 #include "documents/opening.h"
 #include "documents/tabs.h"
@@ -681,9 +682,7 @@ void show_in_sidebar(const char *const *paths, size_t count) {
     select_nothing();
 
     for (size_t i = 0; i < count; i++) {
-        size_t folder_length = (size_t)(name_of(paths[i]) - paths[i]);
-
-        if (i > 0 && strncmp(paths[i - 1], paths[i], folder_length) == 0 && !strchr(paths[i - 1] + folder_length, '/')) {
+        if (i > 0 && are_together(paths[i - 1], paths[i])) {
             continue;
         }
 
