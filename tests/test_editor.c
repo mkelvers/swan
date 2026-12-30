@@ -3,6 +3,7 @@
 #include "editor/find.h"
 #include "editor/keymap.h"
 #include "editor/pairs.h"
+#include "editor/text/unicode.h"
 #include "fake_platform.h"
 
 static void set(Editor *editor, const char *state) {
@@ -380,6 +381,110 @@ static void test_find(void) {
     buffer_free(buffer);
 }
 
+static Buffer *buffer_of(const char *text, size_t length) {
+    char *bytes = malloc(length + 1);
+    memcpy(bytes, text, length);
+
+    return buffer_new(bytes, length);
+}
+
+static bool model_match(const char *text, size_t length, size_t start, const char *query, size_t query_length, Match *match) {
+    size_t offset = start;
+
+    if (((unsigned char)text[start] & 0xC0) == 0x80) {
+        return false;
+    }
+
+    for (size_t position = 0; position < query_length;) {
+        size_t text_size;
+        size_t query_size;
+
+        if (offset == length || unicode_fold(unicode_decode(text + offset, length - offset, &text_size)) !=
+                                    unicode_fold(unicode_decode(query + position, query_length - position, &query_size))) {
+            return false;
+        }
+
+        offset += text_size;
+        position += query_size;
+    }
+
+    *match = (Match){start, offset};
+
+    return true;
+}
+
+static size_t random_text(uint64_t *random, size_t parts, char *out) {
+    static const char *const ascii[] = {"a", "A", "b", "C", " ", "  ", "\n", "@", "`", "return", "0"};
+    static const char *const others[] = {"\u212A", "\u017F", "\u00E9", "\u00C9", "\u4E2D", "\U0001F44D", "\xFF", "\xC3", "\x80", "\uFFFD"};
+    // Long runs of ASCII and text without it take different ways through the search.
+    uint32_t rarity = (uint32_t[]){1, 4, 100, UINT32_MAX}[random_number(random) % 4];
+    size_t length = 0;
+
+    for (size_t i = 0; i < parts; i++) {
+        bool other = random_number(random) % rarity == 0;
+        const char *part = other ? others[random_number(random) % 10] : ascii[random_number(random) % 11];
+        memcpy(out + length, part, strlen(part));
+        length += strlen(part);
+    }
+
+    return length;
+}
+
+static void fuzz_find(uint64_t seed) {
+    uint64_t random = seed * 0x9E3779B97F4A7C15u + 7;
+    char text[4096];
+    size_t length = random_text(&random, random_number(&random) % 300, text);
+    Buffer *buffer = buffer_of(text, length);
+
+    for (int i = random_number(&random) % 20; i > 0; i--) {
+        size_t at = random_number(&random) % (length + 1);
+        char added[64];
+        size_t size = random_text(&random, 3, added);
+        buffer_replace(buffer, at, at, added, size);
+        length += size;
+    }
+
+    buffer_read(buffer, 0, length, text);
+
+    for (int i = 0; i < 30; i++) {
+        char query[256];
+        size_t query_length = random_text(&random, 1 + random_number(&random) % 3, query);
+
+        // Text that is really there, in the other case.
+        if (i % 2 == 0 && length > 0) {
+            size_t start = random_number(&random) % length;
+            size_t longest = length - start < 100 ? length - start : 100;
+            query_length = 1 + random_number(&random) % longest;
+
+            for (size_t j = 0; j < query_length; j++) {
+                char byte = text[start + j];
+                bool letter = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z');
+                query[j] = letter ? byte ^ 0x20 : byte;
+            }
+        }
+
+        size_t from = random_number(&random) % (length + 1);
+        size_t limit = from + random_number(&random) % (length - from + 1);
+        size_t matches = 0;
+        Match match;
+        Match first = {0};
+        Match last = {0};
+
+        for (size_t start = from; start < limit; start++) {
+            if (model_match(text, length, start, query, query_length, &last)) {
+                first = matches++ == 0 ? last : first;
+            }
+        }
+
+        CHECK(find_first(buffer, query, query_length, from, limit, &match) == (matches > 0));
+        CHECK(matches == 0 || (match.start == first.start && match.end == first.end));
+        CHECK(find_last(buffer, query, query_length, from, limit, &match) == (matches > 0));
+        CHECK(matches == 0 || (match.start == last.start && match.end == last.end));
+    }
+
+    buffer_free(buffer);
+}
+
 static void test_keymap(void) {
     bool extend;
     CHECK(keymap_command(KEY_LEFT, MODIFIER_SHIFT | MODIFIER_OPTION, &extend) == COMMAND_WORD_LEFT && extend);
@@ -497,6 +602,7 @@ int main(int count, char **arguments) {
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);
         fuzz_pairs(seed);
+        fuzz_find(seed);
     }
 
     printf("editor: passed, seeds %llu to %llu\n", (unsigned long long)first, (unsigned long long)(first + rounds - 1));
