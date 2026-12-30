@@ -1363,6 +1363,26 @@ static void test_after_gap(void) {
     seconds_per_look = 0;
 }
 
+static void test_broken_code_after_a_pause(void) {
+    static const char code[] = "n n\n2\n2\na\na\n3a";
+    const Language *language = language_for("a.js");
+    TSParser *parser = ts_parser_new();
+    CHECK(ts_parser_set_language(parser, language->grammar));
+    TSTree *whole = ts_parser_parse_string(parser, NULL, code, sizeof code - 1);
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, code, sizeof code - 1);
+    Job job = {.parser = parser, .text = text, .deadline = platform_time()};
+    run_job(&job);
+    CHECK(!job.result && !job.cut_short);
+    job.deadline = (double)INFINITY;
+    run_job(&job);
+    CHECK(job.result && same_nodes(ts_tree_root_node(job.result), ts_tree_root_node(whole)));
+    ts_tree_delete(job.result);
+    ts_tree_delete(whole);
+    ts_parser_delete(parser);
+    buffer_free(text);
+}
+
 static void test_yaml_below_unfinished_line(void) {
     static const char *const lines[] = {"b", "b:", "b: \"x", "b: 'x", "b: [", "b: {c"};
 
@@ -1955,6 +1975,7 @@ int main(int count, char **arguments) {
     test_yaml_below_unfinished_line();
     test_long_yaml();
     test_text_with_hole();
+    test_broken_code_after_a_pause();
     test_counted_nodes();
     test_whole_file_replaced();
     test_cut_colours();
