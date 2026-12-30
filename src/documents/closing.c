@@ -7,6 +7,7 @@
 #include "recovering.h"
 #include "saving.h"
 #include "settings/applying.h"
+#include "sidebar/changing.h"
 #include "sidebar/sidebar.h"
 #include "starting.h"
 #include "tabs.h"
@@ -49,6 +50,11 @@ static bool any_saving(uint64_t only) {
     }
 
     return only == 0 && is_saving_zoom();
+}
+
+static bool must_wait(Closing what, uint64_t only) {
+    return any_saving(only) || (what == CLOSE_WORKSPACE && has_waiting_change()) ||
+           (what == CLOSE_WINDOW && is_changing_files());
 }
 
 static Tab *next_modified(uint64_t only, size_t *index) {
@@ -131,7 +137,7 @@ static bool may_close(Closing what, uint64_t only, const char *folder) {
     }
 
     // While a file is being saved, the text on the disk isn't final.
-    if (any_saving(only)) {
+    if (must_wait(what, only)) {
         wait_for(what, only, folder);
         return false;
     }
@@ -145,7 +151,7 @@ static bool may_close(Closing what, uint64_t only, const char *folder) {
     if (saves && what != CLOSE_NOTHING) {
         wait_for(what, only, folder);
 
-        if (!any_saving(only)) {
+        if (!must_wait(what, only)) {
             after_saving(true);
         }
     }
@@ -187,7 +193,7 @@ void after_saving(bool succeeded) {
         return;
     }
 
-    if (closing.waiting == CLOSE_NOTHING || closing.asking || any_saving(closing.tab)) {
+    if (closing.waiting == CLOSE_NOTHING || closing.asking || must_wait(closing.waiting, closing.tab)) {
         return;
     }
 

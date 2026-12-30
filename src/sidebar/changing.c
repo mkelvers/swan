@@ -1,17 +1,21 @@
 #include "changing.h"
 
+#include "documents/closing.h"
 #include "documents/following.h"
 #include "documents/opening.h"
 #include "editor/text/allocate.h"
 #include "naming.h"
+#include "notice.h"
 #include "platform/platform.h"
 #include "sidebar.h"
 #include "sides.h"
 
+#include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
 
 #define SAVING_SECONDS 0.05
+#define PROGRESS_SECONDS 0.1
 
 // A file that is made has no path before, and one that is deleted has none after.
 typedef struct {
@@ -55,6 +59,49 @@ static struct {
     Batch *waiting;
     uintptr_t session;
 } history;
+
+static struct {
+    size_t jobs;
+    size_t files;
+    atomic_size_t finished;
+} working;
+
+bool has_waiting_change(void) {
+    return history.waiting;
+}
+
+bool is_changing_files(void) {
+    return history.waiting || working.jobs > 0;
+}
+
+static void close_if_wanted(void) {
+    if (!is_changing_files()) {
+        after_saving(true);
+    }
+}
+
+static void show_work(void *context) {
+    if (working.jobs > 0) {
+        show_progress(PROGRESS_FILES, (float)(working.finished + 1) / (float)(working.files + 1));
+        platform_after(PROGRESS_SECONDS, show_work, NULL);
+    }
+}
+
+static void begin_work(size_t files) {
+    working.jobs++;
+    working.files += files;
+    platform_after(PROGRESS_SECONDS, show_work, NULL);
+}
+
+static void end_work(void) {
+    if (--working.jobs == 0) {
+        working.files = 0;
+        working.finished = 0;
+        show_progress(PROGRESS_FILES, 0);
+    }
+
+    close_if_wanted();
+}
 
 static Batch *new_batch(size_t limit) {
     Batch *batch = allocate(sizeof *batch);
@@ -323,6 +370,8 @@ static void delete_in_background(void *context) {
         if (platform_erase(job->batch->changes[i].before, job->errors[i])) {
             job->errors[i][0] = 0;
         }
+
+        working.finished++;
     }
 }
 
@@ -360,6 +409,7 @@ static void deleted(void *context) {
     free(job->errors);
     free(job);
     tell_failures(&failures);
+    end_work();
 }
 
 // Takes the batch.
@@ -368,6 +418,7 @@ static void start_deleting(Batch *batch) {
     *job = (DeleteJob){batch, followers_of(batch), allocate(batch->count * sizeof *job->errors), selected_place(),
                        history.session};
     free_batches(&history.undone);
+    begin_work(batch->count);
     platform_background(delete_in_background, deleted, job);
 }
 
@@ -378,6 +429,7 @@ static void run_waiting(void *session) {
         Batch *batch = history.waiting;
         history.waiting = NULL;
         run(batch);
+        close_if_wanted();
     }
 }
 
@@ -626,6 +678,7 @@ static void copy_in_background(void *context) {
         char *folder = job->folder ? duplicate(job->folder) : folder_of(job->sources[i]);
         job->copies[i] = copy_into(folder, job->sources[i], job->errors[i]);
         free(folder);
+        working.finished++;
     }
 }
 
@@ -655,6 +708,7 @@ static void copied(void *context) {
     free(job->errors);
     free(job);
     tell_failures(&failures);
+    end_work();
 }
 
 static void start_copying(char *const *paths, size_t count, const char *folder) {
@@ -671,6 +725,7 @@ static void start_copying(char *const *paths, size_t count, const char *folder) 
     }
 
     stay_in_sidebar();
+    begin_work(count);
     platform_background(copy_in_background, copied, job);
 }
 
@@ -711,11 +766,11 @@ void paste_files(const char *folder) {
 }
 
 bool can_undo_change(void) {
-    return history.done && !history.waiting;
+    return history.done && !is_changing_files();
 }
 
 bool can_redo_change(void) {
-    return history.undone && !history.waiting;
+    return history.undone && !is_changing_files();
 }
 
 void undo_change(void) {
