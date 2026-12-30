@@ -290,9 +290,12 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
 
                     if (repeats_often(&pattern, matched)) {
                         from += i;
+                        size_t paid = from;
                         found = find_repeating(buffer, &pattern, &from, limit, match);
+                        // Going on for a few characters doesn't make up for a long match before them.
+                        paid = 2 * (from - paid);
+                        wasted = wasted > paid ? wasted - paid : 0;
                         begin = from;
-                        wasted = 0;
                         end = 0;
                     }
                 }
