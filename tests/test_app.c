@@ -2426,6 +2426,40 @@ static void make_file(void) {
     CHECK(app_key(KEY_ENTER, 0));
 }
 
+static void name_in_early_copy(void) {
+    app_set_active(true);
+
+    while (!is_listed("deep")) {
+        CHECK(fake_finish_one());
+    }
+
+    click_name("deep");
+    right_click("inside.txt");
+    choose("New File");
+    type("ne");
+}
+
+static void test_opening_early_copy(void) {
+    fake_file("/project/a/deep/inside.txt", "1");
+    fake_file("/project/b/", "");
+    start("/project");
+    click_name("b");
+    click_name("a");
+    click_name("deep");
+    app_command(COMMAND_COPY);
+    click_name("a");
+    app_key(KEY_ESCAPE, 0);
+    command_click("b");
+    fake_wait(5);
+    app_command(COMMAND_PASTE);
+    fake.before_shown = name_in_early_copy;
+    CHECK(fake_finish_one() && is_listed("inside.txt"));
+    type("w.txt");
+    app_key(KEY_ENTER, 0);
+    CHECK(is_there("/project/b/deep/new.txt"));
+    stop();
+}
+
 static void test_changes_before_shown(void) {
     fake_file("/project/b.txt", "b");
     start("/project");
@@ -2468,6 +2502,51 @@ static void test_changes_before_shown(void) {
     }
 
     CHECK(is_grey("b.txt"));
+    stop();
+}
+
+// In a huge folder, reading it again would hold up the window.
+static void test_own_changes_without_reading(void) {
+    fake_file("/project/a/one.txt", "1");
+    fake_file("/project/b.txt", "b");
+    fake_file("/project/d.txt", "d");
+    start("/project");
+    click_name("a");
+    fake_wait(5);
+    int lists = fake.lists;
+
+    right_click("b.txt");
+    choose("New File");
+    type("c.txt");
+    app_key(KEY_ENTER, 0);
+    CHECK(is_above("b.txt", "c.txt") && is_above("c.txt", "d.txt") && is_highlighted("c.txt"));
+    run_action("sidebar: undo");
+    CHECK(!is_listed("c.txt"));
+    run_action("sidebar: redo");
+    CHECK(is_above("b.txt", "c.txt") && is_above("c.txt", "d.txt") && is_selected("c.txt"));
+
+    app_key(KEY_ESCAPE, 0);
+    command_click("d.txt");
+    app_command(COMMAND_CUT);
+    app_key(KEY_ESCAPE, 0);
+    command_click("one.txt");
+    app_command(COMMAND_PASTE);
+    CHECK(is_above("a", "d.txt") && is_above("d.txt", "one.txt") && is_selected("d.txt") && !is_selected("one.txt"));
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(is_above("c.txt", "d.txt") && is_selected("d.txt"));
+    CHECK(fake.lists == lists);
+
+    // Another program has deleted a folder that still shows, and a file takes its name.
+    platform_delete("/project/a/one.txt");
+    app_key(KEY_ESCAPE, 0);
+    CHECK(is_listed("one.txt"));
+    right_click("b.txt");
+    choose("New File");
+    type("a");
+    app_key(KEY_ENTER, 0);
+    CHECK(!is_listed("one.txt") && is_above("a", "b.txt") && fake.lists == lists);
+    fake_wait(5);
+    CHECK(fake.lists > lists && is_above("a", "b.txt") && is_above("c.txt", "d.txt"));
     stop();
 }
 
@@ -8033,6 +8112,7 @@ int main(int count, char **arguments) {
     test_moving_files();
     test_moving_saved_file();
     test_copying_files();
+    test_opening_early_copy();
     test_deleting_files();
     test_undoing_copies();
     test_menu();
@@ -8048,6 +8128,7 @@ int main(int count, char **arguments) {
     test_watching();
     test_refreshing_in_background();
     test_changes_before_shown();
+    test_own_changes_without_reading();
     test_long_sidebar();
     test_sidebar_width();
     test_zoomed_sidebar();

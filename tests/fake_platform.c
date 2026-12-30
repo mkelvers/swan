@@ -482,7 +482,9 @@ bool platform_list(const char *path, FolderEntry **entries, size_t *count, char 
 
         if (rest && *rest) {
             size_t length = strcspn(rest, "/");
-            add_entry(*entries, count, rest, length, rest[length] == '/', files[i].stamp.file);
+            char inner[256];
+            snprintf(inner, sizeof inner, "%.*s", (int)(rest + length - files[i].path), files[i].path);
+            add_entry(*entries, count, rest, length, rest[length] == '/', platform_stamp(inner).file);
         }
     }
 
@@ -530,6 +532,11 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         char real[256];
         snprintf(real, sizeof real, "build/%s", path + strlen("/swan/"));
         *bytes = access(real, F_OK) == 0 ? read_file(real, length) : NULL;
+
+        if (!*bytes) {
+            snprintf(error, ERROR_LIMIT, "%s is missing.", real);
+        }
+
         return *bytes;
     }
 
