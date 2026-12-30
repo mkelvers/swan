@@ -749,7 +749,7 @@ static void test_places_everywhere(void) {
     buffer_free(buffer);
 }
 
-static void test_places_after_undo(void) {
+static void test_undo_keeps_walks_short(void) {
     enum { LENGTH = 1000000, VIEW = 700000, NEAR = PIECE_LIMIT / 8, FAR = LENGTH / 32, MOST = 100 };
     static const Change edits[] = {{0, LENGTH, 0}, {0, 0, 0}, {LENGTH / 2, LENGTH, 0}, {VIEW, VIEW + 2, 0}};
 
@@ -990,7 +990,7 @@ int main(int count, char **arguments) {
     // These are slow and do the same for every seed.
     if (first == 0) {
         test_places_everywhere();
-        test_places_after_undo();
+        test_undo_keeps_walks_short();
         test_places_after_many_undos();
         test_places_near_view();
         test_places_after_edit_and_undo();
