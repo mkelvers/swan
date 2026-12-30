@@ -9,7 +9,7 @@ Colours should appear with the letter you type, but parsing a large file takes t
 
 After an edit, Swan shifts the colours it already has and gives Tree-sitter 1 ms on the main thread. That is enough for most files. Otherwise the parse carries on in the background, and starts again if the text has changed by the time it is done.
 
-Broken code can keep Tree-sitter busy for minutes, for example when a stray quote turns a megabyte of text into code. So an edit stops the running parse if it brings the text closer to the one parsed last, as undoing or deleting a typo does. The text itself is closest, then an older one, then one with something removed, and one with something added is furthest. Each stop is a step closer, so there are only a few before a parse gets to finish.
+Broken code can keep Tree-sitter busy for minutes, for example when a stray quote turns a megabyte of text into code. So an edit stops the running parse if it brings the text closer to the one parsed last, as undoing or deleting a typo does. The text itself is closest, then an older one, then one with something removed, and one with something added is furthest. If both have something added, or both something removed, the older of the two is closer. An edit can come closer only a few times in a row, so a parse soon gets to finish.
 
 Typing on never stops a parse, however long it takes. Some large files are slow to parse after every key, and would get no new colours while you type. That is also why there is no time limit.
 
