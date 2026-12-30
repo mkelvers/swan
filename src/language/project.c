@@ -38,7 +38,7 @@ typedef struct {
     size_t file_count;
     ServerFile *found;
     size_t found_count;
-    bool left_out;
+    bool left_out; // The list may miss uses.
 } Search;
 
 static struct {
@@ -191,6 +191,7 @@ static void list_files(Search *search) {
         size_t count;
 
         if (!platform_list(parent, &entries, &count, error)) {
+            search->left_out = search->left_out || exists(platform_stamp(parent));
             continue;
         }
 
@@ -424,7 +425,12 @@ static void read_file(Search *search, const char *path) {
     LoadedFile file;
     bool large = platform_stamp(path).size > SIZE_LIMIT;
 
-    if ((large && !search->name) || !document_load(path, &file, error)) {
+    if (large && !search->name) {
+        return;
+    }
+
+    if (!document_load(path, &file, error)) {
+        search->left_out = search->left_out || exists(platform_stamp(path));
         return;
     }
 
@@ -453,6 +459,9 @@ static void run(void *context) {
 
     if (!search->later) {
         begin(search);
+    } else {
+        // A header can be in a folder that the first part doesn't know, and clangd says nothing about what it misses.
+        search->left_out = true;
     }
 
     list_files(search);

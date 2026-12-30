@@ -7,7 +7,7 @@ typedef struct {
     const ServerFile *files;
     size_t count;
     bool more; // Another part of the project is being searched.
-    bool left_out; // A file with the name is too large for the server.
+    bool left_out; // The server can't know all uses, as a file is too large, unreadable or without its headers.
 } FoundFiles;
 // Finds the files that have the name in them, in the background. In a large project it answers more than once, each time
 // with other files. The one before is forgotten, and so never answered.

@@ -46,7 +46,7 @@ static struct {
     uint64_t tab; // The one with the list. 0 until it is there.
     bool listing; // The list is on its way into its tab.
     bool more; // Than was found so far.
-    bool left_out; // A file is too large for the server.
+    bool left_out; // The server can't know all uses.
     double wait; // Until the list is renewed with what was found by then.
     uintptr_t count;
 } search;
