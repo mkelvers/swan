@@ -74,7 +74,7 @@ guard:
     mv "$target" build/guard
 
 [private]
-test-all: compile-libraries install-languages file-icons recipes shaders themes drawing keys
+test-all: compile-libraries install-languages file-icons recipes shaders themes drawing keys make-settings
     tests/unless_passed.sh just run-tests
 
 [private]
