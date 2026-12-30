@@ -6373,6 +6373,54 @@ static void test_growing_list(void) {
     free(all);
 }
 
+// Another answer would take the place of a list that takes long to make, so that none is ever shown.
+static void test_slow_list(void) {
+    static const char *const others[] = {"/w/b.c", "/w/c.c", "/w/d.c", "/w/e.c"};
+    static const SaidPlace here[] = {{"/w/a.c", 0, 4, 7}, {0}};
+    static const SaidPlace use[] = {{"/w/b.c", 0, 0, 3}, {0}};
+    char own[PLACES_LIMIT];
+    char uses[PLACES_LIMIT];
+    list_places(own, here);
+    list_places(uses, use);
+    fake_file("/w/a.c", "int one;\n");
+
+    // The server reads a changed file again, one at a time here.
+    for (int i = 0; i < 8; i++) {
+        fake_file(others[i % 4], "one;\n");
+
+        if (i == 3) {
+            start("/w");
+            app_open("/w/a.c");
+            begin_server(finds_references);
+            fake_finish_work();
+            read_all("[]");
+        }
+    }
+
+    app_command(COMMAND_LINE_END);
+    app_command(COMMAND_LEFT);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/w/a.c", 0, 4);
+    CHECK(say_references(own, "[]", false));
+    answer_early("[]");
+    read_one();
+    fake_wait(5);
+    CHECK(say_references(uses, uses, false) && !current_listing());
+    read_one();
+    // Swan already wanted to know more before it began to make the list.
+    CHECK(say_references(uses, uses, false));
+    read_one();
+    fake.busy = true;
+    fake_wait(15);
+    fake.busy = false;
+    CHECK(!say_references(uses, uses, false) && current_listing());
+    fake_wait(4);
+    CHECK(say_references(uses, uses, false) && unread.count == 1);
+    read_all(uses);
+    CHECK(listed_files() == 1 && !shows_more());
+    stop();
+}
+
 // With Objective-C in the list, every header is in it, for the colours and the server alike.
 static void test_headers(void) {
     fake_file("/w/a.c", "#include \"plain.h\"\n");
@@ -7471,6 +7519,7 @@ int main(int count, char **arguments) {
     test_reading_ahead();
     test_many_references();
     test_growing_list();
+    test_slow_list();
     test_headers();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
