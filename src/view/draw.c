@@ -25,7 +25,8 @@ static float column_x(const Row *row, size_t column) {
 }
 
 static size_t column_at(const Row *row, float x) {
-    return x > row->left ? (size_t)((x - row->left) / row->view->font.cell_width) : 0;
+    // A float is too coarse to divide in, far along a very long line.
+    return x > row->left ? (size_t)(((double)x - (double)row->left) / (double)row->view->font.cell_width) : 0;
 }
 
 static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
