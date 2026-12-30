@@ -42,10 +42,10 @@ jobs := "5"
 # This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
 low_priority := "nice -n 10"
 # What Swan reads while it runs. The tests find them in build/ too.
-resources := "build/icons build/recipes build/shaders"
+resources := "build/icons build/recipes build/shaders build/themes"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes shaders
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes shaders themes
     rm -rf {{app}}/Contents/Resources
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
@@ -73,7 +73,7 @@ guard:
     mv "$target" build/guard
 
 [private]
-test-all: compile-libraries install-languages file-icons recipes shaders
+test-all: compile-libraries install-languages file-icons recipes shaders themes
     tests/unless_passed.sh just run-tests
 
 [private]
@@ -100,6 +100,7 @@ run-tests: compile-tests
         echo build/grammars $(find src -name '*.[ch]') tests/*.[ch] tests/languages/*/sample.*
         echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
         echo build/settings
+        echo build/theme
         echo build/lines 0 5000
         echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
         echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
@@ -163,6 +164,7 @@ compile-tests: compile-libraries
     syntax_threads | {{thread_checks}} {{small_syntax}} | {{syntax_test}} {{libraries}}
     languages_test | {{memory_checks}} | {{syntax}} {{mac_files}} tests/test_languages.c {{libraries}}
     settings | {{memory_checks}} | {{text}} src/settings/settings.c tests/test_settings.c {{libraries}}
+    theme | {{memory_checks}} | {{text}} {{mac_files}} src/view/theme.c tests/test_theme.c {{libraries}}
     server | {{memory_checks}} {{small}} | {{server}} {{fake_platform}} tests/test_server.c {{libraries}}
     programs | {{memory_checks}} | {{server}} {{mac_files}} tests/test_programs.c {{libraries}} -framework CoreFoundation
     mac_files | {{memory_checks}} | {{text}} {{mac_files}} tests/test_mac_files.c
@@ -229,6 +231,13 @@ shaders:
     rm -rf build/shaders
     mkdir -p build/shaders
     cp -R src/platform/mac/shaders/ build/shaders/
+
+# Puts the colours where the app and the tests find them.
+[private]
+themes:
+    rm -rf build/themes
+    mkdir -p build/themes
+    cp -R resources/themes/ build/themes/
 
 # Puts the icons for files where the app and the tests find them.
 [private]

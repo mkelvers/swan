@@ -1,0 +1,44 @@
+[window]
+background = "#FFFFFF"
+panel = "#F3F3F6"
+title_bar = "#E2E2E8"
+border = "#D0D0D6"
+accent = "#CC048C"
+scrollbar = "#15151A33"
+
+[text]
+normal = "#15151A"
+muted = "#676874"
+file_name = "#3E3F47"
+link = "#0259D3"
+
+[editor]
+current_line = "#F3F3F6"
+selection = "#CCD5FE"
+same_name = "#E6EAFF"
+search_result = "#FFC8E6"
+
+[problems]
+error = "#C4042C"
+warning = "#C24700"
+
+[changes]
+added = "#08702F"
+changed = "#7D5A00"
+deleted = "#C4042C"
+
+[code]
+text = "#15151A"
+keyword = "#C30380"
+string = "#027B2F"
+comment = "#6D6D7A"
+number = "#7927D6"
+function = "#0259D3"
+type = "#04728A"
+constant = "#C9092E"
+punctuation = "#4C4C52"
+
+[logo]
+light = "#C9C9D1"
+middle = "#A9A9B4"
+dark = "#8C8C99"
