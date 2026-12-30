@@ -6524,10 +6524,10 @@ static void say_progress(const char *token, const char *kind) {
 
 static void test_index_links(void) {
     fake_file("/w/a.c", "#include <named.h>\nint one;");
-    fake_file("/w/src/b.c", "int three;");
+    fake_file("/w/src/b.txt", "int three;");
     fake_file("/w/src/real.h", "int real;");
     fake_file("/workspace/escape.c", "int two;");
-    fake_link("/w/inside.c", "/w/src/b.c");
+    fake_link("/w/inside.c", "/w/src/b.txt");
     fake_link("/w/include/named.h", "/w/src/real.h");
     fake_link("/w/outside.c", "/workspace/escape.c");
     start("/w");
@@ -6535,8 +6535,8 @@ static void test_index_links(void) {
     begin_server(finds_references);
     fake_finish_work();
     Sent sent = take_sent();
-    CHECK(has_option(&sent, "/w/src/b.c", "-I/w/include") && has_option(&sent, "/w/src/real.h", "-c"));
-    CHECK(!has_option(&sent, "/w/inside.c", "-xc") && !has_option(&sent, "/w/include/named.h", "-c"));
+    CHECK(has_option(&sent, "/w/inside.c", "-I/w/include") && !has_option(&sent, "/w/src/b.txt", "-c"));
+    CHECK(has_option(&sent, "/w/src/real.h", "-c") && has_option(&sent, "/w/include/named.h", "-c"));
     CHECK(!has_option(&sent, "/w/outside.c", "-xc"));
     free_sent(&sent);
     app_open("/w/outside.c");
@@ -6578,7 +6578,7 @@ static void test_index_linked_root(void) {
     begin_server(finds_references);
     fake_finish_work();
     Sent sent = take_sent();
-    CHECK(has_option(&sent, "/link/a.c", "-I/real/include") && has_option(&sent, "/real/src/b.c", "-xc"));
+    CHECK(has_option(&sent, "/link/a.c", "-I/link/include") && has_option(&sent, "/real/src/b.c", "-xc"));
     CHECK(!has_option(&sent, "/link/src/b.c", "-xc") && !has_option(&sent, "/real/outside/c.c", "-xc"));
     CHECK(!has_option(&sent, "/link/outside/c.c", "-xc") && !has_option(&sent, "/far/c.c", "-xc"));
     free_sent(&sent);
@@ -7118,6 +7118,31 @@ static bool comes_before(const Sent *sent, const char *option, const char *other
     }
 
     return false;
+}
+
+// A link says that what it leads to matters, however deep that is.
+static void test_headers_behind_links(void) {
+    fake_file("/w/app/a.c", "#include <api.h>\n#include <own/x.h>\n#include <top/app/b.h>\nint one;");
+    fake_file("/w/app/b.h", "");
+    fake_file("/w/core/a/b/api.h", "");
+    fake_file("/w/vendor/x/api.h", "");
+    fake_file("/w/gen/x.h", "#include \"y.h\"\n");
+    fake_file("/w/gen/out/y.h", "");
+    fake_folder_link("/w/include", "/w/core/a/b");
+    fake_folder_link("/w/z/own", "/w/gen");
+    fake_folder_link("/w/z/top", "/w");
+    fake_file("/w/z/text.txt", "");
+    fake.ignored = "./gen";
+    start("/w");
+    app_open("/w/app/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(comes_before(&sent, "\"-I/w/include\"", "\"-I/w/vendor/x\""));
+    CHECK(has_option(&sent, "/w/app/a.c", "-I/w/z") && has_option(&sent, "/w/app/a.c", "-iquote/w/gen/out"));
+    CHECK(!has_option(&sent, "/w/gen/x.h", "-c"));
+    free_sent(&sent);
+    stop();
 }
 
 static void test_ignored_code(void) {
@@ -8433,6 +8458,7 @@ int main(int count, char **arguments) {
     test_index_folder_links();
     test_index_linked_root();
     test_index_links_inside();
+    test_headers_behind_links();
     test_references_through_link();
     test_reading_ahead();
     test_many_references();
