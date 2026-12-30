@@ -158,30 +158,56 @@ static Place walk_from(const Row *row, const Shown *shown, Place last, size_t of
     return walk_to_start(row, shown, on_the_way ? last : shown->left, offset);
 }
 
-static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
-                         uint32_t color) {
-    enum { DELETE = 0x7F };
-    unsigned char byte = (unsigned char)cluster[0];
-    char picture[3] = {'\xE2', '\x90', (char)(byte == DELETE ? 0xA1 : 0x80 + byte)};
-    size_t decoded;
+// Not for spaces. Joiners and Korean vowels only count if they are alone.
+static bool is_invisible(uint32_t point) {
+    switch (point) {
+    case 0x115F:
+    case 0x1160:
+    case 0x200C:
+    case 0x200D:
+    case 0x3164:
+    case 0xFFA0:
+    case 0xFFFC:
+        return true;
+    default:
+        return unicode_is_control(point);
+    }
+}
 
-    if ((byte == ' ' && size == 1) || byte == '\t') {
-        return;
+// Returns false if the character has a picture of its own.
+static bool find_sign(const char *cluster, size_t size, char sign[3]) {
+    enum { DELETE = 0x7F, NEXT_LINE = 0x85, LINE_SEPARATOR = 0x2028, PARAGRAPH_SEPARATOR = 0x2029 };
+    size_t decoded;
+    uint32_t point = unicode_decode(cluster, size, &decoded);
+
+    if (point < 0x20 || point == DELETE) {
+        char picture[] = {'\xE2', '\x90', (char)(point == DELETE ? 0xA1 : 0x80 + point)};
+        memcpy(sign, picture, sizeof picture);
+    } else if (point == REPLACEMENT_CHARACTER && decoded == size) {
+        memcpy(sign, "\xEF\xBF\xBD", 3);
+    } else if (point == NEXT_LINE || point == LINE_SEPARATOR || point == PARAGRAPH_SEPARATOR) {
+        memcpy(sign, "\xE2\x90\xA4", 3);
+    } else if (decoded == size && is_invisible(point)) {
+        memcpy(sign, "\xE2\xAC\x9A", 3);
+    } else {
+        return false;
     }
 
-    if (byte < 0x20 || byte == DELETE) {
-        cluster = picture;
-        size = sizeof picture;
-    } else if (byte >= 0x80 && size == 1 && unicode_decode(cluster, size, &decoded) == REPLACEMENT_CHARACTER) {
-        cluster = "\xEF\xBF\xBD";
-        size = 3;
+    return true;
+}
+
+static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
+                         uint32_t color) {
+    if ((*cluster == ' ' && size == 1) || *cluster == '\t') {
+        return;
     }
 
     const FontSize *font = &row->view->font;
     float width = (float)columns * font->cell_width;
-    bool replaced = cluster == picture || (size == 3 && memcmp(cluster, "\xEF\xBF\xBD", 3) == 0);
+    char sign[3];
+    bool replaced = find_sign(cluster, size, sign);
     frame_character(row->frame, column_x(row, column), y, width, font->line_height,
-                    replaced ? row->theme->muted : color, cluster, size);
+                    replaced ? row->theme->muted : color, replaced ? sign : cluster, replaced ? sizeof sign : size);
 }
 
 static void draw_composition(const Row *row, float y, size_t column) {
