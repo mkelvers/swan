@@ -20,31 +20,40 @@
 
 static Renderer *renderer;
 
-static void write_picture(NSString *path, float width, float height, bool dark) {
-    app_resize(width, height, 2);
-    app_set_dark(dark);
+static NSMutableData *pixels_of(Renderer *drawing, const Frame *frame, size_t width, size_t height) {
     MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-                                                                                         width:(NSUInteger)width * 2
-                                                                                        height:(NSUInteger)height * 2
+                                                                                         width:width
+                                                                                        height:height
                                                                                      mipmapped:NO];
     descriptor.usage = MTLTextureUsageRenderTarget;
     descriptor.storageMode = MTLStorageModeShared;
-    id<MTLTexture> target = [renderer.device newTextureWithDescriptor:descriptor];
-    id<MTLCommandBuffer> commands = [renderer.queue commandBuffer];
-    [renderer draw:app_draw() into:target with:commands];
+    id<MTLTexture> target = [drawing.device newTextureWithDescriptor:descriptor];
+    id<MTLCommandBuffer> commands = [drawing.queue commandBuffer];
+    [drawing draw:frame into:target with:commands];
     [commands commit];
     [commands waitUntilCompleted];
     CHECK(commands.status == MTLCommandBufferStatusCompleted);
 
-    size_t stride = target.width * 4;
-    NSMutableData *pixels = [NSMutableData dataWithLength:stride * target.height];
+    size_t stride = width * 4;
+    NSMutableData *pixels = [NSMutableData dataWithLength:stride * height];
     [target getBytes:pixels.mutableBytes
          bytesPerRow:stride
-          fromRegion:MTLRegionMake2D(0, 0, target.width, target.height)
+          fromRegion:MTLRegionMake2D(0, 0, width, height)
          mipmapLevel:0];
+
+    return pixels;
+}
+
+static void write_picture(NSString *path, float width, float height, bool dark) {
+    app_resize(width, height, 2);
+    app_set_dark(dark);
+    size_t columns = (size_t)width * 2;
+    size_t rows = (size_t)height * 2;
+    size_t stride = columns * 4;
+    NSMutableData *pixels = pixels_of(renderer, app_draw(), columns, rows);
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef context =
-        CGBitmapContextCreate(pixels.mutableBytes, target.width, target.height, 8, stride, space,
+        CGBitmapContextCreate(pixels.mutableBytes, columns, rows, 8, stride, space,
                               (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
     CGImageRef image = CGBitmapContextCreateImage(context);
     NSData *png = [[[NSBitmapImageRep alloc] initWithCGImage:image] representationUsingType:NSBitmapImageFileTypePNG
@@ -895,6 +904,102 @@ static void test_file_icons(NSString *folder) {
     write_picture([folder stringByAppendingPathComponent:@"icons.png"], 300, 7000, true);
 }
 
+enum { COLUMNS = 80 };
+
+// Puts different characters next to each other, from the first one on.
+static void fill_frame(Frame *frame, FontSize font, const uint32_t *characters, size_t first, size_t count) {
+    frame_begin(frame, 0x000000FF);
+
+    for (size_t i = first; i < first + count; i++) {
+        NSString *text = [[NSString alloc] initWithBytes:&characters[i] length:4 encoding:NSUTF32LittleEndianStringEncoding];
+        const char *bytes = text.UTF8String;
+        float width = font.cell_width * 2;
+        frame_character(frame, (float)(i % COLUMNS) * width, (float)(i / COLUMNS) * font.line_height, width,
+                        font.line_height, 0xFFFFFFFF, bytes, strlen(bytes));
+    }
+}
+
+static id<MTLTexture> texture_of(Renderer *drawing, NSString *name) {
+    return [(Characters *)[drawing valueForKey:@"characters"] valueForKey:name];
+}
+
+// All of them at once look the same as a few at a time.
+static void check_screen(const uint32_t *characters, size_t count, NSString *texture) {
+    enum { FEW = COLUMNS * 5 };
+    Renderer *whole = [Renderer new];
+    FontSize font = [whole loadFont:13 scale:2];
+    size_t width = (size_t)(font.cell_width * 2 * 2 * COLUMNS);
+    size_t line = (size_t)(font.line_height * 2) * width * 4;
+    size_t height = (count + COLUMNS - 1) / COLUMNS * (size_t)(font.line_height * 2);
+    Frame frame = {0};
+    fill_frame(&frame, font, characters, 0, count);
+    NSData *pixels = pixels_of(whole, &frame, width, height);
+    id<MTLTexture> before = texture_of(whole, texture);
+    CHECK([pixels_of(whole, &frame, width, height) isEqualToData:pixels] && texture_of(whole, texture) == before);
+
+    for (size_t i = 0; i < count; i += FEW) {
+        Renderer *part = [Renderer new];
+        [part loadFont:13 scale:2];
+        size_t some = MIN(count - i, (size_t)FEW);
+        fill_frame(&frame, font, characters, i, some);
+        NSRange rows = NSMakeRange(i / COLUMNS * line, (some + COLUMNS - 1) / COLUMNS * line);
+        NSData *expected = [pixels_of(part, &frame, width, height) subdataWithRange:rows];
+        CHECK([[pixels subdataWithRange:rows] isEqualToData:expected]);
+    }
+
+    frame_free(&frame);
+}
+
+static void test_many_characters(void) {
+    enum { CHINESE = 5000, EMOJI = 0x1F650 - 0x1F300 };
+    uint32_t characters[CHINESE];
+
+    for (uint32_t i = 0; i < CHINESE; i++) {
+        characters[i] = 0x4E00 + i;
+    }
+
+    check_screen(characters, CHINESE, @"masks");
+
+    for (uint32_t i = 0; i < EMOJI; i++) {
+        characters[i] = 0x1F300 + i;
+    }
+
+    check_screen(characters, EMOJI, @"colors");
+}
+
+// The letters are so big that the largest texture can't hold them all.
+static void test_too_many_characters(void) {
+    enum { COUNT = 400 };
+    uint32_t characters[COUNT];
+
+    for (uint32_t i = 0; i < COUNT; i++) {
+        characters[i] = 0x4E00 + i;
+    }
+
+    Renderer *drawing = [Renderer new];
+    FontSize font = [drawing loadFont:200 scale:2];
+    Frame frame = {0};
+    fill_frame(&frame, font, characters, 0, COUNT);
+    pixels_of(drawing, &frame, 64, 64);
+    id<MTLTexture> before = texture_of(drawing, @"masks");
+    pixels_of(drawing, &frame, 64, 64);
+    CHECK(texture_of(drawing, @"masks") == before);
+
+    // The next screen needs little, so all of it is there.
+    fill_frame(&frame, font, characters, COUNT - 4, 4);
+    pixels_of(drawing, &frame, 64, 64);
+    Characters *kept = [drawing valueForKey:@"characters"];
+    Slot slot;
+    CHECK(texture_of(drawing, @"masks") != before);
+
+    for (uint32_t i = COUNT - 4; i < COUNT; i++) {
+        const char *text = [NSString stringWithFormat:@"%C", (unichar)characters[i]].UTF8String;
+        CHECK([kept find:text length:strlen(text) cells:2 bold:NO slot:&slot]);
+    }
+
+    frame_free(&frame);
+}
+
 static void test_language_loads(void) {
     app_resize(760, 460, 2);
     app_set_dark(true);
@@ -980,6 +1085,8 @@ int main(int count, char **arguments) {
         app_open(path.fileSystemRepresentation);
         CHECK(!start_view());
         test_window_draws();
+        test_many_characters();
+        test_too_many_characters();
         test_language_loads();
         test_tab_clicks(folder);
         test_undo_during_drag();
