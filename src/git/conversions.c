@@ -1,7 +1,6 @@
 #include "conversions.h"
 
 #include "editor/text/allocate.h"
-#include "git.h"
 
 static const char *next_field(const char **next, const char *end) {
     const char *field = *next;
@@ -15,13 +14,13 @@ static const char *next_field(const char **next, const char *end) {
     return field;
 }
 
-bool *find_conversions(const char *folder, const char *paths, size_t length, size_t count) {
+bool *find_conversions(const GitPlace *place, const char *paths, size_t length, size_t count) {
     enum { ATTRIBUTES = 3 };
     const char *const question[] = {"check-attr", "-z", "--stdin", "filter", "ident", "working-tree-encoding", NULL};
     bool *converted = allocate(count * sizeof *converted);
     char *output;
     size_t output_length;
-    bool found = git_ask_index(folder, NULL, question, paths, length, &output, &output_length) == 0;
+    bool found = git_ask_index(place, NULL, question, paths, length, &output, &output_length) == 0;
     const char *next = output;
     const char *end = found ? output + output_length : output;
 

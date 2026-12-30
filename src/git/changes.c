@@ -1,7 +1,6 @@
 #include "changes.h"
 
 #include "editor/text/allocate.h"
-#include "git.h"
 
 typedef struct {
     char *path;
@@ -63,32 +62,30 @@ static int by_path(const void *a, const void *b) {
     return strcmp(x->path, y->path);
 }
 
-GitChanges *changes_find(const char *folder) {
+GitChanges *changes_find(const GitPlace *place) {
     // Looking into a submodule would use the settings of that one. Each has rows of its own, which are asked about
     // there.
     static const char *const status[] = {"status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames",
                                          "--ignore-submodules=dirty", "--", ".", NULL};
-    // The paths begin at the top of the repository.
-    char *prefix = git_line(folder, (const char *const[]){"rev-parse", "--show-prefix", NULL});
-    char *output = NULL;
+    char *output;
     size_t length;
 
-    if (!prefix || git_ask_unfiltered(folder, NULL, status, &output, &length) != 0) {
-        free(prefix);
+    if (git_ask_unfiltered(place, NULL, status, &output, &length) != 0) {
         free(output);
         return NULL;
     }
 
     GitChanges *changes = allocate(sizeof *changes);
     *changes = (GitChanges){0};
-    size_t prefix_length = strlen(prefix);
+    // The paths begin at the top of the repository.
+    size_t prefix_length = strlen(place->prefix);
 
     for (const char *entry = output; entry < output + length;) {
         const char *end = entry + strlen(entry);
         GitState state;
         const char *path = read_entry(entry, end, &state);
 
-        if (path && strncmp(path, prefix, prefix_length) == 0) {
+        if (path && strncmp(path, place->prefix, prefix_length) == 0) {
             add_entry(changes, path + prefix_length, state);
         }
 
@@ -99,7 +96,6 @@ GitChanges *changes_find(const char *folder) {
         qsort(changes->entries, changes->count, sizeof *changes->entries, by_path);
     }
 
-    free(prefix);
     free(output);
 
     return changes;

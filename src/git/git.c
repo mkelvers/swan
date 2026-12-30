@@ -63,24 +63,52 @@ char *git_line(const char *folder, const char *const *arguments) {
     return output;
 }
 
-char *git_path(const char *folder, const char *name) {
-    // A linked worktree and a submodule have it elsewhere.
-    char *found = git_line(folder, (const char *const[]){"rev-parse", "--git-path", name, NULL});
+// Takes the path from the start of an answer. It is the first that ends with the name.
+static char *take_path(const char *folder, const char *name, const char **answer) {
+    const char *end = strstr(*answer, name);
 
-    if (!found || *found == '/') {
-        return found;
+    if (!end) {
+        return NULL;
     }
 
-    // It can begin with “..”, which older ones would take from the folder that a link is in.
-    char *real = platform_resolve(folder);
-    const char *start = real ? real : folder;
-    size_t size = strlen(start) + strlen(found) + 2;
+    const char *found = *answer;
+    size_t length = (size_t)(end - found) + strlen(name) - 1;
+    size_t size = strlen(folder) + length + 2;
     char *path = allocate(size);
-    snprintf(path, size, "%s/%s", start, found);
-    free(real);
-    free(found);
+    bool whole = *found == '/';
+    snprintf(path, size, "%s%s%.*s", whole ? "" : folder, whole ? "" : "/", (int)length, found);
+    *answer += length + 1;
 
     return path;
+}
+
+bool git_open(const char *folder, GitPlace *place) {
+    // Each command takes a while to start, so this asks for everything at once.
+    char *answer = git_line(folder, (const char *const[]){"rev-parse", "--git-path", "objects", "--git-path", "index",
+                                                          "--show-prefix", NULL});
+    // A path can begin with “..”, which older ones would take from the folder that a link is in.
+    char *real = platform_resolve(folder);
+    const char *next = answer ? answer : "";
+    *place = (GitPlace){.folder = folder};
+    place->objects = take_path(real ? real : folder, "/objects\n", &next);
+    place->index = place->objects ? take_path(real ? real : folder, "/index\n", &next) : NULL;
+    place->prefix = place->index ? duplicate(next) : NULL;
+    free(real);
+    free(answer);
+
+    if (!place->prefix) {
+        git_close(place);
+        return false;
+    }
+
+    return true;
+}
+
+void git_close(GitPlace *place) {
+    free(place->objects);
+    free(place->index);
+    free(place->prefix);
+    *place = (GitPlace){0};
 }
 
 // The path is one of a list, so it has to be in quotes.
@@ -103,26 +131,17 @@ static char *setting_of_objects(const char *path) {
     return setting;
 }
 
-int git_ask_index(const char *folder, const char *index, const char *const *arguments, const char *input,
+int git_ask_index(const GitPlace *place, const char *copy, const char *const *arguments, const char *input,
                   size_t length, char **output, size_t *output_length) {
-    char *objects = git_path(folder, "objects");
-    *output = NULL;
-    *output_length = 0;
-
-    if (!objects) {
-        return -1;
-    }
-
     // It finds the objects that are there, but has no place for others.
-    char *place = setting_of("GIT_OBJECT_DIRECTORY", platform_empty_folder());
-    char *source = setting_of_objects(objects);
-    char *other = index ? setting_of("GIT_INDEX_FILE", index) : NULL;
-    const char *const settings[] = {"env", place, source, other};
-    int result = run(folder, settings, index ? 4 : 3, arguments, input, length, output, output_length);
-    free(objects);
-    free(place);
-    free(source);
-    free(other);
+    char *added = setting_of("GIT_OBJECT_DIRECTORY", platform_empty_folder());
+    char *found = setting_of_objects(place->objects);
+    char *index = copy ? setting_of("GIT_INDEX_FILE", copy) : NULL;
+    const char *const settings[] = {"env", added, found, index};
+    int result = run(place->folder, settings, copy ? 4 : 3, arguments, input, length, output, output_length);
+    free(added);
+    free(found);
+    free(index);
 
     return result;
 }
@@ -183,14 +202,14 @@ static bool leave_out_filters(const char *folder, Arguments *arguments) {
     return safe;
 }
 
-int git_ask_unfiltered(const char *folder, const char *index, const char *const *arguments, char **output,
+int git_ask_unfiltered(const GitPlace *place, const char *copy, const char *const *arguments, char **output,
                        size_t *length) {
     Arguments all = {0};
     int result = -1;
     *output = NULL;
     *length = 0;
 
-    if (leave_out_filters(folder, &all)) {
+    if (leave_out_filters(place->folder, &all)) {
         size_t count = 0;
 
         while (arguments[count]) {
@@ -199,7 +218,7 @@ int git_ask_unfiltered(const char *folder, const char *index, const char *const 
 
         all.items = reallocate(all.items, (all.count + count + 1) * sizeof *all.items);
         memcpy(all.items + all.count, arguments, (count + 1) * sizeof *all.items);
-        result = git_ask_index(folder, index, all.items, "", 0, output, length);
+        result = git_ask_index(place, copy, all.items, "", 0, output, length);
     }
 
     for (size_t i = 0; i < all.owned_count; i++) {
