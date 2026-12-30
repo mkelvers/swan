@@ -86,7 +86,6 @@ static void hover_tick(void *unused) {
     }
 }
 
-// The bars beside changed lines are right at the edge of the sidebar.
 static bool over_edge(float x, float y) {
     return over_sidebar_edge(x, y) && !over_change(x, y);
 }
