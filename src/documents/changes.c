@@ -386,6 +386,13 @@ void follow_changes(void) {
     close_unneeded_index();
 }
 
+void leave_changes(void) {
+    // It may still be in use, so only what is on the disk goes away.
+    if (job.index.folder) {
+        platform_delete_folder(job.index.folder);
+    }
+}
+
 void stop_changes(void) {
     memset(&state, 0, sizeof state);
     close_unneeded_index();

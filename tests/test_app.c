@@ -3120,6 +3120,11 @@ static void test_index_copy(void) {
     fake_wait(5);
     CHECK(strcmp(index, fake.index) == 0 && has_index_copy());
 
+    // It goes when Swan may quit, and there is another one if it doesn't.
+    CHECK(app_may_close() && !has_index_copy());
+    fake_change("/project");
+    fake_wait(5);
+    CHECK(strcmp(index, fake.index) != 0 && has_index_copy());
     CHECK(app_close_tab());
     app_draw();
     CHECK(!has_index_copy());
