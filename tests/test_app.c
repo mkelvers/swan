@@ -3681,6 +3681,19 @@ static void test_installed_language(void) {
     *language = known;
     language_installed();
     CHECK(color_of('c') != color_of('1'));
+
+    // The file in another tab has its colours too, once that is in sight again.
+    language->installed = language->prepared = false;
+    language->rules = NULL;
+    language_installed();
+    CHECK(color_of('c') == color_of('1'));
+    fake_file("/b.txt", "words\n");
+    app_open("/b.txt");
+    app_draw();
+    *language = known;
+    language_installed();
+    app_command(COMMAND_FIRST_TAB);
+    CHECK(color_of('c') != color_of('1'));
     stop();
 }
 
@@ -4695,7 +4708,6 @@ static void test_suggested_line_endings(void) {
     }
 }
 
-// The first Objective-C in a header must not change what the open list is for.
 // Several letters can come before the next frame, and Swan still knows that they are in a string.
 static void test_no_suggestions_in_string(void) {
     fake_file("/a.html", "<script>let a = 'b';</script>\n");
@@ -4717,6 +4729,7 @@ static void test_no_suggestions_in_string(void) {
     stop();
 }
 
+// The first Objective-C in a header must not change what the open list is for.
 static void test_suggestions_in_header(void) {
     static const char items[] = "[{\"label\":\"classes\"}]";
     fake_file("/a.h", "int a;\n");
