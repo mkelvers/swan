@@ -63,35 +63,37 @@ char *git_line(const char *folder, const char *const *arguments) {
     return output;
 }
 
-// Takes the path from the start of an answer. It is the first that ends with the name.
-static char *take_path(const char *folder, const char *name, const char **answer) {
-    const char *end = strstr(*answer, name);
+// Git repeats what it doesn't know. No path has two slashes in a row, but one can have line breaks.
+#define END_OF_PATH "--//"
+
+// Takes the path from the start of an answer.
+static char *take_path(const char *folder, const char **answer) {
+    const char *found = *answer;
+    const char *end = strstr(found, "\n" END_OF_PATH "\n");
 
     if (!end) {
         return NULL;
     }
 
-    const char *found = *answer;
-    size_t length = (size_t)(end - found) + strlen(name) - 1;
-    size_t size = strlen(folder) + length + 2;
+    size_t size = strlen(folder) + (size_t)(end - found) + 2;
     char *path = allocate(size);
     bool whole = *found == '/';
-    snprintf(path, size, "%s%s%.*s", whole ? "" : folder, whole ? "" : "/", (int)length, found);
-    *answer += length + 1;
+    snprintf(path, size, "%s%s%.*s", whole ? "" : folder, whole ? "" : "/", (int)(end - found), found);
+    *answer = end + strlen("\n" END_OF_PATH "\n");
 
     return path;
 }
 
 bool git_open(const char *folder, GitPlace *place) {
     // Each command takes a while to start, so this asks for everything at once.
-    char *answer = git_line(folder, (const char *const[]){"rev-parse", "--git-path", "objects", "--git-path", "index",
-                                                          "--show-prefix", NULL});
+    char *answer = git_line(folder, (const char *const[]){"rev-parse", "--git-path", "objects", END_OF_PATH,
+                                                          "--git-path", "index", END_OF_PATH, "--show-prefix", NULL});
     // A path can begin with “..”, which older ones would take from the folder that a link is in.
     char *real = platform_resolve(folder);
     const char *next = answer ? answer : "";
     *place = (GitPlace){.folder = folder};
-    place->objects = take_path(real ? real : folder, "/objects\n", &next);
-    place->index = place->objects ? take_path(real ? real : folder, "/index\n", &next) : NULL;
+    place->objects = take_path(real ? real : folder, &next);
+    place->index = place->objects ? take_path(real ? real : folder, &next) : NULL;
     place->prefix = place->index ? duplicate(next) : NULL;
     free(real);
     free(answer);
@@ -137,8 +139,8 @@ int git_ask_index(const GitPlace *place, const char *copy, const char *const *ar
     char *added = setting_of("GIT_OBJECT_DIRECTORY", platform_empty_folder());
     char *found = setting_of_objects(place->objects);
     char *index = copy ? setting_of("GIT_INDEX_FILE", copy) : NULL;
-    const char *const settings[] = {"env", added, found, index};
-    int result = run(place->folder, settings, copy ? 4 : 3, arguments, input, length, output, output_length);
+    const char *const settings[] = {added, found, index};
+    int result = run(place->folder, settings, copy ? 3 : 2, arguments, input, length, output, output_length);
     free(added);
     free(found);
     free(index);

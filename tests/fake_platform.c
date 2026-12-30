@@ -795,9 +795,8 @@ static int print_attributes(const char *paths, size_t length, char **output, siz
 
 int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
                     size_t *output_length) {
-    if (strcmp(arguments[0], "env") == 0) {
-        while (strcmp(*++arguments, "git") != 0) {
-        }
+    while (strchr(arguments[0], '=')) {
+        arguments++;
     }
 
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
@@ -840,7 +839,7 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
     }
 
     if (has_argument(arguments, "--git-path")) {
-        return print(".git/objects\n.git/index\n\n", '\n', output, output_length);
+        return print(".git/objects\n--//\n.git/index\n--//\n\n", '\n', output, output_length);
     }
 
     if (has_argument(arguments, "status")) {
