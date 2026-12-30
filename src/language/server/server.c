@@ -265,7 +265,7 @@ void server_close(Server *server) {
     forget_references(server);
     clear_document(&server->edited);
     clear_suggestions(server);
-    inbox_clear(&server->inbox);
+    forget_inbox(server);
     free(server->root);
     free(server->lone_file);
     free_headers(server);

@@ -101,6 +101,15 @@ InboxState inbox_next(Inbox *inbox, const char **body, size_t *length) {
     return INBOX_MESSAGE;
 }
 
+char *inbox_take(Inbox *inbox) {
+    Inbox rest = {0};
+    char *bytes = inbox->bytes;
+    inbox_add(&rest, bytes + inbox->start, inbox->length - inbox->start);
+    *inbox = rest;
+
+    return bytes;
+}
+
 void inbox_clear(Inbox *inbox) {
     free(inbox->bytes);
     *inbox = (Inbox){0};

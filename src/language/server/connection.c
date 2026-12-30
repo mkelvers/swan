@@ -3,6 +3,7 @@
 #include "ahead.h"
 #include "completion.h"
 #include "download.h"
+#include "editor/text/allocate.h"
 #include "options.h"
 #include "paths.h"
 #include "problems.h"
@@ -16,6 +17,16 @@
 #include <string.h>
 
 enum { ARGUMENT_LIMIT = 32, START_LIMIT = 3 };
+// Reading 60 MB takes 30 ms.
+enum { READ_AT_ONCE = 256 * 1024 };
+
+struct ReadingJob {
+    Server *server; // NULL once it doesn't wait for the message any more.
+    char *bytes;
+    const char *body;
+    size_t size;
+    yyjson_doc *message;
+};
 
 static void add_abilities(yyjson_mut_doc *message, yyjson_mut_val *parameters, bool snippets) {
     yyjson_mut_val *abilities = yyjson_mut_obj_add_obj(message, parameters, "capabilities");
@@ -97,6 +108,15 @@ void start_program(Server *server) {
     free_command(&command);
 }
 
+void forget_inbox(Server *server) {
+    inbox_clear(&server->inbox);
+
+    if (server->reading) {
+        server->reading->server = NULL;
+        server->reading = NULL;
+    }
+}
+
 static void forget_program(Server *server) {
     forget_question(server);
     clear_suggestions(server);
@@ -117,7 +137,7 @@ static void forget_program(Server *server) {
     server->ahead_begun = false;
     server->ahead_request = 0;
     server->index = INDEX_SILENT;
-    inbox_clear(&server->inbox);
+    forget_inbox(server);
 }
 
 static void ended(void *context) {
@@ -277,31 +297,78 @@ static bool handle(Server *server, yyjson_doc *document) {
     return false;
 }
 
-static void receive(void *context, const char *bytes, size_t length) {
-    Server *server = context;
+static void read_message(void *context) {
+    ReadingJob *job = context;
+    job->message = yyjson_read(job->body, job->size, 0);
+    free(job->bytes);
+}
+
+static void message_read(void *context);
+
+// Returns false if there is none, or if it isn't read yet.
+static bool next_message(Server *server, yyjson_doc **message) {
     const char *body;
     size_t size;
-    InboxState state = INBOX_WAITING;
-    inbox_add(&server->inbox, bytes, length);
+
+    if (!server->process || server->reading) {
+        return false;
+    }
+
+    switch (inbox_next(&server->inbox, &body, &size)) {
+        case INBOX_WAITING:
+            return false;
+        case INBOX_BROKEN:
+            language_report(server->language, "Its language server wrote something that isn't a message.");
+            platform_stop(server->process);
+            forget_program(server);
+            return false;
+        case INBOX_MESSAGE:
+            break;
+    }
+
+    if (size > READ_AT_ONCE) {
+        server->reading = allocate(sizeof *server->reading);
+        *server->reading = (ReadingJob){server, inbox_take(&server->inbox), body, size, NULL};
+        platform_background(read_message, message_read, server->reading);
+        return false;
+    }
+
+    *message = yyjson_read(body, size, 0);
+
+    return true;
+}
+
+static void read_messages(Server *server, yyjson_doc *message) {
     server->receiving = true;
 
-    while (server->process && (state = inbox_next(&server->inbox, &body, &size)) == INBOX_MESSAGE) {
-        yyjson_doc *message = yyjson_read(body, size, 0);
-
-        if (!handle(server, message)) {
+    do {
+        if (message && !handle(server, message)) {
             yyjson_doc_free(message);
         }
-    }
-
-    if (server->process && state == INBOX_BROKEN) {
-        language_report(server->language, "Its language server wrote something that isn't a message.");
-        platform_stop(server->process);
-        forget_program(server);
-    }
+    } while (next_message(server, &message));
 
     server->receiving = false;
 
     if (server->closed) {
         free(server);
     }
+}
+
+static void message_read(void *context) {
+    ReadingJob *job = context;
+
+    if (job->server) {
+        job->server->reading = NULL;
+        read_messages(job->server, job->message);
+    } else {
+        yyjson_doc_free(job->message);
+    }
+
+    free(job);
+}
+
+static void receive(void *context, const char *bytes, size_t length) {
+    Server *server = context;
+    inbox_add(&server->inbox, bytes, length);
+    read_messages(server, NULL);
 }

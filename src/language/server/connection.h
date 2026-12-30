@@ -29,6 +29,7 @@ typedef struct {
     DefinitionAnswer answered;
 } DefinitionQuestion;
 
+typedef struct ReadingJob ReadingJob; // A message that is too large to read on the main thread.
 typedef struct {
     Reference *places;
     size_t count;
@@ -90,6 +91,7 @@ struct Server {
     PlatformProcess *process; // NULL if it couldn't start or gave up.
     int starts;
     Inbox inbox;
+    ReadingJob *reading; // What came after its message has to wait. NULL if it isn't running.
     bool receiving;
     bool closed; // By what an answer led to, so receive has to free it.
     bool ready;
@@ -143,6 +145,7 @@ struct Server {
 };
 
 void start_program(Server *server);
+void forget_inbox(Server *server);
 // The command is the one that started it.
 void send_initialize(Server *server, const ServerCommand *command);
 PlatformProcess *start_command(const Language *language, const ServerCommand *command, const char *folder,
