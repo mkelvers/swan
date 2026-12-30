@@ -18,6 +18,20 @@ void forget_blocks(Syntax *syntax) {
     while (syntax->block_count > 0) {
         forget_oldest_block(syntax);
     }
+
+    syntax->blocks_forgotten = true;
+}
+
+void forget_waiting_blocks(Syntax *syntax) {
+    for (size_t i = 0; i < syntax->block_count; i++) {
+        Block *block = &syntax->blocks[(syntax->oldest_block + i) % BLOCK_LIMIT];
+
+        if (block->waiting) {
+            syntax->block_bytes -= block->end - block->start;
+            block->end = block->start;
+            block->waiting = false;
+        }
+    }
 }
 
 static bool is_uppercase(const Buffer *text, size_t start, size_t end) {
@@ -85,6 +99,8 @@ static void add_short_code(Syntax *syntax, Layer around, const Language *languag
     if (tree) {
         add_layer(syntax, (Layer){language, tree, base, around.depth + 1}, start, end);
         ts_tree_delete(tree);
+    } else {
+        syntax->code_missing = true;
     }
 }
 
@@ -128,7 +144,9 @@ static void add_long_code(Syntax *syntax, Layer around, const Language *language
                           size_t start, size_t end) {
     int depth = around.depth + 1;
     Syntax *part = part_of(syntax, language, from, to, syntax->depth + depth);
+    part->code_missing = false;
     size_t count = find_matches(part, start > from ? start - from : 0, (end < to ? end : to) - from);
+    syntax->code_missing |= part->code_missing;
 
     for (size_t i = 0; i < count; i++) {
         Match match = part->matches[i];
@@ -266,9 +284,11 @@ static Block new_block(Syntax *syntax, size_t offset) {
     size_t end = start_of(text, next);
     start += (offset - start) / piece * piece;
     end = end - start < piece ? end : start + piece;
-    Block block = {start, end, allocate(end - start)};
+    Block block = {start, end, allocate(end - start), false};
     memset(block.kinds, KIND_TEXT, end - start);
+    syntax->code_missing = false;
     size_t count = find_matches(syntax, start, end);
+    block.waiting = syntax->code_missing;
 
     for (size_t i = 0; i < count; i++) {
         Match match = syntax->matches[i];

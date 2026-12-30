@@ -9,16 +9,21 @@
 // The main thread parses for this long while it draws a frame, as the rest of the frame needs time too.
 #define PARSE_SECONDS 0.0005
 #define FRAME_SECONDS 0.008
-#define KEPT_SECONDS 0.25
+// A frame is drawn soon after the colours are forgotten, and looks up everything that is still in sight. Finding out
+// about brackets can come first, so what was used the last few times isn't old yet.
+#define DRAWN_SECONDS 0.25
+#define KEPT_ROUNDS 8
 
 struct ShortCode {
     ShortCode *next;
+    ShortCode *older;
+    ShortCode *newer;
     Syntax *syntax; // NULL once the file is closed.
     const Language *language;
     TSTree *tree; // NULL until it is parsed.
     TSTree *result;
     bool waiting; // For the background.
-    double used;
+    size_t round; // When it was used last.
     size_t length;
     const char *text;
     uint32_t range_count;
@@ -94,41 +99,62 @@ static size_t size_of(const ShortCode *code) {
     return sizeof *code + code->length;
 }
 
-// What was used just now stays, or more code than fits would be parsed again for every frame.
-static void forget_oldest(Syntax *syntax, double now) {
-    while (syntax->short_code_bytes > SHORT_CODE_BYTES) {
-        ShortCode **oldest = NULL;
+static void unlink_code(Syntax *syntax, ShortCode *code) {
+    *(code->older ? &code->older->newer : &syntax->oldest_code) = code->newer;
+    *(code->newer ? &code->newer->older : &syntax->newest_code) = code->older;
+}
 
-        for (size_t i = 0; i < SHORT_CODE_LISTS; i++) {
-            for (ShortCode **place = &syntax->short_code[i]; *place; place = &(*place)->next) {
-                if (!(*place)->waiting && (!oldest || (*place)->used < (*oldest)->used)) {
-                    oldest = place;
-                }
-            }
-        }
+static void make_newest(Syntax *syntax, ShortCode *code) {
+    code->older = syntax->newest_code;
+    code->newer = NULL;
+    *(code->older ? &code->older->newer : &syntax->oldest_code) = code;
+    syntax->newest_code = code;
+    code->round = syntax->round;
+}
 
-        if (!oldest || now - (*oldest)->used < KEPT_SECONDS) {
+// Frees little more than what came, so that no frame has to free everything that was scrolled past.
+static void forget_oldest(Syntax *syntax, size_t came, double now) {
+    bool drawn = now - syntax->round_start > DRAWN_SECONDS;
+    size_t freed = 0;
+
+    while (syntax->short_code_bytes > SHORT_CODE_BYTES && freed < came * 2) {
+        ShortCode *code = syntax->oldest_code;
+
+        if (code->waiting || code == syntax->newest_code || (!drawn && syntax->round - code->round < KEPT_ROUNDS)) {
             return;
         }
 
-        ShortCode *code = *oldest;
-        *oldest = code->next;
+        *place_of(syntax, code) = code->next;
+        unlink_code(syntax, code);
+        freed += size_of(code);
         syntax->short_code_bytes -= size_of(code);
         free_code(code);
     }
 }
 
-void forget_short_code(Syntax *syntax) {
-    for (size_t i = 0; i < SHORT_CODE_LISTS; i++) {
-        for (ShortCode *code = syntax->short_code[i], *next; code; code = next) {
-            next = code->next;
+static void free_in_background(void *context) {
+    for (ShortCode *code = context, *older; code; code = older) {
+        older = code->older;
+        free_code(code);
+    }
+}
 
-            if (code->waiting) {
-                code->syntax = NULL;
-            } else {
-                free_code(code);
-            }
+static void all_freed(void *context) {
+    (void)context;
+}
+
+void forget_short_code(Syntax *syntax) {
+    for (ShortCode *code = syntax->newest_code, *older; code; code = older) {
+        older = code->older;
+
+        if (code->waiting) {
+            unlink_code(syntax, code);
+            code->syntax = NULL;
         }
+    }
+
+    if (syntax->newest_code) {
+        platform_background(free_in_background, all_freed, syntax->newest_code);
     }
 }
 
@@ -159,7 +185,7 @@ static void parsed(void *context) {
     code->result = NULL;
 
     for (Syntax *file = code->syntax; file; file = file->around) {
-        forget_blocks(file);
+        forget_waiting_blocks(file);
     }
 
     platform_redraw();
@@ -189,25 +215,34 @@ static bool parse_now(Syntax *syntax, ShortCode *code, double now) {
 }
 
 TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node, size_t start) {
+    double now = platform_time();
+
+    if (syntax->blocks_forgotten) {
+        syntax->blocks_forgotten = false;
+        syntax->round++;
+        syntax->round_start = now;
+    }
+
     ShortCode *code = new_code(syntax, language, node, start);
     ShortCode **place = place_of(syntax, code);
-    double now = platform_time();
 
     if (*place) {
         free(code);
         code = *place;
+        unlink_code(syntax, code);
+        make_newest(syntax, code);
     } else {
         *place = code;
         syntax->short_code_bytes += size_of(code);
+        make_newest(syntax, code);
 
         if (!parse_now(syntax, code, now)) {
             code->waiting = true;
             platform_background(parse_in_background, parsed, code);
         }
-    }
 
-    code->used = now;
-    forget_oldest(syntax, now);
+        forget_oldest(syntax, size_of(code), now);
+    }
 
     return code->tree ? ts_tree_copy(code->tree) : NULL;
 }
