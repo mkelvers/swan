@@ -1,13 +1,21 @@
+#include "coloring.h"
+
 #include "editor/text/allocate.h"
 #include "parsing.h"
 #include "platform/platform.h"
 
 #include <string.h>
 
+// What is parsed while drawing one frame may take as long as a parse after an edit.
+#define FRAME_SECONDS 0.008
+
 struct ShortCode {
     ShortCode *next;
+    Syntax *syntax; // NULL once the file is closed.
     const Language *language;
-    TSTree *tree;
+    TSTree *tree; // NULL until it is parsed.
+    TSTree *result;
+    bool waiting; // For the background.
     double used;
     size_t length;
     const char *text;
@@ -45,7 +53,7 @@ static ShortCode *new_code(Syntax *syntax, const Language *language, TSNode node
     size_t ranges = (ts_node_named_child_count(node) + 1) * sizeof(TSRange);
     ShortCode *code = allocate(sizeof *code + ranges + length);
     char *text = (char *)code->ranges + ranges;
-    *code = (ShortCode){.language = language, .length = length, .text = text};
+    *code = (ShortCode){.syntax = syntax, .language = language, .length = length, .text = text};
     buffer_read(syntax->text, start, length, text);
     leave_out_children(code, node);
 
@@ -54,6 +62,7 @@ static ShortCode *new_code(Syntax *syntax, const Language *language, TSNode node
 
 static void free_code(ShortCode *code) {
     ts_tree_delete(code->tree);
+    ts_tree_delete(code->result);
     free(code);
 }
 
@@ -90,7 +99,7 @@ static void forget_oldest(Syntax *syntax, double now) {
 
         for (size_t i = 0; i < SHORT_CODE_LISTS; i++) {
             for (ShortCode **place = &syntax->short_code[i]; *place; place = &(*place)->next) {
-                if (!oldest || (*place)->used < (*oldest)->used) {
+                if (!(*place)->waiting && (!oldest || (*place)->used < (*oldest)->used)) {
                     oldest = place;
                 }
             }
@@ -111,7 +120,12 @@ void forget_short_code(Syntax *syntax) {
     for (size_t i = 0; i < SHORT_CODE_LISTS; i++) {
         for (ShortCode *code = syntax->short_code[i], *next; code; code = next) {
             next = code->next;
-            free_code(code);
+
+            if (code->waiting) {
+                code->syntax = NULL;
+            } else {
+                free_code(code);
+            }
         }
     }
 }
@@ -121,6 +135,55 @@ static TSTree *parse(TSParser *parser, const ShortCode *code) {
     ts_parser_set_included_ranges(parser, code->ranges, code->range_count);
 
     return ts_parser_parse_string(parser, NULL, code->text, (uint32_t)code->length);
+}
+
+static void parse_in_background(void *context) {
+    ShortCode *code = context;
+    TSParser *parser = ts_parser_new();
+    code->result = parse(parser, code);
+    ts_parser_delete(parser);
+}
+
+static void parsed(void *context) {
+    ShortCode *code = context;
+
+    if (!code->syntax) {
+        free_code(code);
+        return;
+    }
+
+    code->waiting = false;
+    code->tree = code->result;
+    code->result = NULL;
+
+    for (Syntax *file = code->syntax; file; file = file->around) {
+        forget_blocks(file);
+    }
+
+    platform_redraw();
+}
+
+static bool parse_now(Syntax *syntax, ShortCode *code, double now) {
+    static double frame;
+    static double spent;
+
+    if (now - frame > FRAME_SECONDS) {
+        frame = now;
+        spent = 0;
+    }
+
+    if (spent > TRY_SECONDS) {
+        return false;
+    }
+
+    if (!syntax->code_parser) {
+        syntax->code_parser = ts_parser_new();
+    }
+
+    code->tree = parse(syntax->code_parser, code);
+    spent += platform_time() - now;
+
+    return true;
 }
 
 TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node, size_t start) {
@@ -135,15 +198,14 @@ TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node
         *place = code;
         syntax->short_code_bytes += size_of(code);
 
-        if (!syntax->code_parser) {
-            syntax->code_parser = ts_parser_new();
+        if (!parse_now(syntax, code, now)) {
+            code->waiting = true;
+            platform_background(parse_in_background, parsed, code);
         }
-
-        code->tree = parse(syntax->code_parser, code);
     }
 
     code->used = now;
     forget_oldest(syntax, now);
 
-    return ts_tree_copy(code->tree);
+    return code->tree ? ts_tree_copy(code->tree) : NULL;
 }

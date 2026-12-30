@@ -82,8 +82,10 @@ static void add_short_code(Syntax *syntax, Layer around, const Language *languag
     size_t base = around.base + ts_node_start_byte(node);
     TSTree *tree = tree_of_short_code(syntax, language, node, base);
 
-    add_layer(syntax, (Layer){language, tree, base, around.depth + 1}, start, end);
-    ts_tree_delete(tree);
+    if (tree) {
+        add_layer(syntax, (Layer){language, tree, base, around.depth + 1}, start, end);
+        ts_tree_delete(tree);
+    }
 }
 
 static Syntax *part_of(Syntax *syntax, const Language *language, size_t start, size_t end, int depth) {
@@ -154,7 +156,7 @@ static void add_code(Syntax *syntax, Layer around, const TSQueryMatch *match, TS
 
     add_match(syntax, (Match){from, to, match->pattern_index, CODE, around.depth, language});
 
-    // The short ones are parsed while drawing, so that they have their colours at once.
+    // The short ones can be parsed while drawing, so that they have their colours at once.
     if (to - from <= LONG_LINE_BYTES) {
         add_short_code(syntax, around, language, capture.node, start, end);
     } else {

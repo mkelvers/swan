@@ -22,6 +22,8 @@
 
 // As much as a large screen can be full of.
 #define SHORT_CODE_BYTES BLOCKS_BYTES
+// How long the main thread may parse.
+#define TRY_SECONDS 0.001
 
 enum { BLOCK_LIMIT = 1024, PART_LIMIT = 16, DEPTH_LIMIT = 4, SHORT_CODE_LISTS = 256 };
 
@@ -99,6 +101,6 @@ void delete_tree(TSTree *tree);
 bool move_tree(TSTree *tree, const Buffer *before, const Buffer *after);
 // Code that is a part of another text, whose colours are looked up again once it is parsed.
 Syntax *open_code(Syntax *around, const Language *language, const Buffer *text, int depth);
-// Delete it afterwards.
+// Returns NULL while it is parsed in the background. Delete it afterwards.
 TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node, size_t start);
 void forget_short_code(Syntax *syntax);
