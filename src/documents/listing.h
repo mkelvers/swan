@@ -40,8 +40,8 @@ void listing_add_gap(Listing *list);
 void listing_finish(Listing *list);
 // Goes to the tab that has this one already, or to a new one.
 void show_listing(Listing *list);
-// Puts it in the place of the one in the current tab, which has its files in the same order. What is in the window stays
-// there.
+// Puts it in the place of the one in the current tab, which has its files in the same order. The lines in the window
+// stay there, and so does the selection.
 void renew_listing(Listing *list);
 // The rest is for the one in the current tab.
 // Three dots at its end say that there is more than it has.

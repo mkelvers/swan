@@ -6045,13 +6045,13 @@ static void path_of_many(char path[32], size_t i) {
     snprintf(path, 32, i > 250 ? "/w/more/f%03zu.c" : "/w/f%03zu.c", i);
 }
 
-// In a.c and in the first of many files.
-static char *say_many(size_t count) {
-    size_t size = (count + 1) * 160;
+// In some of many files. The first one is a.c.
+static char *say_many(size_t first, size_t count) {
+    size_t size = count * 160;
     char *text = malloc(size);
     size_t length = 0;
 
-    for (size_t i = 0; i <= count; i++) {
+    for (size_t i = first; i < first + count; i++) {
         char path[32];
 
         if (i) {
@@ -6063,7 +6063,7 @@ static char *say_many(size_t count) {
         length += (size_t)snprintf(text + length, size - length,
                                    "%s{\"uri\":\"file://%s\",\"range\":{\"start\":{\"line\":0,\"character\":%d},"
                                    "\"end\":{\"line\":0,\"character\":%d}}}%s",
-                                   i ? "," : "[", path, i ? 0 : 4, i ? 3 : 7, i == count ? "]" : "");
+                                   i > first ? "," : "[", path, i ? 0 : 4, i ? 3 : 7, i + 1 == first + count ? "]" : "");
     }
 
     return text;
@@ -6095,8 +6095,8 @@ static bool shows_more(void) {
 static void test_many_references(void) {
     static const SaidPlace here[] = {{"/w/a.c", 0, 4, 7}, {0}};
     char own[PLACES_LIMIT];
-    char *few = say_many(5);
-    char *all = say_many(MANY);
+    char *few = say_many(0, 6);
+    char *all = say_many(0, MANY + 1);
     list_places(own, here);
 
     for (int step = 0; step < 6; step++) {
@@ -6196,6 +6196,74 @@ static void test_many_references(void) {
     }
 
     free(few);
+    free(all);
+}
+
+static float height_of_cursor(void) {
+    app_draw();
+
+    return app_cursor_box().y;
+}
+
+static void read_line_above(char text[32]) {
+    const Buffer *buffer = app.left.editor.buffer;
+    size_t start = buffer_line_start(buffer, buffer_line_at(buffer, cursor_offset()) - 1);
+    text[buffer_read(buffer, start, 6, text)] = 0;
+}
+
+// Whoever reads the list, or selects something in it, isn't disturbed by the uses that come in above.
+static void test_growing_list(void) {
+    static const SaidPlace here[] = {{"/w/a.c", 0, 4, 7}, {0}};
+    char own[PLACES_LIMIT];
+    char *some = say_many(100, 40);
+    char *all = say_many(0, MANY + 1);
+    list_places(own, here);
+
+    for (int scrolled = 0; scrolled < 2; scrolled++) {
+        fake_file("/w/a.c", "int one;\n");
+
+        for (size_t i = 1; i <= MANY; i++) {
+            char path[32];
+            path_of_many(path, i);
+            fake_file(path, "one;\n");
+        }
+
+        start("/w");
+        app_open("/w/a.c");
+        app_resize(1000, 600, 2);
+        begin_server(finds_references);
+        fake_finish_work();
+        read_all("[]");
+        app_command(COMMAND_LINE_END);
+        app_command(COMMAND_LEFT);
+        app_command(COMMAND_DEFINE);
+        answer_definition("/w/a.c", 0, 4);
+        CHECK(say_references(own, "[]", false));
+        fake_finish_one();
+        CHECK(lists_references(some, some, false) && listed_files() == 40);
+
+        for (int i = 0; i < (scrolled ? 30 : 5); i++) {
+            app_command(COMMAND_DOWN);
+        }
+
+        CHECK((app.left.view.scroll_y > 0) == scrolled);
+        app_command(COMMAND_LINE_END);
+        CHECK(app_key(KEY_LEFT, MODIFIER_SHIFT) && app_key(KEY_LEFT, MODIFIER_SHIFT));
+        Selection before = app.left.editor.selections[0];
+        float height = height_of_cursor();
+        char file[32];
+        char same_file[32];
+        read_line_above(file);
+        CHECK(read_all(all) > 0 && listed_files() == MANY + 1);
+        Selection after = app.left.editor.selections[0];
+        CHECK(after.head > before.head && after.anchor - after.head == 2 && before.anchor - before.head == 2);
+        CHECK(buffer_line_end(app.left.editor.buffer, buffer_line_at(app.left.editor.buffer, after.head)) == after.anchor);
+        read_line_above(same_file);
+        CHECK(height_of_cursor() == height && *file == 'f' && strcmp(file, same_file) == 0);
+        stop();
+    }
+
+    free(some);
     free(all);
 }
 
@@ -7296,6 +7364,7 @@ int main(int count, char **arguments) {
     test_index_linked_root();
     test_reading_ahead();
     test_many_references();
+    test_growing_list();
     test_headers();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
