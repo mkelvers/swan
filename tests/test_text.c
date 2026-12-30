@@ -339,14 +339,15 @@ static void fuzz_walk(uint64_t seed) {
     buffer_free(buffer);
 }
 
-static Place plain_walk(const Buffer *buffer, size_t line, size_t offset, size_t column, int tab_width) {
+static Place plain_walk(const Buffer *buffer, const Model *model, size_t line, size_t offset, size_t column, int tab_width) {
     Place place = {buffer_line_start(buffer, line), 0};
     size_t end = buffer_line_end(buffer, line);
     end = offset < end ? offset : end;
 
     while (place.offset < end) {
-        char cluster[CLUSTER_LIMIT];
-        size_t size = walk_cluster(buffer, place.offset, cluster);
+        const char *cluster = model->bytes + place.offset;
+        size_t rest = model->length - place.offset;
+        size_t size = unicode_cluster(cluster, rest < CLUSTER_LIMIT ? rest : CLUSTER_LIMIT);
         size_t columns = walk_columns(cluster, size, place.column, tab_width);
 
         if (place.offset + size > end || place.column + columns > column) {
@@ -360,16 +361,40 @@ static Place plain_walk(const Buffer *buffer, size_t line, size_t offset, size_t
     return place;
 }
 
+static Model model_of(const Buffer *buffer) {
+    Model model = {malloc(buffer_length(buffer) + 1), buffer_length(buffer)};
+    CHECK(buffer_read(buffer, 0, model.length, model.bytes) == model.length);
+
+    return model;
+}
+
 static void check_places(const Buffer *buffer, size_t offset, size_t extra_columns, int tab_width) {
+    Model model = model_of(buffer);
     size_t line = buffer_line_at(buffer, offset);
-    Place expected = plain_walk(buffer, line, offset, SIZE_MAX, tab_width);
+    Place expected = plain_walk(buffer, &model, line, offset, SIZE_MAX, tab_width);
     Place place = walk_to_offset(buffer, line, offset, tab_width);
     CHECK(place.offset == expected.offset && place.column == expected.column);
 
     size_t column = place.column + extra_columns;
-    expected = plain_walk(buffer, line, SIZE_MAX, column, tab_width);
+    expected = plain_walk(buffer, &model, line, SIZE_MAX, column, tab_width);
     place = walk_to_column(buffer, line, column, tab_width);
     CHECK(place.offset == expected.offset && place.column == expected.column);
+    free(model.bytes);
+}
+
+static void check_clusters(const Buffer *buffer) {
+    Model model = model_of(buffer);
+
+    for (size_t offset = 0; offset < model.length;) {
+        char cluster[CLUSTER_LIMIT];
+        size_t rest = model.length - offset;
+        size_t size = walk_cluster(buffer, offset, cluster);
+        CHECK(size == unicode_cluster(model.bytes + offset, rest < CLUSTER_LIMIT ? rest : CLUSTER_LIMIT));
+        CHECK(memcmp(cluster, model.bytes + offset, size) == 0);
+        offset += size;
+    }
+
+    free(model.bytes);
 }
 
 static void test_place_before_split_accent(void) {
@@ -457,6 +482,8 @@ static void fuzz_places(uint64_t seed) {
         check_places(checked, near < limit ? near : limit, 0, 4);
         check_places(checked, random_number(&random) % (limit + 1), 1, action == 3 ? 8 : 4);
     }
+
+    check_clusters(buffer);
 
     for (size_t i = 0; i < COPIES; i++) {
         buffer_free(copies[i]);
