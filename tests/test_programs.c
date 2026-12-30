@@ -176,6 +176,31 @@ static bool has_reply(void) {
     return replied;
 }
 
+static char *load(const char *path, size_t *length, FileStamp *stamp) {
+    *stamp = platform_stamp(path);
+
+    return read_file(path, length);
+}
+
+static void searched(const Reference *places, size_t count, SearchState state) {
+    if (state == SEARCH_DONE) {
+        found_references(places, count, false);
+        replied = true;
+    }
+}
+
+// The server has to start first.
+static void search_in(size_t offset, const ServerFile *files, size_t count) {
+    replied = false;
+
+    for (int i = 0; i < 100 && !server_search_references(server, open_path, offset, (ReferenceSearch){load, searched});
+         i++) {
+        wait_for(has_reply, 0.1);
+    }
+
+    CHECK(server_search_in(server, files, count, false) && wait_for(has_reply, 20));
+}
+
 // Uses the real server that comes with the developer tools.
 static void test_clangd(void) {
     static const char code[] = "#include <studio.h>\n\nint main(void)\n{\n    printf(\"Hello\\n\");\n    return 0;\n}\n";
@@ -306,22 +331,23 @@ static void test_clangd_alone(void) {
     CHECK(server_wants_headers(server));
     server_use_headers(server, (const char *const[]){option}, 1);
     size_t one = (size_t)(strstr(code, "one(") - code);
-    const ServerFile files[] = {{header_path, header, sizeof header - 1, platform_stamp(header_path)},
-                                {other_path, other, sizeof other - 1, platform_stamp(other_path)}};
-    replied = false;
+    const ServerFile files[] = {{header_path, platform_stamp(header_path)}, {other_path, platform_stamp(other_path)}};
+    search_in(one, files, 2);
+    CHECK(strcmp(reply, "one.h!:1 one.c!:1 two.c:2 two.c:2 ") == 0);
 
-    // It only has to start first. Then the first answer is complete.
-    for (int i = 0; i < 100 && !server_search_references(server, open_path, one, files, 2, found_references); i++) {
-        wait_for(has_reply, 0.1);
-    }
-
-    CHECK(wait_for(has_reply, 20) && strcmp(reply, "one.h!:1 one.c!:1 two.c:2 two.c:2 ") == 0);
+    // A changed file is read again.
+    write_text(folder, "two.c", "#include <in/one.h>\n\n\nint two(void) { return one(); }\n");
+    const ServerFile changed[] = {files[0], {other_path, platform_stamp(other_path)}};
+    search_in(one, changed, 2);
+    CHECK(strcmp(reply, "one.h!:1 one.c!:1 two.c:3 ") == 0);
+    write_text(folder, "two.c", other);
     server_close(server);
 
     // It can also read them before it is asked, and then knows them without opening any.
     server = server_open(NULL, open_path, text);
     server_use_headers(server, (const char *const[]){option}, 1);
-    server_read_ahead(server, files, 2);
+    const ServerFile again[] = {files[0], {other_path, platform_stamp(other_path)}};
+    server_read_ahead(server, again, 2);
     replied = false;
 
     for (int i = 0; i < 200 && !replied; i++) {
@@ -449,11 +475,10 @@ static void test_clangd_headers(void) {
     char header_path[PATH_MAX];
     snprintf(header_path, sizeof header_path, "%s/view.h", folder);
     open_header(folder, "use.m");
-    const ServerFile files[] = {{header_path, view, sizeof view - 1, platform_stamp(header_path)}};
+    const ServerFile files[] = {{header_path, platform_stamp(header_path)}};
     size_t shared = (size_t)(strstr(use, "shared") - use);
-    replied = false;
-    CHECK(server_search_references(server, open_path, shared, files, 1, found_references));
-    CHECK(wait_for(has_reply, 20) && strcmp(reply, "use.m!:1 use.m:2 use.m:2 view.h!:4 ") == 0);
+    search_in(shared, files, 1);
+    CHECK(strcmp(reply, "use.m!:1 use.m:2 use.m:2 view.h!:4 ") == 0);
     server_close(server);
 }
 
