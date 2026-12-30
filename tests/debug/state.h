@@ -2,16 +2,16 @@
 
 #include "events.h"
 
-// What Swan keeps, as JSON. Long lists are cut off here, and answer_with has all of them.
+// Long lists are cut off here, and answer_with has all of them.
 void describe_state(Json *json);
 // Returns false if there is no such question.
 bool answer_with(Json *json, const char *what);
 
-// Each module that keeps data describes it by itself, as only it can read it. See module.c.
+// Only the module itself can read its data, see module.c.
 typedef struct Module {
     const char *name;
-    void (*describe)(Json *json); // Its variables, whatever they are.
-    void (*details)(Json *json);  // What its pointers lead to. NULL if that is in state.c.
+    void (*describe)(Json *json);
+    void (*details)(Json *json); // NULL if state.c describes what its pointers lead to.
     struct Module *next;
 } Module;
 void add_module(Module *module);
@@ -27,5 +27,5 @@ void add_module(Module *module);
 void dump_begin(void);
 int dump_part(Json *json, const char *format, ...);
 
-// Where a row of the sidebar is, and where the rows show. Returns false if there is no such row.
+// `top` and `bottom` are the edges of all rows. Returns false if there is no such row.
 bool row_place(const char *path, float *y, float *top, float *bottom);
