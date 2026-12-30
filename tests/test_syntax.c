@@ -158,9 +158,9 @@ static char *flatten(const Buffer *text) {
 static void check_kinds(Syntax *syntax, const Buffer *text) {
     size_t length = buffer_length(text);
     unsigned char *expected = calloc(length + 1, 1);
-    syntax->code_missing = false;
+    kept.missing = false;
     size_t count = length > 0 ? find_matches(syntax, 0, length) : 0;
-    bool complete = !syntax->code_missing;
+    bool complete = !kept.missing;
 
     for (size_t i = 0; i < count; i++) {
         Match match = syntax->matches[i];
@@ -409,11 +409,11 @@ static void test_edit_in_short_code(void) {
     seconds_per_look = 0;
 }
 
-static size_t count_short_code(const Syntax *syntax) {
+static size_t count_short_code(void) {
     size_t count = 0;
 
     for (size_t i = 0; i < SHORT_CODE_LISTS; i++) {
-        for (const ShortCode *code = syntax->short_code[i]; code; code = code->next) {
+        for (const ShortCode *code = kept.lists[i]; code; code = code->next) {
             count++;
         }
     }
@@ -421,10 +421,23 @@ static size_t count_short_code(const Syntax *syntax) {
     return count;
 }
 
+static void forget_short_code(void) {
+    finish_work();
+
+    while (kept.oldest) {
+        forget(kept.oldest);
+    }
+
+    CHECK(kept.bytes == 0 && count_short_code() == 0);
+    syntax_frame_drawn();
+    finish_work();
+}
+
 static void test_same_short_code(void) {
     static const char file[] = "> ```html\n> <i\n> a=\"1\">\n\n```css\n<i\n> a=\"1\">\n```\n\n```html\n<i\n> a=\"1\">\n";
     Buffer *text = buffer_new(NULL, 0);
     buffer_replace(text, 0, 0, file, sizeof file - 1);
+    forget_short_code();
     Syntax *syntax = syntax_open("a.md", text);
     finish_work();
     syntax_kind_at(syntax, 0);
@@ -433,7 +446,7 @@ static void test_same_short_code(void) {
     // The same text has an attribute, or ends the tag if the > is a part of the code.
     Kind quoted = syntax_kind_at(syntax, (size_t)(strchr(file, 'a') - file));
     CHECK(quoted != syntax_kind_at(syntax, (size_t)(strrchr(file, 'a') - file)));
-    CHECK(count_short_code(syntax) == 3);
+    CHECK(count_short_code() == 3);
     syntax_close(syntax);
     buffer_free(text);
     finish_work();
@@ -498,12 +511,13 @@ static void settle(Syntax *syntax, const Buffer *text, int first, int count) {
 static void test_short_code_forgotten(void) {
     enum { COUNT = 900, IN_SIGHT = 300, MOST = SHORT_CODE_BYTES + BLOCK_LINES * 200 };
     Buffer *text = paragraphs(COUNT);
+    forget_short_code();
     Syntax *syntax = syntax_open("a.md", text);
     finish_work();
     seconds_per_look = 0.0004;
     CHECK(draw_paragraphs(syntax, text, 0, IN_SIGHT) < IN_SIGHT);
     settle(syntax, text, 0, IN_SIGHT);
-    CHECK(syntax->short_code_bytes > SHORT_CODE_BYTES * 2);
+    CHECK(kept.bytes > SHORT_CODE_BYTES * 2);
 
     for (int i = 0; i < 20; i++) {
         change_first(syntax, text, i);
@@ -516,7 +530,7 @@ static void test_short_code_forgotten(void) {
     }
 
     // The colours at the top are still known, but not what they were made of.
-    size_t forgotten = syntax->forgotten;
+    size_t forgotten = kept.forgotten;
     CHECK(forgotten > 0 && draw_paragraphs(syntax, text, 0, IN_SIGHT) == IN_SIGHT);
     finish_work();
     settle(syntax, text, 0, IN_SIGHT);
@@ -525,13 +539,13 @@ static void test_short_code_forgotten(void) {
 
     for (int first = 0; first < COUNT; first += 5) {
         settle(syntax, text, first, 5);
-        CHECK(first < IN_SIGHT || syntax->short_code_bytes < MOST);
+        CHECK(first < IN_SIGHT || kept.bytes < MOST);
     }
 
     for (int i = 0; i < 300; i++) {
         change_first(syntax, text, i);
         draw_paragraphs(syntax, text, 0, 5);
-        CHECK(syntax->short_code_bytes < MOST);
+        CHECK(kept.bytes < MOST);
     }
 
     // Most of what is in sight was there before the view moved.
@@ -555,12 +569,49 @@ static void test_short_code_forgotten(void) {
 
     seconds_per_look = 0;
     finish_work();
-    // Freeing takes too long for the main thread.
-    background_count = 0;
     syntax_close(syntax);
-    CHECK(background_count == 1);
     buffer_free(text);
-    finish_work();
+}
+
+// Many open files keep no more than one, and one that comes into sight again has its colours at once.
+static void test_short_code_of_files(void) {
+    enum { FILES = 6, COUNT = 900, IN_SIGHT = 50, MOST = SHORT_CODE_BYTES + BLOCK_LINES * 200 };
+    Buffer *texts[FILES];
+    Syntax *files[FILES];
+    forget_short_code();
+    seconds_per_look = 0.0004;
+
+    for (int i = 0; i < FILES; i++) {
+        texts[i] = paragraphs(COUNT);
+        files[i] = syntax_open("a.md", texts[i]);
+        finish_work();
+
+        for (int first = 0; first < COUNT; first += IN_SIGHT) {
+            change_first(files[i], texts[i], i);
+            settle(files[i], texts[i], (first + i * 150) % COUNT, IN_SIGHT);
+            CHECK(kept.bytes < MOST);
+        }
+
+        draw_paragraphs(files[i], texts[i], 0, IN_SIGHT);
+        finish_work();
+        settle(files[i], texts[i], 0, IN_SIGHT);
+    }
+
+    for (int i = 0; i < FILES * 3; i++) {
+        Syntax *file = files[i % FILES];
+        const Buffer *text = texts[i % FILES];
+        CHECK(draw_paragraphs(file, text, 0, IN_SIGHT) == IN_SIGHT);
+        finish_work();
+        settle(file, text, 0, IN_SIGHT);
+        CHECK(kept.bytes < MOST);
+    }
+
+    for (int i = 0; i < FILES; i++) {
+        syntax_close(files[i]);
+        buffer_free(texts[i]);
+    }
+
+    seconds_per_look = 0;
 }
 
 // Swan knows that it is in a string, even if many keys come before the next frame.
@@ -575,7 +626,7 @@ static void test_typing_in_short_code(void) {
     for (int i = 0; i < 10; i++) {
         syntax_kind_at(syntax, 0);
         CHECK(i % 2 ? !syntax_may_pair(syntax, INSIDE, '(') : !syntax_in_code(syntax, INSIDE - 1));
-        CHECK(!syntax->code_needed);
+        CHECK(!kept.needed);
         buffer_replace(text, INSIDE, INSIDE, "x", 1);
         syntax_update(syntax, text);
     }
@@ -598,6 +649,7 @@ static void test_short_code_in_long(void) {
         buffer_replace(text, buffer_length(text), buffer_length(text), line, strlen(line));
     }
 
+    forget_short_code();
     Syntax *syntax = syntax_open("a.md", text);
     finish_work();
     seconds_per_look = 0.0004;
@@ -640,6 +692,7 @@ static void test_short_code_kept(void) {
     }
 
     Buffer *before = buffer_copy(text);
+    forget_short_code();
     Syntax *syntax = syntax_open("a.md", text);
     finish_work();
     seconds_per_look = 0.0004;
@@ -649,20 +702,21 @@ static void test_short_code_kept(void) {
     CHECK(redraws > 0);
     check_paragraphs(syntax, text, true);
     seconds_per_look = 0;
-    CHECK(count_short_code(syntax) == COUNT);
+    CHECK(count_short_code() == COUNT);
 
     buffer_replace(text, 0, 0, "One *more* here\n\n", 17);
     syntax_update(syntax, text);
     check_paragraphs(syntax, text, true);
-    CHECK(count_short_code(syntax) == COUNT + 1);
+    CHECK(count_short_code() == COUNT + 1);
     buffer_restore(text, before);
     syntax_update(syntax, text);
     check_paragraphs(syntax, text, true);
-    CHECK(count_short_code(syntax) == COUNT + 1);
+    CHECK(count_short_code() == COUNT + 1);
 
     syntax_close(syntax);
 
     // Closing it doesn't wait for the background.
+    forget_short_code();
     syntax = syntax_open("a.md", before);
     finish_work();
     seconds_per_look = 0.0004;
@@ -1211,6 +1265,7 @@ int main(int count, char **arguments) {
         test_edit_in_short_code();
         test_short_code_kept();
         test_short_code_forgotten();
+        test_short_code_of_files();
         test_typing_in_short_code();
 
         if (!threaded) {
