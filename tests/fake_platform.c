@@ -533,6 +533,11 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         char real[256];
         snprintf(real, sizeof real, "build/%s", path + strlen("/swan/"));
         *bytes = access(real, F_OK) == 0 ? read_file(real, length) : NULL;
+
+        if (!*bytes) {
+            snprintf(error, ERROR_LIMIT, "%s is missing.", real);
+        }
+
         return *bytes;
     }
 
