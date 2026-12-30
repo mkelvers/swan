@@ -90,6 +90,7 @@ run-tests: compile-tests
         echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
         echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
         echo "tests/debug/fits.sh '{{cflags}}'"
+        echo tests/build_again.sh
     } | run 2 &
     waiting=$!
     # These need much memory, so no more than two of them run at once.
@@ -264,15 +265,11 @@ make-settings: compile-libraries
 data:
     #!/bin/sh
     set -eu
-    for folder in keys themes; do
-        rm -rf build/$folder
-        mkdir -p build/$folder
-        cp -R resources/$folder/ build/$folder/
-    done
-    rm -rf build/recipes build/shaders
-    mkdir -p build/recipes build/shaders
-    cp -R resources/languages/ build/recipes/
-    cp -R src/platform/mac/shaders/ build/shaders/
+    mkdir -p build
+    # A test may be reading them, and rsync replaces only what differs, each file in one step.
+    rsync -rc --delete resources/keys resources/themes build/
+    rsync -rc --delete resources/languages/ build/recipes/
+    rsync -rc --delete src/platform/mac/shaders/ build/shaders/
 
 # Puts the icons for files where the app and the tests find them.
 [private]
@@ -289,10 +286,8 @@ file-icons:
         tar xzf "$fetched/icons.tgz" -C "$fetched"
         mv "$fetched/package" $source
     fi
-    rm -rf build/icons
-    mkdir -p build/icons
-    cp $source/LICENSE $source/dist/material-icons.json $source/icons/*.svg resources/icons/* build/icons/
-    rm build/icons/folder*.svg
+    rsync -rc --delete --delete-excluded --exclude='folder*.svg' \
+        $source/LICENSE $source/dist/material-icons.json $source/icons/ resources/icons/ build/icons/
 
 # macOS scales these down itself. Given its own small sizes, it frames them in grey.
 [private]
