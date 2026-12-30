@@ -1,6 +1,6 @@
 """Runs swan-debug in a process of its own, keeps everything that it says, and explains how it ended."""
 
-import collections, ctypes, fcntl, glob, hashlib, os, re, shutil, stat, subprocess, sys, tempfile, time
+import collections, ctypes, fcntl, glob, hashlib, json, os, re, shutil, stat, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
@@ -359,6 +359,32 @@ def stack_of(pid):
         thread["frames"].reverse()
 
     return [thread for thread in threads if not any(frame["function"] == "guard_main" for frame in thread["frames"])]
+
+
+def flatten(value, path=()):
+    if isinstance(value, dict) and value:
+        for name, inner in value.items():
+            yield from flatten(inner, path + (name,))
+    elif isinstance(value, list) and value:
+        names = [inner.get("path") if isinstance(inner, dict) else None for inner in value]
+        known = all(names) and len(set(names)) == len(names)
+
+        for i, inner in enumerate(value):
+            if known:
+                yield path + (names[i],), json.dumps(inner)
+            else:
+                yield from flatten(inner, path + (i,))
+    else:
+        yield path, json.dumps(value)
+
+
+def changes_between(old, new):
+    before, after = dict(flatten(old)), dict(flatten(new))
+    places = [place for place in list(before) + [new for new in after if new not in before] if before.get(place) != after.get(place)]
+    inside = {place[:i] for place in places for i in range(len(place))}
+    places = [place for place in places if place not in inside]  # Something that is no longer empty.
+
+    return [{"path": list(place), "from": json.loads(before.get(place, "null")), "to": json.loads(after.get(place, "null"))} for place in places]
 
 
 def languages_of(source):
