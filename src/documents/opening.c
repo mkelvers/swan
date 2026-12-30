@@ -83,7 +83,8 @@ void close_unneeded_server(void) {
 }
 
 static bool servers_started;
-static size_t openings; // Of several files at once. There can be more, as the system can ask while an error is shown.
+// How many times several files are being opened. The system can ask for more while an error is shown.
+static size_t openings;
 
 void show_language(void) {
     if (!app.left.syntax) {
