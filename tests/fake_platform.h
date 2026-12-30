@@ -42,6 +42,7 @@ typedef struct {
     double filter_seconds; // What each program takes.
     double look_seconds; // How much later it is after each look at the clock.
     double show_seconds; // How long the main thread is busy before it shows what was done in the background.
+    void (*before_shown)(void); // What happens between the next work in the background and showing it.
     bool busy; // Work in the background doesn’t get done.
     bool quit;
     int questions;

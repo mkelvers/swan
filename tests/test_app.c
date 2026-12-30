@@ -2349,6 +2349,65 @@ static void test_refreshing_in_background(void) {
     stop();
 }
 
+static void add_late_file(void) {
+    fake_file("/project/late.txt", "");
+    app_set_active(false);
+    app_set_active(true);
+}
+
+static void make_file(void) {
+    right_click("b.txt");
+    choose("New File");
+    type("made.txt");
+    CHECK(app_key(KEY_ENTER, 0));
+}
+
+static void test_changes_before_shown(void) {
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    fake_wait(5);
+
+    // The change came after the folder was read, so it is read once more.
+    app_set_active(false);
+    app_set_active(true);
+    fake.before_shown = add_late_file;
+    CHECK(fake_finish_one() && !fake.before_shown && !is_listed("late.txt"));
+    fake_wait(2);
+    CHECK(is_listed("late.txt"));
+
+    // What was read before the user made a file never hides it.
+    app_set_active(false);
+    app_set_active(true);
+    fake.before_shown = make_file;
+    CHECK(fake_finish_one() && !fake.before_shown && is_listed("made.txt"));
+    fake_finish_work();
+    CHECK(is_listed("made.txt") && is_listed("late.txt"));
+
+    // Git answers while the folder is being read.
+    fake_wait(5);
+    fake.ignored = "./b.txt";
+    fake_change("/project/.git");
+    fake.busy = true;
+    fake_wait(2);
+    app_set_active(false);
+    app_set_active(true);
+    fake.busy = false;
+    int lists = fake.lists;
+
+    while (!is_grey("b.txt")) {
+        CHECK(fake_finish_one());
+    }
+
+    CHECK(fake.lists == lists);
+
+    while (fake.lists == lists) {
+        CHECK(fake_finish_one());
+    }
+
+    CHECK(is_grey("b.txt"));
+    stop();
+}
+
 static void test_long_sidebar(void) {
     char path[128];
 
@@ -7521,6 +7580,7 @@ int main(int count, char **arguments) {
     test_saving_ignore_rules();
     test_watching();
     test_refreshing_in_background();
+    test_changes_before_shown();
     test_long_sidebar();
     test_sidebar_width();
     test_zoomed_sidebar();
