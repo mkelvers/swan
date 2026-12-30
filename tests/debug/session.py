@@ -681,7 +681,10 @@ places = {kind: Places(kind) for kind in ("check", "run")}
 
 
 def usual_memory(project):
-    return MOST_MB if is_large(project) else PLACE_MB
+    """What Git ignores can be most of the files, but Swan reads none of it until someone opens its folder."""
+    known = subprocess.run([GIT, "--no-optional-locks", "-C", project, "ls-files", "-z", "-co", "--exclude-standard"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.count(b"\0")
+
+    return MOST_MB if known > LARGE or not known and is_large(project) else PLACE_MB
 
 
 def say(event):
