@@ -118,20 +118,23 @@ static size_t count_until(const Set *set, size_t offset, size_t column) {
     return low;
 }
 
-// The first place in each part of the line, the last one, and those around the view. As the parts depend only on the
-// length, doing it again after undo doesn't lose any more.
+// The first place in each part of the line, the last one, and in a very long line those around the view. As the parts
+// depend only on the length, doing it again after undo doesn't lose any more.
 static Set *few_of(Set *set) {
-    if (set->few && set->few->recent == set->recent) {
+    size_t part = set->places[set->count - 1].offset / COPY_PARTS + 1;
+    // Otherwise the parts are close enough, and scrolling sideways would make a new one for every line.
+    bool wide = part > COPY_BYTES;
+
+    if (set->few && (!wide || set->few->recent == set->recent)) {
         return set->few;
     }
 
     Set *few = new_set(set->tab_width, COPY_PLACES);
-    size_t part = set->places[set->count - 1].offset / COPY_PARTS + 1;
     size_t recent = count_until(set, set->recent, SIZE_MAX);
 
     for (size_t i = 0; i < set->count; i++) {
         bool first = i == 0 || set->places[i].offset / part != set->places[i - 1].offset / part;
-        bool near = i + COPY_NEAR >= recent && i < recent + COPY_NEAR;
+        bool near = wide && i + COPY_NEAR >= recent && i < recent + COPY_NEAR;
 
         if (first || near || i == set->count - 1) {
             few->places[few->count++] = set->places[i];
