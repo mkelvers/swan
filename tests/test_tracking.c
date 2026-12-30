@@ -4,12 +4,14 @@
 #include "git/comparison.h"
 #include "git/index.h"
 #include "git/git.h"
+#include "git/lines.h"
 #include "sidebar/tracking.h"
 
 #include <fcntl.h>
 #include <fts.h>
 #include <limits.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/xattr.h>
 #include <unistd.h>
 
@@ -330,7 +332,8 @@ static void test_program_of_repository(void) {
 static void check_committed(const char *name, const char *expected) {
     char *text;
     size_t length;
-    CHECK(committed_text(in_folder(name), &text, &length) == (expected != NULL));
+    Endings endings;
+    CHECK(committed_text(in_folder(name), &text, &length, &endings) == (expected != NULL));
     CHECK(expected ? length == strlen(expected) && memcmp(text, expected, length) == 0 : !text && length == 0);
     free(text);
 }
@@ -548,6 +551,173 @@ static void test_conversions(void) {
     GIT("converted", "config", "--global", "--remove-section", "filter.lfs");
 }
 
+// Some lines whose endings are the same or not, and sometimes with a byte that makes Git leave the file alone.
+static void random_lines(uint64_t *random, const char *model, char *text) {
+    static const char *const breaks[] = {"\n", "\r\n"};
+    static const char *const odd[] = {"\r", "\x01", "\x1A", "x\ry", "\t\x1B"};
+    uint64_t style = random_number(random) % 5;
+    size_t end = 0;
+    *text = 0;
+
+    for (; *model; model++) {
+        strncat(text, model, 1);
+        end = strlen(text);
+        strcat(text, breaks[style < 4 ? style % 2 : random_number(random) % 2]);
+    }
+
+    if (random_number(random) % 6 == 0) {
+        strcat(text, odd[random_number(random) % 5]);
+    } else if (random_number(random) % 4 == 0) {
+        text[end] = 0;
+    }
+}
+
+// What Git compares, taken from the whole of what it prints about a file. Returns false if it finds no difference.
+static bool git_texts(const char *name, const char *output, char *old, char *text) {
+    char start[64];
+    snprintf(start, sizeof start, "+++ b/%s\n", name);
+    const char *line = strstr(output, start);
+    *old = *text = 0;
+
+    if (!line) {
+        return false;
+    }
+
+    line = strchr(line + strlen(start), '\n') + 1;
+    char last = ' ';
+
+    while (*line && strncmp(line, "diff ", 5) != 0) {
+        size_t length = strcspn(line, "\n") + 1;
+
+        if (*line == '\\') {
+            old[strlen(old) - (last != '+')] = 0;
+            text[strlen(text) - (last != '-')] = 0;
+        } else {
+            strncat(old, line + 1, *line == '+' ? 0 : length - 1);
+            strncat(text, line + 1, *line == '-' ? 0 : length - 1);
+            last = *line;
+        }
+
+        line += length;
+    }
+
+    return true;
+}
+
+// Whether Swan marks something, and only if it compares the same as Git.
+static bool finds_changes(Endings endings, const char *old, const char *disk) {
+    char *text = strdup(disk);
+    size_t length = strlen(disk);
+    length = converts_endings(endings, text, length) ? unify_endings(text, length) : length;
+    size_t count;
+    free(lines_compare(old, strlen(old), text, length, &count));
+    free(text);
+
+    return count > 0;
+}
+
+// Git itself is asked what it compares, for files whose line endings it converts and for others.
+static void test_endings(uint64_t rounds) {
+    static const char *const kinds[] = {"none", "text", "off", "auto", "lf", "crlf", "autocrlf", "autolf", "offcrlf",
+                                        "old", "oldoff", "oldinput", "odd"};
+    static const char attributes[] = "*.text text\n*.off -text\n*.auto text=auto\n*.lf eol=lf\n*.crlf eol=crlf\n"
+                                     "*.autocrlf text=auto eol=crlf\n*.autolf text=auto eol=lf\n*.offcrlf -text eol=crlf\n"
+                                     "*.old crlf\n*.oldoff -crlf\n*.oldinput crlf=input\n*.odd text=odd\n";
+    static const char *const settings[] = {NULL, "false", "input", "true"};
+    enum { KINDS = sizeof kinds / sizeof *kinds, EACH = 6, FILES = KINDS * EACH, LIMIT = 64 };
+    static char names[FILES][32];
+    static char committed[FILES][LIMIT];
+    static char disk[FILES][LIMIT];
+    uint64_t random = 11;
+
+    for (uint64_t round = 0; round < rounds; round++) {
+        char place[32];
+        char path[64];
+        snprintf(place, sizeof place, "endings%llu", (unsigned long long)round);
+        GIT(".", "init", "--quiet", in_folder(place));
+        // The endings are committed as they are here.
+        GIT(place, "config", "core.autocrlf", "false");
+
+        for (size_t i = 0; i < FILES; i++) {
+            static const char *const models[] = {"", "a", "abc", "abcd", "aab"};
+            snprintf(names[i], sizeof names[i], "%zu.%s", i, kinds[i % KINDS]);
+            snprintf(path, sizeof path, "%s/%s", place, names[i]);
+            const char *model = models[random_number(&random) % 5];
+            random_lines(&random, model, committed[i]);
+            random_lines(&random, random_number(&random) % 3 ? model : "aXc", disk[i]);
+            write_text(path, committed[i]);
+        }
+
+        COMMIT(place);
+
+        // What was added for the next commit decides whether Git guesses.
+        for (size_t i = 0; i < FILES; i += 1 + random_number(&random) % 3) {
+            char added[LIMIT];
+            random_lines(&random, "abc", added);
+            snprintf(path, sizeof path, "%s/%s", place, names[i]);
+            write_text(path, added);
+        }
+
+        GIT(place, "add", "--all");
+        const char *setting = settings[round % 4];
+
+        if (setting) {
+            GIT(place, "config", "core.autocrlf", setting);
+        } else {
+            GIT(place, "config", "--unset", "core.autocrlf");
+        }
+
+        snprintf(path, sizeof path, "%s/.git/info/attributes", place);
+        write_text(path, attributes);
+
+        for (size_t i = 0; i < FILES; i++) {
+            snprintf(path, sizeof path, "%s/%s", place, names[i]);
+            write_text(path, disk[i]);
+            // Git would trust that a file of the same age is the same.
+            CHECK(utimes(in_folder(path), (struct timeval[2]){{1000000000, 0}, {1000000000, 0}}) == 0);
+        }
+
+        char *output;
+        size_t length;
+        CHECK(git_ask(in_folder(place), (const char *const[]){"diff", "-U100", "--no-prefix", "--dst-prefix=b/", "HEAD", NULL}, "", 0,
+                      &output, &length) == 0);
+        Comparison since;
+        CHECK(compare_files(in_folder(place), SINCE_COMMIT, &since) == COMPARED);
+
+        for (size_t i = 0; i < FILES; i++) {
+            char old[LIMIT * 2];
+            char text[LIMIT * 2];
+            snprintf(path, sizeof path, "%s/%s", place, names[i]);
+            const ComparedFile *file = compared(&since, path);
+            bool differs = git_texts(names[i], output, old, text);
+            CHECK(differs == (file != NULL));
+
+            if (file) {
+                CHECK(!file->opaque && was(file, committed[i]) && finds_changes(file->endings, old, disk[i]));
+                CHECK(strcmp(old, committed[i]) == 0);
+                char *shown = strdup(disk[i]);
+                size_t shown_length = strlen(shown);
+                bool converted = converts_endings(file->endings, shown, shown_length);
+                shown_length = converted ? unify_endings(shown, shown_length) : shown_length;
+                CHECK(shown_length == strlen(text) && memcmp(shown, text, shown_length) == 0);
+                free(shown);
+            }
+
+            // The bars ask about each file alone, which takes long.
+            if (i % 5 == round % 5) {
+                char *own;
+                Endings endings;
+                CHECK(committed_text(in_folder(path), &own, &length, &endings) && strcmp(own, committed[i]) == 0);
+                CHECK(finds_changes(endings, committed[i], disk[i]) == differs && (!file || endings == file->endings));
+                free(own);
+            }
+        }
+
+        comparison_free(&since);
+        free(output);
+    }
+}
+
 // Git fetches a text that it doesn't have, with a program that the repository can choose.
 static void test_missing_text(void) {
     write_text("missing/a", "old\n");
@@ -679,7 +849,8 @@ static void check_quiet(const char *name, const char *git_folder, Since since, c
         tree_free(&tree);
         char *text;
         size_t length;
-        committed_text(in_folder(path), &text, &length);
+        Endings endings;
+        committed_text(in_folder(path), &text, &length, &endings);
         free(text);
     }
 
@@ -1041,6 +1212,7 @@ int main(int count, char **arguments) {
     test_old_texts();
     test_long_hashes();
     test_conversions();
+    test_endings(count > 2 ? strtoull(arguments[2], NULL, 10) : 4);
     test_program_of_repository();
     test_missing_text();
     test_quiet_looks();
