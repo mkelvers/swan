@@ -245,7 +245,7 @@ static void close_gap(Syntax *syntax) {
                       : match.start >= gap.start ? gap.new_end
                                                  : match.start;
         match.end = match.end >= gap.old_end ? match.end - moved
-                    : match.end > gap.start  ? gap.start
+                    : match.end > gap.start  ? gap.new_end
                                              : match.end;
 
         if (match.start < match.end) {
@@ -267,16 +267,12 @@ size_t find_matches(Syntax *syntax, size_t start, size_t end) {
 
     if (syntax->newest) {
         add_around_gap(syntax, layer, start, end);
+        close_gap(syntax);
     } else {
         add_layer(syntax, layer, start, end);
     }
 
     qsort(syntax->matches, syntax->match_count, sizeof *syntax->matches, by_place);
-
-    // They have to be in order before that, as those cut at the gap can end up at the same place.
-    if (syntax->newest) {
-        close_gap(syntax);
-    }
 
     return syntax->match_count;
 }
