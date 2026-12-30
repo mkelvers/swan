@@ -1,17 +1,19 @@
 ---
 title: Debugging Swan
-description: How swan-debug runs Swan without opening it, and its JSON format.
+description: How swan-debug runs Swan without opening it, what it checks, and its JSON format.
 ---
 
 # Debugging Swan
 
-An agent can't see the window, and opening Swan disturbs whoever works at the computer. Its state is also spread over the drawing, the disk, Git and the language server, so a picture doesn't say what went wrong. `swan-debug` is a second program with Swan's own code and a window that never shows. It does what a script says and writes everything that happens as JSON.
+An agent can't see the window, and opening Swan disturbs whoever works at the computer. Its state is also spread over the drawing, the disk, Git and the language server, so a picture doesn't say what went wrong. `swan-debug` is a second program with Swan's own code and a window that never shows. It does what a script says, writes everything that happens as JSON, and compares Swan with answers that Swan has no part in.
 
 None of it is in the app. It needs Python from the command line tools, and nothing else.
 
 ## Commands
 
 ```sh
+just debug check ~/project            # every check, with the failures first
+just debug check ~/project --only search,speed
 just debug run ~/project script.jsonl # what a script says, or - to type the inputs
 just debug run ~/project script.jsonl --timing
 just debug replay build/debug/runs/M47jIV
@@ -19,11 +21,15 @@ just debug install --languages json,python
 just debug self-test
 ```
 
-`--source` builds another checkout, which shows whether an older or a changed Swan does the same. `--languages` sets the languages that a run knows. A language whose server isn't there has its colours but no server, because Swan would download it again in every run. `install` lets Swan download it once, for all later runs. `just debug run --help` has the rest.
+`--source` builds another checkout, which shows whether an older or a changed Swan does the same. `--languages` sets the languages that a run knows. `check` finds them by itself. A language whose server isn't there has its colours but no server, because Swan would download it again in every run. `install` lets Swan download it once, for all later runs. `just debug check --help` has the rest.
 
-The exit status is 0 if all is well, 1 if an input failed, 2 if Swan stopped, and 3 if nothing answered a dialog. `replay` gives 0 if the run ended as it did before, also if that was a crash.
+The exit status is 0 if all is well, 1 if a check or an input failed, 2 if Swan stopped, 3 if nothing answered a dialog, and 4 if nothing failed but some checks could not run. `replay` gives 0 if the run ended as it did before, also if that was a crash.
 
-Several runs can go on at once, as each has its own home folder, settings and clipboard. A command stops at 3 GB for all its runs together.
+`check` keeps the computer busy for longer, so it waits in [the line](checks.md) of the other checks. After about a minute it goes to its end, so that nobody waits long for it.
+
+Their Swans stay open meanwhile, and several agents that check at once could fill the memory with them. So the checks of all worktrees share 3 GB, in two places of 1.5 GB. A Swan takes one before it starts and is stopped if it uses more with its servers. That is looked at while an input is being done, and doesn't count what a script leaves in the background. When it has ended, the next Swan of the same command gets the place, but after its turn in the line another command goes first. A large project, or `--memory` above 1536, takes both, and then only one Swan runs. `check.started` and the summary say how many run `at_once` and the `memory_mb` that they can use together. The programs that find the independent answers, such as `git`, aren't counted.
+
+A single `run` or `replay` has two places of its own with the same size, so it never waits for a check. A run at `-` ends if nothing was typed within `--seconds`, because it would keep its place. The places are locks on files, so a killed command gives them back.
 
 `just test` only looks whether `swan-debug` still fits the code and misses nothing that the code alone can tell, because everything else takes longer than all tests. So run `self-test` after changing `platform.h`, `app.h` or `swan-debug` itself.
 
@@ -88,7 +94,7 @@ jq -c 'select(.kind == "state.changed") | .changes[]' $log
 | `run.failed` | Swan stopped, with the `stacks` of all threads, the `last_input` and the `recent_events`. |
 | `run.replayed` | Whether the same inputs made it fail again, and the command to do so. |
 | `run.broken_line`, `run.killed_on_purpose` | Half an event before a crash, and the input `kill`. |
-| `check.failed`, `check.summary` | What `self-test` found. |
+| `check.started`, `check.passed`, `check.failed`, `check.not_tested`, `check.summary` | See [Checks](#checks). |
 
 `run.failed` says why with its code: `crash`, `hang`, `exit`, `killed`, `memory`, `time`, `unanswered` or `not_isolated`. A failed assertion or memory check is a `crash`, with its message.
 
@@ -127,7 +133,31 @@ A script has one input on each line. The next one starts when Swan is done with 
 
 A place is `x` and `y`, `on` with words that are on the screen, where the topmost ones count, `row` with a path in the sidebar, `line` and `byte`, or `sidebar_edge`. Swan scrolls to a row or a line first.
 
-## Speed
+## Checks
+
+| Check | Compares with |
+| --- | --- |
+| sidebar, outside changes, file actions | The disk, `git status` and `git check-ignore` |
+| line marks, changes list | `git`: putting the listed changes back has to give the old text. The bars have to be beside those lines |
+| colours | A separate parse of the whole text, in a program without Swan's code |
+| drawing | The text of the file: every character with its colour, the line numbers, the cursor and the selection, and the pixels of every character |
+| search | `grep`, also on from the start and backwards, with the highlights where they should be on the screen |
+| editing | The same edits of the bytes, with saving, undo, redo, the clipboard, who may read and run the file, and where the cursor is after an undo, but not what Return, Tab and Backspace do |
+| server | The server, asked directly, and what it sent, also about a file that the check damages, with the underlines |
+| recovery | What was typed before Swan was killed, and in which file |
+| speed | A budget |
+| icons | The sidebar from its top, as far as it fits: whole names in their place, the colours that `git status` leads to, and the icon that the icon theme has for each name |
+| commands | Only that nothing crashes |
+
+A result has what was `expected`, what was `found` and `where`. A check that finds nothing to look at is `not_tested` with a `reason`, and never passed. The summary also lists what needs the real app in every run, so a pass doesn't seem to cover it.
+
+If something else changes a file of the project while a check reads it, a difference in it is `not_tested`.
+
+The checks look at a few files that are likely to be hard: the largest, the longest line, damaged text, mixed line endings, and some of each language. `--files` and `--seed` choose others.
+
+### Speed
+
+Another program can make everything slow, so time is no measure. The main thread is what makes Swan feel slow, and the number of its instructions in one go hardly varies. `check` fails above 400 million, about one frame on an M4. Opening a file may take more for each byte. The list of changes is made in the background, so there it is the instructions of the whole process, for each changed file. A result has the budget and what was used.
 
 `--timing` builds Swan as fast as the app and only records what each input took. `effect` is the input itself, `main` everything on the main thread until Swan was done, `longest_block` the longest turn with its function, and `all_instructions` also has the background. This adds about 3% to a scan of Linux and nothing that can be measured to typing. The usual run is for finding mistakes, not for speed: with every event and the memory checks, the scan takes twice as many instructions and typing six times.
 
@@ -181,4 +211,4 @@ A module keeps its data to itself, so each one with data is compiled as a part o
 
 A crashed program can't be trusted to say how it crashed. Python runs Swan in a process of its own, watches its memory and time, and writes the log. A crash or a main thread that doesn't come back stops the process where it is, and `sample` reads every stack from outside.
 
-Each run gets a copy of the project. That of a large one is kept, and only files with another size or time are copied the next time.
+Checks that only read use the project where it is. The others get a copy, or a few of its files if it is large. `run` always gets a copy. That of a large project is kept, and only files with another size or time are copied the next time.
