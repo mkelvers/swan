@@ -28,7 +28,7 @@ The exit status is 0 if all is well, 1 if a check or an input failed, 2 if Swan 
 
 `check` and `cases` keep the computer busy for longer, so they wait in [the line](checks.md) of the other checks. After about a minute they go to its end, so that nobody waits long for them.
 
-Their Swans stay open meanwhile, and several agents that check at once could fill the memory with them. So the checks of all worktrees share 3 GB, in two places of 1.5 GB. A Swan takes one before it starts and is stopped if it uses more with its servers. That is looked at while an input is being done, and doesn't count what a script leaves in the background. When it has ended, the next Swan of the same command gets the place, but after its turn in the line another command goes first. A large project, or `--memory` above 1536, takes both, and then only one Swan runs. `check.started` and the summary say how many run `at_once` and the `memory_mb` that they can use together. The programs that find the independent answers, such as `git`, aren't counted.
+Their Swans stay open meanwhile, and several agents that check at once could fill the memory with them. So the checks of all worktrees share 3 GB, in two places of 1.5 GB. A Swan takes one before it starts and is stopped if it uses more with its servers. That is looked at while an input is being done, and doesn't count what a script leaves in the background. When it has ended, the next Swan of the same command gets the place, but after its turn in the line another command goes first. A project with more than 3000 files that Git doesn't ignore, or `--memory` above 1536, takes both, and then only one Swan runs. `check.started` and the summary say how many run `at_once` and the `memory_mb` that they can use together. `seconds_waited` in the summary is how much of its `seconds` nothing ran, because of the line or of the memory. The programs that find the independent answers, such as `git`, aren't counted.
 
 A single `run` or `replay` has two places of its own with the same size, so it never waits for a check. A run at `-` ends if nothing was typed within `--seconds`, because it would keep its place. The places are locks on files, so a killed command gives them back.
 
@@ -151,6 +151,8 @@ A place is `x` and `y`, `on` with words that are on the screen, where the topmos
 | commands | Only that nothing crashes |
 
 A result has what was `expected`, what was `found` and `where`. A check that finds nothing to look at is `not_tested` with a `reason`, and never passed. The summary also lists what needs the real app in every run, so a pass doesn't seem to cover it. A case can say what it can't compare and why. That is under `known_not_tested`, and doesn't change the exit status.
+
+Swan parses short code in Markdown and HTML for a moment in each frame and leaves the rest to the background, so what is still plain depends on how busy the computer is. `get colors` therefore parses all of it first. Whether it arrives in the window too is seen by the drawing check, which looks at the frames before it asks for the colours. For that, `get screen` describes the frame that is in the window, and doesn't draw another one that could hide a missing redraw.
 
 If something else changes a file of the project while a check reads it, a difference in it is `not_tested`.
 
