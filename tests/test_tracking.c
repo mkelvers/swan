@@ -617,6 +617,14 @@ static bool finds_changes(Endings endings, const char *old, const char *disk) {
     return count > 0;
 }
 
+static void lose_object(const char *name, const char *object) {
+    char *hash = git_line(in_folder(name), (const char *const[]){"rev-parse", object, NULL});
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/.git/objects/%.2s/%s", name, hash, hash + 2);
+    CHECK(unlink(in_folder(path)) == 0);
+    free(hash);
+}
+
 // Git itself is asked what it compares, for files whose line endings it converts and for others.
 static void test_endings(uint64_t rounds) {
     static const char *const kinds[] = {"none", "text", "off", "auto", "lf", "crlf", "autocrlf", "autolf", "offcrlf",
@@ -673,21 +681,32 @@ static void test_endings(uint64_t rounds) {
                 }
             }
 
+            snprintf(path, sizeof path, "%s/lost.c", place);
+            write_text(path, branches[side]);
             COMMIT(place);
         }
 
         // It fails, as there are conflicts.
         GIT(place, "checkout", "--quiet", "ours");
-        platform_run((const char *const[]){"git", "-C", in_folder(place), "-c", "user.name=test", "-c",
-                                           "user.email=test@example.com", "merge", "--quiet", "--no-commit", "theirs", NULL});
+        const char *const merge[] = {"git", "-C", in_folder(place), "-c", "user.name=test", "-c",
+                                     "user.email=test@example.com", "merge", "--quiet", "--no-commit", "theirs", NULL};
+        CHECK(!platform_run(merge));
 
         // What was added for the next commit decides whether Git guesses.
         for (size_t i = 0; i < FILES; i += 1 + random_number(&random) % 5) {
             char added[LIMIT];
             random_lines(&random, "abc", added);
             snprintf(path, sizeof path, "%s/%s", place, names[i]);
-            write_text(path, added);
+            unlink(in_folder(path));
+
+            if (random_number(&random) % 4) {
+                write_text(path, added);
+            } else {
+                CHECK(symlink("target", in_folder(path)) == 0);
+            }
+
             GIT(place, "add", names[i]);
+            CHECK(unlink(in_folder(path)) == 0);
         }
 
         const char *setting = settings[round % 4];
@@ -708,16 +727,31 @@ static void test_endings(uint64_t rounds) {
             CHECK(utimes(in_folder(path), (struct timeval[2]){{1000000000, 0}, {1000000000, 0}}) == 0);
         }
 
-        for (int side = OURS; side >= MAIN; side--) {
+        char *outputs[] = {[MAIN] = NULL, [OURS] = NULL};
+        bool lost = round % 2;
+        size_t length;
+
+        for (int side = MAIN; side <= OURS; side++) {
             const char *const question[] = {"diff", "-U100", "--no-renames", "--no-prefix", "--dst-prefix=b/",
                                             branches[side], NULL};
-            char *output;
-            size_t length;
-            CHECK(git_ask(in_folder(place), question, "", 0, &output, &length) == 0);
+            CHECK(git_ask(in_folder(place), question, "", 0, &outputs[side], &length) == 0);
+        }
+
+        // Git can't compare any more then, and Swan has to ask in another way.
+        if (lost) {
+            lose_object(place, "main:lost.c");
+            lose_object(place, "ours:lost.c");
+        }
+
+        for (int side = OURS; side >= MAIN; side--) {
+            const char *output = outputs[side];
             Comparison since;
             CHECK(compare_files(in_folder(place), side == MAIN ? SINCE_BRANCH : SINCE_COMMIT, &since) == COMPARED);
             // The bars only compare with the last commit.
             GIT(place, "symbolic-ref", "HEAD", side == MAIN ? "refs/heads/main" : "refs/heads/ours");
+            snprintf(path, sizeof path, "%s/lost.c", place);
+            const ComparedFile *conflict = compared(&since, path);
+            CHECK(conflict && conflict->opaque == lost && (lost || was(conflict, branches[side])));
 
             for (size_t i = 0; i < FILES; i++) {
                 char old[LIMIT * 2];
@@ -745,10 +779,11 @@ static void test_endings(uint64_t rounds) {
 
                 bool differs = git_texts(names[i], output, old, text);
 
-                CHECK(differs == (file != NULL));
+                // Without all texts, Swan also lists a file that was changed back.
+                CHECK(differs == (file != NULL) || (lost && file && !finds_changes(file->endings, before, disk[i])));
                 CHECK(!asks || finds_changes(endings, before, disk[i]) == differs);
 
-                if (file) {
+                if (differs) {
                     CHECK(!file->opaque && was(file, before) && finds_changes(file->endings, old, disk[i]));
                     CHECK(strcmp(old, before) == 0);
                     char *shown = strdup(disk[i]);
@@ -761,7 +796,7 @@ static void test_endings(uint64_t rounds) {
             }
 
             comparison_free(&since);
-            free(output);
+            free(outputs[side]);
         }
     }
 }
@@ -1185,14 +1220,6 @@ static void test_endless_index(void) {
     CHECK(setrlimit(RLIMIT_FSIZE, &(struct rlimit){1 << 20, before.rlim_max}) == 0);
     check_no_repository("endless");
     CHECK(setrlimit(RLIMIT_FSIZE, &before) == 0);
-}
-
-static void lose_object(const char *name, const char *object) {
-    char *hash = git_line(in_folder(name), (const char *const[]){"rev-parse", object, NULL});
-    char path[PATH_MAX];
-    snprintf(path, sizeof path, "%s/.git/objects/%.2s/%s", name, hash, hash + 2);
-    CHECK(unlink(in_folder(path)) == 0);
-    free(hash);
 }
 
 static void check_old_text(const char *name, const char *file, Since since, const char *expected) {
