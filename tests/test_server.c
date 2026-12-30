@@ -878,6 +878,71 @@ static void test_references(void) {
     fake_reset();
 }
 
+static void count_references(ReferenceList list, bool private) {
+    size_t length = strlen(heard);
+    snprintf(heard + length, sizeof heard - length, " %zu in %zu", list.count, list.path_count);
+    free_references(&list);
+}
+
+// Nothing overtakes an answer that takes long to read.
+static void test_large_answers(void) {
+    enum { COUNT = 5000 };
+    static const char offers[] = "{\"textDocumentSync\":2,\"referencesProvider\":{},\"hoverProvider\":true}";
+    size_t size = COUNT * 128;
+    char *uses = malloc(size);
+    size_t length = 0;
+
+    for (int i = 0; i < COUNT; i++) {
+        length += (size_t)snprintf(uses + length, size - length,
+                                   "%s{\"uri\":\"file:///b.c\",\"range\":{\"start\":{\"line\":%d,\"character\":0},"
+                                   "\"end\":{\"line\":%d,\"character\":1}}}%s",
+                                   i ? "," : "[", i, i, i == COUNT - 1 ? "]" : "");
+    }
+
+    Buffer *text = text_of("a;\n");
+
+    for (int step = 0; step < 4; step++) {
+        Server *server = server_open(NULL, "/a.c", text);
+        begin_server(offers);
+        Sent sent = take_sent();
+        free_sent(&sent);
+        *heard = 0;
+        CHECK(server_find_references(server, "/a.c", 0, count_references));
+        sent = take_sent();
+        int first = request_id(sent_at(&sent, 1));
+        free_sent(&sent);
+        CHECK(server_describe(server, "/a.c", 0, described));
+
+        for (int i = 0; i < 2; i++) {
+            char *answer = malloc(length + 64);
+            snprintf(answer, length + 64, "{\"id\":%d,\"result\":%s}", first + i, uses);
+            say(answer);
+            free(answer);
+        }
+
+        CHECK(say_result("textDocument/hover", "{\"contents\":\"late\"}") && *heard == 0);
+
+        if (step == 1) {
+            change(server, text, 0, 1, "b");
+        } else if (step == 2) {
+            fake_program_end();
+        } else if (step == 3) {
+            server_close(server);
+        }
+
+        fake_finish_work();
+        CHECK(strcmp(heard, step ? "" : "late 5000 in 1") == 0);
+
+        if (step < 3) {
+            server_close(server);
+        }
+    }
+
+    buffer_free(text);
+    free(uses);
+    fake_reset();
+}
+
 static int loads;
 static SearchState search_state;
 static bool index_is_off;
@@ -1399,6 +1464,7 @@ int main(int count, char **arguments) {
             test_trouble();
         test_uses();
         test_references();
+        test_large_answers();
         test_searching();
     test_resting();
     }
