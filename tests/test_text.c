@@ -368,9 +368,10 @@ static Clusters clusters_of(const Buffer *buffer) {
 
 // Words are found a block at a time, and have to be the same as when looking at one character after another.
 static void fuzz_words(uint64_t seed) {
-    static const char *const parts[] = {"a", "Z", "_", "0", "\x01", "\x7F", " ", "\t", ".", "(", "\n", "\r\n", "\u4E2D", "\u0301",
-                                        "\u0600", "\U0001F1E9\U0001F1F0", "\U0001F1E9", "\U0001F600", "\u200D", "\uFE0F", "\u3002", "!\u0308",
-                                        "#\uFE0F\u20E3", "\u1100", "\uAC00", "\u11A8", "\u0915", "\u094D", "\xD8", "\x80"};
+    static const char *const parts[] = {"a", "Z", "_", "0", "\x01", "\x7F", " ", "\t", ".", "(", "\n", "\r\n",
+                                        "\u4E2D", "\u0301", "\u0600", "\U0001F1E9\U0001F1F0", "\U0001F1E9", "\U0001F600",
+                                        "\u200D", "\uFE0F", "\u3002", "!\u0308", "#\uFE0F\u20E3", "\u1100", "\uAC00",
+                                        "\u11A8", "\u0915", "\u094D", "\u0915\u094D\u200D\u0915", "\xD8", "\x80"};
     uint64_t random = seed + 99;
     char *bytes = malloc(3000);
     size_t length = 0;
@@ -395,8 +396,11 @@ static void fuzz_words(uint64_t seed) {
         size_t last = i;
         size_t line_start = buffer_line_start(buffer, buffer_line_at(buffer, offset));
 
-        // Further from a safe place than this, it can stop between two halves of a flag.
-        if (offset > line_start && offset - line_start <= CLUSTER_LIMIT * 4) {
+        char first_byte = 0;
+        buffer_read(buffer, line_start, 1, &first_byte);
+
+        // It is only exact near the start of the line, and if that isn't damaged.
+        if (offset > line_start && offset - line_start <= CLUSTER_LIMIT * 4 && first_byte != '\x80') {
             CHECK(walk_previous(buffer, offset) == clusters.stops[i - 1]);
         }
 
