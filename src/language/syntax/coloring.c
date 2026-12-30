@@ -266,15 +266,14 @@ static Block new_block(Syntax *syntax, size_t offset) {
     size_t end = start_of(text, next);
     start += (offset - start) / piece * piece;
     end = end - start < piece ? end : start + piece;
-    Syntax *file = file_of(syntax);
-    Block block = {.start = start, .end = end, .kinds = allocate(end - start), .arrived = file->arrived, .since = file->uses};
+    Block block = {.start = start, .end = end, .kinds = allocate(end - start), .arrived = kept.arrived, .since = kept.uses};
     memset(block.kinds, KIND_TEXT, end - start);
-    show_short_code(syntax, block.since);
-    file->code_missing = false;
+    show_short_code(block.since);
+    kept.missing = false;
     size_t count = find_matches(syntax, start, end);
-    block.waiting = file->code_missing;
+    block.waiting = kept.missing;
     block.colored = !block.waiting;
-    block.since = file->uses == block.since ? SIZE_MAX : block.since;
+    block.since = kept.uses == block.since ? SIZE_MAX : block.since;
 
     for (size_t i = 0; i < count; i++) {
         Match match = syntax->matches[i];
@@ -289,10 +288,8 @@ static Block new_block(Syntax *syntax, size_t offset) {
     return block;
 }
 
-static bool has_short_code(Syntax *syntax, const Block *block) {
-    const Syntax *file = file_of(syntax);
-
-    return block->since >= file->forgotten && (!block->waiting || block->arrived == file->arrived);
+static bool has_short_code(const Block *block) {
+    return block->since >= kept.forgotten && (!block->waiting || block->arrived == kept.arrived);
 }
 
 static Block *find_block(Syntax *syntax, size_t offset) {
@@ -317,8 +314,8 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
     Block *found = find_block(syntax, offset);
     unsigned char *kinds = NULL;
 
-    if (found && has_short_code(syntax, found)) {
-        show_short_code(syntax, found->since);
+    if (found && has_short_code(found)) {
+        show_short_code(found->since);
         return (Kind)found->kinds[offset - found->start];
     }
 

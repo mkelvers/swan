@@ -56,9 +56,7 @@ void syntax_close(Syntax *syntax) {
     delete_tree(syntax->tree);
     buffer_free(syntax->text);
     buffer_free(syntax->parsed);
-    ts_parser_delete(syntax->code_parser);
     forget_blocks(syntax);
-    forget_short_code(syntax);
     free(syntax->matches);
     free(syntax);
 }
@@ -155,9 +153,9 @@ static bool begins_line_comment(const Syntax *syntax, const Language *language, 
 
 // What a key does goes by this, so it doesn't wait for the background as the colours do.
 static size_t find_matches_now(Syntax *syntax, size_t start, size_t end) {
-    syntax->code_needed = true;
+    kept.needed = true;
     size_t count = find_matches(syntax, start, end);
-    syntax->code_needed = false;
+    kept.needed = false;
 
     return count;
 }

@@ -17,34 +17,26 @@ struct ShortCode {
     ShortCode *older;
     ShortCode *newer;
     ShortCode *batch;
-    Syntax *file; // NULL once that is closed.
     const Language *language;
     TSTree *tree; // NULL until it is parsed.
     TSTree *result;
     bool waiting; // For the background.
-    size_t used; // The file's count of uses when it was used last.
+    size_t used; // The count of uses when it was used last.
     size_t length;
     const char *text;
     uint32_t range_count;
     TSRange ranges[]; // What is parsed of it, or none for all.
 };
 
+KeptCode kept;
+
 static struct {
-    size_t number;
     double spent;
     ShortCode *batch;
     size_t batch_count;
     size_t batch_bytes;
     ShortCode *thrown_out;
 } frame;
-
-Syntax *file_of(Syntax *syntax) {
-    while (syntax->around) {
-        syntax = syntax->around;
-    }
-
-    return syntax;
-}
 
 static TSPoint point_within(TSPoint point, TSPoint start) {
     return (TSPoint){point.row - start.row, point.row == start.row ? point.column - start.column : point.column};
@@ -76,7 +68,7 @@ static ShortCode *new_code(Syntax *syntax, const Language *language, TSNode node
     size_t ranges = (ts_node_named_child_count(node) + 1) * sizeof(TSRange);
     ShortCode *code = allocate(sizeof *code + ranges + length);
     char *text = (char *)code->ranges + ranges;
-    *code = (ShortCode){.file = file_of(syntax), .language = language, .length = length, .text = text};
+    *code = (ShortCode){.language = language, .length = length, .text = text};
     buffer_read(syntax->text, start, length, text);
     leave_out_children(code, node);
 
@@ -95,14 +87,14 @@ static bool same_code(const ShortCode *a, const ShortCode *b) {
            memcmp(a->ranges, b->ranges, a->range_count * sizeof *a->ranges) == 0;
 }
 
-static ShortCode **place_of(Syntax *file, const ShortCode *code) {
+static ShortCode **place_of(const ShortCode *code) {
     uint32_t hash = 2166136261u;
 
     for (size_t i = 0; i < code->length; i++) {
         hash = (hash ^ (unsigned char)code->text[i]) * 16777619u;
     }
 
-    ShortCode **place = &file->short_code[hash % SHORT_CODE_LISTS];
+    ShortCode **place = &kept.lists[hash % SHORT_CODE_LISTS];
 
     while (*place && !same_code(*place, code)) {
         place = &(*place)->next;
@@ -115,17 +107,17 @@ static size_t size_of(const ShortCode *code) {
     return sizeof *code + code->length;
 }
 
-static void unlink_code(Syntax *file, ShortCode *code) {
-    *(code->older ? &code->older->newer : &file->oldest_code) = code->newer;
-    *(code->newer ? &code->newer->older : &file->newest_code) = code->older;
+static void unlink_code(ShortCode *code) {
+    *(code->older ? &code->older->newer : &kept.oldest) = code->newer;
+    *(code->newer ? &code->newer->older : &kept.newest) = code->older;
 }
 
-static void make_newest(Syntax *file, ShortCode *code) {
-    code->older = file->newest_code;
+static void make_newest(ShortCode *code) {
+    code->older = kept.newest;
     code->newer = NULL;
-    *(code->older ? &code->older->newer : &file->oldest_code) = code;
-    file->newest_code = code;
-    code->used = ++file->uses;
+    *(code->older ? &code->older->newer : &kept.oldest) = code;
+    kept.newest = code;
+    code->used = ++kept.uses;
 }
 
 static void free_in_background(void *context) {
@@ -139,37 +131,21 @@ static void all_freed(void *context) {
     (void)context;
 }
 
-static void throw_out(ShortCode *code) {
+static void forget(ShortCode *code) {
+    *place_of(code) = code->next;
+    unlink_code(code);
+    kept.bytes -= size_of(code);
+    kept.forgotten = code->used;
     code->older = frame.thrown_out;
     frame.thrown_out = code;
 }
 
 // What the last frame showed stays, or an edit would take its colours away.
-static void forget_oldest(Syntax *file) {
-    size_t shown = file->shown < file->shown_before ? file->shown : file->shown_before;
+static void forget_oldest(void) {
+    size_t shown = kept.shown < kept.shown_before ? kept.shown : kept.shown_before;
 
-    while (file->short_code_bytes > SHORT_CODE_BYTES && !file->oldest_code->waiting && file->oldest_code->used <= shown) {
-        ShortCode *code = file->oldest_code;
-        *place_of(file, code) = code->next;
-        unlink_code(file, code);
-        file->short_code_bytes -= size_of(code);
-        file->forgotten = code->used;
-        throw_out(code);
-    }
-}
-
-void forget_short_code(Syntax *file) {
-    for (ShortCode *code = file->newest_code, *older; code; code = older) {
-        older = code->older;
-
-        if (code->waiting) {
-            unlink_code(file, code);
-            code->file = NULL;
-        }
-    }
-
-    if (file->newest_code) {
-        platform_background(free_in_background, all_freed, file->newest_code);
+    while (kept.bytes > SHORT_CODE_BYTES && !kept.oldest->waiting && kept.oldest->used <= shown) {
+        forget(kept.oldest);
     }
 }
 
@@ -191,22 +167,16 @@ static void parse_in_background(void *context) {
 }
 
 static void parsed(void *context) {
-    for (ShortCode *code = context, *next; code; code = next) {
-        next = code->batch;
+    for (ShortCode *code = context; code; code = code->batch) {
         code->waiting = false;
 
         if (!code->tree) {
             code->tree = code->result;
             code->result = NULL;
         }
-
-        if (code->file) {
-            code->file->arrived++;
-        } else {
-            throw_out(code);
-        }
     }
 
+    kept.arrived++;
     platform_redraw();
 }
 
@@ -240,59 +210,57 @@ void syntax_frame_drawn(void) {
         frame.thrown_out = NULL;
     }
 
-    frame.number++;
+    // A frame without any changes nothing.
+    if (kept.shown < SIZE_MAX) {
+        kept.shown_before = kept.shown;
+        kept.shown = SIZE_MAX;
+    }
+
     frame.spent = 0;
 }
 
-void show_short_code(Syntax *syntax, size_t since) {
-    Syntax *file = file_of(syntax);
-
-    if (file->frame != frame.number) {
-        file->frame = frame.number;
-        file->shown_before = file->shown;
-        file->shown = SIZE_MAX;
-    }
-
-    file->shown = since < file->shown ? since : file->shown;
+void show_short_code(size_t since) {
+    kept.shown = since < kept.shown ? since : kept.shown;
 }
 
-static void parse_now(Syntax *file, ShortCode *code) {
-    if (!file->code_parser) {
-        file->code_parser = ts_parser_new();
+static void parse_now(ShortCode *code) {
+    static TSParser *parser;
+
+    if (!parser) {
+        parser = ts_parser_new();
     }
 
     double start = platform_time();
-    code->tree = parse(file->code_parser, code);
+    code->tree = parse(parser, code);
     frame.spent += platform_time() - start;
 }
 
 TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node, size_t start) {
-    Syntax *file = file_of(syntax);
     ShortCode *code = new_code(syntax, language, node, start);
-    ShortCode **place = place_of(file, code);
+    ShortCode **place = place_of(code);
 
     if (*place) {
         free(code);
         code = *place;
-        unlink_code(file, code);
-        make_newest(file, code);
+        unlink_code(code);
+        make_newest(code);
     } else {
         *place = code;
-        file->short_code_bytes += size_of(code);
-        make_newest(file, code);
+        kept.bytes += size_of(code);
+        make_newest(code);
 
-        if (frame.spent >= PARSE_SECONDS && !file->code_needed) {
+        if (frame.spent >= PARSE_SECONDS && !kept.needed) {
             parse_later(code);
         }
 
-        forget_oldest(file);
+        forget_oldest();
     }
 
-    if (!code->tree && (!code->waiting || file->code_needed)) {
-        parse_now(file, code);
+    if (!code->tree && (!code->waiting || kept.needed)) {
+        parse_now(code);
     }
 
-    file->code_missing |= !code->tree;
+    kept.missing |= !code->tree;
 
     return code->tree ? ts_tree_copy(code->tree) : NULL;
 }
