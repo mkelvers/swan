@@ -514,6 +514,7 @@ static void test_edits_during_a_parse(void) {
         {"int a;", "int a;", "int a", "int ", false},
         {"int a;", "int a;", "int k;", "int か;", false},
         {"int a;", "int a;", "int ab;", "int k;", false},
+        {"int a;", "int abc;", "int abcd;", "int k;", false},
     };
 
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
@@ -550,6 +551,30 @@ static void test_edits_during_a_parse(void) {
         finish_work();
         seconds_per_look = 0;
     }
+}
+
+static void test_undo_of_one_unparsed_edit(void) {
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, "int a;", 6);
+    Syntax *syntax = syntax_open("a.c", text);
+    seconds_per_look = 1;
+    change_all(syntax, text, "int ab;");
+    change_all(syntax, text, "int abc;");
+    Buffer *before = buffer_copy(text);
+    change_all(syntax, text, "int abc(;");
+    finish_one();
+    buffer_restore(text, before);
+    syntax_update(syntax, text);
+    redraws = 0;
+    finish_one();
+    CHECK(redraws == 0);
+    finish_work();
+    check_tree(syntax, text);
+    syntax_close(syntax);
+    buffer_free(before);
+    buffer_free(text);
+    finish_work();
+    seconds_per_look = 0;
 }
 
 // Each step back is an older text, but only the first of them undoes what is being parsed.
@@ -764,6 +789,7 @@ int main(int count, char **arguments) {
     for_each_language("inside a string or comment", test_strings_and_comments);
     test_long_lines();
     test_edits_during_a_parse();
+    test_undo_of_one_unparsed_edit();
     test_undo_held_down();
 
     for (int i = 0; i < 2; i++) {
