@@ -4,6 +4,7 @@ import argparse, collections, concurrent.futures, fnmatch, json, os, re, select,
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
+from cases import CASES
 from checker import Checker
 from checks import CHECKS, NEEDS_THE_APP
 from project import git, names_in, Project
@@ -209,7 +210,8 @@ def run_checkers(checkers, arguments, log, **about):
         results.append(log.add("check.not_tested", case=None, check=what, target=None, reason=reason, needs_the_app=True))
 
     of = lambda status: [result for result in results if result["kind"] == "check." + status]
-    could_not = [result for result in of("not_tested") if not result.get("needs_the_app")]
+    silent = {name: tuple(more) for name, (_, _, _, *more) in CASES.items()}
+    could_not = [result for result in of("not_tested") if not result.get("needs_the_app") and not result["reason"].startswith(silent.get(result["case"], ()))]
     pick = lambda result, names: {name: result[name] for name in names if result.get(name) is not None}
     summary = {"kind": "check.summary", "ok": not of("failed"), "failed": len(of("failed")), "passed": len(of("passed")), "not_tested": len(of("not_tested")),
                "failures": [pick(result, ("case", "check", "target", "expected", "found", "where", "reason", "log", "at_seq")) for result in of("failed")],
@@ -248,6 +250,34 @@ def check(arguments):
         return run_checkers(checkers, arguments, log, project=project, languages=languages)
     finally:
         shutil.rmtree(folder + "/small")
+
+
+def cases(arguments):
+    parts = arguments.only.split(",") if arguments.only else [""]
+    chosen = [name for name in CASES if any(part in name for part in parts)]
+
+    if not all(any(part in name for name in CASES) for part in parts):
+        sys.exit("these are the cases: " + ", ".join(CASES))
+    elif arguments.languages != "auto":
+        sys.exit("each case has its own languages")
+
+    folder, log = new_log()
+    arguments.memory = arguments.memory or PLACE_MB
+    checkers = []
+
+    try:
+        for i, name in enumerate(chosen):
+            make, languages, only, *_ = CASES[name]
+            project = "%s/case%d" % (folder, i)
+            os.mkdir(project)
+            make(project)
+            checkers += checkers_for(project, languages.split(","), arguments, log, only.split(","), None, name)
+
+        return run_checkers(checkers, arguments, log, checkout=os.path.realpath(arguments.source), cases=chosen)
+    finally:
+        for name in os.listdir(folder):
+            if name.startswith("case"):
+                shutil.rmtree(folder + "/" + name)
 
 
 def run(arguments):
@@ -354,10 +384,14 @@ def main():
     all = add("check", "runs every check on a project and sums them up", check)
     all.add_argument("folder")
     all.add_argument("--only", help="names of checks, separated by commas")
-    all.add_argument("--files", type=int, default=10, help="how many files to look at")
-    all.add_argument("--jobs", type=int, choices=(1, 2), help="how many checks run at once, each with a Swan of its own, but only 1 if it may use more than %d MB" % PLACE_MB)
-    all.add_argument("--seed", type=int, default=1)
-    all.set_defaults(languages="auto")
+    known = add("cases", "runs the checks on projects in which Swan was wrong once", cases)
+    known.add_argument("--only", help="words from the names of cases, separated by commas")
+
+    for command in (all, known):
+        command.add_argument("--files", type=int, default=10, help="how many files to look at")
+        command.add_argument("--jobs", type=int, choices=(1, 2), help="how many checks run at once, each with a Swan of its own, but only 1 if it may use more than %d MB" % PLACE_MB)
+        command.add_argument("--seed", type=int, default=1)
+        command.set_defaults(languages="auto")
 
     again = commands.add_parser("replay", help="does what an earlier run did, on a new copy of its project")
     again.add_argument("run", help="the folder of the run, as in run.replayed")
