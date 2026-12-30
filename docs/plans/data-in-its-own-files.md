@@ -7,20 +7,22 @@ description: How settings, colours, keys, the shader and the swan leave the C fi
 
 Some of what is in Swan's C files isn't C: a shader, a drawing, colours, keys and the descriptions of settings. No tool can check or format it there, and some of it exists twice. The limits of `font_size` are in the table, its comment and the schema, and the swan is in `icon.svg` and again as numbers in `start_view.m`.
 
-So each of these gets a file of its own kind. Data has its own folders at the top of the repository, next to `languages/`, and none of it lies among the C files:
+So each of these gets a file of its own kind. All data is in `resources/`, with a folder for each kind, and none of it lies among the C files:
 
 ```
-keys/mac.toml
-languages/languages.toml
-settings/editor.toml, view.toml, ...
-themes/dark.toml, light.toml
+resources/
+    icons/
+    keys/mac.toml
+    languages/languages.toml
+    settings/view.toml, ...
+    themes/dark.toml, light.toml
 ```
 
-C keeps what the program does.
+`languages/` and `src/view/icons/` move there too. C keeps what the program does.
 
 ## Settings
 
-Each part of Swan has a file in `settings/` that describes its settings and is named after its folder in `src/`. This is how `settings/editor.toml` will look:
+Each part of Swan has a file in `resources/settings/` that describes its settings and is named after its folder in `src/`. This is how `resources/settings/editor.toml` will look:
 
 ```toml
 [tab_width]
@@ -56,8 +58,8 @@ Each part gets only its own struct. `src/editor` can have settings and still wor
 |---|---|---|
 | The shader | A string in `renderer.m` | `src/platform/mac/shaders/shapes.metal`, as a shader is code for one system |
 | The swan in the start view | Points in `start_view.m` | Read from `icon.svg`. How the wings move stays in code. |
-| Colours | `theme.c`, and six more in `start_view.m` | `themes/dark.toml` and `themes/light.toml` |
-| Keys | A table in `keymap.c` | `keys/mac.toml` |
+| Colours | `theme.c`, and six more in `start_view.m` | `dark.toml` and `light.toml` in `resources/themes/` |
+| Keys | A table in `keymap.c` | `resources/keys/mac.toml` |
 
 These go into the app's resources, as the icons and languages do now. Swan still compiles the shader when it starts, because Apple's command line tools have no Metal compiler. Compiling it during the build would need all of Xcode.
 
@@ -79,6 +81,7 @@ Each step is a pull request that works without the next one.
 4. `tools/` and the settings that exist now, with the generated schema.
 5. A wrong value no longer holds back the rest, and mistakes have a line number.
 6. The keys. Commands need names for this, and those names may not change afterwards.
+7. `languages/` and the icons move into `resources/`.
 
 Settings for languages and projects come with the first setting that needs them. `languages.toml` keeps working, and its contents can move into `settings.toml` later.
 
