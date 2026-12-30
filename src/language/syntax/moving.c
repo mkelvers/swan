@@ -1,8 +1,11 @@
 #include "editor/text/allocate.h"
 #include "parsing.h"
 
-// Moving a tree takes up to 1.5 ms if this much was removed, and a second for a huge file.
-#define LARGE_REMOVAL (BLOCK_BYTES * 2)
+// Moving a tree takes half a millisecond if this many of its nodes were removed, and a second for a huge file.
+#ifndef MANY_NODES
+#define MANY_NODES 10000
+#endif
+#define SMALL_EDIT (BLOCK_BYTES / 2)
 
 TSPoint point_at(const Buffer *text, size_t offset) {
     size_t line = buffer_line_at(text, offset);
@@ -22,12 +25,30 @@ void edit_tree(TSTree *tree, const Buffer *before, const Buffer *after, Change c
     ts_tree_edit(tree, &edit);
 }
 
-static void move_tree(TSTree *tree, const Buffer *before, const Buffer *after) {
+void move_tree(TSTree *tree, const Buffer *before, const Buffer *after) {
     Change change;
 
     if (buffer_difference(before, after, &change)) {
         edit_tree(tree, before, after, change);
     }
+}
+
+static uint32_t nodes_before(const TSTree *tree, size_t offset) {
+    TSTreeCursor cursor = ts_tree_cursor_new(ts_tree_root_node(tree));
+
+    while (ts_tree_cursor_goto_first_child_for_byte(&cursor, (uint32_t)offset) >= 0) {
+    }
+
+    uint32_t inside = ts_node_descendant_count(ts_tree_cursor_current_node(&cursor)) - 1;
+    uint32_t count = ts_tree_cursor_current_descendant_index(&cursor) + inside;
+    ts_tree_cursor_delete(&cursor);
+
+    return count;
+}
+
+static bool removes_much(const TSTree *tree, Change change) {
+    return change.old_end > change.start &&
+           nodes_before(tree, change.old_end) > nodes_before(tree, change.start) + MANY_NODES;
 }
 
 static size_t place_after(size_t place, Change change) {
@@ -66,7 +87,7 @@ bool follow_text(Syntax *syntax, const Buffer *before, const Buffer *after) {
     bool changed = buffer_difference(before, after, &change);
     Buffer *newest = NULL;
 
-    if (syntax->tree && changed && change.old_end - change.start > LARGE_REMOVAL) {
+    if (syntax->tree && changed && removes_much(syntax->tree, change)) {
         newest = buffer_copy(after);
         syntax->gap = change;
     } else if (syntax->tree && changed) {
@@ -92,7 +113,7 @@ bool edit_beside_gap(Syntax *syntax, const Buffer *text) {
     size_t added = change.new_end - change.start;
     bool is_before = change.old_end < gap->start;
 
-    if ((!is_before && change.start <= gap->new_end) || removed > LARGE_REMOVAL || added > LARGE_REMOVAL) {
+    if ((!is_before && change.start <= gap->new_end) || removed > SMALL_EDIT || added > SMALL_EDIT) {
         return false;
     }
 

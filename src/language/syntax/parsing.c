@@ -52,7 +52,7 @@ static bool should_stop(TSParseState *state) {
     return atomic_load(&job->cancelled) || platform_time() >= job->deadline;
 }
 
-static void parse(Job *job) {
+static void parse_job(Job *job) {
     job->cut_short = false;
     job->result = ts_parser_parse_with_options(job->parser, job->previous,
                                                (TSInput){job, read_text, TSInputEncodingUTF8, NULL},
@@ -69,38 +69,48 @@ static void parse(Job *job) {
     }
 }
 
-// Moving a tree takes time for everything that was removed. Parsing around it doesn't, and what it leaves in the tree is
-// small enough to take out. But a few grammars look at columns or at where a range begins, so it is only the first step.
-static void parse_around_hole(Job *job) {
-    TSPoint point = point_at(job->text, job->hole_start);
+// The old tree still has what was removed, so the text gets a hole there that the parser skips. What is left of it in the
+// new tree is small enough to take out. A few grammars look at columns or at where a range begins, and broken code is
+// weighed up with the hole in it, so this is only the first step.
+static void parse_around_gap(Job *job, const Buffer *before, Change gap) {
+    TSTree *previous = job->previous;
+    TSPoint point = point_at(job->text, gap.new_end);
     TSPoint last = {UINT32_MAX, UINT32_MAX};
+    job->hole_start = gap.new_end;
+    job->hole_end = gap.new_end + gap.old_end - gap.start;
     uint32_t start = (uint32_t)job->hole_start;
     uint32_t end = (uint32_t)job->hole_end;
     TSRange ranges[] = {{{0, 0}, point, 0, start}, {point, last, end, UINT32_MAX}};
     ts_parser_set_included_ranges(job->parser, ranges, 2);
-    parse(job);
+    job->previous = ts_tree_copy(previous);
+    edit_tree(job->previous, before, job->text, (Change){gap.start, gap.start, gap.new_end});
+    parse_job(job);
+    ts_tree_delete(job->previous);
+    job->previous = previous;
 
     if (job->result) {
         ts_tree_edit(job->result, &(TSInputEdit){start, end, start, point, point, point});
-        ts_tree_delete(job->previous);
+        delete_tree(previous);
         job->previous = job->result;
         job->result = NULL;
-        job->hole_start = 0;
-        job->hole_end = 0;
+    } else {
+        ts_parser_reset(job->parser);
+        job->moves_from = buffer_copy(before);
     }
+
+    job->hole_start = 0;
+    job->hole_end = 0;
+    ts_parser_set_included_ranges(job->parser, NULL, 0);
 }
 
 static void run_job(void *context) {
     Job *job = context;
 
-    if (job->hole_end > 0) {
-        parse_around_hole(job);
+    if (job->moves_from) {
+        move_tree(job->previous, job->moves_from, job->text);
     }
 
-    if (job->hole_end == 0) {
-        ts_parser_set_included_ranges(job->parser, NULL, 0);
-        parse(job);
-    }
+    parse_job(job);
 }
 
 static void delete_in_background(void *tree) {
@@ -122,6 +132,7 @@ void delete_tree(TSTree *tree) {
 static void free_job(Job *job) {
     delete_tree(job->previous);
     delete_tree(job->result);
+    buffer_free(job->moves_from);
     buffer_free(job->text);
     free(job);
 }
@@ -184,23 +195,22 @@ void start_parsing(Syntax *syntax) {
     syntax->job = job;
 
     if (syntax->newest) {
-        Change gap = syntax->gap;
-        edit_tree(job->previous, syntax->text, job->text, (Change){gap.start, gap.start, gap.new_end});
-        job->hole_start = gap.new_end;
-        job->hole_end = gap.new_end + gap.old_end - gap.start;
+        parse_around_gap(job, syntax->text, syntax->gap);
+
+        if (!job->moves_from) {
+            delete_tree(syntax->tree);
+            syntax->tree = ts_tree_copy(job->previous);
+            follow_text(syntax, syntax->newest, syntax->newest);
+        }
     }
 
-    run_job(job);
+    if (!job->moves_from) {
+        run_job(job);
+    }
 
     if (job->result) {
         job_done(job);
         return;
-    }
-
-    if (syntax->newest && job->hole_end == 0) {
-        delete_tree(syntax->tree);
-        syntax->tree = ts_tree_copy(job->previous);
-        follow_text(syntax, syntax->newest, syntax->newest);
     }
 
     job->deadline = (double)INFINITY;

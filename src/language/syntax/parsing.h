@@ -30,9 +30,10 @@ typedef struct {
     TSParser *parser;
     TSTree *previous;
     TSTree *result;
+    Buffer *moves_from; // The text of the previous tree, if that still has to be moved.
     Buffer *text;
-    size_t hole_start; // What was removed is still in the previous tree, after the text that replaced it.
-    size_t hole_end; // 0 if there is no hole.
+    size_t hole_start; // The parser counts these bytes, but the text doesn't have them.
+    size_t hole_end;
     double deadline;
     atomic_bool cancelled;
     bool cut_short;
@@ -122,6 +123,7 @@ void start_parsing(Syntax *syntax);
 void stop_parsing(Syntax *syntax);
 // Freeing the tree of a large file can take a quarter of a second.
 void delete_tree(TSTree *tree);
+void move_tree(TSTree *tree, const Buffer *before, const Buffer *after);
 TSPoint point_at(const Buffer *text, size_t offset);
 void edit_tree(TSTree *tree, const Buffer *before, const Buffer *after, Change change);
 const Buffer *newest_text(const Syntax *syntax);
