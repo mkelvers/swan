@@ -560,6 +560,30 @@ static void test_short_code_forgotten(void) {
     finish_work();
 }
 
+// A bracket in a string gets no other one, even if many keys come before the next frame.
+static void test_typing_in_short_code(void) {
+    enum { INSIDE = 17 };
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, "```js\nlet a = 'hello';\n```\n", 28);
+    Syntax *syntax = syntax_open("a.md", text);
+    finish_work();
+    seconds_per_look = 0.0004;
+
+    for (int i = 0; i < 10; i++) {
+        syntax_kind_at(syntax, 0);
+        CHECK(!syntax_may_pair(syntax, INSIDE, '('));
+        buffer_replace(text, INSIDE, INSIDE, "x", 1);
+        syntax_update(syntax, text);
+    }
+
+    seconds_per_look = 0;
+    finish_work();
+    CHECK(!syntax_may_pair(syntax, INSIDE, '(') && syntax_kind_at(syntax, INSIDE) == KIND_STRING);
+    syntax_close(syntax);
+    buffer_free(text);
+    finish_work();
+}
+
 static void test_short_code_in_long(void) {
     Buffer *text = buffer_new(NULL, 0);
     replace_all(text, "```html\n", 8);
@@ -1183,6 +1207,7 @@ int main(int count, char **arguments) {
         test_edit_in_short_code();
         test_short_code_kept();
         test_short_code_forgotten();
+        test_typing_in_short_code();
 
         if (!threaded) {
             test_short_code_in_long();
