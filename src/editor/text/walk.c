@@ -220,7 +220,10 @@ static size_t run_end(const Buffer *buffer, size_t offset, Kind kind) {
             counted += count;
         } while (counted < length && count == available);
 
-        offset = safe_stop_before(buffer, offset, counted);
+        // One byte is walked over as quickly as it is checked.
+        if (counted - offset > 1) {
+            offset = safe_stop_before(buffer, offset, counted);
+        }
 
         while (offset < counted) {
             offset = walk_next(buffer, offset);
