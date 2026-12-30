@@ -58,6 +58,7 @@ def check_drawing(checker):
             compare_numbers(checker, screen, name, text)
             frames.append((place_line(checker), screen["kinds"], drawn_colors(checker, screen, text)))
 
+        # Only after the frames, because this makes Swan parse the short code that they would have waited for.
         colors = checker.get("colors") if len(text) <= 2 * MB else {}
 
         if colors.get("status") == "parsed":

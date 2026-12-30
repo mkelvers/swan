@@ -27,5 +27,6 @@ void add_module(Module *module);
 void dump_begin(void);
 int dump_part(Json *json, const char *format, ...);
 
-// `top` and `bottom` are the edges of all rows. Returns false if there is no such row.
+// `y` is the middle of the row, which can be outside `top` and `bottom`, the edges of the visible list. Returns false if
+// there is no such row.
 bool row_place(const char *path, float *y, float *top, float *bottom);

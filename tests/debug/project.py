@@ -166,8 +166,8 @@ class Project:
 
 
 def git(folder, *arguments, data=None, environment=None, copy=False):
-    # Without the first option even a question would write to the index of the project, and without the second git diff
-    # also has files that are the same.
+    # Without both options, even a question would write to the index of the project. With the second one off, git diff
+    # also lists files that are the same, so a copy keeps it on.
     return subprocess.run([GIT, "--no-optional-locks", "-c", "diff.autoRefreshIndex=%s" % str(copy).lower(), "-C", folder, *arguments], input=data, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, env=environment or os.environ).stdout
 

@@ -19,7 +19,7 @@ if [ -d "$code/resources/settings" ]; then
     (cd "$code" && just make-settings)
     cp -c "$code"/build/generated/* build/generated
 else
-    # Older checkouts have no resources/settings.
+    # This file describes settings that older checkouts keep in another way.
     rm tests/debug/details/settings_applying.c
 fi
 tests/debug/seams.sh tests/generated

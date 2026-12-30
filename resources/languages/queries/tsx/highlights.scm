@@ -1,3 +1,5 @@
+; The rules before those for tags are a copy of typescript/highlights.scm, so change both.
+
 (call_expression function: (identifier) @function)
 (call_expression function: (member_expression property: [(property_identifier) (private_property_identifier)] @function))
 (decorator (identifier) @function)
