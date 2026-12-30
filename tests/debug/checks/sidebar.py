@@ -116,3 +116,20 @@ def check_sidebar(checker):
 
     if folders:
         compare_rows(checker, "after folders were clicked")
+
+
+def check_outside_changes(checker):
+    """What another program does to the files while Swan is open."""
+    checker.do({"do": "write", "path": "swan-debug/ny é.txt", "text": "one\n"})
+    compare_rows(checker, "after another program made a file")
+    checker.do({"do": "click", "row": "swan-debug"})
+    checker.do({"do": "write", "path": "swan-debug/second.txt", "text": "one\n"})
+    compare_rows(checker, "after it made one in an open folder")
+    checker.do({"do": "open", "path": "swan-debug/second.txt"})
+    checker.do({"do": "write", "path": "swan-debug/second.txt", "text": "one\ntwo\n"})
+    checker.about = ("outside changes", "the text of an open file that changed")
+    checker.compare(b"one\ntwo\n", checker.bytes_of("text"), against="the disk")
+    checker.do({"do": "shell", "run": "mv swan-debug/second.txt swan-debug/third.txt"})
+    compare_rows(checker, "after it renamed the file")
+    checker.do({"do": "shell", "run": "rm -r swan-debug"})
+    compare_rows(checker, "after it deleted the folder")
