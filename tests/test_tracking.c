@@ -472,6 +472,21 @@ static void test_old_texts(void) {
     comparison_free(&since);
 }
 
+// These have longer names for the texts.
+static void test_long_hashes(void) {
+    GIT(".", "init", "--quiet", "--object-format=sha256", in_folder("hashes"));
+    write_text("hashes/a", "one\n");
+    write_text("hashes/b", "two\n");
+    COMMIT("hashes");
+    write_text("hashes/a", "changed\n");
+    CHECK(unlink(in_folder("hashes/b")) == 0);
+    Comparison since;
+    CHECK(compare_files(in_folder("hashes"), SINCE_COMMIT, &since) == COMPARED && since.count == 2);
+    CHECK(was(compared(&since, "hashes/a"), "one\n") && was(compared(&since, "hashes/b"), "two\n"));
+    comparison_free(&since);
+    check_committed("hashes/a", "one\n");
+}
+
 // Git has only a pointer to such a file, or another form of it.
 static void test_conversions(void) {
     static const char *const names[] = {"large.bin", "gone.bin", "id.c", "encoded.c", "folder/a.c", "blåbær\n.bin"};
@@ -877,6 +892,7 @@ int main(int count, char **arguments) {
     test_committed();
     test_comparison();
     test_old_texts();
+    test_long_hashes();
     test_conversions();
     test_program_of_repository();
     test_missing_text();
