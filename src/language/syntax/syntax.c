@@ -62,27 +62,6 @@ void syntax_close(Syntax *syntax) {
     free(syntax);
 }
 
-static size_t place_after(size_t place, Change change) {
-    return place >= change.old_end ? place - change.old_end + change.new_end
-           : place > change.start  ? change.start
-                                   : place;
-}
-
-static void move_parts(Syntax *syntax, const Buffer *text) {
-    Change change;
-
-    if (syntax->part_count == 0 || !buffer_difference(syntax->text, text, &change)) {
-        return;
-    }
-
-    for (size_t i = 0; i < syntax->part_count; i++) {
-        Part *part = &syntax->parts[i];
-        part->start = place_after(part->start, change);
-        part->end = place_after(part->end, change);
-        part->current = false;
-    }
-}
-
 // How far a text is from the one parsed last. An undo can put back what was removed, so it is told by its age.
 enum { SAME, OLDER, ONLY_REMOVED, ADDED };
 

@@ -97,5 +97,6 @@ void stop_parsing(Syntax *syntax);
 void delete_tree(TSTree *tree);
 // Returns false if the texts are the same.
 bool move_tree(TSTree *tree, const Buffer *before, const Buffer *after);
+void move_parts(Syntax *syntax, const Buffer *text);
 // Code that is a part of another text, whose colours are looked up again once it is parsed.
 Syntax *open_code(Syntax *around, const Language *language, const Buffer *text, int depth);

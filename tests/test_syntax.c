@@ -1,5 +1,6 @@
 #include "examples.h"
 
+#include "language/syntax/moving.c"
 #include "language/syntax/syntax.c"
 
 #include <pthread.h>
