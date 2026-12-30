@@ -2471,7 +2471,7 @@ static void test_quitting_during_changes(void) {
     CHECK(progress() > 0 && progress() < 1);
     CHECK(!app_may_close() && !fake.quit && !is_there("/project/a copy.txt"));
     fake.busy = false;
-    fake_finish_work();
+    fake_wait(1);
     CHECK(fake.quit && is_there("/project/a copy.txt") && progress() == 0);
 
     fake.quit = false;
@@ -2482,34 +2482,55 @@ static void test_quitting_during_changes(void) {
     app_command(COMMAND_DELETE_LINE_LEFT);
     CHECK(!app_may_close() && !fake.quit && is_there("/project/b.txt"));
     fake.busy = false;
-    fake_finish_work();
+    fake_wait(1);
     CHECK(fake.quit && !is_there("/project/b.txt"));
     stop();
 }
 
 static void finish_behind_question(void) {
     fake.busy = false;
-    fake_finish_work();
     fake_wait(1);
     CHECK(!fake.quit && is_there("/project/a copy.txt"));
+}
+
+static void quit_during_copy(void) {
+    app_key(KEY_ESCAPE, 0);
+    command_click("a.txt");
+    fake.busy = true;
+    app_key('d', MODIFIER_COMMAND);
+    CHECK(!app_may_close() && !fake.quit);
 }
 
 static void test_quitting_much_later(void) {
     fake_file("/project/a.txt", "a");
     fake_file("/project/b.txt", "b");
+    fake_file("/other/c.txt", "c");
     start("/project");
     click_name("b.txt");
-    command_click("a.txt");
-    fake.busy = true;
-    app_key('d', MODIFIER_COMMAND);
-    CHECK(!app_may_close() && app_close_tab() && tab_count() == 0);
+    type("my ");
+    quit_during_copy();
+    fake.while_asking = finish_behind_question;
+    fake_answer(DONT_SAVE);
+    CHECK(app_close_tab() && tab_count() == 0 && !fake.while_asking);
+    fake_wait(1);
+    CHECK(fake.quit);
 
-    app_key(KEY_ESCAPE, 0);
+    fake.quit = false;
+    quit_during_copy();
     command_click("b.txt");
     fake.while_asking = finish_behind_question;
     fake_answer(1);
     app_command(COMMAND_DELETE_LINE_LEFT);
-    CHECK(!fake.while_asking && fake.quit && is_there("/project/b.txt") && progress() == 0);
+    CHECK(!fake.while_asking && is_there("/project/b.txt") && progress() == 0);
+    fake_wait(1);
+    CHECK(fake.quit);
+
+    fake.quit = false;
+    quit_during_copy();
+    app_open("/other");
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(!fake.quit && strcmp(workspace_folder(), "/other") == 0 && is_there("/project/a copy 3.txt"));
     stop();
 }
 
@@ -2537,7 +2558,7 @@ static void test_closing_during_changes(void) {
     CHECK(!workspace_folder());
     fake.busy = false;
     fake_finish_work();
-    CHECK( strcmp(fake_contents("/project/b/a.txt"), "my a") == 0 && !is_there("/project/a.txt"));
+    CHECK(strcmp(fake_contents("/project/b/a.txt"), "my a") == 0 && !is_there("/project/a.txt"));
 
     app_open("/project");
     click_name("b");
@@ -2549,6 +2570,31 @@ static void test_closing_during_changes(void) {
     CHECK(!workspace_folder());
     fake_finish_work();
     CHECK(strstr(fake.last_question, "Couldn’t copy “a.txt”"));
+    stop();
+}
+
+static void close_behind_question(void) {
+    run_action("workspace: close");
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(workspace_folder());
+}
+
+static void test_closing_behind_question(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    command_click("a.txt");
+    fake.busy = true;
+    app_key('d', MODIFIER_COMMAND);
+    app_key(KEY_ESCAPE, 0);
+    command_click("b.txt");
+    fake.while_asking = close_behind_question;
+    fake_answer(0);
+    app_command(COMMAND_DELETE_LINE_LEFT);
+    CHECK(!workspace_folder());
+    fake_finish_work();
+    CHECK(!is_there("/project/b.txt") && is_there("/project/a copy.txt"));
     stop();
 }
 
@@ -8254,6 +8300,7 @@ int main(int count, char **arguments) {
     test_quitting_during_changes();
     test_quitting_much_later();
     test_closing_during_changes();
+    test_closing_behind_question();
     test_changes_during_copy();
     test_changes_before_shown();
     test_own_changes_without_reading();
