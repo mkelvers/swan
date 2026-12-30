@@ -57,6 +57,7 @@ static struct {
     Batch *done;
     Batch *undone;
     Batch *waiting;
+    size_t running;
     uintptr_t session;
 } history;
 
@@ -67,18 +68,16 @@ static struct {
 } working;
 
 bool has_waiting_change(void) {
-    return history.waiting;
+    return history.waiting || history.running > 0;
 }
 
 bool is_changing_files(void) {
-    return history.waiting || working.jobs > 0;
+    return has_waiting_change() || working.jobs > 0;
 }
 
 static void show_work(void *context) {
     if (working.jobs > 0) {
-        size_t finished = working.finished;
-        float done = (float)(finished + 1) / (float)(working.files + 1);
-        show_progress(PROGRESS_FILES, finished < working.files ? done : 0);
+        show_progress(PROGRESS_FILES, (float)(working.finished + 1) / (float)(working.files + 1));
         platform_after(PROGRESS_SECONDS, show_work, NULL);
     }
 }
@@ -95,8 +94,6 @@ static void end_work(void) {
         working.finished = 0;
         show_progress(PROGRESS_FILES, 0);
     }
-
-    after_saving(true);
 }
 
 static Batch *new_batch(size_t limit) {
@@ -479,10 +476,11 @@ static bool run(Batch *batch) {
         return true;
     }
 
-    // Otherwise Swan could quit behind the question.
-    working.jobs++;
+    // Otherwise the workspace could close behind the question.
+    history.running++;
     bool changed = carry_out(batch);
-    end_work();
+    history.running--;
+    after_saving(true);
 
     return changed;
 }

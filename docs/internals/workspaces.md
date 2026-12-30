@@ -92,7 +92,7 @@ Each change is a path before and a path after, where a file that was made has no
 
 The open tabs follow a file that moves, with their unsaved changes. A save writes to the path that the tab had when it began, so a change waits until its files have been saved. Copying can take long and runs in the background. A copy only gets its name once it is complete, so two copies at once never take the same one.
 
-Swan only quits once everything that it copies or deletes is done, because a part of it would be worse than either. Closing a tab in the meantime doesn't take back the quit. Closing the workspace doesn't stop that work, but waits for a change that itself waits for a save. Undo does nothing in the meantime, because it would take back an older change than the one you see.
+Swan only quits once everything that it copies or deletes is done, because a part of it would be worse than either. Closing a tab in the meantime doesn't take back the quit, but opening or closing a workspace does. Closing the workspace doesn't stop that work, but waits for a change that itself waits for a save. Undo does nothing in the meantime, because it would take back an older change than the one you see.
 
 Thousands of files at once must not hold up the window. The disk is asked where each folder and tab really is, but not for every file, and the rows of copies come with the next refresh. Moves, undo and redo still happen file by file on the main thread, because the tabs have to follow each one.
 
