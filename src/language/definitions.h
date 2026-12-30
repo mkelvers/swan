@@ -5,6 +5,12 @@
 // Selects the name at its definition, in a tab of its own if it is in another file. From where it is declared or defined,
 // it shows where the name is used instead. Going back leads to from.
 void define_at(size_t offset, size_t from);
+typedef struct {
+    size_t offset;
+    size_t from;
+} DefinitionPlace;
+// Returns false if no answer is to come. Both places are in the same line.
+bool awaits_definition(DefinitionPlace *place);
 // For a definition that is known already.
 void go_to_definition(size_t offset, const char *path, Position start, Position end);
 // From the list in the current tab.

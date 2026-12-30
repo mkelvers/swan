@@ -123,6 +123,10 @@ void server_forget_definition(Server *server) {
     }
 }
 
+bool server_is_defining(const Server *server) {
+    return server && (server->define.request || server->search.going || waits_for_references(server));
+}
+
 void forget_answers(Server *server) {
     server->describe_request = 0;
     server->define.request = 0;

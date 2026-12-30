@@ -8,7 +8,9 @@
 // The first two depend on how the name is written. Code is parsed again by itself, and a language name says in which
 // language.
 enum { CONSTANT_IF_UPPERCASE = KIND_COUNT, TYPE_IF_CAPITALIZED, CODE, LANGUAGE_NAME, NO_KIND };
-// Loads the parser and the colour rules. This takes a few milliseconds, so each language does it once.
+// Loads the parser and the colour rules in the background, which takes up to 40 ms.
+void prepare_ahead(Language *language);
+// Loads them now if the background isn't done. Returns false if the language is broken or not installed.
 bool prepare_language(Language *language);
 // The tree is of the text from the base on.
 bool conditions_hold(const TSQuery *rules, const TSQueryMatch *match, const Buffer *text, size_t base);
