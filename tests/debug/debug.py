@@ -1,11 +1,11 @@
 """swan-debug: tests Swan without opening it. See docs/internals/debugging.md."""
 
-import argparse, json, os, shutil, signal, sys, tempfile
+import argparse, json, os, select, shutil, signal, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 from selftest import selftest
-from session import clone, Failed, forget_old, languages_of, Log, missing_servers, part_from_swan, REPOSITORY, RUNS, say, Session, stop, UNWATCHED
+from session import clone, Failed, forget_old, languages_of, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, REPOSITORY, RUNS, say, Session, stop, UNWATCHED
 
 
 class BadScript(Exception):
@@ -26,6 +26,21 @@ def lines_of(source):
                 raise BadScript("line %d isn't a JSON object: %s" % (number, line[:200]))
 
             yield message
+
+
+def typed(session):
+    """A run that nobody goes on with would keep its place from the others."""
+    source, rest, data = sys.stdin.fileno(), b"", True
+
+    while data:
+        if not select.select([source], [], [], max(0, session.until - time.time()))[0]:
+            raise BadScript("no more input came within %d seconds" % session.limits[0])
+
+        data = os.read(source, 1 << 16)
+        *lines, rest = (rest + data).split(b"\n")
+
+        for line in lines if data else [rest]:
+            yield line.decode("utf-8", "replace")
 
 
 def at_once(session, act, *arguments):
@@ -74,7 +89,7 @@ def options_of(arguments):
                 memory=arguments.memory, hang=arguments.hang, keep=arguments.keep)
 
 
-def replay(folder, show="none", run=at_once):
+def replay(folder, show="none", line=None):
     """Runs the inputs of an earlier run again, on a new copy of its project. Returns the failure, or None."""
     options = json.load(open(folder + "/run.json"))
 
@@ -82,10 +97,10 @@ def replay(folder, show="none", run=at_once):
         sys.exit("its project is gone: " + options["project"])
 
     inputs = list(lines_of(open(folder + "/inputs.jsonl")))
-    session = Session(show=show, **options)
+    session = Session(show=show, line=line, **options)
 
     try:
-        follow(session, inputs, run)
+        follow(session, inputs, line.run if line else at_once)
         return None, session
     except Failed as failed:
         return failed.failure, session
@@ -100,9 +115,9 @@ def same_failure(one, other):
     return bool(other) and of(one) == of(other)
 
 
-def explain_replay(session, failure, run=at_once):
+def explain_replay(session, failure, line=None):
     """Every failure comes with a command that shows it again, or an honest no."""
-    again, second = replay(session.run, run=run)
+    again, second = replay(session.run, line=line)
     command = "just debug replay %s" % os.path.relpath(session.run, REPOSITORY)
 
     return session.log.add("run.replayed", reproduced=same_failure(failure, again), command=command,
@@ -141,7 +156,7 @@ def new_log():
 
 def run(arguments):
     try:
-        script = open(arguments.script).readlines() if arguments.script != "-" else sys.stdin
+        script = open(arguments.script).readlines() if arguments.script != "-" else None
     except (OSError, UnicodeDecodeError) as error:
         sys.exit("the script can't be read: %s" % error)
 
@@ -150,7 +165,7 @@ def run(arguments):
     code = 1
 
     try:
-        ok = follow(session, lines_of(script))
+        ok = follow(session, lines_of(typed(session) if script is None else script))
         session.log.add("run.result", None if ok else {"code": "input_failed", "message": "an input could not be done"})
         code = 0 if ok else 1
     except BadScript as error:
@@ -227,7 +242,7 @@ def main():
         command.add_argument("--source", default=REPOSITORY, help="another checkout of Swan, whose src/ is built")
         command.add_argument("--languages", default="c", help="installed ones, separated by commas")
         command.add_argument("--seconds", type=int, default=600)
-        command.add_argument("--memory", type=int, default=3072, help="in MB, with the servers")
+        command.add_argument("--memory", type=int, help="in MB for each Swan with its servers, usually %d, and %d for a large project" % (PLACE_MB, MOST_MB))
         command.add_argument("--hang", type=float, default=15, help="seconds without a turn of the main thread")
         command.add_argument("--keep", action="store_true", help="don't remove the copy of the project afterwards")
         command.add_argument("--no-replay", action="store_true", help="don't run a failure a second time")
@@ -265,6 +280,9 @@ def main():
             os.utime(path)  # Old ones are removed below.
 
     unknown = set(arguments.languages.split(",")) - set(languages_of(arguments.source)) - {"auto"} if "languages" in arguments else ()
+
+    if getattr(arguments, "memory", None) and not 0 < arguments.memory <= MOST_MB:
+        parser.error("a run can have %d MB at most" % MOST_MB)
 
     if unknown:
         parser.error("there is no language called %s" % ", ".join(sorted(unknown)))
