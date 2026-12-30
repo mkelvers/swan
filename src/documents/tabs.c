@@ -5,6 +5,7 @@
 #include "language/definitions.h"
 #include "language/information.h"
 #include "language/linking.h"
+#include "language/references.h"
 #include "language/suggesting.h"
 #include "language/uses.h"
 #include "mouse.h"
@@ -93,6 +94,7 @@ static size_t index_of(const Tab *tab) {
 static void leave_left(void) {
     point_at_restore(false);
     leave_link();
+    forget_reference_list();
     clear_uses();
     close_suggestions();
     close_popup();

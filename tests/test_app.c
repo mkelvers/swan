@@ -4765,6 +4765,13 @@ static void copy_all(void) {
     app_command(COMMAND_COPY);
 }
 
+static bool lists_references(const char *all, const char *uses, bool uses_first) {
+    bool answered = say_references(all, uses, uses_first);
+    fake_finish_work();
+
+    return answered;
+}
+
 static void test_references(void) {
     static const SaidPlace said_uses[] = {
         {"/w/src/b.c", 11, 4, 7}, {"/w/src/b.c", 2, 0, 3}, {"/w/src/b.c", 2, 6, 9}, {"/w/src/b.c", 5, 0, 3},
@@ -4797,7 +4804,7 @@ static void test_references(void) {
     // The definition leads to the header, and still it shows where the name is used.
     app_follow(x, y);
     answer_definition("/w/a.h", 0, 4);
-    CHECK(tab_count() == 1 && say_references(all, uses, false) && tab_count() == 2);
+    CHECK(tab_count() == 1 && lists_references(all, uses, false) && tab_count() == 2);
     CHECK(strcmp(display_name(current_tab()), "one") == 0 && current_listing());
     CHECK(drawn_in(theme->use) == 4 && item_of("s", 0)->color == theme->muted && item_of("N", 0)->color == theme->muted);
     CHECK(shows("No such file.") && shows("812345678011121"));
@@ -4859,7 +4866,7 @@ static void test_references(void) {
     app_command(COMMAND_DEFINE);
     answer_definition("/w/a.c", 0, 4);
     size_t before = tab_count();
-    CHECK(say_references(all, list_places(uses, (SaidPlace[]){{"/w/a.c", 1, 10, 13}, {0}}), true) && tab_count() == before);
+    CHECK(lists_references(all, list_places(uses, (SaidPlace[]){{"/w/a.c", 1, 10, 13}, {0}}), true) && tab_count() == before);
     CHECK(current_listing() && shows("a.c") && shows("int two = one;"));
 
     // Unsaved changes of the file count too. A tab that was closed is skipped on the way back.
@@ -4870,7 +4877,7 @@ static void test_references(void) {
     app_command(COMMAND_LEFT);
     app_command(COMMAND_DEFINE);
     answer_definition("/w/a.c", 0, 6);
-    CHECK(say_references(all, list_places(uses, (SaidPlace[]){{"/w/a.c", 0, 6, 9}, {0}}), true) && shows("//int one;"));
+    CHECK(lists_references(all, list_places(uses, (SaidPlace[]){{"/w/a.c", 0, 6, 9}, {0}}), true) && shows("//int one;"));
     CHECK(app_key(KEY_ENTER, 0) && strcmp(current_path(), "/w/a.c") == 0);
 
     for (size_t i = 0; i < tab_count(); i++) {
@@ -4886,6 +4893,148 @@ static void test_references(void) {
     app_open("/w");
     CHECK(tab_count() == 0);
     stop();
+}
+
+static void define_on(size_t line) {
+    app_command(COMMAND_DOCUMENT_START);
+
+    for (size_t i = 0; i < line; i++) {
+        app_command(COMMAND_DOWN);
+    }
+
+    app_command(COMMAND_LINE_END);
+    app_command(COMMAND_LEFT);
+    app_command(COMMAND_DEFINE);
+}
+
+static void answer_uses(size_t line) {
+    SaidPlace said[] = {{"/w/b.c", line, 0, 3}, {"/w/link.c", 0, 0, 3}, {"/w/a.c", line, 4, 7}, {0}};
+    char all[PLACES_LIMIT];
+    char uses[PLACES_LIMIT];
+    list_places(all, said);
+    said[2] = (SaidPlace){0};
+    answer_definition("/w/a.c", line, 4);
+    CHECK(say_references(all, list_places(uses, said), false));
+}
+
+static void find_uses(size_t line) {
+    define_on(line);
+    answer_uses(line);
+}
+
+static void start_with_uses(void) {
+    fake_file("/w/.clangd", "");
+    fake_file("/w/a.c", "int one;\nint two;\n");
+    fake_file("/w/b.c", "one;\ntwo;\n");
+    fake_link("/w/link.c", "/w/a.c");
+    fake_file("/other/c.txt", "");
+    start("/w");
+    app_open("/w/a.c");
+    app_resize(1000, 600, 2);
+    begin_server(finds_references);
+    fake_finish_work();
+}
+
+// The files are read in the background, and until that is done the user can go on with something else.
+static void test_waiting_for_references(void) {
+    start_with_uses();
+
+    // It has the text from when it was asked for, also under another name of the file.
+    app_command(COMMAND_DOCUMENT_END);
+    type("// unsaved");
+    find_uses(0);
+    CHECK(tab_count() == 1 && strcmp(current_path(), "/w/a.c") == 0);
+    fake_finish_work();
+    CHECK(tab_count() == 2 && lists("b.c\none;\ntwo;\n\nlink.c\nint one;\nint two;\n// unsaved"));
+    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 7);
+
+    // Only the last name counts, from the moment it is asked about.
+    find_uses(0);
+    find_uses(1);
+    fake_finish_work();
+    CHECK(tab_count() == 3 && strcmp(display_name(current_tab()), "two") == 0 && app_close_tab());
+    app_open("/w/a.c");
+    find_uses(0);
+    define_on(1);
+    fake_finish_work();
+    CHECK(!current_listing() && tab_count() == 2);
+    answer_uses(1);
+    fake_finish_work();
+    CHECK(strcmp(display_name(current_tab()), "two") == 0 && tab_count() == 3);
+    fake_answer(DONT_SAVE);
+    stop();
+
+    enum { OPEN, OPEN_AND_RETURN, FROM_LIST, NEW, CLOSE, TYPE, BACK, FIND, PANEL, WORKSPACE, CASES };
+
+    for (int i = 0; i < CASES; i++) {
+        start_with_uses();
+        find_uses(1);
+        fake_finish_work();
+        CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0);
+        app_open("/w/b.c");
+        app_open("/w/a.c");
+        find_uses(0);
+
+        switch (i) {
+        case OPEN:
+            app_open("/w/b.c");
+            break;
+        case OPEN_AND_RETURN:
+            app_open("/w/b.c");
+            app_open("/w/a.c");
+            break;
+        case FROM_LIST:
+            for (size_t j = 0; !current_listing(); j++) {
+                show_tab(tab_at(j));
+            }
+
+            app_command(COMMAND_DOCUMENT_END);
+            CHECK(app_key(KEY_ENTER, 0) && strcmp(current_path(), "/w/a.c") == 0);
+            break;
+        case NEW:
+            app_command(COMMAND_NEW);
+            break;
+        case CLOSE:
+            CHECK(app_close_tab() && tab_count() == 2);
+            break;
+        case TYPE:
+            type("x");
+            break;
+        case BACK:
+            CHECK(app_key('-', MODIFIER_CONTROL));
+            break;
+        case FIND:
+            app_command(COMMAND_FIND);
+            break;
+        case PANEL:
+            app_command(COMMAND_PANEL);
+            break;
+        case WORKSPACE:
+            app_open("/other");
+            CHECK(tab_count() == 0);
+            break;
+        }
+
+        size_t tabs = tab_count();
+        const Tab *tab = current_tab();
+        const Editor *editor = focused();
+        fake_finish_work();
+
+        if (tab_count() != tabs || current_tab() != tab || focused() != editor) {
+            fprintf(stderr, "case %d\n", i);
+            CHECK(false);
+        }
+
+        fake_answer(DONT_SAVE);
+        stop();
+    }
+
+    // Swan can stop before the list is there.
+    start_with_uses();
+    find_uses(0);
+    app_stop();
+    fake_finish_work();
+    fake_reset();
 }
 
 static void test_no_references(void) {
@@ -4921,7 +5070,7 @@ static void test_no_references(void) {
     app_command(COMMAND_DOCUMENT_START);
     app_follow(x, y);
     answer_definition("/w/a.c", 0, 4);
-    CHECK(say_references(own, use, false) && strcmp(fake.title, "one") == 0 && app_close_tab());
+    CHECK(lists_references(own, use, false) && strcmp(fake.title, "one") == 0 && app_close_tab());
     app_open("/w/a.c");
 
     // An answer that comes after going to another tab leads nowhere.
@@ -4930,6 +5079,7 @@ static void test_no_references(void) {
     answer_definition("/w/a.c", 0, 4);
     app_open("/w/b.h");
     say_references(own, own, false);
+    fake_finish_work();
     CHECK(strcmp(current_path(), "/w/b.h") == 0 && !current_listing());
     stop();
 }
@@ -5020,7 +5170,7 @@ static void test_references_without_project(void) {
     say_problems("file:///w/late.c", 1, none);
     CHECK(!say_references(uses, uses, false));
     say_problems("file:///w/src/in/a.h", 1, none);
-    CHECK(say_references(uses, uses, false) && current_listing() && shows("b.c") && !has_popup());
+    CHECK(lists_references(uses, uses, false) && current_listing() && shows("b.c") && !has_popup());
     sent = take_sent();
     CHECK(was_told(&sent, "textDocument/didClose", "/w/b.c") && was_told(&sent, "textDocument/didClose", "/w/src/in/a.h"));
     free_sent(&sent);
@@ -5029,7 +5179,7 @@ static void test_references_without_project(void) {
     // What it has read already isn't read again, unless it or the headers have changed.
     look_for_one();
     fake_finish_work();
-    CHECK(say_references(uses, uses, false) && current_listing() && app_close_tab());
+    CHECK(lists_references(uses, uses, false) && current_listing() && app_close_tab());
     fake_file("/w/b.c", "two;");
     platform_delete("/w/late.c");
     look_for_one();
@@ -5043,7 +5193,7 @@ static void test_references_without_project(void) {
     static const SaidPlace lost[] = {{"/w/b.c", 2, 0, 3}, {"/w/late.c", 0, 11, 14}, {0}};
     list_places(uses, lost);
     say_problems("file:///w/src/in/a.h", 1, none);
-    CHECK(say_references(uses, uses, false) && !current_listing());
+    CHECK(lists_references(uses, uses, false) && !current_listing());
     fake_file("/w/b.c", "one;");
     static const SaidPlace back[] = {{"/w/b.c", 0, 0, 3}, {0}};
     list_places(uses, back);
@@ -5053,7 +5203,7 @@ static void test_references_without_project(void) {
     // A server that never says that it has read a file isn't waited for forever.
     CHECK(!say_references(uses, uses, false));
     fake_wait(11);
-    CHECK(say_references(uses, uses, false) && current_listing() && app_close_tab());
+    CHECK(lists_references(uses, uses, false) && current_listing() && app_close_tab());
 
     // Going to another tab or typing ends the search, before and after the files are found.
     for (int i = 0; i < 4; i++) {
@@ -5201,7 +5351,7 @@ static void test_reading_ahead(void) {
             say_problems("file:///w/c.c", 1, none);
         }
 
-        CHECK(say_references(uses, uses, false) && current_listing() && shows("b.c"));
+        CHECK(lists_references(uses, uses, false) && current_listing() && shows("b.c"));
 
         // It is told only once, until it has to start again.
         CHECK(app_close_tab());
@@ -6044,6 +6194,7 @@ int main(int count, char **arguments) {
     test_uses();
     test_link();
     test_references();
+    test_waiting_for_references();
     test_no_references();
     test_references_without_project();
     test_index_links();

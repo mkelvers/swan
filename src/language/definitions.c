@@ -154,6 +154,12 @@ static char *text_of(Match name) {
     return text;
 }
 
+static void show_list(Listing *list) {
+    Visit here = visit_now();
+    show_listing(list);
+    remember(here);
+}
+
 static void show_uses(Match name, const Reference *places, size_t count) {
     size_t uses = 0;
 
@@ -168,9 +174,7 @@ static void show_uses(Match name, const Reference *places, size_t count) {
     }
 
     char *text = text_of(name);
-    Visit here = visit_now();
-    show_references(text, places, count);
-    remember(here);
+    list_references(text, places, count, show_list);
     free(text);
 }
 
@@ -264,6 +268,7 @@ static void defined(const char *path, Position start, Position end) {
 
 void define_at(size_t offset, size_t from) {
     forget_project_search();
+    forget_reference_list();
     definition.offset = offset;
     definition.from = from;
 
@@ -274,6 +279,7 @@ void define_at(size_t offset, size_t from) {
 
 void go_to_definition(size_t offset, const char *path, Position start, Position end) {
     forget_project_search();
+    forget_reference_list();
     definition.offset = offset;
     definition.from = offset;
     defined(path, start, end);
@@ -285,6 +291,8 @@ void go_to_reference(const char *path, Position start, Position end) {
 }
 
 void go_back(void) {
+    forget_reference_list();
+
     while (definition.visit_count > 0) {
         Visit visit = definition.visits[--definition.visit_count];
         Tab *tab = visit.path ? NULL : tab_with(visit.tab);
@@ -305,6 +313,7 @@ void go_back(void) {
 }
 
 void stop_defining(void) {
+    forget_reference_list();
     forget_visits();
     free(definition.path);
     memset(&definition, 0, sizeof definition);
