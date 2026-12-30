@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <os/log.h>
+#include <pthread.h>
 #include <removefile.h>
 #include <signal.h>
 #include <stdio.h>
@@ -149,12 +150,24 @@ bool platform_move(const char *from, const char *to) {
 }
 
 PlatformFunction platform_load(const char *path, const char *function, char error[ERROR_LIMIT]) {
+    static pthread_mutex_t turn = PTHREAD_MUTEX_INITIALIZER;
+    // The system can take 100 ms to check a new library, and the main thread would wait for all that asked before it.
+    bool waits = !pthread_main_np();
+
+    if (waits) {
+        pthread_mutex_lock(&turn);
+    }
+
     void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     PlatformFunction found = library ? (PlatformFunction)dlsym(library, function) : NULL;
 
     if (!found) {
         const char *reason = dlerror();
         snprintf(error, ERROR_LIMIT, "%s", reason ? reason : "The function is missing.");
+    }
+
+    if (waits) {
+        pthread_mutex_unlock(&turn);
     }
 
     return found;
