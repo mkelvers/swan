@@ -489,6 +489,54 @@ static void test_deep_code(void) {
     buffer_free(text);
 }
 
+static void change_all(Syntax *syntax, Buffer *text, const char *with) {
+    replace_all(text, with, strlen(with));
+    syntax_update(syntax, text);
+    CHECK(syntax->job);
+}
+
+// A typo can keep Tree-sitter busy for minutes. That must end once the typo is gone, but not because of typing on.
+static void test_edits_during_a_parse(void) {
+    static const struct {
+        const char *before;
+        const char *parsing;
+        const char *after;
+        bool stops;
+    } cases[] = {
+        {"int a;", "int a;(", "int a;", true},
+        {"int a;", "int a", "int a;", true},
+        // Undo goes back further than the last parse.
+        {"int abc;", "int abc(;", "int a;", true},
+        {"int a;", "int ab;", "int abc;", false},
+        {"int a;", "int a", "int ", false},
+        {"int a;", "int k;", "int か;", false},
+    };
+
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        Buffer *text = buffer_new(NULL, 0);
+        replace_all(text, cases[i].before, strlen(cases[i].before));
+        Syntax *syntax = syntax_open("a.c", text);
+        CHECK(!syntax->job);
+        seconds_per_look = 1;
+        change_all(syntax, text, cases[i].parsing);
+        change_all(syntax, text, cases[i].after);
+        redraws = 0;
+        finish_one();
+        CHECK((redraws == 0) == cases[i].stops);
+
+        // Making the same change again doesn't stop the next parse too.
+        change_all(syntax, text, cases[i].parsing);
+        finish_one();
+        CHECK(redraws > 0);
+        finish_work();
+        check_tree(syntax, text);
+        syntax_close(syntax);
+        buffer_free(text);
+        finish_work();
+        seconds_per_look = 0;
+    }
+}
+
 static void test_split_characters(void) {
     // Written backwards, one byte at a time, so that every byte is a piece of its own.
     static const char code[] = "int 漢字é = 1;";
@@ -663,6 +711,7 @@ int main(int count, char **arguments) {
     for_each_language("colours", test_kinds);
     for_each_language("inside a string or comment", test_strings_and_comments);
     test_long_lines();
+    test_edits_during_a_parse();
 
     for (int i = 0; i < 2; i++) {
         threaded = i;
