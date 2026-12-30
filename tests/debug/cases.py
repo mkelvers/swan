@@ -105,6 +105,12 @@ def converted_by_git(folder):
     write(folder, "letters.txt", "one\ntwo\nthree\nfour\n")
 
 
+def new_link(folder):
+    write(folder, "notes.txt", "one\ntwo\n")
+    commit(folder)
+    os.symlink("notes.txt", os.path.join(folder, "link.txt"))
+
+
 def many_answers(folder):
     write(folder, "comment.c", "int number; /* %s*/\n" % ("some words in a comment " * 35_000))
 
@@ -126,5 +132,6 @@ CASES = {
     "a repository with SHA-256 names": (longer_names_in_git, "c", "sidebar,line marks,changes list"),
     "a file that was only saved again": (saved_again, "c", "changes list"),
     "files that Git converts": (converted_by_git, "c", "line marks,changes list", "Git converts this file"),
+    "a new link to a file": (new_link, "c", "sidebar,changes list"),
     "thousands of problems and uses": (many_answers, "c", "speed"),
 }
