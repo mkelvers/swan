@@ -122,7 +122,9 @@ static bool find_repeating(const Buffer *buffer, Pattern *pattern, size_t *from,
             return false;
         }
 
-        read_pattern(pattern, matched + 1);
+        if (matched == pattern->count) {
+            read_pattern(pattern, matched + 1);
+        }
 
         while (pattern->characters[matched] != character && repeats_often(pattern, matched)) {
             matched = move_start(&start, matched, pattern->kept[matched]);
@@ -275,7 +277,8 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
                     match->start = from + i;
                     found = true;
                     end = 0;
-                } else if (matched > PATIENCE) {
+                } else if (matched > PATIENCE && matched > distance) {
+                    // A shorter one is left to block_can_match, which is faster.
                     read_pattern(&pattern, matched);
 
                     // Going on from the next character would read the same text again and again.
