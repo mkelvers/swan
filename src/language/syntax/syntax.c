@@ -103,7 +103,16 @@ static int distance(const Buffer *parsed, const Buffer *text) {
 // A typo can keep Tree-sitter busy for minutes, so its parse ends once an edit brings the text back. Typing on must not
 // end one, or a file that is always slow would get no new colours until you stop.
 static bool comes_back(const Syntax *syntax) {
-    return syntax->tree && distance(syntax->parsed, syntax->text) < distance(syntax->parsed, syntax->job->text);
+    if (!syntax->tree) {
+        return false;
+    }
+
+    const Buffer *parsing = syntax->job->text;
+    int now = distance(syntax->parsed, syntax->text);
+    int before = distance(syntax->parsed, parsing);
+
+    // Of several edits that aren't parsed yet, an undo can take back only the last.
+    return now < before || (now == before && now > OLDER && buffer_version(syntax->text) < buffer_version(parsing));
 }
 
 void syntax_update(Syntax *syntax, const Buffer *text) {
