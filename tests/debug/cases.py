@@ -87,6 +87,14 @@ def longer_names_in_git(folder):
     write(folder, "notes.txt", "one\nchanged\nthree\n")
 
 
+def saved_again(folder):
+    for i in range(12):
+        write(folder, "%d.txt" % i, "one\ntwo\n")
+
+    commit(folder)
+    write(folder, "0.txt", "one\nchanged\n")
+
+
 CASES = {
     # What it is about: the project, the languages and the checks that could see it. Then how the reason starts if a check rightly can't say anything.
     "typing in a long script inside a page": (embedded_code, "html,javascript,css", "editing,colours"),
@@ -99,4 +107,5 @@ CASES = {
     "thousands of changed files": (many_changes, "c", "speed"),
     "restoring a line with another line ending": (mixed_line_endings, "c", "line marks"),
     "a repository with SHA-256 names": (longer_names_in_git, "c", "sidebar,line marks,changes list"),
+    "a file that was only saved again": (saved_again, "c", "changes list"),
 }
