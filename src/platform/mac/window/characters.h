@@ -24,6 +24,8 @@ typedef struct {
 - (instancetype)initWithDevice:(id<MTLDevice>)device;
 - (void)loadFont:(float)points scale:(float)scale;
 - (void)forgetAll;
+// Makes more room after a texture had none left, and keeps all characters where they are. Returns NO if it can't.
+- (BOOL)grow;
 - (id<MTLTexture>)masks;
 - (id<MTLTexture>)colors;
 // Returns NO if the texture is full.

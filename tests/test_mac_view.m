@@ -883,6 +883,69 @@ static void test_file_icons(NSString *folder) {
     write_picture([folder stringByAppendingPathComponent:@"icons.png"], 300, 7000, true);
 }
 
+enum { COLUMNS = 80 };
+
+// Puts different characters next to each other, from the first one on.
+static void fill_frame(Frame *frame, FontSize font, const uint32_t *characters, size_t first, size_t count) {
+    frame_begin(frame, 0x000000FF);
+
+    for (size_t i = first; i < first + count; i++) {
+        NSString *text = [[NSString alloc] initWithBytes:&characters[i] length:4 encoding:NSUTF32LittleEndianStringEncoding];
+        const char *bytes = text.UTF8String;
+        float width = font.cell_width * 2;
+        frame_character(frame, (float)(i % COLUMNS) * width, (float)(i / COLUMNS) * font.line_height, width,
+                        font.line_height, 0xFFFFFFFF, bytes, strlen(bytes));
+    }
+}
+
+static id<MTLTexture> texture_of(Renderer *drawing, NSString *name) {
+    return [(Characters *)[drawing valueForKey:@"characters"] valueForKey:name];
+}
+
+// All of them at once look the same as a few at a time.
+static void check_screen(const uint32_t *characters, size_t count, NSString *texture) {
+    enum { FEW = COLUMNS * 5 };
+    Renderer *whole = [Renderer new];
+    FontSize font = [whole loadFont:13 scale:2];
+    size_t width = (size_t)(font.cell_width * 2 * 2 * COLUMNS);
+    size_t line = (size_t)(font.line_height * 2) * width * 4;
+    size_t height = (count + COLUMNS - 1) / COLUMNS * (size_t)(font.line_height * 2);
+    Frame frame = {0};
+    fill_frame(&frame, font, characters, 0, count);
+    NSData *pixels = pixels_of(whole, &frame, width, height);
+    id<MTLTexture> before = texture_of(whole, texture);
+    CHECK([pixels_of(whole, &frame, width, height) isEqualToData:pixels] && texture_of(whole, texture) == before);
+
+    for (size_t i = 0; i < count; i += FEW) {
+        Renderer *part = [Renderer new];
+        [part loadFont:13 scale:2];
+        size_t some = MIN(count - i, (size_t)FEW);
+        fill_frame(&frame, font, characters, i, some);
+        NSRange rows = NSMakeRange(i / COLUMNS * line, (some + COLUMNS - 1) / COLUMNS * line);
+        NSData *expected = [pixels_of(part, &frame, width, height) subdataWithRange:rows];
+        CHECK([[pixels subdataWithRange:rows] isEqualToData:expected]);
+    }
+
+    frame_free(&frame);
+}
+
+static void test_many_characters(void) {
+    enum { CHINESE = 5000, EMOJI = 0x1F650 - 0x1F300 };
+    uint32_t characters[CHINESE];
+
+    for (uint32_t i = 0; i < CHINESE; i++) {
+        characters[i] = 0x4E00 + i;
+    }
+
+    check_screen(characters, CHINESE, @"masks");
+
+    for (uint32_t i = 0; i < EMOJI; i++) {
+        characters[i] = 0x1F300 + i;
+    }
+
+    check_screen(characters, EMOJI, @"colors");
+}
+
 static void test_language_loads(void) {
     app_resize(760, 460, 2);
     app_set_dark(true);
@@ -968,6 +1031,7 @@ int main(int count, char **arguments) {
         app_open(path.fileSystemRepresentation);
         CHECK(!start_view());
         test_window_draws();
+        test_many_characters();
         test_language_loads();
         test_tab_clicks(folder);
         test_undo_during_drag();

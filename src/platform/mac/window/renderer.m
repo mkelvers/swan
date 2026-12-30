@@ -140,10 +140,12 @@ static simd_float4 premultiplied(uint32_t color) {
         _quads = reallocate(_quads, _capacity * sizeof *_quads);
     }
 
-    // When the textures fill up, start over with only what is on screen now.
+    // When the textures fill up, start over with only what is on screen now. They grow if that doesn't fit either.
     if (![self buildQuads:frame]) {
         [_characters forgetAll];
-        [self buildQuads:frame];
+
+        while (![self buildQuads:frame] && [_characters grow]) {
+        }
     }
 
     simd_float4 background = premultiplied(frame->background);
