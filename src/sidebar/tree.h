@@ -19,7 +19,7 @@ typedef struct {
     TreeRow *rows;
     size_t count;
     size_t capacity;
-    uint64_t version;
+    uint64_t version; // Has to change when rows come, go, move, open or close.
 } Tree;
 bool tree_read(Tree *tree, const char *folder, char error[ERROR_LIMIT]);
 bool tree_open(Tree *tree, size_t index, char error[ERROR_LIMIT]);

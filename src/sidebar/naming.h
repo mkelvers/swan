@@ -9,7 +9,9 @@ void name_new(const char *in, bool folder);
 void name_again(const char *path);
 bool is_naming(void);
 Editor *name_field(void);
+// NULL unless something new gets a name.
 const char *new_name_folder(void);
+// NULL unless something that is there gets another name.
 const char *old_name_path(void);
 // Call it after files have changed, because the name may be taken now.
 void check_name(void);

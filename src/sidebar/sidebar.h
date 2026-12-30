@@ -11,7 +11,7 @@ void restart_sidebar(void);
 void refresh_sidebar(void);
 // Blocks, for a change of the user whose rows are needed right after.
 void refresh_sidebar_now(void);
-// Call it before a refresh.
+// Only changes the rows. Call it after the file has moved, and before a refresh.
 void move_in_sidebar(const char *from, const char *to);
 void show_in_sidebar(const char *const *paths, size_t count);
 // Where the first selected row is, or SIZE_MAX. Selecting that place later selects what has come there since.
@@ -20,7 +20,7 @@ void select_place(size_t place);
 // Without what is in a selected folder. Both the list and its paths are owned.
 char **selected_paths(size_t *count);
 void free_paths(char **paths, size_t count);
-// The caller frees it.
+// Where new things go, which is the workspace if nothing is selected. The caller frees it.
 char *selected_folder(void);
 void name_new_in_sidebar(const char *in, bool folder);
 void rename_in_sidebar(const char *path);
@@ -30,6 +30,7 @@ void drag_in_name(float x);
 Box name_cursor(void);
 bool in_sidebar(void);
 void enter_sidebar(void);
+// Gives the keys to the files too, but keeps what is selected.
 void stay_in_sidebar(void);
 void leave_rows(void);
 bool run_in_sidebar(Command command, bool extend);

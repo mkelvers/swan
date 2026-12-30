@@ -182,7 +182,8 @@ static size_t index_of(const char *path) {
     return SIZE_MAX;
 }
 
-// SIZE_MAX without a field. The one for a new name moves the rows from there on down.
+// SIZE_MAX without a field, or if its row or folder doesn't show any more. The one for a new name moves the rows from
+// there on down.
 static size_t name_row(void) {
     if (!is_naming() || old_name_path()) {
         return is_naming() ? index_of(old_name_path()) : SIZE_MAX;
@@ -884,6 +885,7 @@ bool run_in_sidebar(Command command, bool extend) {
         act(ACT_REDO);
         return true;
     default:
+        // The rest would change the text, which must not happen while the keys go to the files.
         return command_edits(command);
     }
 }
@@ -996,6 +998,7 @@ static void draw_rows(Frame *frame, const Theme *theme, Box list) {
 
     draw_drop_folder(frame, theme, list);
 
+    // One more, for the space above the first row.
     for (size_t i = sidebar.scroll < 1 ? 0 : (size_t)sidebar.scroll - 1; i < sidebar.tree.count + added; i++) {
         double top = row_top(i);
         size_t index = i - (added && i > name);
@@ -1030,6 +1033,7 @@ void draw_sidebar(Frame *frame, const Theme *theme) {
     }
 
     Box list = list_box();
+    // The window may have grown, or the list become shorter.
     scroll_to(sidebar.scroll);
     draw_file_list(frame, theme, list.width, app.height);
     draw_rows(frame, theme, list);
