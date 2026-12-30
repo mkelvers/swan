@@ -255,8 +255,7 @@ static void load(void) {
     char problem[ERROR_LIMIT];
 
     if (!platform_read(path, &text, &length, &stamp, problem) || !keymap_read(text, length, problem)) {
-        fprintf(stderr, "swan: %s: %s\n", path, problem);
-        abort();
+        platform_broken(path, problem);
     }
 
     free(text);
