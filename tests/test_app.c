@@ -2460,6 +2460,87 @@ static void test_opening_early_copy(void) {
     stop();
 }
 
+static void test_quitting_during_changes(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    command_click("a.txt");
+    fake.busy = true;
+    app_key('d', MODIFIER_COMMAND);
+    fake_wait(1);
+    CHECK(progress() > 0 && progress() < 1);
+    CHECK(!app_may_close() && !fake.quit && !is_there("/project/a copy.txt"));
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(fake.quit && is_there("/project/a copy.txt") && progress() == 0);
+
+    fake.quit = false;
+    app_key(KEY_ESCAPE, 0);
+    command_click("b.txt");
+    fake.busy = true;
+    fake_answer(0);
+    app_command(COMMAND_DELETE_LINE_LEFT);
+    CHECK(!app_may_close() && !fake.quit && is_there("/project/b.txt"));
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(fake.quit && !is_there("/project/b.txt"));
+    stop();
+}
+
+static void test_closing_during_changes(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b/", "");
+    start("/project");
+    click_name("a.txt");
+    type("my ");
+    fake.busy = true;
+    app_command(COMMAND_SAVE);
+    command_click("a.txt");
+    app_command(COMMAND_CUT);
+    app_key(KEY_ESCAPE, 0);
+    command_click("b");
+    app_command(COMMAND_PASTE);
+    run_action("workspace: close");
+    CHECK(workspace_folder() && is_there("/project/a.txt"));
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(!workspace_folder() && strcmp(fake_contents("/project/b/a.txt"), "my a") == 0 && !is_there("/project/a.txt"));
+
+    app_open("/project");
+    click_name("b");
+    click_name("a.txt");
+    command_click("a.txt");
+    fake.changes_fail = true;
+    app_key('d', MODIFIER_COMMAND);
+    run_action("workspace: close");
+    CHECK(!workspace_folder());
+    fake_finish_work();
+    CHECK(strstr(fake.last_question, "Couldn’t copy “a.txt”"));
+    stop();
+}
+
+static void test_changes_during_copy(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    command_click("b.txt");
+    app_key('d', MODIFIER_COMMAND);
+    fake_finish_work();
+    app_key(KEY_ESCAPE, 0);
+
+    command_click("a.txt");
+    app_key('d', MODIFIER_COMMAND);
+    app_key('d', MODIFIER_COMMAND);
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(is_there("/project/b copy.txt"));
+    fake_finish_work();
+    CHECK(is_there("/project/a copy.txt") && is_there("/project/a copy 2.txt") && fake.questions == 0);
+    app_key('z', MODIFIER_COMMAND);
+    app_key('z', MODIFIER_COMMAND);
+    CHECK(!is_there("/project/a copy.txt") && !is_there("/project/a copy 2.txt") && is_there("/project/b copy.txt"));
+    stop();
+}
+
 static void test_changes_before_shown(void) {
     fake_file("/project/b.txt", "b");
     start("/project");
@@ -8105,6 +8186,9 @@ int main(int count, char **arguments) {
     test_saving_ignore_rules();
     test_watching();
     test_refreshing_in_background();
+    test_quitting_during_changes();
+    test_closing_during_changes();
+    test_changes_during_copy();
     test_changes_before_shown();
     test_own_changes_without_reading();
     test_long_sidebar();
