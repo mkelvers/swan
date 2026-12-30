@@ -132,7 +132,7 @@ static bool is_there_already(const char *path, Position position) {
     }
 
     size_t offset = position_offset(text, position);
-    bool keyword = syntax_kind_at(app.left.syntax, definition.offset) == KIND_KEYWORD;
+    bool keyword = syntax_kind_now(app.left.syntax, definition.offset) == KIND_KEYWORD;
     Match word;
     walk_word(text, definition.offset, &word.start, &word.end);
 

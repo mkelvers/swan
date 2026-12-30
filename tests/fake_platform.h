@@ -38,6 +38,7 @@ typedef struct {
     int trashed;
     bool writes_fail;
     double filter_seconds; // What each program takes.
+    double look_seconds; // How much later it is after each look at the clock.
     double show_seconds; // How long the main thread is busy before it shows what was done in the background.
     bool busy; // Work in the background doesn’t get done.
     bool quit;

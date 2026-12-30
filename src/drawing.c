@@ -11,6 +11,7 @@
 #include "language/information.h"
 #include "language/linking.h"
 #include "language/suggesting.h"
+#include "language/syntax/syntax.h"
 #include "language/uses.h"
 #include "notice.h"
 #include "searching.h"
@@ -81,6 +82,7 @@ const Frame *app_draw(void) {
     draw_dragged_files(&drawing.frame, theme);
     draw_open_menu(&drawing.frame, theme);
     draw_open_panel(&drawing.frame, theme, cursor_visible());
+    syntax_frame_drawn();
 
     return &drawing.frame;
 }
