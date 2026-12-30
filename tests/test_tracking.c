@@ -38,9 +38,11 @@ static void write_text(const char *name, const char *text) {
 
 static void git(const char *name, const char *const *arguments) {
     const char *all[24] = {"git", "-C", in_folder(name), "-c", "user.name=test", "-c", "user.email=test@example.com",
-                           "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"};
+                           "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always",
+                           // It would go on in the background, and move the objects that a test looks for.
+                           "-c", "maintenance.auto=false"};
 
-    for (int i = 11; *arguments; i++) {
+    for (int i = 13; *arguments; i++) {
         all[i] = *arguments++;
     }
 
