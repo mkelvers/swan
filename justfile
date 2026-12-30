@@ -41,15 +41,17 @@ app := "build/Swan.app"
 jobs := "5"
 # This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
 low_priority := "nice -n 10"
+# What Swan reads while it runs. The tests find them in build/ too.
+resources := "build/icons build/recipes build/shaders"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes shaders
+    rm -rf {{app}}/Contents/Resources
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
-    rm -rf {{app}}/Contents/Resources/icons {{app}}/Contents/Resources/recipes
-    cp -R build/icons build/recipes src/settings.schema.json {{app}}/Contents/Resources/
+    cp -R {{resources}} src/settings.schema.json {{app}}/Contents/Resources/
     codesign --force --sign - {{app}}
 
 # Build Swan and open it
@@ -71,7 +73,7 @@ guard:
     mv "$target" build/guard
 
 [private]
-test-all: compile-libraries install-languages file-icons recipes
+test-all: compile-libraries install-languages file-icons recipes shaders
     tests/unless_passed.sh just run-tests
 
 [private]
@@ -220,6 +222,13 @@ recipes:
     rm -rf build/recipes
     mkdir -p build/recipes
     cp -R languages/ build/recipes/
+
+# Apple's command line tools can't compile these, so Swan does it when it starts.
+[private]
+shaders:
+    rm -rf build/shaders
+    mkdir -p build/shaders
+    cp -R src/platform/mac/shaders/ build/shaders/
 
 # Puts the icons for files where the app and the tests find them.
 [private]
