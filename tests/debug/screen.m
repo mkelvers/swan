@@ -301,7 +301,11 @@ static void add_menus(Json *json) {
 
 bool answer_from_screen(Json *json, const char *what) {
     if (strcmp(what, "screen") == 0) {
-        draw_now();
+        // Another frame could have what is missing in the one that stays in the window.
+        if (!frame || pending.dirty) {
+            draw_now();
+        }
+
         json_number(json, "sidebar_cell_width", app.left.view.font.cell_width);
         add_screen(json);
     } else if (strcmp(what, "blank") == 0) {
