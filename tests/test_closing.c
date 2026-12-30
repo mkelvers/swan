@@ -460,6 +460,7 @@ static void act(void) {
     case 14:
         fake.writes_fail = pick(4) == 0;
         fake.changes_fail = pick(8) == 0;
+        fake.newest_first = pick(2);
         break;
     default:
         act_on_files();

@@ -2849,6 +2849,7 @@ static void test_typing_during_deletion(void) {
     fake_choose("/other/kept.txt");
     app_command(COMMAND_SAVE_AS);
     fake.writes_fail = true;
+    fake.newest_first = true;
     fake.busy = false;
     fake_wait(5);
     CHECK(!is_there("/project/a.txt") && tab_count() == 1 && fake.modified);

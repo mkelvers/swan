@@ -169,9 +169,10 @@ bool fake_finish_one(void) {
         return false;
     }
 
-    Job job = jobs[0];
+    size_t next = fake.newest_first ? job_count - 1 : 0;
+    Job job = jobs[next];
     job_count--;
-    memmove(jobs, jobs + 1, job_count * sizeof *jobs);
+    memmove(jobs + next, jobs + next + 1, (job_count - next) * sizeof *jobs);
     job.work(job.context);
 
     if (fake.before_shown) {
