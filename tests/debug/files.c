@@ -148,3 +148,101 @@ bool seen_platform_write(const char *path, WriteKind kind, const char *prefix, s
 
     return ok;
 }
+
+// These return nothing, so the disk says whether they worked.
+static void delete_with(void (*delete)(const char *), const char *kind, const char *path, const char *function) {
+    Event event = event_begin(kind);
+    struct stat status;
+    errno = 0;
+    delete (path);
+    int number = errno;
+    changed();
+    add_reason(&event, lstat(path, &status) != 0, number, function);
+    json_text(&event.fields, "path", path);
+    event_end(&event);
+}
+
+void seen_platform_delete(const char *path) {
+    delete_with(platform_delete, "file.delete", path, "platform_delete");
+}
+
+void seen_platform_delete_folder(const char *path) {
+    delete_with(platform_delete_folder, "file.delete_folder", path, "platform_delete_folder");
+}
+
+bool seen_platform_make_folder(const char *path) {
+    Event event = event_begin("file.make_folder");
+    errno = 0;
+    bool ok = platform_make_folder(path);
+    add_reason(&event, ok, errno, "platform_make_folder");
+    changed();
+    json_text(&event.fields, "path", path);
+    event_end(&event);
+
+    return ok;
+}
+
+bool seen_platform_move(const char *from, const char *to) {
+    Event event = event_begin("file.move");
+    errno = 0;
+    bool ok = platform_move(from, to);
+    add_reason(&event, ok, errno, "platform_move");
+    changed();
+    json_text(&event.fields, "from", from);
+    json_text(&event.fields, "to", to);
+    event_end(&event);
+
+    return ok;
+}
+
+static bool one(bool (*work)(const char *, char *), const char *kind, const char *path, char *error) {
+    Event event = event_begin(kind);
+    bool ok = work(path, error);
+    changed();
+    json_text(&event.fields, "path", path);
+
+    if (!ok) {
+        event_failed(&event, error);
+    }
+
+    event_end(&event);
+
+    return ok;
+}
+
+bool seen_platform_new_file(const char *path, char error[ERROR_LIMIT]) {
+    return one(platform_new_file, "file.new", path, error);
+}
+
+bool seen_platform_new_folder(const char *path, char error[ERROR_LIMIT]) {
+    return one(platform_new_folder, "file.new_folder", path, error);
+}
+
+bool seen_platform_erase(const char *path, char error[ERROR_LIMIT]) {
+    return one(platform_erase, "file.erase", path, error);
+}
+
+static bool two(bool (*work)(const char *, const char *, char *), const char *kind, const char *from, const char *to,
+                char *error) {
+    Event event = event_begin(kind);
+    bool ok = work(from, to, error);
+    changed();
+    json_text(&event.fields, "from", from);
+    json_text(&event.fields, "to", to);
+
+    if (!ok) {
+        event_failed(&event, error);
+    }
+
+    event_end(&event);
+
+    return ok;
+}
+
+bool seen_platform_rename(const char *from, const char *to, char error[ERROR_LIMIT]) {
+    return two(platform_rename, "file.rename", from, to, error);
+}
+
+bool seen_platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT]) {
+    return two(platform_duplicate, "file.duplicate", from, to, error);
+}
