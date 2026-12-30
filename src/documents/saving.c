@@ -29,7 +29,12 @@ void go_on_saving(Tab *tab) {
     tab->save = NULL;
     tab->save_again = false;
     tab->save_again_as = false;
-    after_saving(!again || save_tab(tab, choose_path));
+
+    if (again && !save_tab(tab, choose_path)) {
+        cancel_closing();
+    }
+
+    go_on_closing();
 }
 
 static void save_done(void *context) {
@@ -40,6 +45,7 @@ static void save_done(void *context) {
 
     if (!tab) {
         save_job_free(job);
+        go_on_closing();
         return;
     }
 
@@ -97,7 +103,7 @@ static void save_done(void *context) {
     if (succeeded) {
         go_on_saving(tab);
     } else {
-        after_saving(false);
+        cancel_closing();
     }
 }
 
@@ -105,8 +111,10 @@ static bool choose_path_for(uint64_t id) {
     Tab *tab = tab_with(id);
     show_tab(tab);
     forget_definition();
+    hold_closing();
     char *path = app.left.path ? platform_choose_save(NULL, display_name(tab))
                                : platform_choose_save(workspace_folder(), "Untitled.txt");
+    release_closing();
     tab = tab_with(id);
 
     // Anything can happen while the dialog is open, such as another program opening a folder.
@@ -154,9 +162,7 @@ static bool may_overwrite(Tab *tab) {
     char title[ERROR_LIMIT];
     snprintf(title, sizeof title, "“%.150s” changed on disk", display_name(tab));
 
-    forget_definition();
-
-    return platform_ask(title, detail, buttons, 2) == 0;
+    return ask_about(title, NULL, 0, detail, buttons, 2) == 0;
 }
 
 bool save_tab(Tab *tab, bool choose_path) {

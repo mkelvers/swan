@@ -301,7 +301,7 @@ static void size_written(void *context) {
     if (waits) {
         go_on_saving(tab);
     } else {
-        after_saving(true);
+        go_on_closing();
     }
 }
 

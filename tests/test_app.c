@@ -24,6 +24,7 @@
 enum { SAVE = 0, DONT_SAVE = 1, CANCEL = 2 };
 
 static void start(const char *path) {
+    fake.may_quit = app_may_close;
     app_start(&path, path ? 1 : 0);
     app_resize(800, 600, 2);
 }
@@ -2577,6 +2578,7 @@ static void test_cancelled_quit(void) {
     fake_file("/project/a.txt", "a");
     fake_file("/project/b.txt", "b");
     fake_file("/project/c.txt", "c");
+    fake_file("/other/o.txt", "o");
     start("/project");
     click_name("c.txt");
     type("my ");
@@ -2587,16 +2589,27 @@ static void test_cancelled_quit(void) {
     app_command(COMMAND_SAVE);
     CHECK(!app_may_close());
     quit_during_copy();
-    fake_answer(CANCEL);
     fake.busy = false;
     int questions = fake.questions;
-    CHECK(fake_finish_one() && fake.questions == questions + 1);
-    fake_wait(1);
+    CHECK(fake_finish_one() && fake.questions == questions && !is_there("/project/a copy.txt"));
+    fake_answer(CANCEL);
+    app_open("/other");
+    CHECK(fake.questions == questions + 1 && strcmp(workspace_folder(), "/project") == 0);
+    fake_wait(5);
     CHECK(!fake.quit && fake.questions == questions + 1 && is_there("/project/a copy.txt"));
-    click_name("c.txt");
-    app_command(COMMAND_SAVE);
+    CHECK(is_modified(tab_of("/project/c.txt")) && strstr(fake_contents("/recovery/1"), "my c"));
+
+    quit_during_copy();
+    fake_answer(CANCEL);
+    fake.busy = false;
     fake_wait(1);
-    CHECK(!fake.quit);
+    CHECK(!fake.quit && fake.questions == questions + 2 && is_there("/project/a copy 2.txt"));
+    click_name("c.txt");
+    quit_during_copy();
+    fake_answer(DONT_SAVE);
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(fake.quit && fake.questions == questions + 3 && app_may_close());
     stop();
 }
 
@@ -2619,7 +2632,10 @@ static void test_closing_behind_question(void) {
     fake.while_asking = close_behind_question;
     fake_answer(0);
     app_command(COMMAND_DELETE_LINE_LEFT);
-    CHECK(!workspace_folder());
+    fake.busy = true;
+    fake_wait(0);
+    CHECK(!workspace_folder() && is_there("/project/b.txt"));
+    fake.busy = false;
     fake_finish_work();
     CHECK(!is_there("/project/b.txt") && is_there("/project/a copy.txt"));
     stop();

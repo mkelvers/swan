@@ -57,7 +57,6 @@ static struct {
     Batch *done;
     Batch *undone;
     Batch *waiting;
-    size_t running;
     uintptr_t session;
 } history;
 
@@ -68,7 +67,7 @@ static struct {
 } working;
 
 bool has_waiting_change(void) {
-    return history.waiting || history.running > 0;
+    return history.waiting;
 }
 
 bool is_changing_files(void) {
@@ -93,6 +92,7 @@ static void end_work(void) {
         working.files = 0;
         working.finished = 0;
         show_progress(PROGRESS_FILES, 0);
+        go_on_closing();
     }
 }
 
@@ -422,17 +422,14 @@ static void run_waiting(void *session) {
         Batch *batch = history.waiting;
         history.waiting = NULL;
         run(batch);
+        go_on_closing();
     }
 }
 
 // Takes the batch. Returns false if nothing came of it.
 static bool carry_out(Batch *batch) {
-    uintptr_t session = history.session;
-    bool may = may_delete(batch);
-
-    // Another workspace can open while the question does.
-    if (!may || session != history.session) {
-        if (batch->done_before && session == history.session) {
+    if (!may_delete(batch)) {
+        if (batch->done_before) {
             push(batch->undoing ? &history.done : &history.undone, batch);
         } else {
             free_batch(batch);
@@ -476,13 +473,7 @@ static bool run(Batch *batch) {
         return true;
     }
 
-    // Otherwise the workspace could close behind the question.
-    history.running++;
-    bool changed = carry_out(batch);
-    history.running--;
-    after_saving(true);
-
-    return changed;
+    return carry_out(batch);
 }
 
 static bool start(Batch *batch) {
