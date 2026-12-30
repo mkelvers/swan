@@ -11,6 +11,8 @@
 
 #include <string.h>
 
+enum { MANY_SOURCES = 256 };
+
 typedef struct {
     char *path;
     Buffer *text;
@@ -49,13 +51,10 @@ Listing *listing_new(ListingKind kind, const char *name, const char *folder) {
     return list;
 }
 
-void listing_free(Listing *list) {
-    if (!list) {
-        return;
-    }
+static void free_list(void *context) {
+    Listing *list = context;
 
     for (size_t i = 0; i < list->source_count; i++) {
-        syntax_close(list->sources[i].syntax);
         buffer_free(list->sources[i].text);
         free(list->sources[i].path);
     }
@@ -70,6 +69,34 @@ void listing_free(Listing *list) {
     free(list->name);
     free(list->folder);
     free(list);
+}
+
+static void nothing_to_do(void *list) {
+    (void)list;
+}
+
+void listing_free(Listing *list) {
+    if (!list) {
+        return;
+    }
+
+    // The languages share the text of their files, which only the main thread may let go of then.
+    for (size_t i = 0; i < list->source_count; i++) {
+        Source *source = &list->sources[i];
+
+        if (source->colored) {
+            syntax_close(source->syntax);
+            buffer_free(source->text);
+            source->text = NULL;
+        }
+    }
+
+    // The texts of 10,000 files take 12 ms.
+    if (list->source_count > MANY_SOURCES) {
+        platform_background(free_list, nothing_to_do, list);
+    } else {
+        free_list(list);
+    }
 }
 
 ListingKind listing_kind(const Listing *list) {

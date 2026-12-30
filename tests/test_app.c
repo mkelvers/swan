@@ -31,6 +31,8 @@ static void start(const char *path) {
 static void stop(void) {
     fake_finish_work();
     app_stop();
+    // A large list is still being let go of.
+    fake_finish_begun();
     fake_reset();
 }
 
