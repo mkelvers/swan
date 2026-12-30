@@ -21,7 +21,7 @@ void draw_file_list(Frame *frame, const Theme *theme, float width, float height)
 }
 
 static float columns_across(const View *view, float width) {
-    return floorf((width - 2 * FILE_LIST_SIDE) / view->font.cell_width);
+    return floorf((width - 2 * FILE_LIST_SIDE_PADDING) / view->font.cell_width);
 }
 
 static float indent_of(const View *view, float width, size_t depth) {
@@ -32,15 +32,15 @@ static float indent_of(const View *view, float width, size_t depth) {
 static void draw_row_icon(Frame *frame, const View *view, float y, float width, FileRow row, uint32_t color) {
     const char *icon = row.folder ? row.open ? "arrow_down.svg" : "arrow_right.svg" : file_icon(row.name);
     uint32_t icon_color = row.folder ? color : (color & 0xFFFFFF00) | icon_opacity;
-    float x = FILE_LIST_SIDE + indent_of(view, width, row.depth) * view->font.cell_width;
+    float x = FILE_LIST_SIDE_PADDING + indent_of(view, width, row.depth) * view->font.cell_width;
     frame_icon(frame, view_snap(view, (double)x), y + 2, ICON_COLUMNS * view->font.cell_width, view->font.line_height,
                icon_color, icon);
 }
 
 Box name_text_box(const View *view, float y, float width, size_t depth) {
-    float x = FILE_LIST_SIDE + (indent_of(view, width, depth) + NAME_COLUMN) * view->font.cell_width;
+    float x = FILE_LIST_SIDE_PADDING + (indent_of(view, width, depth) + NAME_COLUMN) * view->font.cell_width;
 
-    return (Box){x, y + 2, fmaxf(width - FILE_LIST_SIDE - x, view->font.cell_width), view->font.line_height};
+    return (Box){x, y + 2, fmaxf(width - FILE_LIST_SIDE_PADDING - x, view->font.cell_width), view->font.line_height};
 }
 
 void draw_name_row(Frame *frame, const View *view, const Theme *theme, float y, float width, FileRow row,
@@ -87,6 +87,6 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
                                                                       : theme->file_name;
     float used = indent_of(view, width, row.depth) + NAME_COLUMN;
     draw_row_icon(frame, view, y, width, row, color);
-    draw_words(frame, view, FILE_LIST_SIDE + used * view->font.cell_width, y + 2, row.name,
+    draw_words(frame, view, FILE_LIST_SIDE_PADDING + used * view->font.cell_width, y + 2, row.name,
                room > used ? (size_t)(room - used) : 0, name_color(theme, row.state, color));
 }
