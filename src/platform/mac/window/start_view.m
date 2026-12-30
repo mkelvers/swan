@@ -99,7 +99,6 @@ static NSBezierPath *shape_from(NSString *commands) {
     return self;
 }
 
-// Draws no swan at all if a part of it is missing or unknown.
 - (void)readShapes {
     char *path = platform_resource("icon.svg");
     NSError *error = nil;
@@ -134,11 +133,10 @@ static NSBezierPath *shape_from(NSString *commands) {
     }
 
     if (problem) {
-        fprintf(stderr, "swan: %s: %s\n", path, problem.UTF8String);
-    } else {
-        _shapes = shapes;
+        platform_broken(path, problem.UTF8String);
     }
 
+    _shapes = shapes;
     free(path);
 }
 
