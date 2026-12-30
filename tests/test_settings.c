@@ -1,4 +1,3 @@
-#include "platform/platform.h"
 #include "settings/settings.h"
 
 #include "test.h"
@@ -10,16 +9,16 @@ static void hear(const char *problem) {
     snprintf(problems + length, sizeof problems - length, "%s\n", problem);
 }
 
-static bool reads(const char *text, double font_size, double theme) {
-    Settings settings = {{-1, -1}};
+static bool reads(const char *text, double font_size, ThemeSetting theme) {
+    Settings settings = {0};
     problems[0] = 0;
 
     return settings_read(text, strlen(text), &settings, hear) && !problems[0] &&
-           settings.values[SETTING_FONT_SIZE] == font_size && settings.values[SETTING_THEME] == theme;
+           settings.view.font_size == (float)font_size && settings.view.theme == theme;
 }
 
 static bool complains(const char *text, const char *wanted) {
-    Settings settings = {{-1, -1}};
+    Settings settings = {.view = {.font_size = -1, .theme = THEME_LIGHT}};
     problems[0] = 0;
     bool right = settings_read(text, strlen(text), &settings, hear);
 
@@ -28,15 +27,15 @@ static bool complains(const char *text, const char *wanted) {
         return false;
     }
 
-    return !right && settings.values[SETTING_FONT_SIZE] == -1 && settings.values[SETTING_THEME] == -1;
+    return !right && settings.view.font_size == -1 && settings.view.theme == THEME_LIGHT;
 }
 
 static void test_reading(void) {
-    CHECK(reads("", 13, APPEARANCE_SYSTEM));
-    CHECK(reads("# nothing\n", 13, APPEARANCE_SYSTEM));
-    CHECK(reads("font_size = 8\ntheme = \"dark\"", 8, APPEARANCE_DARK));
-    CHECK(reads("theme = 'light'\r\nfont_size = 40.0\r\n", 40, APPEARANCE_LIGHT));
-    CHECK(reads("font_size = 13.5\ntheme = \"system\"\n", 13.5, APPEARANCE_SYSTEM));
+    CHECK(reads("", 13, THEME_SYSTEM));
+    CHECK(reads("# nothing\n", 13, THEME_SYSTEM));
+    CHECK(reads("font_size = 8\ntheme = \"dark\"", 8, THEME_DARK));
+    CHECK(reads("theme = 'light'\r\nfont_size = 40.0\r\n", 40, THEME_LIGHT));
+    CHECK(reads("font_size = 13.5\ntheme = \"system\"\n", 13.5, THEME_SYSTEM));
 }
 
 static void test_problems(void) {
@@ -93,11 +92,10 @@ static void test_editing(void) {
 
 static void test_new_file(void) {
     char *text = settings_template();
-    CHECK(reads(text, 13, APPEARANCE_SYSTEM));
+    CHECK(reads(text, 13, THEME_SYSTEM));
 
-    for (int i = 0; i < SETTING_COUNT; i++) {
-        CHECK(strstr(text, setting_at((SettingId)i)->name));
-    }
+    CHECK(strstr(text, "# font_size: The size of the text, from 8 to 40. The default is 13.\n"));
+    CHECK(strstr(text, "# theme: ") && strstr(text, " It can be \"system\", \"light\" or \"dark\". "));
 
     for (const char *line = text; *line; line = strchr(line, '\n') + 1) {
         CHECK(line[0] == '#' && strchr(line, '\n'));

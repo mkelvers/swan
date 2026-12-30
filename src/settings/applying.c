@@ -8,9 +8,6 @@
 #include "documents/starting.h"
 #include "documents/tabs.h"
 #include "editor/text/allocate.h"
-#include "language/information.h"
-#include "language/linking.h"
-#include "language/suggesting.h"
 #include "notice.h"
 #include "settings.h"
 #include "typing.h"
@@ -76,21 +73,14 @@ static void apply(Settings settings) {
     Settings before = own.working;
     own.working = settings;
 
-    if ((float)settings.values[SETTING_FONT_SIZE] != (float)before.values[SETTING_FONT_SIZE]) {
+    if (settings.view.font_size != before.view.font_size) {
         own.unsaved = false;
-        close_suggestions();
-        close_popup();
-        leave_link();
-        set_font_size((float)settings.values[SETTING_FONT_SIZE]);
-        platform_redraw();
     } else if (own.unsaved) {
         // The file may have been wrong when the text was zoomed.
         save_soon();
     }
 
-    if (settings.values[SETTING_THEME] != before.values[SETTING_THEME]) {
-        platform_appearance((Appearance)settings.values[SETTING_THEME]);
-    }
+    change_view(&before.view, &settings.view);
 }
 
 static void read_settings(void) {
@@ -282,7 +272,7 @@ static void size_written(void *context) {
     own.opens = false;
 
     if (job->succeeded) {
-        own.working.values[SETTING_FONT_SIZE] = own.written;
+        own.working.view.font_size = (float)own.written;
 
         if (tab && exists(own.replaced) && same_stamp(side_of(tab)->stamp, own.replaced)) {
             change_tab(tab, job->stamp);

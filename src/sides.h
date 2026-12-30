@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/editor.h"
+#include "generated/view_settings.h"
 #include "language/server/server.h"
 #include "language/syntax/syntax.h"
 #include "view/layout.h"
@@ -37,3 +38,5 @@ Editor *focused(void);
 // Beside the sidebar and below the bar with the tabs.
 void place_sides(void);
 void set_font_size(float size);
+// Applies what is different, so that a size from zooming stays until the setting itself changes.
+void change_view(const ViewSettings *before, const ViewSettings *now);

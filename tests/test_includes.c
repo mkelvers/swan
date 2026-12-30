@@ -20,7 +20,7 @@ static const Rule folders[] = {
     {"src/editor/", {"editor/", "platform/platform.h"}},
     {"src/view/",
      {"editor/", "git/", "language/syntax/", "language/server/server.h", "language/server/suggestions.h", "view/",
-      "platform/platform.h"}},
+      "generated/view_settings.h", "platform/platform.h"}},
     {"src/documents/document.", {"editor/text/", "documents/document.", "platform/platform.h"}},
     {"src/documents/recovery.", {"editor/text/", "documents/recovery.", "platform/platform.h"}},
     {"src/documents/", {""}},
@@ -30,7 +30,8 @@ static const Rule folders[] = {
     {"src/sidebar/", {""}},
     // It runs during the build, before Swan is there.
     {"src/settings/building/", {NULL}},
-    {"src/settings/settings.", {"editor/text/", "settings/settings.", "platform/platform.h"}},
+    {"src/settings/settings.",
+     {"editor/text/", "generated/settings.", "generated/settings_table.h", "settings/settings.", "platform/platform.h"}},
     {"src/settings/", {""}},
     {"src/platform/", {"editor/text/"}},
 };
