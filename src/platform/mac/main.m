@@ -25,6 +25,8 @@
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     // Showing the window last means that it appears with the file already in it.
     window_open();
+    // Not in window_open, which the tests use too: macOS would write their windows into the preferences of the user.
+    [window_view().window setFrameAutosaveName:@"Editor"];
     size_t count;
     const char **paths = paths_of(_urls, &count);
     app_start(paths, count);
