@@ -2114,14 +2114,22 @@ static void test_line_marks(void) {
     stop();
 }
 
+// Git is done at once, but Swan is too busy to start it and to show its answer.
+static void answer_late(void) {
+    fake.busy = true;
+    fake_wait(10);
+    fake.busy = false;
+    fake.show_seconds = 10;
+    fake_finish_work();
+    fake.show_seconds = 0;
+}
+
 static void test_waiting_for_git(void) {
     fake_file("/project/out.o", "");
     start("/project");
 
-    // Git was done at once, but Swan was too busy to show it. The next question doesn't wait for long.
-    fake.show_seconds = 10;
-    fake_finish_work();
-    fake.show_seconds = 0;
+    // The next question doesn't wait for long.
+    answer_late();
     CHECK(!is_grey("out.o"));
     fake.ignored = "./out.o";
     fake_change("/project/.git");
@@ -2143,12 +2151,18 @@ static void test_waiting_for_git(void) {
     fake_wait(0.2);
     CHECK(fake.filters > filters && !is_grey("out.o"));
 
+    // Even a fast one gets a second.
+    fake.ignored = "./out.o";
+    fake_change("/project/.git");
+    fake_wait(0.8);
+    CHECK(!is_grey("out.o"));
+    fake_wait(0.3);
+    CHECK(is_grey("out.o"));
+
     // The same goes for a list of changes.
     fake_file("/project/new.txt", "a new line\n");
     run_action("git: show changes");
-    fake.show_seconds = 10;
-    fake_finish_work();
-    fake.show_seconds = 0;
+    answer_late();
     CHECK(current_listing() && !shows("a new line"));
     fake.fresh = "new.txt\n";
     fake_change("/project/.git");
