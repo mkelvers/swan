@@ -3,6 +3,7 @@
 #include "language/syntax/moving.c"
 #include "language/syntax/syntax.c"
 
+#include <ctype.h>
 #include <pthread.h>
 
 typedef struct Work {
@@ -688,6 +689,193 @@ static void test_undo_held_down(void) {
     seconds_per_look = 0;
 }
 
+static void move_by_hand(Syntax *syntax, const Buffer *text) {
+    move_tree(syntax->tree, syntax->text, text);
+    set_text(syntax, buffer_copy(text));
+    forget_blocks(syntax);
+}
+
+// Until the new parse is ready, the colours around the gap are those of a tree that was moved along with each edit.
+static void check_around_gap(Syntax *syntax, Syntax *moved, const Buffer *text) {
+    size_t length = buffer_length(text);
+    // The rules can read what was cut as it is now or as it was. A string can go on for lines, but only its spaces differ.
+    size_t start = buffer_line_start(text, buffer_line_at(text, syntax->gap.start));
+    size_t end = buffer_line_end(text, buffer_line_at(text, syntax->gap.new_end));
+
+    for (size_t i = 0; i < length; i++) {
+        char byte;
+        buffer_read(text, i, 1, &byte);
+        bool compared = (i < start || i >= end) && !isspace((unsigned char)byte);
+        CHECK(!compared || syntax_kind_at(syntax, i) == syntax_kind_at(moved, i));
+        CHECK(!compared || i % 64 > 0 || syntax_may_pair(syntax, i, '(') == syntax_may_pair(moved, i, '('));
+    }
+}
+
+static void type_at(Syntax *syntax, Buffer *text, size_t offset, const char *typed) {
+    buffer_replace(text, offset, offset, typed, strlen(typed));
+    syntax_update(syntax, text);
+}
+
+// What is typed right after a large deletion belongs to what is on both sides of it.
+static void test_typing_at_gap(void) {
+    enum { REMOVED = LARGE_REMOVAL + 1, START = 20 };
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, "/* a */ char b[] = \"\";", 22);
+
+    for (size_t i = 0; i < REMOVED + 10; i++) {
+        buffer_replace(text, START, START, "s", 1);
+    }
+
+    Buffer *before = buffer_copy(text);
+    Syntax *syntax = syntax_open("a.c", text);
+    finish_work();
+    seconds_per_look = 1;
+    buffer_replace(text, START + 5, START + 5 + REMOVED, "", 0);
+    syntax_update(syntax, text);
+    CHECK(syntax->newest && syntax->gap.new_end == syntax->gap.start);
+
+    // Typing on doesn't stop the parse.
+    size_t place = syntax->gap.start;
+    type_at(syntax, text, place, "d");
+    redraws = 0;
+    finish_one();
+    CHECK(redraws > 0);
+
+    buffer_restore(text, before);
+    syntax_update(syntax, text);
+    finish_work();
+    buffer_replace(text, START + 5, START + 5 + REMOVED, "", 0);
+    syntax_update(syntax, text);
+    place = syntax->gap.start;
+    type_at(syntax, text, place, "d");
+    CHECK(syntax->newest && syntax_kind_at(syntax, place) == KIND_STRING && !syntax_may_pair(syntax, place + 1, '('));
+    CHECK(syntax_may_pair(syntax, buffer_length(text), '('));
+
+    // Without its end it no longer holds what is typed there, and without its beginning neither.
+    for (int i = 0; i < 2; i++) {
+        size_t start = i ? 8 : START + 5;
+        size_t end = i ? START + 5 + REMOVED : buffer_length(before);
+        buffer_restore(text, before);
+        syntax_update(syntax, text);
+        finish_work();
+        buffer_replace(text, start, end, "", 0);
+        syntax_update(syntax, text);
+        type_at(syntax, text, start, "''");
+        CHECK(syntax->newest && syntax_kind_at(syntax, start) == KIND_TEXT);
+        CHECK(syntax_kind_at(syntax, i ? start + 2 : start - 1) == KIND_STRING);
+        CHECK(!syntax_may_pair(syntax, start + 1, '('));
+    }
+
+    finish_work();
+    check_tree(syntax, text);
+    syntax_close(syntax);
+    buffer_free(before);
+    buffer_free(text);
+    finish_work();
+    seconds_per_look = 0;
+}
+
+static void remove_much(Buffer *text, uint64_t *random) {
+    size_t removed = LARGE_REMOVAL + 1 + random_number(random) % 1000;
+    size_t start = random_number(random) % (buffer_length(text) - removed);
+    buffer_replace(text, start, start + removed, "", 0);
+}
+
+static void fuzz_gap(uint64_t seed) {
+    static const char *const parts[] = {"x", " ", "\n", "1", "(", ")", "é", "\"", "/* a */", ""};
+    uint64_t random = seed * 0x9E3779B97F4A7C15u + 7;
+    glob_t samples = find_samples();
+    const char *path = samples.gl_pathv[random_number(&random) % samples.gl_pathc];
+    Buffer *text = load(path);
+    char *sample = flatten(text);
+    size_t size = buffer_length(text);
+
+    while (buffer_length(text) < 5 * LARGE_REMOVAL) {
+        buffer_replace(text, 0, 0, sample, size);
+    }
+
+    Buffer *before = buffer_copy(text);
+    size_t length = buffer_length(text);
+    unsigned char *kinds = malloc(length);
+    Syntax *syntax = syntax_open(path, text);
+    Syntax *moved = syntax_open(path, text);
+    finish_work();
+    draw(syntax, text);
+    finish_work();
+    size_t count = find_matches(syntax, 0, length);
+    bool has_code = false;
+
+    for (size_t i = 0; i < count; i++) {
+        has_code |= syntax->matches[i].kind == CODE;
+    }
+
+    for (size_t i = 0; i < length; i++) {
+        kinds[i] = (unsigned char)syntax_kind_at(syntax, i);
+    }
+
+    seconds_per_look = 1;
+    remove_much(text, &random);
+    syntax_update(syntax, text);
+    move_by_hand(moved, text);
+    CHECK(syntax->newest && syntax->job);
+
+    for (size_t i = 0; i < buffer_length(text); i++) {
+        bool changed = i >= syntax->gap.start && i < syntax->gap.new_end;
+        size_t place = i < syntax->gap.start ? i : i + length - buffer_length(text);
+        CHECK(changed || syntax_kind_at(syntax, i) == kinds[place]);
+    }
+
+    uint32_t way = random_number(&random) % 4;
+
+    if (way == 0) {
+        buffer_restore(text, before);
+        syntax_update(syntax, text);
+        CHECK(!syntax->newest);
+
+        for (size_t i = 0; i < length; i++) {
+            CHECK(syntax_kind_at(syntax, i) == kinds[i]);
+        }
+    }
+
+    for (int i = 0; way > 0 && i < 12; i++) {
+        const char *part = parts[random_number(&random) % (sizeof parts / sizeof *parts)];
+        bool at_edge = random_number(&random) % 4 == 0;
+        size_t offset = at_edge ? syntax->gap.new_end : random_number(&random) % (buffer_length(text) + 1);
+        size_t rest = buffer_length(text) - offset;
+        size_t removed = random_number(&random) % 4;
+        buffer_replace(text, offset, offset + (removed < rest ? removed : rest), part, strlen(part));
+        syntax_update(syntax, text);
+        CHECK(syntax->newest);
+
+        if (!has_code) {
+            move_by_hand(moved, text);
+            check_around_gap(syntax, moved, text);
+        }
+    }
+
+    if (way == 2) {
+        buffer_restore(text, before);
+        syntax_update(syntax, text);
+    } else if (way == 3) {
+        remove_much(text, &random);
+        syntax_update(syntax, text);
+        finish_one();
+        draw(syntax, text);
+    }
+
+    finish_work();
+    check_tree(syntax, text);
+    seconds_per_look = 0;
+    syntax_close(syntax);
+    syntax_close(moved);
+    finish_work();
+    buffer_free(before);
+    buffer_free(text);
+    free(kinds);
+    free(sample);
+    globfree(&samples);
+}
+
 static void test_split_characters(void) {
     // Written backwards, one byte at a time, so that every byte is a piece of its own.
     static const char code[] = "int 漢字é = 1;";
@@ -866,6 +1054,7 @@ int main(int count, char **arguments) {
     test_edits_during_a_parse();
     test_undo_of_one_unparsed_edit();
     test_undo_held_down();
+    test_typing_at_gap();
 
     for (int i = 0; i < 2; i++) {
         threaded = i;
@@ -884,6 +1073,7 @@ int main(int count, char **arguments) {
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         threaded = seed % 2;
         fuzz(seed);
+        fuzz_gap(seed);
     }
 
     CHECK(background_count > 0 && valid_count > 0 && part_count > 0);
