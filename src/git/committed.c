@@ -22,10 +22,10 @@ bool committed_text(const char *path, char **text, size_t *length) {
     snprintf(object, size, "HEAD:./%s", composed);
     // The root of the disk keeps its slash.
     name[name == real] = 0;
-    bool *converted = find_conversions(real, composed, strlen(composed) + 1, 1);
+    Conversion *conversion = find_conversions(real, composed, strlen(composed) + 1, 1);
     // This runs none of the filters that a repository can choose.
     const char *const arguments[] = {"cat-file", "blob", object, NULL};
-    bool found = !*converted && git_ask(real, arguments, "", 0, text, length) == 0;
+    bool found = !conversion->opaque && git_ask(real, arguments, "", 0, text, length) == 0;
 
     if (!found) {
         free(*text);
@@ -33,7 +33,7 @@ bool committed_text(const char *path, char **text, size_t *length) {
         *length = 0;
     }
 
-    free(converted);
+    free(conversion);
     free(object);
     free(composed);
     free(real);

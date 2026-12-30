@@ -196,14 +196,14 @@ static void leave_out_converted(const char *folder, Entries *entries) {
         length += size;
     }
 
-    bool *converted = find_conversions(folder, paths, length, entries->count);
+    Conversion *conversions = find_conversions(folder, paths, length, entries->count);
 
     for (size_t i = 0; i < entries->count; i++) {
         Entry *entry = &entries->entries[i];
-        entry->file.opaque |= entry->file.old.there && converted[i];
+        entry->file.opaque |= entry->file.old.there && conversions[i].opaque;
     }
 
-    free(converted);
+    free(conversions);
     free(paths);
 }
 
