@@ -94,9 +94,10 @@ static void start_server(const char *name) {
 }
 
 static void fail(const Step *step, const char *error) {
-    char problem[ERROR_LIMIT];
-    snprintf(problem, sizeof problem, "Couldn’t %s %s. %s", step->missing ? "install" : "update",
-             is_node(step) ? "Node" : step->server ? "its language server" : step->source.name, error);
+    const char *what = is_node(step) ? "Node" : step->server ? "its language server" : step->source.name;
+    size_t size = strlen(what) + strlen(error) + sizeof "Couldn’t install . ";
+    char *problem = allocate(size);
+    snprintf(problem, size, "Couldn’t %s %s. %s", step->missing ? "install" : "update", what, error);
     installing.failed = true;
 
     // With an older version there is nothing that anybody has to know.
@@ -105,6 +106,8 @@ static void fail(const Step *step, const char *error) {
     } else {
         fprintf(stderr, "swan: %s: %s\n", step->language->name, problem);
     }
+
+    free(problem);
 }
 
 static void show_step(const Step *step) {
@@ -233,7 +236,6 @@ void install_servers(void) {
 }
 
 void start_installing(void) {
-    languages_report_to(show_failure);
     install_languages(language_installed, language_progress);
 }
 
