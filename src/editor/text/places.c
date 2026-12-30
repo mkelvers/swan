@@ -6,8 +6,15 @@
 #include <string.h>
 
 // All lines of a tall screen should fit, or each frame walks through them again. The history has a copy for every step, so
-// that only has the lines used last, with a few places of each.
-enum { LINE_LIMIT = 256, COPY_LINES = 64, COPY_PARTS = 64, COPY_NEAR = 4, COPY_PLACES = COPY_PARTS + 2 * COPY_NEAR + 2 };
+// that only has the longer ones of the lines used last, with a few places of each.
+enum {
+    LINE_LIMIT = 256,
+    COPY_LINES = 64,
+    COPY_BYTES = 4096,
+    COPY_PARTS = 64,
+    COPY_NEAR = 4,
+    COPY_PLACES = COPY_PARTS + 2 * COPY_NEAR + 2,
+};
 
 // Copies share these for as long as nobody changes them. One with more than COPY_PLACES is never shared.
 typedef struct Set Set;
@@ -139,20 +146,27 @@ static Set *few_of(Set *set) {
 }
 
 Places *places_copy(const Places *places) {
-    if (places->count == 0) {
+    Line lines[COPY_LINES];
+    size_t count = 0;
+
+    for (size_t i = 0; i < places->count && count < COPY_LINES; i++) {
+        Line line = places->lines[i];
+
+        if (line.set->places[line.set->count - 1].offset >= COPY_BYTES) {
+            line.set = line.set->count > COPY_PLACES ? few_of(line.set) : line.set;
+            line.set->owners++;
+            lines[count++] = line;
+        }
+    }
+
+    if (count == 0) {
         return NULL;
     }
 
     Places *copy = places_new();
-    copy->count = copy->capacity = places->count < COPY_LINES ? places->count : COPY_LINES;
-    copy->lines = allocate(copy->count * sizeof *copy->lines);
-
-    for (size_t i = 0; i < copy->count; i++) {
-        Set *set = places->lines[i].set;
-        set = set->count > COPY_PLACES ? few_of(set) : set;
-        set->owners++;
-        copy->lines[i] = (Line){places->lines[i].start, set};
-    }
+    copy->count = copy->capacity = count;
+    copy->lines = allocate(count * sizeof *lines);
+    memcpy(copy->lines, lines, count * sizeof *lines);
 
     return copy;
 }
