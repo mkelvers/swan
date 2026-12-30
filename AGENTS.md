@@ -24,7 +24,11 @@ Put a new file with the subject it is about. It goes directly in `src/` only if 
 
 ## Comments
 
-Keep code comments rare. Add one only for a non-obvious constraint, surprising behavior, or caller obligation that the code cannot make clear. Put it beside the code it explains, and don't add section labels or restate the code. Remove comments that no longer help.
+Write no comment by default, whatever nearby code does. Use a name, a type or a small function, also in tests.
+
+Comment a line only if it looks wrong or needless, so a careful person would change it and break something or slow Swan down. Say why not, in one short sentence. In `.githooks/pre-push`, the `PATH` and `unset` lines need none, but `*[!0]*` does: "Deleting a branch pushes a commit of only zeros."
+
+Never say what code does or is. Do say what C can't: who frees it, how long it lives, what NULL means, which thread, that it blocks.
 
 ## Skills
 
