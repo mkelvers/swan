@@ -150,13 +150,6 @@ static void load_next(Server *server) {
     }
 }
 
-static void open_file(Server *server, char *path) {
-    Search *search = &server->search;
-    forget_read(server, path);
-    search->open[search->open_count++] = (OpenFile){.document.path = path};
-    load_next(server);
-}
-
 static bool is_unread(const Server *server, const ReadFile *file) {
     const ReadFile *read = find_read(server, file->path);
 
@@ -189,7 +182,8 @@ static void read_more(Server *server) {
         }
 
         if (open) {
-            open_file(server, file.path);
+            forget_read(server, file.path);
+            search->open[search->open_count++] = (OpenFile){.document.path = file.path};
         } else {
             add_ahead(server, file);
             room--;
@@ -200,6 +194,8 @@ static void read_more(Server *server) {
         search->indexing = true;
         send_ahead(server);
     }
+
+    load_next(server);
 }
 
 static void go_on(Server *server) {
@@ -237,7 +233,6 @@ static void file_loaded(void *context) {
             moved(search);
         }
 
-        load_next(server);
         go_on(server);
     }
 
