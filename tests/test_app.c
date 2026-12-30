@@ -1,5 +1,6 @@
 #include "examples.h"
 
+#include "actions/action.h"
 #include "app.h"
 #include "documents/tabs.h"
 #include "fake_server.h"
@@ -309,6 +310,13 @@ static void test_workspace(void) {
     // The start view comes back once nothing is open.
     CHECK(!fake.start_shown && app_close_tab() && fake.start_shown && !app_close_tab());
     stop();
+}
+
+// People write both in the same list of keys.
+static void test_action_names(void) {
+    for (const Action *action = first_action(); action; action = action->next) {
+        CHECK(command_named(action->name) == COMMAND_NONE);
+    }
 }
 
 static void run_action(const char *name) {
@@ -6512,6 +6520,7 @@ static void fuzz_server(uint64_t seed) {
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
+    test_action_names();
     test_missing_language();
     use_languages("build/home");
     test_missing_server();
