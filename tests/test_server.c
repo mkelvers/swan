@@ -951,9 +951,15 @@ static void test_large_answers(void) {
 static int loads;
 static SearchState search_state;
 static bool index_is_off;
+static bool loading_fails;
 
 static char *load(const char *path, size_t *length, FileStamp *stamp) {
     loads++;
+
+    if (loading_fails) {
+        return NULL;
+    }
+
     *length = 2;
     *stamp = fake_contents(path) ? platform_stamp(path) : (FileStamp){.size = 2};
 
@@ -1150,6 +1156,16 @@ static void test_searching(void) {
     CHECK(told.opened == 1 && strcmp(told.last, "file:///f030.c") == 0);
     server_forget_definition(server);
     CHECK(hear().closed == 1 && !server_hurry_search(server));
+
+    // One that can't be read anymore can have uses, and one that is gone has none.
+    ServerFile unreadable[] = {{"/f050.c", new}};
+    loading_fails = true;
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, unreadable, 1, false));
+    CHECK(answer_with(SEARCH_DONE));
+    fake_file("/f050.c", "a;");
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, unreadable, 1, false));
+    CHECK(answer_with(SEARCH_GAVE_UP));
+    loading_fails = false;
 
     // It goes on while another file is open, or none, but not after an edit.
     ServerFile next[] = {{"/f040.c", new}};

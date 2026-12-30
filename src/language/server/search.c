@@ -106,6 +106,8 @@ static void open_file(Server *server, const char *path) {
                          .text = buffer_new(text, length), .version = 1};
         search->open[search->open_count++] = (OpenFile){file, stamp};
         send_opened(server, &file);
+    } else {
+        search->gave_up = search->gave_up || has_stamp(platform_stamp(path));
     }
 }
 
