@@ -1,6 +1,7 @@
 #include "test.h"
 
 #include "editor/text/buffer.h"
+#include "editor/text/pieces.h"
 #include "editor/text/unicode.h"
 #include "editor/text/walk.h"
 
@@ -485,15 +486,61 @@ static void test_places_everywhere(void) {
         CHECK(offset - buffer_recall(buffer, 0, 4, offset, SIZE_MAX).offset < FAR);
     }
 
-    // An edit only forgets what is after it, also in what undo brings back, and a copy needs no room for places.
+    // An edit only forgets what is after it.
     Buffer *copy = buffer_copy(buffer);
-    CHECK(buffer_recall(copy, 0, 4, LENGTH, SIZE_MAX).offset == 0);
     buffer_replace(buffer, LENGTH / 2, LENGTH / 2, "x", 1);
-    CHECK(LENGTH / 2 - buffer_recall(buffer, 0, 4, LENGTH, SIZE_MAX).offset < FAR);
-    buffer_restore(buffer, copy);
     CHECK(LENGTH / 2 - buffer_recall(buffer, 0, 4, LENGTH, SIZE_MAX).offset < FAR);
     buffer_free(copy);
     buffer_free(buffer);
+}
+
+// Undo may only leave a short walk to any place, and hardly one to where the view was.
+static void test_places_after_undo(void) {
+    enum { LENGTH = 1000000, VIEW = 700000, NEAR = PIECE_LIMIT / 8, FAR = LENGTH / 32, MOST = 100 };
+    static const Change edits[] = {{0, LENGTH, 0}, {0, 0, 0}, {LENGTH / 2, LENGTH, 0}, {VIEW, VIEW + 2, 0}};
+
+    for (size_t i = 0; i < sizeof edits / sizeof *edits; i++) {
+        char *bytes = malloc(LENGTH);
+
+        for (size_t offset = 0; offset < LENGTH; offset += 2) {
+            memcpy(bytes + offset, "é", 2);
+        }
+
+        Buffer *buffer = buffer_new(bytes, LENGTH);
+        walk_to_offset(buffer, 0, LENGTH, 4);
+        walk_to_offset(buffer, 0, VIEW, 4);
+        Buffer *before = buffer_copy(buffer);
+        buffer_replace(buffer, edits[i].start, edits[i].old_end, "x", 1);
+        walk_to_offset(buffer, 0, edits[i].start, 4);
+        Buffer *after = buffer_copy(buffer);
+
+        for (int round = 0; round < 2; round++) {
+            buffer_restore(buffer, before);
+
+            for (size_t offset = 0; offset <= LENGTH; offset += 100) {
+                CHECK(offset - buffer_recall(buffer, 0, 4, offset, SIZE_MAX).offset < FAR);
+            }
+
+            for (size_t offset = VIEW - NEAR; offset <= VIEW + NEAR; offset += NEAR / 4) {
+                CHECK(offset - buffer_recall(buffer, 0, 4, offset, SIZE_MAX).offset <= NEAR);
+            }
+
+            buffer_restore(buffer, after);
+        }
+
+        // The history has a copy for every step, so each has to be small.
+        size_t kept = 0;
+
+        for (size_t offset = LENGTH; offset > 0; kept++) {
+            size_t found = buffer_recall(before, 0, 4, offset, SIZE_MAX).offset;
+            offset = found > 0 ? found - 1 : 0;
+        }
+
+        CHECK(kept < MOST);
+        buffer_free(before);
+        buffer_free(after);
+        buffer_free(buffer);
+    }
 }
 
 static void test_places_of_lines(void) {
@@ -524,6 +571,7 @@ int main(int count, char **arguments) {
     test_walk();
     test_place_before_split_accent();
     test_places_everywhere();
+    test_places_after_undo();
     test_places_of_lines();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
