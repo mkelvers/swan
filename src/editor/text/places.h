@@ -10,7 +10,6 @@ typedef struct Places Places;
 // Given as the tab width, it makes the columns count UTF-16 units.
 #define UTF16_UNITS 0
 Places *places_new(void);
-Places *places_copy(const Places *places);
 void places_free(Places *places);
 void places_edit(Places *places, size_t start, size_t end, size_t length);
 void places_add(Places *places, size_t line_start, int tab_width, size_t gap, Place place);

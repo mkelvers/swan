@@ -5,47 +5,25 @@
 #include <string.h>
 
 // All lines of a tall screen should fit, or each frame walks through them again.
-enum { LINE_LIMIT = 256, PLACE_LIMIT = 64 };
-
-typedef struct {
-    int owners;
-    int tab_width;
-    size_t count;
-    Place places[PLACE_LIMIT];
-} Line;
+enum { LINE_LIMIT = 256 };
 
 typedef struct {
     size_t start;
-    Line *line;
-} Entry;
+    int tab_width;
+    size_t count;
+    size_t capacity;
+    Place *places; // Counted from the start of the line.
+} Line;
 
 struct Places {
     size_t count;
-    Entry entries[LINE_LIMIT]; // Most recently used first.
+    Line lines[LINE_LIMIT]; // Most recently used first.
 };
 
-static void release(Line *line) {
-    if (--line->owners == 0) {
-        free(line);
-    }
-}
-
-static void remove_entry(Places *places, size_t index) {
-    release(places->entries[index].line);
+static void remove_line(Places *places, size_t index) {
+    free(places->lines[index].places);
     places->count--;
-    memmove(&places->entries[index], &places->entries[index + 1], (places->count - index) * sizeof *places->entries);
-}
-
-static Line *own(Entry *entry) {
-    if (entry->line->owners > 1) {
-        Line *line = allocate(sizeof *line);
-        *line = *entry->line;
-        line->owners = 1;
-        entry->line->owners--;
-        entry->line = line;
-    }
-
-    return entry->line;
+    memmove(&places->lines[index], &places->lines[index + 1], (places->count - index) * sizeof *places->lines);
 }
 
 Places *places_new(void) {
@@ -55,24 +33,30 @@ Places *places_new(void) {
     return places;
 }
 
-Places *places_copy(const Places *places) {
-    Places *copy = allocate(sizeof *copy);
-    copy->count = places->count;
-    memcpy(copy->entries, places->entries, places->count * sizeof *places->entries);
-
-    for (size_t i = 0; i < copy->count; i++) {
-        copy->entries[i].line->owners++;
-    }
-
-    return copy;
-}
-
 void places_free(Places *places) {
     for (size_t i = 0; i < places->count; i++) {
-        release(places->entries[i].line);
+        free(places->lines[i].places);
     }
 
     free(places);
+}
+
+// How many places are at or before the offset, and at or before the column.
+static size_t count_until(const Line *line, size_t offset, size_t column) {
+    size_t low = 0;
+    size_t high = line->count;
+
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+
+        if (line->places[middle].offset <= offset && line->places[middle].column <= column) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+
+    return low;
 }
 
 void places_edit(Places *places, size_t start, size_t end, size_t length) {
@@ -81,79 +65,38 @@ void places_edit(Places *places, size_t start, size_t end, size_t length) {
     enum { LONGEST_CODE_POINT = 4 };
 
     for (size_t i = places->count; i > 0; i--) {
-        Entry *entry = &places->entries[i - 1];
+        Line *line = &places->lines[i - 1];
 
-        if (end < entry->start) {
+        if (end < line->start) {
             // The newline before this line is still there, so the line only moved.
-            entry->start = entry->start - (end - start) + length;
+            line->start = line->start - (end - start) + length;
             continue;
         }
 
-        size_t kept = 0;
+        size_t within = start > line->start ? start - line->start : 0;
+        line->count = within > LONGEST_CODE_POINT ? count_until(line, within - LONGEST_CODE_POINT, SIZE_MAX) : 0;
 
-        if (start >= entry->start) {
-            size_t within = start - entry->start;
-            kept = entry->line->count;
-
-            while (kept > 0 && entry->line->places[kept - 1].offset + LONGEST_CODE_POINT > within) {
-                kept--;
-            }
-        }
-
-        if (kept == 0) {
-            remove_entry(places, i - 1);
-        } else if (kept < entry->line->count) {
-            own(entry)->count = kept;
+        if (line->count == 0) {
+            remove_line(places, i - 1);
         }
     }
 }
 
-static Entry *entry_of(Places *places, size_t line_start, int tab_width) {
+static Line *line_of(Places *places, size_t start, int tab_width) {
     for (size_t i = 0; i < places->count; i++) {
-        Entry entry = places->entries[i];
+        Line line = places->lines[i];
 
-        if (entry.start != line_start || entry.line->tab_width != tab_width) {
+        if (line.start != start || line.tab_width != tab_width) {
             continue;
         }
 
-        memmove(&places->entries[1], &places->entries[0], i * sizeof entry);
-        places->entries[0] = entry;
+        memmove(&places->lines[1], &places->lines[0], i * sizeof line);
+        places->lines[0] = line;
 
-        return &places->entries[0];
+        return &places->lines[0];
     }
 
     return NULL;
-}
-
-static void thin(Line *line, size_t offset) {
-    size_t least = 0;
-    double least_worth = 0;
-
-    for (size_t i = 0; i < line->count; i++) {
-        size_t place = line->places[i].offset;
-        size_t before = i > 0 ? line->places[i - 1].offset : 0;
-        size_t after = i + 1 < line->count ? line->places[i + 1].offset : place;
-        size_t distance = place < offset ? offset - place : place - offset;
-        double worth = (double)(after - before) / (double)(distance + 1);
-
-        if (i == 0 || worth < least_worth) {
-            least = i;
-            least_worth = worth;
-        }
-    }
-
-    line->count--;
-    memmove(&line->places[least], &line->places[least + 1], (line->count - least) * sizeof *line->places);
-}
-
-static size_t index_of(const Line *line, size_t offset) {
-    size_t index = line->count;
-
-    while (index > 0 && line->places[index - 1].offset > offset) {
-        index--;
-    }
-
-    return index;
 }
 
 void places_add(Places *places, size_t line_start, int tab_width, size_t gap, Place place) {
@@ -163,35 +106,29 @@ void places_add(Places *places, size_t line_start, int tab_width, size_t gap, Pl
         return;
     }
 
-    Entry *entry = entry_of(places, line_start, tab_width);
+    Line *line = line_of(places, line_start, tab_width);
 
-    if (!entry) {
+    if (!line) {
         if (places->count == LINE_LIMIT) {
-            remove_entry(places, LINE_LIMIT - 1);
+            remove_line(places, LINE_LIMIT - 1);
         }
 
-        Line *line = allocate(sizeof *line);
-        line->owners = 1;
-        line->tab_width = tab_width;
-        line->count = 0;
-        memmove(&places->entries[1], &places->entries[0], places->count * sizeof *places->entries);
-        places->entries[0] = (Entry){line_start, line};
+        memmove(&places->lines[1], &places->lines[0], places->count * sizeof *places->lines);
+        places->lines[0] = (Line){.start = line_start, .tab_width = tab_width};
         places->count++;
-        entry = &places->entries[0];
+        line = &places->lines[0];
     }
 
-    size_t index = index_of(entry->line, offset);
-    const Place *next = &entry->line->places[index];
+    size_t index = count_until(line, offset, SIZE_MAX);
 
-    if ((index > 0 && offset - next[-1].offset < gap) || (index < entry->line->count && next->offset - offset < gap)) {
+    if ((index > 0 && offset - line->places[index - 1].offset < gap) ||
+        (index < line->count && line->places[index].offset - offset < gap)) {
         return;
     }
 
-    Line *line = own(entry);
-
-    if (line->count == PLACE_LIMIT) {
-        thin(line, offset);
-        index = index_of(line, offset);
+    if (line->count == line->capacity) {
+        line->capacity = line->capacity ? line->capacity * 2 : 4;
+        line->places = reallocate(line->places, line->capacity * sizeof *line->places);
     }
 
     memmove(&line->places[index + 1], &line->places[index], (line->count - index) * sizeof *line->places);
@@ -200,15 +137,9 @@ void places_add(Places *places, size_t line_start, int tab_width, size_t gap, Pl
 }
 
 Place places_find(Places *places, size_t line_start, int tab_width, size_t offset_limit, size_t column_limit) {
-    const Entry *entry = entry_of(places, line_start, tab_width);
+    const Line *line = offset_limit >= line_start ? line_of(places, line_start, tab_width) : NULL;
+    size_t count = line ? count_until(line, offset_limit - line_start, column_limit) : 0;
 
-    for (size_t i = entry ? entry->line->count : 0; i > 0; i--) {
-        Place place = entry->line->places[i - 1];
-
-        if (line_start + place.offset <= offset_limit && place.column <= column_limit) {
-            return (Place){line_start + place.offset, place.column};
-        }
-    }
-
-    return (Place){line_start, 0};
+    return count > 0 ? (Place){line_start + line->places[count - 1].offset, line->places[count - 1].column}
+                     : (Place){line_start, 0};
 }
