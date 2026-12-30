@@ -119,7 +119,6 @@ size_t walk_previous(const Buffer *buffer, size_t offset) {
     }
 }
 
-// Without branches, the compiler can compare many bytes at once.
 static Kind kind_of(char character) {
     unsigned char byte = (unsigned char)character;
     unsigned char lower = byte | 0x20;
@@ -220,7 +219,6 @@ static size_t run_end(const Buffer *buffer, size_t offset, Kind kind) {
             counted += count;
         } while (counted < length && count == available);
 
-        // One byte is walked over as quickly as it is checked.
         if (counted - offset > 1) {
             offset = safe_stop_before(buffer, offset, counted);
         }
@@ -338,7 +336,6 @@ static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, s
             place.offset += plain - 1;
             place.column += plain - 1;
         } else if (room > 1 && alone && (unsigned char)chunk[0] >= 0x20) {
-            // Not further than the next place to remember, because this isn't as fast as plain text.
             size_t limit = remember_from - place.offset;
             size_t columns;
             place.offset += unicode_simple(chunk, available, limit < room ? limit : room, &columns);

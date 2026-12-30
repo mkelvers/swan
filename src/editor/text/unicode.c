@@ -124,7 +124,6 @@ static bool joins_hangul(uint32_t previous, uint32_t next) {
     }
 }
 
-// Not for control characters.
 static bool always_joins(uint32_t previous, uint32_t next) {
     return next == BREAK_EXTEND || next == BREAK_ZWJ || next == BREAK_SPACINGMARK || previous == BREAK_PREPEND ||
            joins_hangul(previous, next);

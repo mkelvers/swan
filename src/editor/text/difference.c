@@ -129,7 +129,6 @@ static Span character_around(const Buffer *buffer, size_t offset) {
     return (Span){offset, offset};
 }
 
-// Never splits a character.
 bool buffer_difference(const Buffer *before, const Buffer *after, Change *change) {
     size_t old_length = buffer_length(before);
     size_t new_length = buffer_length(after);

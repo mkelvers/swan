@@ -13,7 +13,7 @@ typedef struct {
 } Binding;
 
 typedef struct {
-    Binding *bindings; // NULL until they are read.
+    Binding *bindings;
     size_t count;
 } Keymap;
 

@@ -22,7 +22,6 @@ static Reader reader_at(const Buffer *buffer, size_t offset) {
 
 static bool read_character(Reader *reader, uint32_t *folded) {
     if (reader->available < sizeof reader->joined) {
-        // A piece may cut the character.
         size_t length = buffer_read(reader->buffer, reader->offset, sizeof reader->joined, reader->joined);
 
         if (length == 0) {
@@ -284,7 +283,6 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
                     continue;
                 }
 
-                // Reading the same text a few times takes less time than making the pattern.
                 if (matched > 1 && wasted > PATIENCE + 2 * (from + i - begin)) {
                     read_pattern(&pattern, matched);
 
@@ -378,14 +376,12 @@ bool find_covered(const Buffer *buffer, const char *query, size_t length, size_t
 
 bool find_last(const Buffer *buffer, const char *query, size_t length, size_t from, size_t limit, Match *match) {
     enum { LARGEST = 64 * 1024 };
-    // Small at first, because every match in it can be long.
     size_t window = 256;
 
     while (limit > from) {
         size_t start = limit - from > window ? limit - window : from;
 
         if (find_first(buffer, query, length, start, limit, match)) {
-            // A failed search leaves `match` as it is.
             for (size_t low = match->start + 1; low < limit;) {
                 size_t middle = low + (limit - low) / 2;
 

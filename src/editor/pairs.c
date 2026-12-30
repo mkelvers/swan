@@ -26,14 +26,12 @@ static bool is_quote(char byte) {
 }
 
 static bool may_close(const Buffer *buffer, size_t head, char open) {
-    // Without this, apostrophes would get a partner.
     if (is_quote(open) && head > 0 && walk_is_word(buffer, head - 1)) {
         return false;
     }
 
     char before[2];
 
-    // Python and Markdown have marks of three, which begin with what looks like a pair.
     if (is_quote(open) && head > 1 && buffer_read(buffer, head - 2, 2, before) == 2 && before[0] == open &&
         before[1] == open) {
         return false;

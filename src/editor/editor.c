@@ -85,7 +85,6 @@ static void leave_pairs(Editor *editor, size_t start, size_t end) {
     while (editor->pair_count > 0) {
         Pair pair = editor->pairs[editor->pair_count - 1];
 
-        // The other pairs are all around this one, so they stay too.
         if (start > pair.open && end + pair.close <= length) {
             return;
         }
