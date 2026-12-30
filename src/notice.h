@@ -3,8 +3,13 @@
 #include "view/frame.h"
 #include "view/theme.h"
 
+typedef enum {
+    PROGRESS_INSTALLING,
+    PROGRESS_FILES,
+    PROGRESS_KINDS,
+} Progress;
 // From 0 to 1. Shows nothing at 0.
-void show_progress(float done);
+void show_progress(Progress what, float done);
 // `name` is what failed, for hide_failures.
 void show_failure(const char *name, const char *problem);
 void hide_failures(const char *name);

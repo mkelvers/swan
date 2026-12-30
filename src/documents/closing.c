@@ -7,12 +7,15 @@
 #include "recovering.h"
 #include "saving.h"
 #include "settings/applying.h"
+#include "sidebar/changing.h"
 #include "sidebar/sidebar.h"
 #include "starting.h"
 #include "tabs.h"
 #include "workspace.h"
 
 #include <string.h>
+
+#define CHANGING_SECONDS 0.1
 
 typedef enum {
     CLOSE_NOTHING,
@@ -27,6 +30,7 @@ static struct {
     char *folder;
     bool asking;
     bool failed;
+    bool quits_after_changes;
 } closing;
 
 static void wait_for(Closing what, uint64_t tab, const char *folder) {
@@ -49,6 +53,10 @@ static bool any_saving(uint64_t only) {
     }
 
     return only == 0 && is_saving_zoom();
+}
+
+static bool must_wait(Closing what, uint64_t only) {
+    return any_saving(only) || (what == CLOSE_WORKSPACE && has_waiting_change());
 }
 
 static Tab *next_modified(uint64_t only, size_t *index) {
@@ -131,12 +139,13 @@ static bool may_close(Closing what, uint64_t only, const char *folder) {
     }
 
     // While a file is being saved, the text on the disk isn't final.
-    if (any_saving(only)) {
+    if (must_wait(what, only)) {
         wait_for(what, only, folder);
         return false;
     }
 
     wait_for(CLOSE_NOTHING, 0, NULL);
+    closing.quits_after_changes &= what != CLOSE_WINDOW;
     bool saves = false;
     closing.asking = true;
     bool settled = settle(only, &saves);
@@ -145,7 +154,7 @@ static bool may_close(Closing what, uint64_t only, const char *folder) {
     if (saves && what != CLOSE_NOTHING) {
         wait_for(what, only, folder);
 
-        if (!any_saving(only)) {
+        if (!must_wait(what, only)) {
             after_saving(true);
         }
     }
@@ -187,7 +196,7 @@ void after_saving(bool succeeded) {
         return;
     }
 
-    if (closing.waiting == CLOSE_NOTHING || closing.asking || any_saving(closing.tab)) {
+    if (closing.waiting == CLOSE_NOTHING || closing.asking || must_wait(closing.waiting, closing.tab)) {
         return;
     }
 
@@ -205,12 +214,16 @@ void after_saving(bool succeeded) {
 }
 
 void change_workspace(const char *folder) {
+    closing.quits_after_changes = false;
+
     if (may_close(CLOSE_WORKSPACE, 0, folder)) {
         close_now(CLOSE_WORKSPACE, 0, folder);
     }
 }
 
 void close_workspace(void) {
+    closing.quits_after_changes = false;
+
     if (workspace_folder() && may_close(CLOSE_WORKSPACE, 0, NULL)) {
         close_now(CLOSE_WORKSPACE, 0, NULL);
     }
@@ -239,9 +252,24 @@ bool app_close_tab(void) {
     return tab;
 }
 
+static void quit_after_changes(void *context) {
+    if (closing.quits_after_changes && !closing.asking && !is_changing_files()) {
+        closing.quits_after_changes = false;
+        platform_quit();
+    } else if (closing.quits_after_changes) {
+        platform_after(CHANGING_SECONDS, quit_after_changes, NULL);
+    }
+}
+
 bool app_may_close(void) {
     save_zoom();
     forget_definition();
+
+    if (is_changing_files()) {
+        closing.quits_after_changes = true;
+        platform_after(CHANGING_SECONDS, quit_after_changes, NULL);
+        return false;
+    }
 
     return may_close(CLOSE_WINDOW, 0, NULL);
 }

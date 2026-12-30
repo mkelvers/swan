@@ -34,7 +34,7 @@ The sidebar has to match the disk without reading a whole project. It reads only
 
 Reading and sorting them again happens in the background, because a folder can have tens of thousands of files and an agent can change it all the time. The window only takes over the rows. If you open, close or rename something in the sidebar meanwhile, the result no longer fits, and it reads them once more.
 
-What you do to files in the sidebar itself has to show at once, because some of the rows are selected right after. So Swan changes only the rows that it is about, and then reads the folders in the background as well. That finds what the rows alone can't tell, such as what a failed deletion has left behind.
+What you do to files in the sidebar itself, apart from copying, has to show at once, because some of the rows are selected right after. So Swan changes only the rows that it is about, and then reads the folders in the background as well. That finds what the rows alone can't tell, such as what a failed deletion has left behind.
 
 ### Colours from Git
 
@@ -90,7 +90,11 @@ Delete can't be undone. Git has what was committed, and anything else is gone. I
 
 Each change is a path before and a path after, where a file that was made has nothing before it. Undo goes from after to before, and redo the other way, so neither needs code for each kind of change. Undoing a new file or a copy moves it to the Trash, where redo gets it back. Undo is only for the open workspace, and drops a change that it can't take back, so that the ones before it can still be undone.
 
-The open tabs follow a file that moves, with their unsaved changes. A save writes to the path that the tab had when it began, so a change waits until its files have been saved. Copying can take long and runs in the background. The copy only gets its name once it is complete.
+The open tabs follow a file that moves, with their unsaved changes. A save writes to the path that the tab had when it began, so a change waits until its files have been saved. Copying can take long and runs in the background. A copy only gets its name once it is complete, so two copies at once never take the same one.
+
+Swan only quits once everything that it copies or deletes is done, because a part of it would be worse than either. Closing a tab in the meantime doesn't take back the quit, but opening or closing a workspace does. Closing the workspace doesn't stop that work, but waits for a change that itself waits for a save. Undo does nothing in the meantime, because it would take back an older change than the one you see.
+
+Thousands of files at once must not hold up the window. The disk is asked where each folder and tab really is, but not for every file, and the rows of copies come with the next refresh. Moves, undo and redo still happen file by file on the main thread, because the tabs have to follow each one.
 
 The sidebar either has the keyboard or it doesn't, and rows are only selected while it does. Undo, copy and paste work on files then, and on text otherwise.
 

@@ -15,6 +15,8 @@ void add_to_sidebar(const char *path);
 void remove_from_sidebar(const char *const *paths, size_t count);
 void move_in_sidebar(const char *from, const char *to);
 void sidebar_changed(void);
+// Selects them once they have been read, unless the user is doing something else by then. NULL is left out.
+void show_copies(char *const *paths, size_t count);
 void show_in_sidebar(const char *const *paths, size_t count);
 // Where the first selected row is, or SIZE_MAX. Selecting that place later selects what has come there since.
 size_t selected_place(void);
