@@ -81,6 +81,8 @@ test-all: compile-libraries install-languages file-icons data make-settings
 run-tests: compile-tests
     #!/bin/sh
     set -eu
+    # Freed memory is held back to find late uses of it. The usual 256 MB in each program nearly doubled what the tests need.
+    export ASAN_OPTIONS=quarantine_size_mb=64
     run() { xargs -P $1 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _; }
     # These mostly wait for the system. The first one needs the most memory at its end, so the second one should be done
     # by then.
