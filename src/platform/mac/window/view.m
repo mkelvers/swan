@@ -152,8 +152,9 @@ NSColor *color_from(uint32_t color) {
         return NO;
     }
 
-    const char **paths = paths_of(urls);
-    app_open_all(paths, urls.count);
+    size_t count;
+    const char **paths = paths_of(urls, &count);
+    app_open_all(paths, count);
     free(paths);
 
     return YES;

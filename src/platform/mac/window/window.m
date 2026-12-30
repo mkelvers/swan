@@ -55,11 +55,14 @@ EditorView *window_view(void) {
     return view;
 }
 
-const char **paths_of(NSArray<NSURL *> *urls) {
+const char **paths_of(NSArray<NSURL *> *urls, size_t *count) {
     const char **paths = allocate(urls.count * sizeof *paths);
+    *count = 0;
 
-    for (NSUInteger i = 0; i < urls.count; i++) {
-        paths[i] = urls[i].fileSystemRepresentation;
+    for (NSURL *url in urls) {
+        if (url.isFileURL && url.path.length > 0) {
+            paths[(*count)++] = url.fileSystemRepresentation;
+        }
     }
 
     return paths;

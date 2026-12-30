@@ -25,8 +25,9 @@
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     // Showing the window last means that it appears with the file already in it.
     window_open();
-    const char **paths = paths_of(_urls);
-    app_start(paths, _urls.count);
+    size_t count;
+    const char **paths = paths_of(_urls, &count);
+    app_start(paths, count);
     free(paths);
     [window_view() syncWithWindow];
     _started = YES;
@@ -41,8 +42,9 @@
     }
 
     [window_view().window makeKeyAndOrderFront:nil];
-    const char **paths = paths_of(urls);
-    app_open_all(paths, urls.count);
+    size_t count;
+    const char **paths = paths_of(urls, &count);
+    app_open_all(paths, count);
     free(paths);
 }
 
