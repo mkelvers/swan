@@ -108,3 +108,66 @@ void seen_platform_background(void (*function)(void *), void (*after)(void *), v
     pending.jobs++;
     platform_background(work, done, job);
 }
+
+typedef struct Timer {
+    void (*callback)(void *);
+    void *context;
+    uint64_t cause;
+    Site site;
+    double due;
+    bool counts;
+    struct Timer *next;
+} Timer;
+
+static Timer *timers;
+
+double next_timer(void) {
+    double next = -1;
+
+    for (Timer *timer = timers; timer; timer = timer->next) {
+        double left = fmax(0, timer->due - now_ms());
+        next = timer->counts && (next < 0 || left < next) ? left : next;
+    }
+
+    return next;
+}
+
+static void fire(void *context) {
+    Timer *timer = context;
+    Timer **link = &timers;
+
+    while (*link != timer) {
+        link = &(*link)->next;
+    }
+
+    *link = timer->next;
+    uint64_t before = cause;
+    cause = timer->cause;
+    seen_site = timer->site;
+    Event event = event_begin("timer.fired");
+    event_now(&event);
+    cause = before;
+    Turn turn = turn_begin(timer->cause);
+    timer->callback(timer->context);
+    turn_end(turn, timer->site.function);
+    free(timer);
+}
+
+void seen_platform_after(double seconds, void (*callback)(void *), void *context) {
+    Timer *timer = allocate(sizeof *timer);
+    const char *file = seen_site.file ? seen_site.file : "";
+    // Those of the others only end something that takes too long, or never end.
+    bool counts = !strstr(file, "/blinking.c") && !strstr(file, "/trial.c") && !strstr(file, "/definitions.c");
+    *timer = (Timer){callback, context, cause, seen_site, now_ms() + seconds * 1000, counts, timers};
+    timers = timer;
+    Event event = event_begin("timer.set");
+    json_number(&event.fields, "seconds", seconds);
+    event_now(&event);
+    platform_after(seconds, fire, timer);
+}
+
+double seen_platform_time(void) {
+    seen_site = (Site){0};
+
+    return platform_time();
+}
