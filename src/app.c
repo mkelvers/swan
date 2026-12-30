@@ -84,7 +84,7 @@ static void programs_found(void) {
     start_installing();
 }
 
-void app_start(const char *path) {
+void app_start(const char *const *paths, size_t count) {
     set_active(true);
     app.font_size = (float)setting_at(SETTING_FONT_SIZE)->initial;
     app.width = 800;
@@ -95,11 +95,11 @@ void app_start(const char *path) {
     start_panel();
     place_sides();
     start_settings();
-    bool folder = path && platform_is_folder(path);
+    const char *folder = folder_to_open(paths, count);
 
     // It comes before the tabs, as opening it later would close them.
     if (folder) {
-        open_workspace(path);
+        open_workspace(folder);
         restart_sidebar();
     }
 
@@ -107,8 +107,8 @@ void app_start(const char *path) {
     update_title();
     restore_orphans();
 
-    if (path && !folder) {
-        app_open(path);
+    if (!folder) {
+        app_open_all(paths, count);
     }
 
     update_schema();

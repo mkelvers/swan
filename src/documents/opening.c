@@ -83,10 +83,18 @@ void close_unneeded_server(void) {
 }
 
 static bool servers_started;
+// How many times several files are being opened. The system can ask for more while an error is shown.
+static size_t openings;
 
 void show_language(void) {
     if (!app.left.syntax) {
         open_syntax();
+    }
+
+    // The files before the last one would each start a server that nobody needs.
+    if (openings > 0) {
+        server_rest(app.server);
+        return;
     }
 
     if (servers_started && server_exists(app.left.path, app.left.editor.buffer)) {
@@ -183,6 +191,51 @@ void app_open(const char *path) {
         set_document(NULL, 0, duplicate(path), (FileStamp){0}, false);
     } else if (!open_file(path, error)) {
         tell_unopened(path, error);
+    }
+}
+
+const char *folder_to_open(const char *const *paths, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (!platform_is_folder(paths[i])) {
+            return NULL;
+        }
+    }
+
+    return count > 0 ? paths[0] : NULL;
+}
+
+void app_open_all(const char *const *paths, size_t count) {
+    const char *folder = folder_to_open(paths, count);
+    const char *shown = NULL;
+
+    if (folder) {
+        app_open(folder);
+        return;
+    }
+
+    openings++;
+
+    for (size_t i = 0; i < count; i++) {
+        if (platform_is_folder(paths[i])) {
+            continue;
+        }
+
+        // Going to a tab that is there already would put the next ones beside it, and not beside each other.
+        if (!tab_of(paths[i])) {
+            app_open(paths[i]);
+        }
+
+        shown = tab_of(paths[i]) ? paths[i] : shown;
+    }
+
+    if (shown) {
+        app_open(shown);
+    }
+
+    openings--;
+
+    if (current_tab()) {
+        show_language();
     }
 }
 

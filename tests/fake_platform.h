@@ -40,6 +40,7 @@ typedef struct {
     bool busy; // Work in the background doesn’t get done.
     bool quit;
     int questions;
+    void (*while_asking)(void); // What happens while the next question is open.
     char last_question[256];
     char last_detail[256];
     const char *orphans[4]; // The next ones that an earlier run left behind.
