@@ -33,7 +33,7 @@ line_comments = ["#"]
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-ruby", rev = "v0.23.1" }
 ```
 
-An entry with the name of a language or server that Swan knows takes the place of Swan's. [`languages/languages.toml`](../../languages/languages.toml) has all of those, as examples.
+An entry with the name of a language or server that Swan knows takes the place of Swan's. [`resources/languages/languages.toml`](../../resources/languages/languages.toml) has all of those, as examples.
 
 **Only add grammars you trust.** They are programs that run inside Swan, so a bad one can crash it or do anything that Swan can.
 
@@ -53,6 +53,7 @@ The name, `ruby` above, has to be the grammar's own: the one in `tree_sitter_rub
 | `id` | What the server calls the language, such as `typescriptreact` for `tsx`. Without it, that is its name. |
 | `needs` | Other languages that this one can't do without, such as `markdown_inline` for `markdown`. Swan adds them by itself. |
 | `roots` | Files that mark the top folder of a project, such as `"go.mod"`. The nearest one above the open file wins. Without any, it is the file's own folder. |
+| `workspaces` | Files that mark a folder with several projects that belong together, such as `"go.work"`. The nearest one wins over `roots`, so one server is enough for all of them. A `Cargo.toml` only counts if it has a `[workspace]` that doesn't exclude the open file. |
 
 ## Language servers
 
@@ -122,6 +123,10 @@ Swan finds your include paths by itself. If your project needs other compiler fl
 
 Their servers use your own tools, so install Go or Rust first. In a Rust file without a `Cargo.toml`, rust-analyzer finds mistakes such as wrong types, but not those that only the compiler knows, such as borrowing.
 
+## YAML
+
+Swan stays on an older version of the [grammar](https://github.com/tree-sitter-grammars/tree-sitter-yaml), because later ones lose the colours below a line that is still being typed. See pull request 51 there before you update it.
+
 ## Colours
 
 Swan has its own colour rules for the languages it knows, and uses the grammar's rules for the rest. To replace them, write `~/.swan/queries/<language>/highlights.scm` with [Tree-sitter queries](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html) and restart Swan.
@@ -149,8 +154,8 @@ A red dot in the corner of the window means that something failed. Rest the mous
 
 ## Add a language to this repository
 
-1. Add the entry to `languages/languages.toml`.
-2. Write the colour rules in `languages/queries/<name>/highlights.scm`.
+1. Add the entry to `resources/languages/languages.toml`.
+2. Write the colour rules in `resources/languages/queries/<name>/highlights.scm`.
 3. Add `tests/languages/<name>/sample.<ending>`, with code that uses many parts of the language. It has to parse without errors.
 4. Add `tests/languages/<name>/examples.txt`. Copy the one from `c` and change the examples.
 5. If it has a server, add a file with a mistake to `tests/check_servers.c`, and its name to `test-servers` in the `justfile`.

@@ -86,5 +86,7 @@ bool server_search_references(Server *server, const char *path, size_t offset, c
                               ReferenceAnswer answered);
 // Asks without the files that the server still hasn't read, as some never say that they have.
 void server_stop_reading(Server *server);
+// Forgets the questions of server_define and of the two that find references.
+void server_forget_definition(Server *server);
 void server_saved(Server *server);
 void server_close(Server *server);

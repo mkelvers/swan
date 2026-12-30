@@ -159,3 +159,37 @@ Position position_in(yyjson_val *position) {
 size_t read_position(const Buffer *text, yyjson_val *position) {
     return position_offset(text, position_in(position));
 }
+
+static int by_range(const void *left, const void *right) {
+    const RangedItem *a = left;
+    const RangedItem *b = right;
+
+    if (a->start.line != b->start.line) {
+        return a->start.line < b->start.line ? -1 : 1;
+    }
+
+    if (a->start.unit != b->start.unit) {
+        return a->start.unit < b->start.unit ? -1 : 1;
+    }
+
+    return a->item < b->item ? -1 : a->item > b->item;
+}
+
+RangedItem *read_ranges(yyjson_val *list, size_t *count) {
+    RangedItem *ranges = allocate(yyjson_arr_size(list) * sizeof *ranges);
+    yyjson_arr_iter items = yyjson_arr_iter_with(list);
+    *count = 0;
+
+    for (yyjson_val *item; (item = yyjson_arr_iter_next(&items));) {
+        yyjson_val *range = yyjson_obj_get(item, "range");
+
+        if (range) {
+            ranges[(*count)++] = (RangedItem){item, position_in(yyjson_obj_get(range, "start")),
+                                              position_in(yyjson_obj_get(range, "end"))};
+        }
+    }
+
+    qsort(ranges, *count, sizeof *ranges, by_range);
+
+    return ranges;
+}
