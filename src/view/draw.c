@@ -215,13 +215,12 @@ static void draw_wave(const Row *row, size_t line, float y, const Problem *probl
 static Match visible_part(const Row *row, size_t line) {
     enum { ROOM = 2 };
     const Buffer *buffer = row->editor->buffer;
-    float cell = row->view->font.cell_width;
-    size_t hidden = (size_t)(fmaxf(row->start - row->left, 0) / cell);
-    size_t reached = (size_t)(fmaxf(row->end - row->left, 0) / cell);
-    size_t from = hidden > ROOM ? hidden - ROOM : 0;
+    int tab_width = row->editor->tab_width;
+    size_t from = column_at(row, row->start);
+    from = from > ROOM ? from - ROOM : 0;
+    size_t to = column_at(row, row->end) + ROOM;
 
-    return (Match){walk_to_column(buffer, line, from, row->editor->tab_width).offset,
-                   walk_to_column(buffer, line, reached + ROOM, row->editor->tab_width).offset};
+    return (Match){walk_to_column(buffer, line, from, tab_width).offset, walk_to_column(buffer, line, to, tab_width).offset};
 }
 
 static void draw_problems(const Row *row, size_t first, size_t last, DrawOptions options) {
