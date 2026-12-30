@@ -38,7 +38,7 @@ typedef struct {
     DownloadKind kind;
     const char *place;
     const char *file; // {version} stands for the version, as in the program.
-    const char *version; // Only given for DOWNLOAD_FIXED, as is the checksum.
+    const char *version; // Only checked and used for DOWNLOAD_FIXED, as is the checksum.
     const char *checksum;
     const char *program;
     bool needs_node;

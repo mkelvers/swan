@@ -9,5 +9,5 @@ void ask_problems(Server *server);
 void forget_pull(Server *server);
 void move_problems(Document *document, Change change);
 void clear_problems(Document *document);
-// NULL if the server doesn't have the file open.
+// NULL unless it is the edited file, although a search can have others open.
 Document *find_document(Server *server, const char *path);
