@@ -2616,6 +2616,85 @@ static bool has_text(const char *text) {
     return buffer_length(app.left.editor.buffer) == strlen(text) && lists(text);
 }
 
+static void add_indented_line(void) {
+    app_command(COMMAND_DOCUMENT_END);
+    app_command(COMMAND_NEWLINE);
+    app_command(COMMAND_TAB);
+}
+
+// Whether a line added at the end of the text has these line endings and this indentation.
+static bool adds(const char *text, const char *line) {
+    char wanted[64];
+    snprintf(wanted, sizeof wanted, "%s%s", text, line);
+    add_indented_line();
+    bool added = has_text(wanted);
+    app_command(COMMAND_UNDO);
+    app_command(COMMAND_UNDO);
+
+    return added && has_text(text);
+}
+
+// Another program can change how a file is written, and not only what is in it.
+static void test_style_of_newer_text(void) {
+    static const struct {
+        const char *before;
+        const char *line_before;
+        const char *after;
+        const char *line_after;
+    } cases[] = {
+        {"", "\n    ", "all:\n\tcc\n", "\n\t"},
+        {"a\n\tb\n", "\n\t", "a\n  b\n", "\n  "},
+        {"a\r\nb\r\n", "\r\n    ", "a\nb\n", "\n    "},
+        {"a\nb\n", "\n    ", "a\r\nb\r\n", "\r\n    "},
+        // Without anything to go by, it is as if the file had just been opened.
+        {"a\r\n\tb\r\n", "\r\n\t", "", "\n    "},
+        {"a\r\n  b\r\n", "\r\n  ", "a", "\n    "},
+    };
+
+    for (size_t i = 0; i < sizeof cases / sizeof *cases * 2; i++) {
+        const char *before = cases[i / 2].before;
+        const char *after = cases[i / 2].after;
+        fake_file("/a.txt", before);
+        start("/a.txt");
+        fake_file("/a.txt", after);
+
+        if (i % 2 == 0) {
+            app_set_active(true);
+        } else {
+            run_action("workspace: reload");
+        }
+
+        CHECK(has_text(after) && !fake.modified);
+
+        if (!adds(after, cases[i / 2].line_after)) {
+            fprintf(stderr, "case %zu\n", i / 2);
+            CHECK(false);
+        }
+
+        // Undo and redo go across the change, each to a text with its own style.
+        app_command(COMMAND_UNDO);
+        CHECK(has_text(before));
+        app_command(COMMAND_REDO);
+        CHECK(has_text(after) && adds(after, cases[i / 2].line_after));
+        app_command(COMMAND_UNDO);
+        CHECK(adds(before, cases[i / 2].line_before));
+        fake_answer(DONT_SAVE);
+        stop();
+    }
+
+    // Reloading is like opening the file again, even if the text is the same.
+    fake_file("/a.txt", "");
+    start("/a.txt");
+    platform_copy("a\n\tb\n", 5);
+    app_command(COMMAND_PASTE);
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    run_action("workspace: reload");
+    CHECK(adds("a\n\tb\n", "\n\t"));
+    fake_answer(DONT_SAVE);
+    stop();
+}
+
 static void click_bar(size_t line) {
     app_mouse_down(app.left.x + 2, app.left.y + view_line_top(&app.left.view, line) + 2, 1, false);
     app_mouse_up();
@@ -5712,6 +5791,7 @@ int main(int count, char **arguments) {
     test_closing();
     test_changed_on_disk();
     test_live_file();
+    test_style_of_newer_text();
     test_changes();
     test_old_lines();
     test_restoring_ends();

@@ -9,6 +9,9 @@ typedef struct {
     size_t anchor;
     size_t head;
     uint64_t revision;
+    const char *newline;
+    int tab_width;
+    bool indent_with_tabs;
 } Moment;
 typedef struct {
     Moment *moments;

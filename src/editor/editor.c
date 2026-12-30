@@ -10,10 +10,13 @@ static uint64_t next_revision(void) {
     return ++revision;
 }
 
-static void detect_style(Editor *editor) {
+void editor_detect_style(Editor *editor) {
     const Buffer *buffer = editor->buffer;
     size_t lines = buffer_line_count(buffer);
     size_t smallest = 0;
+    editor->newline = "\n";
+    editor->tab_width = 4;
+    editor->indent_with_tabs = false;
 
     if (lines > 1 && buffer_line_start(buffer, 1) - buffer_line_end(buffer, 0) == 2) {
         editor->newline = "\r\n";
@@ -52,10 +55,8 @@ void editor_open(Editor *editor, char *bytes, size_t length) {
         .selections = {{0, 0, NO_GOAL}},
         .selection_count = 1,
         .revision = next_revision(),
-        .newline = "\n",
-        .tab_width = 4,
     };
-    detect_style(editor);
+    editor_detect_style(editor);
 }
 
 void editor_close(Editor *editor) {
@@ -104,7 +105,15 @@ void editor_select(Editor *editor, size_t anchor, size_t head) {
 static Moment current_moment(const Editor *editor) {
     const Selection *selection = &editor->selections[0];
 
-    return (Moment){buffer_copy(editor->buffer), selection->anchor, selection->head, editor->revision};
+    return (Moment){
+        .text = buffer_copy(editor->buffer),
+        .anchor = selection->anchor,
+        .head = selection->head,
+        .revision = editor->revision,
+        .newline = editor->newline,
+        .tab_width = editor->tab_width,
+        .indent_with_tabs = editor->indent_with_tabs,
+    };
 }
 
 void editor_checkpoint(Editor *editor, EditKind kind, size_t offset) {
@@ -214,6 +223,9 @@ static void go_to(Editor *editor, Moment moment) {
     buffer_free(moment.text);
     editor_select(editor, moment.anchor, moment.head);
     editor->revision = moment.revision;
+    editor->newline = moment.newline;
+    editor->tab_width = moment.tab_width;
+    editor->indent_with_tabs = moment.indent_with_tabs;
 }
 
 void editor_undo(Editor *editor) {
