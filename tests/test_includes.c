@@ -92,7 +92,8 @@ static bool is_for_others(const char *path, const char *name) {
         return false;
     }
 
-    if (strcmp(name, "settings/settings.h") == 0 || strcmp(name, "generated/settings.h") == 0) {
+    if (strcmp(name, "settings/settings.h") == 0 || strcmp(name, "generated/settings.h") == 0 ||
+        strcmp(name, "generated/settings_table.h") == 0) {
         return true;
     }
 
