@@ -27,7 +27,7 @@ fi
 tests/debug/seams.sh tests/generated
 # An older checkout doesn't have every function that the recorder knows.
 grep -vxFf tests/generated/platform tests/generated/recorded | while read -r name; do
-    sed -i '' "/^[^ ].*seen_$name(/,/^}/d" tests/debug/*.[cm]
+    perl -0777 -i -pe "s/^(\w[^\n;{}()]*\n)?([^\s\/][^\n]*\b)?seen_$name *\(.*?^}\n//ms" tests/debug/*.[cm]
 done
 cp tests/generated/commands.h tests/generated/not_recorded tests/generated/app "$out"
 
@@ -82,10 +82,11 @@ for file in tests/debug/*.m; do
     wrap "debug_$(basename "$file")" app_seam.h "${file#tests/}"
 done
 
-own=$(ls tests/debug/*.c | grep -vE '/module\.c$')
+own=$(ls tests/debug/*.c | grep -vE '/(module|colors)\.c$')
 compile <<END_OF_PROGRAMS
 swan-debug | $flags -fobjc-arc | $(echo tests/generated/*.[cm]) $(echo $own) $libraries $frameworks
+colors | -O2 | tests/debug/colors.c ${libraries%% *}
 END_OF_PROGRAMS
 # The objects are compiled again later, and these would no longer fit.
 dsymutil build/swan-debug -o "$out/swan-debug.dSYM"
-cp -c build/swan-debug "$out"
+cp -c build/swan-debug build/colors "$out"

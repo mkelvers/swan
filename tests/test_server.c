@@ -226,6 +226,18 @@ static void test_conversation(void) {
     CHECK(sent.count == 2 && is_call(sent_at(&sent, 1), "textDocument/didChange"));
     free_sent(&sent);
 
+    // Going to the other tab opens the same path again.
+    other = text_of("int c;\n");
+    CHECK(server_open(server, "/work/my code/a.c", other) == server);
+    buffer_free(other);
+    sent = take_sent();
+    CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "textDocument/didChange"));
+    CHECK(yyjson_equals_str(at(sent_at(&sent, 0), "params.contentChanges.0.text"), "int c"));
+    free_sent(&sent);
+    server_update(server, text);
+    sent = take_sent();
+    free_sent(&sent);
+
     // Every question from the server gets an answer.
     say("{\"id\":\"q\",\"method\":\"workspace/configuration\",\"params\":{\"items\":[{},{}]}}");
     say("{\"id\":7,\"method\":\"client/registerCapability\",\"params\":{}}");
