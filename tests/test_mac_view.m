@@ -1203,6 +1203,36 @@ static void test_many_characters(void) {
     check_screen(characters, EMOJI, @"colors");
 }
 
+static NSData *pixels_of_text(const char *text) {
+    Renderer *drawing = [Renderer new];
+    FontSize font = [drawing loadFont:13 scale:2];
+    Frame frame = {0};
+    frame_begin(&frame, 0xFFFFFFFF);
+    frame_character(&frame, 8, 0, font.cell_width, font.line_height, 0x000000FF, text, strlen(text));
+    NSData *pixels = pixels_of(drawing, &frame, 64, 64);
+    frame_free(&frame);
+
+    return pixels;
+}
+
+static void test_emoji_font_without_color(void) {
+    NSData *nothing = pixels_of_text(" ");
+
+    for (const char *digit = "0123456789#*"; *digit; digit++) {
+        NSData *plain = pixels_of_text([NSString stringWithFormat:@"%c\uFE0E", *digit].UTF8String);
+        CHECK(![plain isEqualToData:nothing]);
+        CHECK([pixels_of_text([NSString stringWithFormat:@"%c\uFE0F", *digit].UTF8String) isEqualToData:plain]);
+        CHECK([pixels_of_text([NSString stringWithFormat:@"%c\u200D", *digit].UTF8String) isEqualToData:plain]);
+        CHECK(![pixels_of_text([NSString stringWithFormat:@"%c\uFE0F\u20E3", *digit].UTF8String) isEqualToData:plain]);
+    }
+
+    static const char *const others[] = {"🇩", "🇩🇰", "♀️", "⚕\u200D", "1\u0301\u200D", "👩", "❤️"};
+
+    for (size_t i = 0; i < sizeof others / sizeof *others; i++) {
+        CHECK(![pixels_of_text(others[i]) isEqualToData:nothing]);
+    }
+}
+
 // It needs the most room with the largest text that the settings allow.
 static void test_emoji_on_largest_screen(void) {
     enum { WIDTH = 7680, HEIGHT = 4320, EMOJI = 0x1F650 - 0x1F300 };
@@ -1332,6 +1362,7 @@ int main(int count, char **arguments) {
         // These need much memory, so they get a process of their own that ends soon.
         if (count == 2 && strcmp(arguments[1], "characters") == 0) {
             test_many_characters();
+            test_emoji_font_without_color();
             test_too_many_characters();
             test_emoji_on_largest_screen();
             printf("mac view: characters passed\n");
