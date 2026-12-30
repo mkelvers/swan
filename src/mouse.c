@@ -477,6 +477,7 @@ void app_mouse_drag(float x, float y) {
             return;
         }
 
+        forget_definition();
         drag_text();
 
         if (!mouse.drag_ticking && (y < app.left.y || y > app.left.y + app.left.view.height)) {
