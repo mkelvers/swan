@@ -130,7 +130,10 @@ static void job_done(void *context) {
         delete_tree(syntax->tree);
         syntax->tree = job->result;
         job->result = NULL;
-        finished = !move_tree(syntax->tree, job->text, syntax->text);
+        buffer_free(syntax->parsed);
+        syntax->parsed = job->text;
+        job->text = NULL;
+        finished = !move_tree(syntax->tree, syntax->parsed, syntax->text);
 
         for (Syntax *file = syntax; file; file = file->around) {
             forget_blocks(file);

@@ -55,6 +55,7 @@ void syntax_close(Syntax *syntax) {
     stop_parsing(syntax);
     delete_tree(syntax->tree);
     buffer_free(syntax->text);
+    buffer_free(syntax->parsed);
     ts_parser_delete(syntax->code_parser);
     forget_blocks(syntax);
     free(syntax->matches);
@@ -82,6 +83,20 @@ static void move_parts(Syntax *syntax, const Buffer *text) {
     }
 }
 
+enum { SAME, ONLY_REMOVED, ADDED };
+
+static int distance(const Buffer *parsed, const Buffer *text) {
+    Change change;
+
+    return !buffer_difference(parsed, text, &change) ? SAME : change.new_end == change.start ? ONLY_REMOVED : ADDED;
+}
+
+// A typo can keep Tree-sitter busy for minutes, so its parse ends once the typo is undone. Typing on never ends one,
+// or a file that is always slow would get no new colours until you stop.
+static bool undoes_change(const Syntax *syntax) {
+    return syntax->tree && distance(syntax->parsed, syntax->text) < distance(syntax->parsed, syntax->job->text);
+}
+
 void syntax_update(Syntax *syntax, const Buffer *text) {
     if (!syntax) {
         return;
@@ -98,7 +113,7 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
 
     if (!syntax->job) {
         start_parsing(syntax);
-    } else if (buffer_length(text) > SYNTAX_LIMIT) {
+    } else if (buffer_length(text) > SYNTAX_LIMIT || undoes_change(syntax)) {
         atomic_store(&syntax->job->cancelled, true);
     }
 }
