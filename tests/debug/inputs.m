@@ -303,6 +303,64 @@ static const char *type(yyjson_val *input) {
     return NULL;
 }
 
+static const char *run_menu(const char *name) {
+    for (NSMenuItem *menu in NSApp.mainMenu.itemArray) {
+        for (NSMenuItem *item in menu.submenu.itemArray) {
+            NSString *full = [NSString stringWithFormat:@"%@ > %@", menu.submenu.title, item.title];
+
+            if (!name || ![full isEqualToString:@(name)]) {
+                continue;
+            }
+
+            if (![window_view() respondsToSelector:item.action]) {
+                return "the system does this one, so it needs the real app";
+            }
+
+            if (![(id)window_view() validateMenuItem:item]) {
+                return "it is disabled";
+            }
+
+            [window_view() tryToPerform:item.action with:item];
+            return NULL;
+        }
+    }
+
+    return "there is no such menu item";
+}
+
+static const char *run_command(const char *name) {
+    static const struct {
+        const char *name;
+        Command command;
+    } commands[] = {
+#include "commands.h"
+    };
+
+    for (size_t i = 0; name && i < sizeof commands / sizeof *commands; i++) {
+        if (strcasecmp(commands[i].name, name) == 0) {
+            bool allowed = app_allows(commands[i].command);
+            app_command(commands[i].command);
+            return allowed ? NULL : "it isn't allowed now";
+        }
+    }
+
+    return "there is no such command";
+}
+
+static const char *run_action(const char *name) {
+    for (const Action *action = first_action(); action; action = action->next) {
+        if (name && strcmp(action->name, name) == 0) {
+            Event event = event_begin("action.run");
+            json_text(&event.fields, "name", name);
+            event_now(&event);
+            action->run();
+            return NULL;
+        }
+    }
+
+    return "there is no such action";
+}
+
 bool has_turns(yyjson_val *input) {
     const char *name = text_of(input, "do");
 
@@ -329,6 +387,12 @@ const char *run_input(yyjson_val *input) {
         [window_view() firstRectForCharacterRange:NSMakeRange(0, marked.length) actualRange:NULL];
     } else if (strcmp(name, "key") == 0) {
         return press(text_of(input, "key") ? text_of(input, "key") : "");
+    } else if (strcmp(name, "command") == 0) {
+        return run_command(text_of(input, "name"));
+    } else if (strcmp(name, "action") == 0) {
+        return run_action(text_of(input, "name"));
+    } else if (strcmp(name, "menu") == 0) {
+        return run_menu(text_of(input, "name"));
     } else if (strcmp(name, "settle") == 0) {
         pump(number_of(input, "least", 0));
     } else {
