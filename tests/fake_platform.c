@@ -164,6 +164,7 @@ bool fake_finish_one(void) {
     job_count--;
     memmove(jobs, jobs + 1, job_count * sizeof *jobs);
     job.work(job.context);
+    now += fake.show_seconds;
     job.done(job.context);
 
     return true;
