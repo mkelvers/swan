@@ -181,9 +181,10 @@ void start_parsing(Syntax *syntax) {
 
 void stop_parsing(Syntax *syntax) {
     if (syntax->job) {
+        // It needs the parser until it ends.
         syntax->job->syntax = NULL;
         atomic_store(&syntax->job->cancelled, true);
-    } else {
-        ts_parser_delete(syntax->parser);
+        syntax->job = NULL;
+        syntax->parser = NULL;
     }
 }

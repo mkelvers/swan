@@ -17,6 +17,8 @@ typedef enum {
 typedef struct Syntax Syntax;
 Syntax *syntax_open(const char *path, const Buffer *text);
 void syntax_close(Syntax *syntax);
+// Lets go of the text and does nothing else anymore. Then another thread can close it, which takes longer.
+void syntax_let_go(Syntax *syntax);
 void syntax_update(Syntax *syntax, const Buffer *text);
 // Looks the colours up again, as the file can have code in a language that was just installed.
 void syntax_language_installed(Syntax *syntax);
