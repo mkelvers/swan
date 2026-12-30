@@ -961,7 +961,7 @@ static char *load(const char *path, size_t *length, FileStamp *stamp) {
     }
 
     *length = 2;
-    *stamp = fake_contents(path) ? platform_stamp(path) : (FileStamp){.size = 2};
+    *stamp = strncmp(path, "/f", 2) == 0 ? (FileStamp){.size = 2} : platform_stamp(path);
 
     return strdup("a;");
 }
@@ -1077,6 +1077,7 @@ static ServerFile *many_files(size_t count, FileStamp stamp) {
         char *path = malloc(16);
         snprintf(path, 16, "/f%03zu.c", i);
         files[i] = (ServerFile){path, stamp};
+        fake_file(path, "a;");
     }
 
     return files;
@@ -1163,28 +1164,67 @@ static void test_searching(void) {
     // One that can't be read anymore can have uses, and one that is gone has none.
     ServerFile unreadable[] = {{"/f050.c", new}};
     loading_fails = true;
+    platform_delete("/f050.c");
     CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, unreadable, 1, false));
     CHECK(answer_with(SEARCH_DONE));
     fake_file("/f050.c", "a;");
     CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, unreadable, 1, false));
     CHECK(answer_with(SEARCH_GAVE_UP));
 
+    // The server can still name one that is gone. It has the text of the open one, which isn't on the disk either.
+    static const char places[] = "[{\"uri\":\"file:///a.c\",\"range\":{\"start\":{\"line\":0,\"character\":0},"
+                                 "\"end\":{\"line\":0,\"character\":1}}},"
+                                 "{\"uri\":\"file:///gone.c\",\"range\":{\"start\":{\"line\":0,\"character\":0},"
+                                 "\"end\":{\"line\":0,\"character\":1}}}]";
+    ServerFile gone[] = {{"/gone.c", new}};
+
+    for (int i = 0; i < 2; i++) {
+        CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, gone, 1, false));
+
+        if (i == 0) {
+            hear();
+            index_says("end");
+        } else {
+            server_rest(server);
+            fake_finish_work();
+        }
+
+        *heard = 0;
+        CHECK(say_references(places, places, false) && strcmp(heard, "1: /a.c:0:0") == 0);
+        CHECK(search_state == SEARCH_DONE);
+    }
+
+    CHECK(server_open(server, "/a.c", text) == server);
+    hear();
+
     // The index says nothing about one that it can't read. It is tried again as soon as somebody looks for it.
-    ServerFile locked[] = {{"/open.c", new}, {"/locked.c", new}};
-    fake_file("/open.c", "a;");
-    fake_file("/locked.c", "a;");
-    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, locked, 2, false));
-    fake.unreadable = "/locked.c";
-    CHECK(hear().indexed == 2);
-    index_says("end");
-    CHECK(answer_with(SEARCH_GAVE_UP));
-    fake.unreadable = NULL;
+    static ServerFile hidden[][2] = {{{"/a1.c", {.file = 1}}, {"/unreadable.c", {.file = 1}}},
+                                     {{"/a2.c", {.file = 1}}, {"/in/locked.c", {.file = 1}}},
+                                     {{"/a3.c", {.file = 1}}, {"/moved.c", {.file = 1}}}};
+
+    for (int i = 0; i < 3; i++) {
+        const char *path = hidden[i][1].path;
+        fake_file(hidden[i][0].path, "a;");
+        CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, hidden[i], 2, false));
+        fake_file(i < 2 ? path : "/elsewhere.c", "a;");
+        fake.unreadable = i == 0 ? path : NULL;
+        fake.locked = i == 1 ? "/in" : NULL;
+        CHECK(hear().indexed == 2);
+        index_says("end");
+        CHECK(answer_with(i < 2 ? SEARCH_GAVE_UP : SEARCH_DONE));
+        fake.unreadable = NULL;
+        fake.locked = NULL;
+        fake_file(path, "a;");
+        loading_fails = false;
+        CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, hidden[i], 2, false));
+        told = hear();
+        CHECK(told.opened == 1 && told.indexed == 0 && strcmp(told.last + strlen("file://"), path) == 0);
+        has_read(told.last);
+        CHECK(answer_with(SEARCH_DONE));
+        loading_fails = true;
+    }
+
     loading_fails = false;
-    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, locked, 2, false));
-    told = hear();
-    CHECK(told.opened == 1 && told.indexed == 0 && strcmp(told.last, "file:///locked.c") == 0);
-    has_read(told.last);
-    CHECK(answer_with(SEARCH_DONE));
 
     // It goes on while another file is open, or none, but not after an edit.
     ServerFile next[] = {{"/f040.c", new}};

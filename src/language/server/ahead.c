@@ -71,7 +71,7 @@ void stop_ahead(Server *server) {
     finish(server, false);
 }
 
-// Keeps only those that are there and can't be read.
+// Keeps only those that can't be read.
 static void check_files(void *context) {
     CheckJob *job = context;
     size_t kept = 0;
@@ -81,15 +81,10 @@ static void check_files(void *context) {
         char error[ERROR_LIMIT];
         char *bytes;
         size_t length;
-        bool read = platform_read(file.path, &bytes, &length, &file.stamp, error);
+        FileStamp stamp;
 
-        if (read) {
+        if (platform_read(file.path, &bytes, &length, &stamp, error)) {
             free(bytes);
-        } else {
-            file.stamp = platform_stamp(file.path);
-        }
-
-        if (read || !has_stamp(file.stamp)) {
             free(file.path);
         } else {
             job->files[kept++] = file;

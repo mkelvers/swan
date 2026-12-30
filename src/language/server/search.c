@@ -22,7 +22,7 @@ struct LoadJob {
     char *(*load)(const char *path, size_t *length, FileStamp *stamp);
     Document document; // Without a text if the file can't be read.
     FileStamp stamp;
-    bool there;
+    bool missing;
     WrittenMessage message;
 };
 
@@ -117,7 +117,7 @@ static void load_file(void *context) {
         job->document.text = buffer_new(text, length);
         job->message = write_opened(&job->document);
     } else {
-        job->there = has_stamp(platform_stamp(job->document.path));
+        job->missing = platform_is_missing(job->document.path);
     }
 }
 
@@ -227,7 +227,7 @@ static void file_loaded(void *context) {
             job->document = (Document){0};
             job->message = (WrittenMessage){0};
         } else {
-            search->gave_up = search->gave_up || job->there;
+            search->gave_up = search->gave_up || !job->missing;
             doubt_read(server, job->document.path);
             *file = search->open[--search->open_count];
             moved(search);
