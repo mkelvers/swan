@@ -88,7 +88,7 @@ The sidebar either has the keyboard or it doesn't, and rows are only selected wh
 
 Its width is kept in characters, not points, so the same names fit at every text size. A narrow window shows less of it without changing that width, and it comes back when there is room again.
 
-The icons are SVG files from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme), drawn without their colours. To update them, change the version and hash in the `justfile`. Icons that the theme doesn't have go in `src/view/icons/`.
+The icons are SVG files from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme), drawn without their colours. To update them, change the version and hash in the `justfile`. Icons that the theme doesn't have go in `resources/icons/`.
 
 ## Unsaved changes
 
