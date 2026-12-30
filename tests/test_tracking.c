@@ -811,6 +811,17 @@ static void test_quiet_looks_at_other_indexes(void) {
     check_quiet("same time", "same time/.git", SINCE_COMMIT, "*changed.c");
 }
 
+static void test_paths_through_link(void) {
+    make_repository("led to");
+    CHECK(symlink("led to/folder", in_folder("leads")) == 0);
+    char *objects = git_path(in_folder("leads"), "objects");
+    CHECK(objects && strcmp(objects, in_folder("led to/folder/../.git/objects")) == 0);
+    free(objects);
+    COMMIT("led to");
+    make_changes("led to");
+    check_quiet("leads", "led to/.git", SINCE_COMMIT, "*changed.c");
+}
+
 // Git runs these when it writes to the index. The repository can choose them in three ways.
 static void test_hooks_of_repository(void) {
     make_repository("hooks");
@@ -979,6 +990,7 @@ int main(int count, char **arguments) {
     test_quiet_looks();
     test_quiet_looks_elsewhere();
     test_quiet_looks_at_other_indexes();
+    test_paths_through_link();
     test_hooks_of_repository();
     test_locked_index();
     test_partial_clone();

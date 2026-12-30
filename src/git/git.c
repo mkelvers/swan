@@ -71,9 +71,13 @@ char *git_path(const char *folder, const char *name) {
         return found;
     }
 
-    size_t size = strlen(folder) + strlen(found) + 2;
+    // It can begin with “..”, which older ones would take from the folder that a link is in.
+    char *real = platform_resolve(folder);
+    const char *start = real ? real : folder;
+    size_t size = strlen(start) + strlen(found) + 2;
     char *path = allocate(size);
-    snprintf(path, size, "%s/%s", folder, found);
+    snprintf(path, size, "%s/%s", start, found);
+    free(real);
     free(found);
 
     return path;
