@@ -38,6 +38,8 @@ syntax_test := text + " src/language/syntax/languages.c src/language/syntax/pars
 app := "build/Swan.app"
 # How many processes a check or a build may have at once.
 jobs := "6"
+# This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
+low_priority := "nice -n 10"
 
 # Build Swan.app
 app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes
@@ -55,7 +57,7 @@ run: app
 
 # Run every test
 test: guard
-    build/guard 600 3072 taskpolicy -c utility just test-all
+    build/guard 600 3072 {{low_priority}} just test-all
 
 [private]
 guard:
@@ -95,7 +97,7 @@ test-all: compile-libraries compile-tests install-languages file-icons recipes
 
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
 check-servers: guard
-    build/guard 600 3072 taskpolicy -c utility just test-servers
+    build/guard 600 3072 {{low_priority}} just test-servers
 
 [private]
 test-servers: install-languages (compile "check_servers" memory_checks server mac_files "tests/check_servers.c" libraries "-framework CoreFoundation")
