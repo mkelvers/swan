@@ -111,6 +111,18 @@ static void check_difference(const Buffer *before, const Model *old, const Buffe
     CHECK(same || (change.start == start && change.old_end == old->length - tail && change.new_end == new->length - tail));
 }
 
+// Random text never has so many in a row.
+static void test_only_newlines(void) {
+    for (size_t length = 0; length < 1000; length++) {
+        char *bytes = malloc(length + 1);
+        memset(bytes, '\n', length);
+        Buffer *buffer = buffer_new(bytes, length);
+        CHECK(buffer_line_count(buffer) == length + 1);
+        CHECK(buffer_line_at(buffer, length) == length);
+        buffer_free(buffer);
+    }
+}
+
 static void fuzz_buffer(uint64_t seed) {
     static const char alphabet[] = "ab \n\n\r\t\xC3\xA9\xF0\x9F\x98\x80";
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 1;
@@ -339,14 +351,15 @@ static void fuzz_walk(uint64_t seed) {
     buffer_free(buffer);
 }
 
-static Place plain_walk(const Buffer *buffer, size_t line, size_t offset, size_t column, int tab_width) {
+static Place plain_walk(const Buffer *buffer, const Model *model, size_t line, size_t offset, size_t column, int tab_width) {
     Place place = {buffer_line_start(buffer, line), 0};
     size_t end = buffer_line_end(buffer, line);
     end = offset < end ? offset : end;
 
     while (place.offset < end) {
-        char cluster[CLUSTER_LIMIT];
-        size_t size = walk_cluster(buffer, place.offset, cluster);
+        const char *cluster = model->bytes + place.offset;
+        size_t rest = model->length - place.offset;
+        size_t size = unicode_cluster(cluster, rest < CLUSTER_LIMIT ? rest : CLUSTER_LIMIT);
         size_t columns = walk_columns(cluster, size, place.column, tab_width);
 
         if (place.offset + size > end || place.column + columns > column) {
@@ -360,16 +373,40 @@ static Place plain_walk(const Buffer *buffer, size_t line, size_t offset, size_t
     return place;
 }
 
+static Model model_of(const Buffer *buffer) {
+    Model model = {malloc(buffer_length(buffer) + 1), buffer_length(buffer)};
+    CHECK(buffer_read(buffer, 0, model.length, model.bytes) == model.length);
+
+    return model;
+}
+
 static void check_places(const Buffer *buffer, size_t offset, size_t extra_columns, int tab_width) {
+    Model model = model_of(buffer);
     size_t line = buffer_line_at(buffer, offset);
-    Place expected = plain_walk(buffer, line, offset, SIZE_MAX, tab_width);
+    Place expected = plain_walk(buffer, &model, line, offset, SIZE_MAX, tab_width);
     Place place = walk_to_offset(buffer, line, offset, tab_width);
     CHECK(place.offset == expected.offset && place.column == expected.column);
 
     size_t column = place.column + extra_columns;
-    expected = plain_walk(buffer, line, SIZE_MAX, column, tab_width);
+    expected = plain_walk(buffer, &model, line, SIZE_MAX, column, tab_width);
     place = walk_to_column(buffer, line, column, tab_width);
     CHECK(place.offset == expected.offset && place.column == expected.column);
+    free(model.bytes);
+}
+
+static void check_clusters(const Buffer *buffer) {
+    Model model = model_of(buffer);
+
+    for (size_t offset = 0; offset < model.length;) {
+        char cluster[CLUSTER_LIMIT];
+        size_t rest = model.length - offset;
+        size_t size = walk_cluster(buffer, offset, cluster);
+        CHECK(size == unicode_cluster(model.bytes + offset, rest < CLUSTER_LIMIT ? rest : CLUSTER_LIMIT));
+        CHECK(memcmp(cluster, model.bytes + offset, size) == 0);
+        offset += size;
+    }
+
+    free(model.bytes);
 }
 
 static void test_place_before_split_accent(void) {
@@ -458,6 +495,8 @@ static void fuzz_places(uint64_t seed) {
         check_places(checked, random_number(&random) % (limit + 1), 1, action == 3 ? 8 : 4);
     }
 
+    check_clusters(buffer);
+
     for (size_t i = 0; i < COPIES; i++) {
         buffer_free(copies[i]);
     }
@@ -515,6 +554,7 @@ static void test_places_stay_near(void) {
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 40;
+    test_only_newlines();
     test_official_clusters();
     test_decode();
     test_width_and_case();
