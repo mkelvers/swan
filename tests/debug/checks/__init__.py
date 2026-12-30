@@ -8,6 +8,7 @@ from checks.git import check_changes_list, check_marks
 from checks.search import check_search
 from checks.server import check_server
 from checks.sidebar import check_file_actions, check_outside_changes, check_sidebar
+from checks.speed import check_speed
 
 # What no run of this program can show, so that a pass doesn't seem to cover it.
 NEEDS_THE_APP = {
@@ -26,5 +27,5 @@ CHECKS = [
     ("sidebar", check_sidebar, False), ("outside changes", check_outside_changes, True), ("file actions", check_file_actions, True),
     ("icons", check_icons, False), ("line marks", check_marks, True), ("changes list", check_changes_list, True), ("colours", check_colors, False),
     ("drawing", check_drawing, False), ("search", check_search, False), ("editing", check_editing, True), ("server", check_server, False),
-    ("recovery", check_recovery, False), ("commands", check_commands, True),
+    ("recovery", check_recovery, False), ("speed", check_speed, False), ("commands", check_commands, True),
 ]
