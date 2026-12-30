@@ -627,7 +627,20 @@ static void test_there_and_back(void) {
     server = server_open(server, "/work/a/a.rs", text);
     CHECK(fake.programs_started == 1);
 
-    // What belongs to another project gets a server of its own.
+    // Nobody else knows how this project uses what a definition led to.
+    CHECK(!server_fits(server, "/registry/c/c.rs", text));
+    CHECK(server_define(server, "/work/a/a.rs", 0, defined));
+    CHECK(say_result("textDocument/definition", "{\"uri\":\"file:///registry/c/c.rs\"}"));
+    CHECK(server_fits(server, "/registry/c/c.rs", text) && !server_fits(server, "/registry/c/d.rs", text));
+    server = server_open(server, "/registry/c/c.rs", text);
+    CHECK(server_find_link(server, "/registry/c/c.rs", 0, defined));
+    CHECK(say_result("textDocument/definition", "{\"uri\":\"file:///registry/c/d.rs\"}"));
+    server = server_open(server, "/registry/c/d.rs", text);
+    server = server_open(server, "/registry/c/c.rs", text);
+    server = server_open(server, "/work/a/a.rs", text);
+    CHECK(fake.programs_started == 1);
+
+    // A file that was opened by itself is a project of its own.
     server = server_open(server, "/registry/c/e.rs", text);
     CHECK(fake.programs_started == 2 && strcmp(fake.program_folder, "/registry/c") == 0);
     server_close(server);

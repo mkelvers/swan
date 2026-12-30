@@ -4535,12 +4535,17 @@ static void test_definition_elsewhere(void) {
     fake_file("/two/.clangd", "");
     fake_file("/one/a.c", "int one;\n");
     fake_file("/two/b.c", "int two;\n");
+    fake_file("/two/b.sh", "echo two\n");
     fake_file("/one/n.txt", "words\n");
     start("/one/a.c");
     begin_server(extras);
     app_command(COMMAND_DEFINE);
     answer_definition("/two/b.c", 0, 4);
     CHECK(strcmp(fake.title, "/two/b.c") == 0 && cursor_offset() == 4);
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/one/a.c") == 0 && fake.programs_started == 1);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/two/b.sh", 0, 5);
+    CHECK(strcmp(fake.title, "/two/b.sh") == 0 && cursor_offset() == 5);
     CHECK(fake.programs_started == 2 && fake.programs_stopped == 1 && strcmp(fake.program_folder, "/two") == 0);
     begin_server(extras);
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/one/a.c") == 0 && fake.programs_started == 3);
