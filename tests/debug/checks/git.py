@@ -207,3 +207,75 @@ def change_some(checker):
         checker.write(name, b"\n".join(lines))
 
     return checker.shared.changed + names
+
+
+def compare_bars(checker, name, disk, changes):
+    """The bars beside the line numbers, where one of the changes is."""
+    start = sum(len(line) + 1 for line in text_of(disk).split(b"\n")[:changes[0]["line"] - 1])
+    checker.do({"do": "select", "start": min(start, len(text_of(disk)))})
+    screen, editor = checker.get("screen"), checker.state["editor"]
+    top, bottom, height = editor["y"], checker.state["height"], editor["line_height"]
+    expected = []
+
+    for change in changes:
+        y = editor["first_line_y"] + (change["line"] - 1) * height
+        color = "deleted" if not change["lines"] else "changed" if change["old_lines"] else "added"
+        sides = (max(y, top), min(y + change["lines"] * height, bottom)) if change["lines"] else (y - 2, y + 2)
+
+        if sides[1] > top and sides[0] < bottom:
+            expected.append([color, *sides])
+
+    # What was deleted has the colour of an error, and a colour is called after the first that has it.
+    colors = {"added": "added", "changed": "changed", "deleted": "deleted", "error": "deleted"}
+    found = [[colors[box["color"]], box["y"], box["y"] + box["height"]] for box in screen["boxes"] if box["color"] in colors and box["x"] == editor["x"] and box["width"] in (4, 10)]
+    checker.about = ("change bars", name)
+    checker.compare(sorted(expected), sorted(found), against="the line marks")
+
+
+def check_marks(checker):
+    if not checker.shared.in_git:
+        return checker.result("not_tested", reason="the project isn't in Git, or has no commit")
+
+    names = change_some(checker)
+    converted = converted_by_git(checker, names)
+
+    for name in names:
+        if not checker.open(name):
+            continue
+
+        checker.about = ("line marks", name)
+        disk = checker.disk(name)
+        old = checker.git("cat-file", "--filters", "HEAD:" + name)
+        old_text, text = without_endings(checker, name, text_of(old), text_of(disk))
+        new_lines, old_lines = (re.findall(rb"[^\n]*\n|[^\n]+", side) for side in (text, old_text))
+        marks = checker.state["marks"]
+        result, at = [], 0
+
+        for change in marks["changes"]:
+            result += new_lines[at:change["line"] - 1] + old_lines[change["old_line"] - 1:change["old_line"] - 1 + change["old_lines"]]
+            at = change["line"] - 1 + change["lines"]
+
+        # Swan has only the text in Git, and leaves alone what it can't compare with it.
+        if name in converted and not marks["changes"]:
+            checker.result("not_tested", reason="Git converts this file, so Swan doesn't compare it: %s" % converted[name])
+        else:
+            checker.compare(old_text, b"".join(result + new_lines[at:]), against="git cat-file --filters, from putting the marks back", marks=len(marks["changes"]))
+
+        if marks["changes"]:
+            compare_bars(checker, name, disk, marks["changes"])
+
+        checker.about = ("restoring", name)
+        checker.do({"do": "command", "name": "select_all"})
+        checker.do({"do": "action", "name": "git: restore"})
+        restored = checker.bytes_of("text")
+
+        if name in converted and restored == text_of(disk):
+            checker.result("not_tested", reason="Git converts this file, so Swan doesn't restore it: %s" % converted[name])
+            continue
+
+        # Line endings that Git would convert anyway are no change.
+        checker.compare(*without_endings(checker, name, text_of(old), restored), against="git cat-file --filters")
+        checker.compare([], checker.state["marks"]["changes"], against="git, which has the same text again")
+        checker.do({"do": "command", "name": "undo"})
+        checker.about = ("restoring", name + ", undone")
+        checker.compare(text_of(disk), checker.bytes_of("text"), against="the disk")
