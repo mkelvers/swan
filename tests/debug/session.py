@@ -1,11 +1,12 @@
 """Runs swan-debug in a process of its own, keeps everything that it says, and explains how it ended."""
 
-import ctypes, fcntl, hashlib, os, shutil, stat, subprocess, tempfile, time
+import ctypes, fcntl, hashlib, os, shutil, stat, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
 # What Swan reads while it runs, with where a checkout has it. The icons are downloaded, so they come from this one.
 RESOURCES = {"icons": "build/icons", "keys": "resources/keys", "recipes": "resources/languages", "shaders": "src/platform/mac/shaders", "themes": "resources/themes"}
+LARGE = 3000  # Files.
 KEPT_SECONDS = 3 * 24 * 3600
 libc = ctypes.CDLL(None, use_errno=True)
 
@@ -91,6 +92,23 @@ def replace(source, target):
     clone(source, target)
 
 
+def git_is_lost(source, target):
+    """A folder inside a repository has no Git of its own, the submodules of a worktree look for theirs at the old place, and links lead out."""
+    link = source + "/.git"
+
+    if identity(link):
+        elsewhere = subprocess.run([GIT, "config", "--file", link + "/config", "core.worktree"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+
+        if elsewhere or any(os.path.islink(link + "/" + name) for name in ("HEAD", "config", "index", "objects", "packed-refs", "refs")):
+            return True
+        elif not os.path.exists(source + "/.gitmodules"):
+            return False
+
+    says = lambda folder: subprocess.run([GIT, "--no-optional-locks", "-C", folder, "status", "--porcelain", "--branch"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+
+    return says(source) != says(target)
+
+
 def made_here(folder):
     """The path in this project to what swan-debug makes. The copies in it would be copied as well, more of them each time."""
     made = os.path.realpath(REPOSITORY + "/build/debug")
@@ -122,6 +140,73 @@ def clone_project(source, target):
     if os.path.exists(source + "/.git") and not identity(target + "/.git"):
         remove(target + "/.git")
         copy_git(source, target)
+
+
+def part_from_swan(folder):
+    """What is copied into the folder isn't in the repository of Swan. Git gives up at a file like this, and Swan drops every variable that could tell Git."""
+    with open(folder + "/.git", "w") as file:
+        file.write("not a repository\n")
+
+
+def is_large(folder):
+    """Whether copying it for every run would keep the whole computer busy with its files."""
+    count = 0
+    left_out = os.path.join(folder, made_here(folder) or ".git")
+
+    for root, folders, files in os.walk(folder):
+        folders[:] = [name for name in folders if name != ".git" and os.path.join(root, name) != left_out]
+        count += len(files)
+
+        if count > LARGE:
+            return True
+
+    return False
+
+
+def kept_copy(source):
+    """A copy that is used again and again: only what differs from the project is written. Returns it with its lock."""
+    folder = REPOSITORY + "/build/debug/projects/" + hashlib.sha1(source.encode()).hexdigest()[:12]
+    os.makedirs(folder, exist_ok=True)
+    lock = open(folder + "/lock", "w")
+
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("waiting for another run with this project to end", file=sys.stderr, flush=True)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+
+    target = folder + "/project"
+    part_from_swan(folder)
+    os.utime(folder)
+
+    if not identity(target) or not update(source, target):
+        remove(target)
+        remove(folder + "/unfinished")
+        clone_project(source, folder + "/unfinished")
+        os.rename(folder + "/unfinished", target)
+
+    return target, lock
+
+
+def update(source, target):
+    """Makes the copy like the project again. Returns False if that didn't work."""
+    left_out = made_here(source)
+    sync = lambda one, other, *more: subprocess.run(["/usr/bin/rsync", "-a", "--delete", *more, one + "/", other + "/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    link = source + "/.git"
+
+    if not sync(source, target, "--exclude=/.git", *(["--exclude=/" + left_out] if left_out else [])):
+        return False
+    elif identity(link) and identity(target + "/.git"):
+        return sync(link, target + "/.git")
+
+    remove(target + "/.git")
+
+    if identity(link):
+        clone(link, target + "/.git")
+    elif os.path.exists(link):
+        copy_git(source, target)
+
+    return True
 
 
 def forget_old(folder):
