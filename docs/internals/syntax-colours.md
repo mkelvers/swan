@@ -19,6 +19,8 @@ Typing on never stops a parse, however long it takes. Some large files are slow 
 
 The whole file is parsed, but colours are only looked up near the screen, in blocks of 50 lines. Very long lines are looked up in smaller pieces, because one minified line can hold the whole file. This follows [Zed's approach](https://github.com/zed-industries/zed/blob/51241d4560e98778bbf56a645655652b45993e96/crates/language/src/buffer.rs#L1868).
 
+Tree-sitter compiles the colour rules of a language before it can use them, which takes 40 ms for Objective-C. Nothing keeps the result between two starts. So Swan compiles those of all your languages in the background while it makes its window, which takes longer. If a file needs one that isn't done, the main thread compiles it too and doesn't wait, so that the file never shows without its colours.
+
 Files over 64 MB get no colours. A syntax tree takes about 30 times the memory of its text, so a 64 MB file already needs about 2 GB.
 
 ## Code inside other code
