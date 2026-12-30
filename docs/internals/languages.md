@@ -53,6 +53,7 @@ The name, `ruby` above, has to be the grammar's own: the one in `tree_sitter_rub
 | `id` | What the server calls the language, such as `typescriptreact` for `tsx`. Without it, that is its name. |
 | `needs` | Other languages that this one can't do without, such as `markdown_inline` for `markdown`. Swan adds them by itself. |
 | `roots` | Files that mark the top folder of a project, such as `"go.mod"`. The nearest one above the open file wins. Without any, it is the file's own folder. |
+| `workspaces` | Files that mark a folder with several projects that belong together, such as `"go.work"`. The nearest one wins over `roots`, so one server is enough for all of them. A `Cargo.toml` only counts if it has a `[workspace]` that doesn't exclude the open file. |
 
 ## Language servers
 

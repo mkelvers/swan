@@ -31,7 +31,8 @@ grammar = { git = "https://github.com/ram02z/tree-sitter-fish", rev = "b7f1d6829
 files = ["*.go"]
 line_comments = ["//"]
 empty_strings = ["''"]
-roots = ["go.mod", "go.work"]
+roots = ["go.mod"]
+workspaces = ["go.work"]
 server = "gopls"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-go", rev = "2346a3ab1bb3857b48b29d779a1ef9799a248cd7" }
 
@@ -90,6 +91,7 @@ files = ["*.rs"]
 line_comments = ["//"]
 unpaired = ["'"]
 roots = ["Cargo.toml"]
+workspaces = ["Cargo.toml"]
 server = "rust-analyzer"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-rust", rev = "77a3747266f4d621d0757825e6b11edcbf991ca5" }
 
