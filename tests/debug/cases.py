@@ -52,6 +52,10 @@ def other_letters(folder):
     write(folder, "letters.txt", "take a \u212aelvin and a mi\u017ftake\n" * 30)
 
 
+def damaged_text(folder):
+    write(folder, "damaged.txt", b"cafe\xa9 \xe4\xb8\xad\xe6\x96\x87\n\xff\xfe broken \xc3( here\nlast\n")
+
+
 CASES = {
     # What it is about: the project, the languages and the checks that could see it. Then how the reason starts if a check rightly can't say anything.
     "typing in a long script inside a page": (embedded_code, "html,javascript,css", "editing,colours"),
@@ -60,4 +64,5 @@ CASES = {
     "searching a very long line": (long_line, "javascript", "search,speed"),
     "searching for letters with a second sign": (other_letters, "c", "search", "the matches there are beside wide characters"),
     "a screen full of different characters": (many_characters, "c", "drawing"),
+    "copying text that isn't UTF-8": (damaged_text, "c", "editing"),
 }
