@@ -403,19 +403,23 @@ static void test_comparison(void) {
     CHECK(unlink(in_folder("compared/src/gone.c")) == 0);
     CHECK(symlink("a b.c", in_folder("compared/src/link.c")) == 0);
     GIT("compared", "add", "src/link.c");
+    CHECK(symlink("a b.c", in_folder("compared/src/new link.c")) == 0);
+    CHECK(symlink("nowhere", in_folder("compared/src/new lost link.c")) == 0);
 
     CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &since) == COMPARED && !since.branch);
-    CHECK(since.count == 6 && was(compared(&since, "compared/src/a b.c"), "two\n"));
+    CHECK(since.count == 8 && was(compared(&since, "compared/src/a b.c"), "two\n"));
     CHECK(was(compared(&since, "compared/src/gone.c"), "gone") && compared(&since, "compared/src/gone.c")->gone);
     CHECK(was(compared(&since, "compared/src/blåbær\n.c"), ""));
     CHECK(was(compared(&since, "compared/src/forgotten.c"), "old"));
     CHECK(!compared(&since, "compared/src/forgotten.c")->gone);
     CHECK(!compared(&since, "compared/src/new.c")->old.there && compared(&since, "compared/src/link.c")->opaque);
+    CHECK(!compared(&since, "compared/src/new.c")->opaque && compared(&since, "compared/src/new link.c")->opaque);
+    CHECK(compared(&since, "compared/src/new lost link.c")->opaque);
     comparison_free(&since);
 
     // A folder inside the repository has only its own files.
     write_text("compared/top.c", "");
-    CHECK(compare_files(in_folder("compared/src"), SINCE_COMMIT, &since) == COMPARED && since.count == 6);
+    CHECK(compare_files(in_folder("compared/src"), SINCE_COMMIT, &since) == COMPARED && since.count == 8);
     comparison_free(&since);
 
     // What the branch has committed counts, but not what the main one has got since.

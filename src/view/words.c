@@ -5,6 +5,10 @@
 
 #include <string.h>
 
+bool is_blank(const char *cluster, size_t size) {
+    return (unsigned char)*cluster < ' ' || (*cluster == ' ' && size == 1);
+}
+
 size_t count_columns(const char *text, size_t limit) {
     size_t length = strlen(text);
     size_t column = 0;
@@ -36,7 +40,7 @@ size_t draw_words(Frame *frame, const View *view, float x, float y, const char *
             return limit;
         }
 
-        if ((unsigned char)text[i] > ' ') {
+        if (!is_blank(text + i, size)) {
             frame_character(frame, left, y, (float)columns * view->font.cell_width, view->font.line_height, color,
                             text + i, size);
         }

@@ -511,6 +511,114 @@ static void test_opening_several(void) {
     stop();
 }
 
+static int stamps_for_opening(size_t count, bool error) {
+    enum { MOST = 200 };
+    static char names[MOST][16];
+    const char *paths[MOST];
+
+    for (size_t i = 0; i < count; i++) {
+        snprintf(names[i], sizeof names[i], "/%zu.txt", i);
+        fake_file(names[i], "a");
+        paths[i] = names[i];
+    }
+
+    if (error) {
+        fake_file_bytes(paths[0], "\xFF\xFE" "a", 3);
+    }
+
+    start(NULL);
+    int before = fake.stamps;
+    app_open_all(paths, count);
+    int stamps = fake.stamps - before;
+    CHECK(tab_count() == count - error);
+    stop();
+
+    return stamps;
+}
+
+static void replace_a(void) {
+    fake_file("/a.txt", "newer");
+    fake_link("/link.txt", "/a.txt");
+}
+
+static void write_into_a(void) {
+    fake_rewrite("/a.txt", "newest");
+    fake_link("/link.txt", "/a.txt");
+}
+
+static void write_save_of_a(void) {
+    save_job_run(tab_of("/a.txt")->save);
+    fake_link("/link.txt", "/a.txt");
+}
+
+static void open_while_asking(void) {
+    app_open("/c.txt");
+    replace_a();
+    app_open("/link.txt");
+    CHECK(strcmp(current_path(), "/a.txt") == 0);
+}
+
+static void test_opening_many(void) {
+    CHECK(stamps_for_opening(200, false) <= 2 * stamps_for_opening(100, false) + 10);
+    CHECK(stamps_for_opening(200, true) <= 2 * stamps_for_opening(100, true) + 10);
+
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    fake_file("/c.txt", "c");
+    fake_file_bytes("/bad.txt", "\xFF\xFE" "a", 3);
+    start("/a.txt");
+    app_open("/b.txt");
+
+    // Another program replaced the file of a tab, before the files are opened or while an error is shown.
+    replace_a();
+    app_open_all((const char *[]){"/link.txt", "/c.txt"}, 2);
+    CHECK(tab_count() == 3);
+    fake.while_asking = replace_a;
+    app_open_all((const char *[]){"/bad.txt", "/link.txt", "/c.txt"}, 3);
+    CHECK(tab_count() == 3 && fake.questions == 1);
+
+    // Or it writes into the file while others are opened.
+    fake_file("/new.txt", "new");
+    fake.while_reading = write_into_a;
+    app_open_all((const char *[]){"/a.txt", "/new.txt", "/link.txt"}, 3);
+    CHECK(tab_count() == 4);
+    replace_a();
+    app_open("/link.txt");
+    CHECK(tab_count() == 4 && strcmp(current_path(), "/a.txt") == 0);
+
+    // Files are opened from outside while an error is shown.
+    fake.while_asking = open_while_asking;
+    app_open_all((const char *[]){"/c.txt", "/bad.txt", "/b.txt"}, 3);
+    CHECK(tab_count() == 4 && fake.questions == 2);
+
+    // Two disks can use the same number for different files.
+    fake_link("/disk/a.txt", "/a.txt");
+    fake_rewrite("/disk/a.txt", "of another disk");
+    app_open("/disk/a.txt");
+    CHECK(tab_count() == 5 && strcmp(current_path(), "/disk/a.txt") == 0);
+
+    // Two paths to a file that no tab has yet.
+    fake_file("/d.txt", "d");
+    fake_link("/also-d.txt", "/d.txt");
+    app_open_all((const char *[]){"/d.txt", "/also-d.txt"}, 2);
+    CHECK(tab_count() == 6);
+    stop();
+}
+
+static void test_saving_while_opening(void) {
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    start("/a.txt");
+    type("my ");
+    app_command(COMMAND_SAVE);
+    fake.while_reading = write_save_of_a;
+    app_open_all((const char *[]){"/a.txt", "/b.txt", "/link.txt"}, 3);
+    CHECK(tab_count() == 2 && !fake.while_reading && strcmp(current_path(), "/a.txt") == 0);
+    fake_finish_work();
+    CHECK(!fake.modified);
+    stop();
+}
+
 static void test_saving_all(void) {
     fake.folder = "/project";
     fake_file("/a.txt", "a");
@@ -3203,6 +3311,22 @@ static void test_restoring_ends(void) {
     }
 }
 
+// Only the last carriage return belongs to the end of a line. The editor shows the others, so the list has to as well.
+static void check_returns(bool converted) {
+    fake.endings_converted = converted;
+    fake.committed = converted ? "one\ntwo\n" : "one\r\ntwo\r\n";
+    fake.compared = ":100644 100644 aa 00 M\na.txt\n";
+    fake_file("/project/a.txt", "one\r\r\ntwo\r\n\r\r\nlast\r");
+    start("/project/a.txt");
+    run_action("git: show changes");
+    fake_finish_work();
+    CHECK(shows("one␍") && shows("last␍"));
+    CHECK(has_text("a.txt\none\none\r\r\ntwo\n\r\r\nlast\r"));
+    CHECK(state_of(1) == LINE_REMOVED && state_of(2) == LINE_ADDED && state_of(3) == LINE_SAME);
+    CHECK(state_of(4) == LINE_ADDED && state_of(5) == LINE_ADDED);
+    stop();
+}
+
 static void test_line_endings(void) {
     const Theme *theme = theme_for(false);
     fake_file("/project/a.txt", "one\ntwo\r\nthree\nfour");
@@ -3253,6 +3377,8 @@ static void test_line_endings(void) {
     fake_finish_work();
     CHECK(has_text("a.txt\none\ntwo\nTWO\nthree"));
     stop();
+    check_returns(true);
+    check_returns(false);
 
     // The cursor follows its line when another program also changes how that ends.
     fake.committed = NULL;
@@ -3573,7 +3699,7 @@ static void match_columns(const unsigned char *text, size_t length, const unsign
     for (size_t i = 0; i < length; i++) {
         size_t same = 0;
 
-        while (i >= match_end && same < query_length && i + same < length &&
+        while (same < query_length && i + same < length &&
                symbols[text[i + same]].letter == symbols[query[same]].letter) {
             same++;
         }
@@ -3618,10 +3744,12 @@ static void fuzz_matches(uint64_t seed) {
     static char bytes[LINES * (LONGEST * 3 + 1)];
     uint64_t state = seed * 2654435761u + 88172645463325252ull;
     size_t size = 0;
+    // With few of them, nearly all matches overlap.
+    size_t variety = 1 + random_number(&state) % (sizeof symbols / sizeof *symbols);
 
     for (size_t line = 0; line < LINES; line++) {
         for (size_t i = 0; i < lengths[line]; i++) {
-            text[line][i] = (unsigned char)(random_number(&state) % (sizeof symbols / sizeof *symbols));
+            text[line][i] = (unsigned char)(random_number(&state) % variety);
         }
 
         size += write_symbols(text[line], lengths[line], bytes + size);
@@ -3657,6 +3785,14 @@ static void fuzz_matches(uint64_t seed) {
         }
     }
 
+    stop();
+}
+
+static void test_hidden_characters(void) {
+    fake_file("/ \xCC\x81.txt", "a \xCC\x82" "b\x7F\x01");
+    start("/ \xCC\x81.txt");
+    CHECK(is_drawn(" \xCC\x81") && is_drawn(" \xCC\x82") && !is_drawn(" "));
+    CHECK(is_drawn("␡") && is_drawn("␁") && !is_drawn("\x7F"));
     stop();
 }
 
@@ -3827,6 +3963,36 @@ static void test_installed_language(void) {
     app_command(COMMAND_FIRST_TAB);
     CHECK(color_of('c') != color_of('1'));
     stop();
+}
+
+static void test_installed_language_in_changes(void) {
+    static const char *const names[] = {"javascript", "markdown"};
+
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        Language *language = language_called(names[i]);
+        Language known = *language;
+        language->installed = language->prepared = false;
+        language->rules = NULL;
+        fake_file("/w/a.md", "```js\nconst a = 8;\n```\n");
+        fake.committed = "```js\nconst a = 9;\n```\n";
+        fake.compared = ":100644 100644 aa 00 M\na.md\n";
+        start("/w");
+        run_action("git: show changes");
+        fake_finish_work();
+        uint32_t in_list = color_of('8');
+        app_open("/w/a.md");
+        app_draw();
+        fake_finish_work();
+        click_bar(1);
+        uint32_t above = color_of('9');
+        CHECK(in_list == above);
+        *language = known;
+        language_installed();
+        CHECK(color_of('9') != above);
+        app_command(COMMAND_FIRST_TAB);
+        CHECK(current_listing() && color_of('8') != in_list && color_of('9') != in_list);
+        stop();
+    }
 }
 
 static void undo_held(void) {
@@ -7361,11 +7527,34 @@ typedef struct {
     bool columns[SIDEWAYS_LINES + 1][SIDEWAYS_COLUMNS];
 } Marked;
 
-typedef enum { USED, UNDERLINED, SELECTED } Mark;
+typedef enum { USED, UNDERLINED, SELECTED, FOUND } Mark;
+
+// What is composed at the head looks as if it had been typed there.
+typedef struct {
+    const Buffer *text;
+    size_t head;
+    size_t length;
+    int tab_width;
+} Typed;
+
+static size_t typed_column(const Typed *typed, size_t line, size_t offset, bool end) {
+    Place place = walk_to_offset(typed->text, line, offset, typed->tab_width);
+    char cluster[CLUSTER_LIMIT];
+
+    if (end && place.offset < offset) {
+        size_t size = walk_cluster(typed->text, place.offset, cluster);
+        place.column += walk_columns(cluster, size, place.column, typed->tab_width);
+    }
+
+    return place.column;
+}
 
 // The columns that a range marks. An underline is never narrower than one column, and a selected newline takes one.
-static void mark(Marked *marked, const Editor *editor, size_t start, size_t end, Mark kind) {
-    const Buffer *buffer = editor->buffer;
+static void mark(Marked *marked, const Typed *typed, size_t start, size_t end, Mark kind) {
+    const Buffer *buffer = typed->text;
+    start += start >= typed->head ? typed->length : 0;
+    end += end > typed->head ? typed->length : 0;
+    end = end > start ? end : start;
 
     for (size_t line = buffer_line_at(buffer, start); line <= buffer_line_at(buffer, end); line++) {
         size_t line_start = buffer_line_start(buffer, line);
@@ -7379,8 +7568,8 @@ static void mark(Marked *marked, const Editor *editor, size_t start, size_t end,
             continue;
         }
 
-        size_t from = walk_to_offset(buffer, line, first, editor->tab_width).column;
-        size_t to = walk_to_offset(buffer, line, last, editor->tab_width).column;
+        size_t from = typed_column(typed, line, first, false);
+        size_t to = typed_column(typed, line, last, true);
         to += newline || (kind == UNDERLINED && to == from);
         CHECK(to <= SIDEWAYS_COLUMNS);
         memset(marked->columns[line] + from, true, to - from);
@@ -7388,7 +7577,8 @@ static void mark(Marked *marked, const Editor *editor, size_t start, size_t end,
 }
 
 static void check_marked(const Marked *marked, const Frame *frame, const View *view, float text_left, Mark kind) {
-    uint32_t color = kind == SELECTED ? theme_for(false)->selection : theme_for(false)->same_name;
+    const Theme *theme = theme_for(false);
+    uint32_t color = kind == SELECTED ? theme->selection : kind == FOUND ? theme->search_result : theme->same_name;
     static Marked drawn;
     memset(&drawn, 0, sizeof drawn);
 
@@ -7411,6 +7601,16 @@ static int by_start(const void *a, const void *b) {
     size_t y = ((const Problem *)b)->start;
 
     return (x > y) - (x < y);
+}
+
+static size_t count_characters(const Frame *frame) {
+    size_t count = 0;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        count += frame->items[i].text_length > 0;
+    }
+
+    return count;
 }
 
 // A view that is scrolled sideways has to show what one shows that is wide enough for all of the text.
@@ -7476,9 +7676,12 @@ static void fuzz_sideways(uint64_t seed) {
         editor_select(&editor, *composition || random_number(&random) % 3 == 0 ? head : anchor, head);
         editor_compose(&editor, "", 0, 0);
         Match link = {uses[0].start, uses[0].end};
+        // The last ones are parts of a character.
+        static const char *const queries[] = {"", "ab", "ab", "e", "\xCC\x81", "ae"};
+        const char *query = queries[random_number(&random) % 6];
         DrawOptions options = {
-            .query = "ab",
-            .query_length = random_number(&random) % 2 ? 2 : 0,
+            .query = query,
+            .query_length = strlen(query),
             .problems = problems,
             .problem_count = random_number(&random) % (PROBLEMS + 1),
             .uses = uses,
@@ -7493,30 +7696,43 @@ static void fuzz_sideways(uint64_t seed) {
         // What is composed is there as well as the text around it, unless that is inside a character.
         Place cursor = walk_to_offset(editor.buffer, buffer_line_at(editor.buffer, head), head, editor.tab_width);
         bool shows = *composition && cursor.offset == head;
-        size_t text_alone = frame.count;
+        size_t text_alone = count_characters(&frame);
         editor_compose(&editor, composition, strlen(composition), strlen(composition));
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
-        CHECK(frame.count >= text_alone + shows);
+        CHECK(count_characters(&frame) >= text_alone + shows);
+        size_t added = shows ? strlen(composition) : 0;
+        Buffer *copy = buffer_copy(editor.buffer);
+        buffer_replace(copy, head, head, composition, added);
+        Typed typed = {copy, head, added, editor.tab_width};
         static Marked marked;
         memset(&marked, 0, sizeof marked);
 
         for (size_t i = 0; i < options.problem_count; i++) {
-            mark(&marked, &editor, problems[i].start, problems[i].end, UNDERLINED);
+            mark(&marked, &typed, problems[i].start, problems[i].end, UNDERLINED);
         }
 
         check_marked(&marked, &frame, &view, text_left, UNDERLINED);
         memset(&marked, 0, sizeof marked);
 
         for (size_t i = 0; i < options.use_count; i++) {
-            mark(&marked, &editor, uses[i].start, uses[i].end, USED);
+            mark(&marked, &typed, uses[i].start, uses[i].end, USED);
         }
 
         check_marked(&marked, &frame, &view, text_left, USED);
         memset(&marked, 0, sizeof marked);
         const Selection *selection = &editor.selections[0];
-        mark(&marked, &editor, selection_start(selection), selection_end(selection), SELECTED);
+        mark(&marked, &typed, selection_start(selection), selection_end(selection), SELECTED);
         check_marked(&marked, &frame, &view, text_left, SELECTED);
+        memset(&marked, 0, sizeof marked);
+        Match match = {0};
+
+        while (find_first(editor.buffer, query, options.query_length, match.end, length, &match)) {
+            mark(&marked, &typed, match.start, match.end, FOUND);
+        }
+
+        check_marked(&marked, &frame, &view, text_left, FOUND);
+        buffer_free(copy);
         static Picture wanted;
         static Picture picture;
         take_picture(&wanted, &frame, &view, text_left, from, to);
@@ -7593,6 +7809,8 @@ int main(int count, char **arguments) {
     test_missing_settings_folder();
     test_beside_sidebar();
     test_opening_several();
+    test_opening_many();
+    test_saving_while_opening();
     test_saving_all();
     test_panel();
     test_reload();
@@ -7616,11 +7834,13 @@ int main(int count, char **arguments) {
         fuzz_matches(seed);
     }
 
+    test_hidden_characters();
     test_input_methods();
     test_pairs();
     test_pairs_in_code();
     test_colors_of_next_frame();
     test_installed_language();
+    test_installed_language_in_changes();
     test_mouse();
     test_changing_during_drag();
     test_colors();
