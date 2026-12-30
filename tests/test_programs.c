@@ -357,6 +357,19 @@ static void test_clangd_alone(void) {
 
     CHECK(replied && strcmp(reply, "one.h!:1 one.c!:1 two.c:2 two.c:2 ") == 0);
     server_close(server);
+
+    // Once the folder of the header is known, a file that was read without it is read again.
+    char three_path[PATH_MAX];
+    snprintf(three_path, sizeof three_path, "%s/three.c", folder);
+    write_text(folder, "three.c", "#include <in/one.h>\n\nint three(void) { return one() + one(); }\n");
+    const ServerFile lost[] = {{three_path, platform_stamp(three_path)}};
+    server = server_open(NULL, open_path, text);
+    server_use_headers(server, NULL, 0);
+    search_in(one, lost, 1);
+    server_use_headers(server, (const char *const[]){option}, 1);
+    search_in(one, lost, 1);
+    CHECK(strstr(reply, "three.c:2 three.c:2 "));
+    server_close(server);
     buffer_free(text);
 }
 
