@@ -3700,6 +3700,37 @@ static void test_installed_language(void) {
     stop();
 }
 
+// Of a tab that is in sight again only later, and of the lines from before an open change.
+static void test_installed_language_in_changes(void) {
+    static const char *const names[] = {"javascript", "markdown"};
+
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        Language *language = language_called(names[i]);
+        Language known = *language;
+        language->installed = language->prepared = false;
+        language->rules = NULL;
+        fake_file("/w/a.md", "```js\nconst a = 8;\n```\n");
+        fake.committed = "```js\nconst a = 9;\n```\n";
+        fake.compared = ":100644 100644 aa 00 M\na.md\n";
+        start("/w");
+        run_action("git: show changes");
+        fake_finish_work();
+        uint32_t in_list = color_of('8');
+        app_open("/w/a.md");
+        app_draw();
+        fake_finish_work();
+        click_bar(1);
+        uint32_t above = color_of('9');
+        CHECK(in_list == above);
+        *language = known;
+        language_installed();
+        CHECK(color_of('9') != above);
+        app_command(COMMAND_FIRST_TAB);
+        CHECK(current_listing() && color_of('8') != in_list && color_of('9') != in_list);
+        stop();
+    }
+}
+
 static void undo_held(void) {
     app_command(COMMAND_UNDO);
 }
@@ -7490,6 +7521,7 @@ int main(int count, char **arguments) {
     test_pairs_in_code();
     test_colors_of_next_frame();
     test_installed_language();
+    test_installed_language_in_changes();
     test_mouse();
     test_changing_during_drag();
     test_colors();
