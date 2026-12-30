@@ -339,6 +339,95 @@ static void fuzz_walk(uint64_t seed) {
     buffer_free(buffer);
 }
 
+typedef struct {
+    size_t stops[3001];
+    int kinds[3001];
+    size_t count;
+} Clusters;
+
+static Clusters clusters_of(const Buffer *buffer) {
+    Clusters clusters = {0};
+
+    for (size_t offset = 0; offset < buffer_length(buffer); offset = walk_next(buffer, offset)) {
+        char byte;
+        buffer_read(buffer, offset, 1, &byte);
+        bool line_end = byte == '\n' || byte == '\r';
+        bool space = byte == ' ' || byte == '\t';
+        bool mark = byte && strchr("`~!@#$%^&*()-=+[{]}\\|;:'\",.<>/?", byte);
+        clusters.kinds[clusters.count] = line_end ? 0 : space ? 1 : mark ? 2 : 3;
+        clusters.stops[clusters.count++] = offset;
+    }
+
+    clusters.stops[clusters.count] = buffer_length(buffer);
+
+    return clusters;
+}
+
+// Words are found a block at a time, and have to be the same as when looking at one character after another.
+static void fuzz_words(uint64_t seed) {
+    static const char *const parts[] = {"a", "Z", "_", "0", "\x01", " ", "\t", ".", "(", "\n", "\r\n", "\u4E2D", "\u0301",
+                                        "\u0600", "\U0001F1E9\U0001F1F0", "\U0001F600", "\u200D", "\uFE0F", "\u3002"};
+    uint64_t random = seed + 99;
+    char *bytes = malloc(3000);
+    size_t length = 0;
+
+    while (length < 2900) {
+        const char *part = parts[random_number(&random) % (sizeof parts / sizeof *parts)];
+
+        for (uint64_t times = random_number(&random) % 8 ? 1 : random_number(&random) % 200;
+             times > 0 && length < 2900; times--) {
+            memcpy(bytes + length, part, strlen(part));
+            length += strlen(part);
+        }
+    }
+
+    Buffer *buffer = buffer_new(bytes, length);
+    Clusters clusters = clusters_of(buffer);
+
+    for (size_t i = 0; i <= clusters.count; i++) {
+        size_t offset = clusters.stops[i];
+        size_t before = i;
+        size_t first = i;
+        size_t last = i;
+
+        while (before > 0 && clusters.kinds[before - 1] == 3) {
+            before--;
+        }
+
+        CHECK(walk_word_start(buffer, offset) == clusters.stops[before]);
+
+        while (first > 0 && clusters.kinds[first - 1] == 1) {
+            first--;
+        }
+
+        if (first > 0) {
+            int kind = clusters.kinds[--first];
+
+            while (kind != 0 && first > 0 && clusters.kinds[first - 1] == kind) {
+                first--;
+            }
+        }
+
+        CHECK(walk_word_left(buffer, offset) == clusters.stops[first]);
+
+        while (last < clusters.count && clusters.kinds[last] == 1) {
+            last++;
+        }
+
+        if (last < clusters.count) {
+            int kind = clusters.kinds[last++];
+
+            while (kind != 0 && last < clusters.count && clusters.kinds[last] == kind) {
+                last++;
+            }
+        }
+
+        CHECK(walk_word_right(buffer, offset) == clusters.stops[last]);
+    }
+
+    buffer_free(buffer);
+}
+
 static Place plain_walk(const Buffer *buffer, size_t line, size_t offset, size_t column, int tab_width) {
     Place place = {buffer_line_start(buffer, line), 0};
     size_t end = buffer_line_end(buffer, line);
@@ -505,6 +594,7 @@ int main(int count, char **arguments) {
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz_buffer(seed);
         fuzz_walk(seed);
+        fuzz_words(seed);
         fuzz_places(seed);
     }
 
