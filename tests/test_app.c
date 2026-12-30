@@ -2570,6 +2570,40 @@ static void make_file(void) {
     CHECK(app_key(KEY_ENTER, 0));
 }
 
+static void name_in_early_copy(void) {
+    app_set_active(true);
+
+    while (!is_listed("deep")) {
+        CHECK(fake_finish_one());
+    }
+
+    click_name("deep");
+    right_click("inside.txt");
+    choose("New File");
+    type("ne");
+}
+
+static void test_opening_early_copy(void) {
+    fake_file("/project/a/deep/inside.txt", "1");
+    fake_file("/project/b/", "");
+    start("/project");
+    click_name("b");
+    click_name("a");
+    click_name("deep");
+    app_command(COMMAND_COPY);
+    click_name("a");
+    app_key(KEY_ESCAPE, 0);
+    command_click("b");
+    fake_wait(5);
+    app_command(COMMAND_PASTE);
+    fake.before_shown = name_in_early_copy;
+    CHECK(fake_finish_one() && is_listed("inside.txt"));
+    type("w.txt");
+    app_key(KEY_ENTER, 0);
+    CHECK(is_there("/project/b/deep/new.txt"));
+    stop();
+}
+
 static void test_changes_before_shown(void) {
     fake_file("/project/b.txt", "b");
     start("/project");
@@ -8317,6 +8351,7 @@ int main(int count, char **arguments) {
     test_moving_files();
     test_moving_saved_file();
     test_copying_files();
+    test_opening_early_copy();
     test_deleting_files();
     test_undoing_copies();
     test_menu();

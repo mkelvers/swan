@@ -367,12 +367,21 @@ static void put_in_place(Tree *tree, const char *folder, Tree *added) {
 }
 
 void tree_add(Tree *tree, const char *folder, const char *path) {
+    size_t index = index_of(tree, path);
+    bool is_folder = platform_is_folder(path);
+    int64_t file = platform_stamp(path).file;
+
+    // A refresh can have shown a copy that is only finished now.
+    if (index != SIZE_MAX && tree->rows[index].folder == is_folder && tree->rows[index].file == file) {
+        return;
+    }
+
     Tree added = {0};
     make_room(&added, 1);
     added.rows[added.count++] = (TreeRow){.path = duplicate(path),
                                         .path_hash = hash_of(path),
-                                        .folder = platform_is_folder(path),
-                                        .file = platform_stamp(path).file,
+                                        .folder = is_folder,
+                                        .file = file,
                                         .apart = platform_is_link(path)};
     put_in_place(tree, folder, &added);
 }
