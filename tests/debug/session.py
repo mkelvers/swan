@@ -894,6 +894,26 @@ class Session:
 
         return done
 
+    def wait_event(self, message):
+        end = time.time() + message.get("seconds", 20)
+        wanted = message.get("with", {})
+        old = list(self.events)
+
+        while True:
+            for event in old + self.events:
+                if event["kind"] == message["kind"] and all(event.get(name) == value for name, value in wanted.items()):
+                    return {"ok": True, "found": event}
+
+            if time.time() > end:
+                return self.log.add("wait.failed", {"code": "timeout", "message": "%s didn't come" % message["kind"]})
+
+            if not self.child:
+                return self.not_done("Swan has quit")
+
+            self.send({"do": "settle", "least": 0.2})
+            self.wait_done()
+            old += self.events
+
     def close(self):
         self.stop_child()
 
