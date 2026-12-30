@@ -13,7 +13,7 @@
 #define LIFT_SECONDS 0.06
 
 typedef struct {
-    // The id of its path in icon.svg.
+    // The id of its path in swan.svg.
     const char *name;
     int shade;
     // Where and how far it turns and grows when the wings lift.
@@ -71,7 +71,7 @@ static NSBezierPath *shape_from(NSString *commands) {
 }
 
 @implementation StartView {
-    // Both in the order that icon.svg draws them.
+    // Both in the order that swan.svg draws them.
     NSArray<NSBezierPath *> *_shapes;
     const Fold *_folds[FOLD_COUNT];
     CGFloat _lift;
@@ -100,7 +100,7 @@ static NSBezierPath *shape_from(NSString *commands) {
 }
 
 - (void)readShapes {
-    char *path = platform_resource("icon.svg");
+    char *path = platform_resource("icons/swan.svg");
     NSError *error = nil;
     NSXMLDocument *drawing = [[NSXMLDocument alloc] initWithContentsOfURL:[NSURL fileURLWithPath:@(path)]
                                                                   options:0
