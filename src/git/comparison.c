@@ -450,6 +450,60 @@ static bool is_guessed(const Entry *entry) {
     return entry && has_old_text(entry) && entry->file.endings == ENDINGS_GUESSED;
 }
 
+static void settle_by(ComparedFile *file, const OldText *text) {
+    if (text->text) {
+        file->endings = settle_endings(file->endings, text->text, text->length);
+    }
+}
+
+// Takes how Git describes the text in its index. Without that text it says nothing, and the endings stay as they are.
+static void read_endings(const char *line, Endings *endings) {
+    static const char *const kept[] = {"i/crlf ", "i/mixed "};
+    static const char *const guessed[] = {"i/lf ", "i/none ", "i/-text "};
+
+    for (size_t i = 0; i < sizeof kept / sizeof *kept; i++) {
+        *endings = strncmp(line, kept[i], strlen(kept[i])) == 0 ? ENDINGS_KEPT : *endings;
+    }
+
+    for (size_t i = 0; i < sizeof guessed / sizeof *guessed; i++) {
+        *endings = strncmp(line, guessed[i], strlen(guessed[i])) == 0 ? ENDINGS_GUESSED : *endings;
+    }
+}
+
+// For texts that are too large to read here.
+static void settle_by_index(const GitPlace *place, const Entries *entries, ComparedFile *const *files, size_t count) {
+    // The system limits how long all of them together can be.
+    enum { AT_ONCE = 256, FIXED = 5 };
+    const char *question[FIXED + AT_ONCE + 1] = {"--literal-pathspecs", "ls-files", "--eol", "-z", "--"};
+    size_t start = inner_start(place->folder);
+
+    for (size_t first = 0; first < count; first += AT_ONCE) {
+        size_t asked = count - first < AT_ONCE ? count - first : AT_ONCE;
+        char *output;
+        size_t length;
+
+        for (size_t i = 0; i < asked; i++) {
+            question[FIXED + i] = files[first + i]->path + start;
+        }
+
+        question[FIXED + asked] = NULL;
+        bool answered = git_ask_index(place, NULL, question, "", 0, &output, &length) == 0;
+
+        for (const char *line = output; answered && line < output + length; line += strlen(line) + 1) {
+            const char *name = strchr(line, '\t');
+            char *path = name ? full_path(place->folder, name + 1) : NULL;
+            Entry *entry = path ? find_entry(entries, path) : NULL;
+            free(path);
+
+            if (entry) {
+                read_endings(line, &entry->file.endings);
+            }
+        }
+
+        free(output);
+    }
+}
+
 // What Git already has of a file is what is in the index, which can differ from the old text.
 static void settle_guesses(const GitPlace *place, const char *commit, Entries *entries) {
     // Turned around, the old side is what was added.
@@ -501,17 +555,24 @@ static void settle_guesses(const GitPlace *place, const char *commit, Entries *e
         read_old_texts(place->folder, &added);
     }
 
+    ComparedFile **large = allocate(entries->count * sizeof *large);
+    size_t large_count = 0;
+
     for (size_t i = 0; i < entries->count; i++) {
         ComparedFile *file = &entries->entries[i].file;
         const Entry *other = find_entry(&added, file->path);
-        // Large ones aren't read, and most likely end like the old text.
-        bool large = other && other->file.old.there && !other->file.old.text;
-        const OldText *text = other && !large ? &other->file.old : &file->old;
+        bool unread = other && other->file.old.there && !other->file.old.text;
 
-        if (text->text) {
-            file->endings = settle_endings(file->endings, text->text, text->length);
+        if (unread && is_guessed(&entries->entries[i])) {
+            large[large_count++] = file;
         }
+
+        // Most likely an unread one ends like the old text.
+        settle_by(file, other && !unread ? &other->file.old : &file->old);
     }
+
+    settle_by_index(place, entries, large, large_count);
+    free(large);
 
     for (size_t i = 0; i < added.count; i++) {
         free(added.entries[i].file.path);

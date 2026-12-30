@@ -828,6 +828,39 @@ static void test_endings(uint64_t rounds) {
     }
 }
 
+static void check_large(const char *name, const char *old, const char *added, Endings expected) {
+    enum { LARGE = COMPARED_LIMIT + 1 };
+    char path[64];
+    snprintf(path, sizeof path, "%s/a [b]*.c", name);
+    GIT(".", "init", "--quiet", in_folder(name));
+    GIT(name, "config", "core.autocrlf", "false");
+    write_text(path, old);
+    COMMIT(name);
+    char *large = malloc(LARGE + 16);
+    size_t length = 0;
+
+    while (length < LARGE) {
+        length += strlen(strcpy(large + length, added));
+    }
+
+    write_text(path, large);
+    free(large);
+    GIT(name, "add", "--all");
+    write_text(path, "one\r\nthree\r\n");
+    GIT(name, "config", "core.autocrlf", "true");
+    Comparison since;
+    CHECK(compare_files(in_folder(name), SINCE_COMMIT, &since) == COMPARED && since.count == 1);
+    CHECK(was(&since.files[0], old) && since.files[0].endings == expected);
+    comparison_free(&since);
+}
+
+// Swan doesn't read these, but how they end decides what Git does with the file.
+static void test_large_texts_in_index(void) {
+    check_large("large pairs", "one\ntwo\n", "one\r\n", ENDINGS_KEPT);
+    check_large("large mixed", "one\ntwo\n", "one\r\ntwo\n", ENDINGS_KEPT);
+    check_large("large lines", "one\r\ntwo\r\n", "one\n", ENDINGS_GUESSED);
+}
+
 // Git fetches a text that it doesn't have, with a program that the repository can choose.
 static void test_missing_text(void) {
     write_text("missing/a", "old\n");
@@ -1342,6 +1375,7 @@ int main(int count, char **arguments) {
     test_large_index();
     test_conversions();
     test_endings(count > 2 ? strtoull(arguments[2], NULL, 10) : 4);
+    test_large_texts_in_index();
     test_program_of_repository();
     test_missing_text();
     test_quiet_looks();
