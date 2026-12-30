@@ -55,6 +55,9 @@ def follow(session, inputs, run=at_once):
             waiting = next(inputs, None)
 
         if message.get("do") == "start":
+            if not isinstance(message.get("paths", []), list):
+                raise BadScript("Swan can't be started like this: paths has to be a list")
+
             try:
                 ok &= run(session, session.start, message.get("paths", ["."]), message.get("environment"), answers)["ok"]
             except (AttributeError, OSError, TypeError, ValueError) as error:
