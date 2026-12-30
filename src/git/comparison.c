@@ -168,9 +168,10 @@ static void read_conflicts(Entries *entries, const char *folder, const char *out
 
 static void read_new(Entries *entries, const char *folder, const char *output, size_t length) {
     for (const char *path = output; path < output + length; path += strlen(path) + 1) {
+        char *full = full_path(folder, path);
         // A folder is a repository of its own.
         bool inner = *path && path[strlen(path) - 1] == '/';
-        add_entry(entries, (Entry){.file = {.path = full_path(folder, path), .opaque = inner}});
+        add_entry(entries, (Entry){.file = {.path = full, .opaque = inner || platform_is_link(full)}});
     }
 }
 

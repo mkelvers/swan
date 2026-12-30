@@ -365,7 +365,7 @@ int main(int count, char **arguments) {
         NSApp.activationPolicy = NSApplicationActivationPolicyProhibited;
         stay_inside();
         window_open();
-        // It would be written to the real preferences, which no other home folder changes.
+        // The window of another checkout can have a name, and macOS writes its place into the real preferences.
         [window_view().window setFrameAutosaveName:@""];
         json_text(&started.fields, "home", arguments[1]);
         json_text(&started.fields, "resources", arguments[2]);
@@ -378,6 +378,9 @@ int main(int count, char **arguments) {
         }
 
         uint64_t begun = event_now(&started);
+#ifdef app_prepare // An older checkout has no such function.
+        app_prepare();
+#endif
         pthread_t guard;
         alive = now_ms();
         pthread_create(&guard, NULL, guard_main, NULL);

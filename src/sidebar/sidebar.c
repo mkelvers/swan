@@ -66,6 +66,14 @@ static struct {
     double answered;
 } question;
 
+static struct {
+    Tree tree;
+    char *folder;
+    uint64_t begun_from;
+    bool running;
+    bool outdated;
+} refreshing;
+
 static void find_in_background(void *context) {
     // Only what Git takes, because the main thread can be too busy to show the answer for much longer.
     double start = platform_time();
@@ -261,8 +269,15 @@ static bool may_change_colors(const char *path) {
 
 static void refresh_as_planned(void *context) {
     sidebar.refresh_planned = false;
-    sidebar.refreshed = platform_time();
     refresh_sidebar();
+}
+
+static void plan_refresh(void) {
+    if (!sidebar.refresh_planned) {
+        double wait = sidebar.refreshed + REFRESH_SECONDS - platform_time();
+        sidebar.refresh_planned = true;
+        platform_after(fmax(0, fmin(wait, REFRESH_SECONDS)), refresh_as_planned, NULL);
+    }
 }
 
 static void folder_changed(void *context, const char *path) {
@@ -284,10 +299,8 @@ static void folder_changed(void *context, const char *path) {
         if (may_change_colors(path)) {
             plan_question(REFRESH_SECONDS);
         }
-    } else if (!sidebar.refresh_planned) {
-        double wait = sidebar.refreshed + REFRESH_SECONDS - platform_time();
-        sidebar.refresh_planned = true;
-        platform_after(fmax(0, fmin(wait, REFRESH_SECONDS)), refresh_as_planned, NULL);
+    } else {
+        plan_refresh();
     }
 }
 
@@ -319,10 +332,46 @@ void restart_sidebar(void) {
     }
 }
 
-void refresh_sidebar(void) {
+void refresh_sidebar_now(void) {
     if (workspace_folder()) {
         tree_refresh(&sidebar.tree, workspace_folder());
         rows_changed();
+    }
+}
+
+static void refresh_in_background(void *context) {
+    tree_refresh(&refreshing.tree, refreshing.folder);
+}
+
+static void show_refreshed(void *context) {
+    refreshing.running = false;
+    sidebar.refreshed = platform_time();
+    bool fits = refreshing.begun_from == sidebar.tree.version;
+
+    if (fits) {
+        tree_take(&sidebar.tree, &refreshing.tree);
+        rows_changed();
+    }
+
+    tree_free(&refreshing.tree);
+    free(refreshing.folder);
+
+    if (!fits) {
+        refresh_sidebar();
+    } else if (refreshing.outdated) {
+        plan_refresh();
+    }
+}
+
+void refresh_sidebar(void) {
+    refreshing.outdated = refreshing.running;
+
+    if (!refreshing.running && workspace_folder()) {
+        refreshing.running = true;
+        refreshing.tree = tree_copy(&sidebar.tree);
+        refreshing.begun_from = sidebar.tree.version;
+        refreshing.folder = duplicate(workspace_folder());
+        platform_background(refresh_in_background, show_refreshed, NULL);
     }
 }
 
