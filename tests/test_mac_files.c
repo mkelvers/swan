@@ -180,6 +180,10 @@ static void test_refuses(void) {
     CHECK(!platform_read(in_folder("nothing"), &bytes, &length, &stamp, error));
     CHECK(platform_is_folder(folder) && !platform_is_folder(read_only) && !platform_is_folder(in_folder("nothing")));
 
+    const char *link = in_folder("lost link");
+    CHECK(symlink("nothing", link) == 0 && platform_is_link(link) && !platform_is_link(folder));
+    CHECK(!platform_is_link(in_folder("nothing")));
+
     // Hitting a size limit halfway stands in for a disk that fills up.
     const char *full = in_folder("full");
     Buffer *old = filled('o', 1000);
