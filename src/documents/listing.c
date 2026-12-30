@@ -579,6 +579,14 @@ bool move_in_listing(Command command) {
     return true;
 }
 
+void listing_language_installed(Listing *list) {
+    for (size_t i = 0; list && i < list->source_count; i++) {
+        Source *source = &list->sources[i];
+        source->colored = source->syntax;
+        syntax_language_installed(source->syntax);
+    }
+}
+
 void prepare_listing(DrawOptions *options) {
     Listing *list = current_listing();
     const View *view = &app.left.view;
