@@ -21,7 +21,7 @@ static struct {
     size_t top;
     size_t select_from;
     size_t select_to;
-    Match unit; // What the click that began it selected.
+    Match clicked_unit;
     int clicks;
     bool leaving;
     double left;
@@ -45,7 +45,7 @@ static void open_popup(Note note, Match place, bool of_mouse) {
     popup.note = note;
     popup.select_from = 0;
     popup.select_to = 0;
-    popup.unit = (Match){0, 0};
+    popup.clicked_unit = (Match){0, 0};
     popup.place = place;
     popup.top = 0;
     popup.of_mouse = of_mouse;
@@ -206,7 +206,7 @@ static Match popup_unit(size_t offset) {
 
 void click_popup(float x, float y, int clicks, bool extend) {
     popup.clicks = extend ? 1 : clicks;
-    popup.unit = extend ? (Match){popup.select_from, popup.select_from} : popup_unit(popup_offset(x, y));
+    popup.clicked_unit = extend ? (Match){popup.select_from, popup.select_from} : popup_unit(popup_offset(x, y));
     popup.leaving = false;
     drag_in_popup(x, y);
 }
@@ -217,8 +217,8 @@ void drag_in_popup(float x, float y) {
     }
 
     Match unit = popup_unit(popup_offset(x, y));
-    bool backward = unit.start < popup.unit.start;
-    popup.select_from = backward ? popup.unit.end : popup.unit.start;
+    bool backward = unit.start < popup.clicked_unit.start;
+    popup.select_from = backward ? popup.clicked_unit.end : popup.clicked_unit.start;
     popup.select_to = backward ? unit.start : unit.end;
     platform_redraw();
 }
@@ -285,9 +285,9 @@ static void described(const char *description, bool markdown) {
         // The problems are already open, and some of their text may be selected.
         size_t anchor = has_popup() && popup.select_from < note.length ? popup.select_from : 0;
         size_t head = has_popup() && popup.select_to < note.length ? popup.select_to : 0;
-        Match unit = has_popup() && popup.unit.end <= note.length ? popup.unit : (Match){0, 0};
+        Match unit = has_popup() && popup.clicked_unit.end <= note.length ? popup.clicked_unit : (Match){0, 0};
         open_popup(note, popup.word, of_mouse);
-        popup.unit = unit;
+        popup.clicked_unit = unit;
         popup.select_from = anchor;
         popup.select_to = head;
     } else if (!of_mouse) {
