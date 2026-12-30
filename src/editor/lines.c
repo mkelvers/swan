@@ -22,6 +22,26 @@ size_t line_limit(const Buffer *buffer, size_t line) {
     return line + 1 < buffer_line_count(buffer) ? buffer_line_start(buffer, line + 1) : buffer_length(buffer);
 }
 
+char *match_newlines(const Editor *editor, const char *text, size_t length, size_t *matched_length) {
+    size_t newline_length = strlen(editor->newline);
+    char *matched = allocate(length * 2);
+    *matched_length = 0;
+
+    for (size_t i = 0; i < length; i++) {
+        bool pair = text[i] == '\r' && i + 1 < length && text[i + 1] == '\n';
+
+        if (text[i] == '\n' || pair) {
+            memcpy(matched + *matched_length, editor->newline, newline_length);
+            *matched_length += newline_length;
+            i += pair;
+        } else {
+            matched[(*matched_length)++] = text[i];
+        }
+    }
+
+    return matched;
+}
+
 void delete_lines(Editor *editor) {
     const Buffer *buffer = editor->buffer;
     Lines lines = selected_lines(editor, &editor->selections[0]);

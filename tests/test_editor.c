@@ -340,6 +340,26 @@ static void test_clipboard(void) {
     editor_run(&editor, COMMAND_PASTE, false, 1);
     expect(&editor, "a\r\nx\r\ny\r\nz|");
     editor_close(&editor);
+
+    // So does a whole line, as often as it is pasted.
+    set(&editor, "li|ne\r\n");
+    editor_run(&editor, COMMAND_COPY, false, 1);
+    CHECK(strcmp(fake.clipboard, "line\r\n") == 0);
+    editor_close(&editor);
+    set(&editor, "a\nb|c\n");
+    editor_run(&editor, COMMAND_PASTE, false, 1);
+    expect(&editor, "a\nline\nb|c\n");
+    editor_run(&editor, COMMAND_PASTE, false, 1);
+    expect(&editor, "a\nline\nline\nb|c\n");
+    editor_undo(&editor);
+    editor_undo(&editor);
+    expect(&editor, "a\nb|c\n");
+    editor_run(&editor, COMMAND_COPY, false, 1);
+    editor_close(&editor);
+    set(&editor, "a\r\nd|e\r\n");
+    editor_run(&editor, COMMAND_PASTE, false, 1);
+    expect(&editor, "a\r\nbc\r\nd|e\r\n");
+    editor_close(&editor);
 }
 
 static void test_find(void) {

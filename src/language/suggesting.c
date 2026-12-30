@@ -1,5 +1,6 @@
 #include "suggesting.h"
 
+#include "editor/lines.h"
 #include "editor/pairs.h"
 #include "editor/text/allocate.h"
 #include "editor/text/walk.h"
@@ -156,6 +157,13 @@ static bool already_typed(const Suggestion *suggestion) {
     return same;
 }
 
+static size_t matched_offset(const Editor *editor, const char *text, size_t offset) {
+    size_t matched;
+    free(match_newlines(editor, text, offset, &matched));
+
+    return matched;
+}
+
 static void accept_suggestion(void) {
     Editor *editor = &app.left.editor;
     const Suggestion *suggestion = selected_suggestion();
@@ -181,19 +189,22 @@ static void accept_suggestion(void) {
 
     // From the end of the text to its start, so that no edit moves another.
     for (size_t i = 0; i < suggestion->edit_count; i++) {
-        size_t size = strlen(edits[i].text);
-        editor_change(editor, edits[i].start, edits[i].end, edits[i].text, size);
+        size_t size;
+        char *matched = match_newlines(editor, edits[i].text, strlen(edits[i].text), &size);
+        editor_change(editor, edits[i].start, edits[i].end, matched, size);
 
         if (edits[i].text == text) {
-            size_t start = suggestion->select_start;
-            size_t end = suggestion->select_end;
+            size_t start = matched_offset(editor, text, suggestion->select_start);
+            size_t end = matched_offset(editor, text, suggestion->select_end);
             editor_select(editor, edits[i].start + start, edits[i].start + end);
 
             // Typing the quote after class="" goes past the one that is there.
-            if (start == end && start > 0 && start < size && pairs_closing(text[start - 1]) == text[start]) {
+            if (start == end && start > 0 && start < size && pairs_closing(matched[start - 1]) == matched[start]) {
                 editor_add_pair(editor);
             }
         }
+
+        free(matched);
     }
 
     free(edits);
