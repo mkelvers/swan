@@ -23,8 +23,8 @@ typedef struct Batch {
     FileChange *changes;
     size_t count;
     bool undoing;
-    bool redoing;
-    bool pasting; // The clipboard is of no use afterwards.
+    bool done_before;
+    bool empties_clipboard;
     bool permanent;
     struct Batch *next;
 } Batch;
@@ -214,7 +214,7 @@ static bool may_delete(const Batch *batch) {
              unsaved > 0 && batch->permanent ? " " : "", batch->permanent ? "This cannot be undone." : "");
 
     // What was already done once can be done again, so only what would be lost is worth a question.
-    bool asks = count > 0 && (unsaved > 0 || !batch->redoing);
+    bool asks = count > 0 && (unsaved > 0 || !batch->done_before);
     bool may = !asks || ask_about(title, names, count, detail, buttons, 2) == 0;
     free(names);
 
@@ -268,18 +268,17 @@ static void apply_all(Batch *batch, Failures *failures) {
     }
 }
 
-// What was just done can't be followed by what was undone before it.
 static void remember(Batch *batch) {
     if (batch->count == 0) {
         free_batch(batch);
         return;
     }
 
-    if (!batch->redoing) {
+    if (!batch->done_before) {
         free_batches(&history.undone);
     }
 
-    batch->redoing = true;
+    batch->done_before = true;
     push(batch->undoing ? &history.undone : &history.done, batch);
 }
 
@@ -314,6 +313,7 @@ static void deleted(void *context) {
     }
 
     if (job->session == history.session) {
+        // A folder can have lost some of its files even if it failed.
         refresh_sidebar_now();
 
         if (gone > 0 && stayed) {
@@ -366,7 +366,7 @@ static bool run(Batch *batch) {
 
     // Another workspace can open while the question does.
     if (!may || session != history.session) {
-        if (batch->redoing && session == history.session) {
+        if (batch->done_before && session == history.session) {
             push(batch->undoing ? &history.done : &history.undone, batch);
         } else {
             free_batch(batch);
@@ -390,11 +390,11 @@ static bool run(Batch *batch) {
         show_targets(batch, place);
     }
 
-    if (changed && failures.count == 0 && batch->pasting) {
+    if (changed && failures.count == 0 && batch->empties_clipboard) {
         platform_copy_files(NULL, 0, false);
     }
 
-    batch->pasting = false;
+    batch->empties_clipboard = false;
     remember(batch);
     tell_failures(&failures);
 
@@ -552,7 +552,7 @@ static Batch *plan_moves(char *const *paths, size_t count, const char *folder, F
 static void move_all(char *const *paths, size_t count, const char *folder, bool pasting) {
     Failures failures = {0};
     Batch *batch = plan_moves(paths, count, folder, &failures);
-    batch->pasting = pasting && failures.count == 0;
+    batch->empties_clipboard = pasting && failures.count == 0;
     tell_failures(&failures);
 
     if (batch->count > 0) {
