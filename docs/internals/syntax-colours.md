@@ -9,7 +9,9 @@ Colours should appear with the letter you type, but parsing a large file takes t
 
 After an edit, Swan shifts the colours it already has and gives Tree-sitter 1 ms on the main thread. That is enough for most files. Otherwise the parse carries on in the background, and starts again if the text has changed by the time it is done.
 
-Broken code can keep Tree-sitter busy for minutes, for example when a stray quote turns a megabyte of text into code. So Swan stops a parse if an edit undoes the change that it was started for. No other edit stops one, however long it takes: some large files are slow to parse after every key, and would get no new colours while you type.
+Broken code can keep Tree-sitter busy for minutes, for example when a stray quote turns a megabyte of text into code. So an edit stops the running parse if it brings the text closer to the one parsed last, as undoing or deleting a typo does. The text itself is closest, then an older one, then one with something removed, and one with something added is furthest. Each stop is a step closer, so there are only a few before a parse gets to finish.
+
+Typing on never stops a parse, however long it takes. Some large files are slow to parse after every key, and would get no new colours while you type. That is also why there is no time limit.
 
 The whole file is parsed, but colours are only looked up near the screen, in blocks of 50 lines. Very long lines are looked up in smaller pieces, because one minified line can hold the whole file. This follows [Zed's approach](https://github.com/zed-industries/zed/blob/51241d4560e98778bbf56a645655652b45993e96/crates/language/src/buffer.rs#L1868).
 
