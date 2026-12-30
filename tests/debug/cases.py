@@ -39,9 +39,14 @@ def large_file(folder):
     write(folder, "large.txt", prose(10_000_000))
 
 
+def long_line(folder):
+    write(folder, "line.js", "let alpha=beta(gamma,1);" * 130_000)
+
+
 CASES = {
     # What it is about: the project, the languages and the checks that could see it. Then how the reason starts if a check rightly can't say anything.
     "typing in a long script inside a page": (embedded_code, "html,javascript,css", "editing,colours"),
     "a typo in a file with a long list in a text": (list_in_text, "go", "editing"),
     "searching a large file": (large_file, "c", "speed"),
+    "searching a very long line": (long_line, "javascript", "search,speed"),
 }
