@@ -94,3 +94,57 @@ char *seen_platform_temporary_folder(void) {
 char *seen_platform_resource(const char *name) {
     return path_event("place.resource", "name", name, platform_resource(name), "platform_resource");
 }
+
+bool seen_platform_list(const char *path, FolderEntry **entries, size_t *count, char error[ERROR_LIMIT]) {
+    Event event = event_begin("file.list");
+    bool ok = platform_list(path, entries, count, error);
+    json_text(&event.fields, "path", path);
+
+    if (ok) {
+        json_number(&event.fields, "entries", (double)*count);
+    } else {
+        event_failed(&event, error);
+    }
+
+    event_end(&event);
+
+    return ok;
+}
+
+bool seen_platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {
+    Event event = event_begin("file.read");
+    bool ok = platform_read(path, bytes, length, stamp, error);
+    json_text(&event.fields, "path", path);
+
+    if (ok) {
+        json_number(&event.fields, "bytes", (double)*length);
+    } else {
+        event_failed(&event, error);
+    }
+
+    if (ok && records_text) {
+        json_bytes(&event.fields, "text", *bytes, *length);
+    }
+
+    event_end(&event);
+
+    return ok;
+}
+
+bool seen_platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length,
+                         const Buffer *text, FileStamp *stamp, char error[ERROR_LIMIT]) {
+    Event event = event_begin("file.write");
+    bool ok = platform_write(path, kind, prefix, prefix_length, text, stamp, error);
+    changed();
+    json_text(&event.fields, "path", path);
+    json_text(&event.fields, "for", kind == WRITE_DOCUMENT ? "document" : "recovery");
+    json_number(&event.fields, "bytes", (double)(prefix_length + buffer_length(text)));
+
+    if (!ok) {
+        event_failed(&event, error);
+    }
+
+    event_end(&event);
+
+    return ok;
+}
