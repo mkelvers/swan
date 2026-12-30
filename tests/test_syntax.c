@@ -615,6 +615,11 @@ static void fuzz(uint64_t seed) {
 
         syntax_update(syntax, text);
 
+        // check_tree has every part parsed before it draws, so this also draws without it.
+        if (random_number(&random) % 2 == 0) {
+            draw(syntax, text);
+        }
+
         if (random_number(&random) % 3 == 0) {
             finish_one();
         }
