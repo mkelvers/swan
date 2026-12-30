@@ -464,7 +464,7 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         return true;
     }
 
-    if (!file && strncmp(path, "/swan/recipes/", 14) == 0) {
+    if (!file && (strncmp(path, "/swan/recipes/", 14) == 0 || strncmp(path, "/swan/themes/", 13) == 0)) {
         char real[256];
         snprintf(real, sizeof real, "build/%s", path + strlen("/swan/"));
         *bytes = access(real, F_OK) == 0 ? read_file(real, length) : NULL;

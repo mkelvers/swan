@@ -296,7 +296,7 @@ void draw_popup(Frame *frame, const View *view, const Theme *theme, Box anchor, 
     float line_height = view->font.line_height;
 
     if (layout.count > 0) {
-        frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->raised);
+        frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->panel);
     }
 
     top = top < layout.count - layout.visible ? top : layout.count - layout.visible;

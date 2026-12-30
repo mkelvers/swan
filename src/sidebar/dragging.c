@@ -167,7 +167,7 @@ void draw_dragged_files(Frame *frame, const Theme *theme) {
     float y = view_snap(view, (double)drag.y);
     float width = ceilf((float)columns * view->font.cell_width) + 2 * side;
     frame_rectangle(frame, x - 1, y - 1, width + 2, file_row_height(view) + 2, theme->border);
-    frame_rectangle(frame, x, y, width, file_row_height(view), theme->raised);
+    frame_rectangle(frame, x, y, width, file_row_height(view), theme->panel);
     draw_words(frame, view, x + side, y + 2, name, columns, theme->text);
     free_paths(paths, count);
 }
