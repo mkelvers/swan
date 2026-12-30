@@ -120,7 +120,7 @@ static void test_refuses(void) {
     CHECK(!platform_read(in_folder("nothing"), &bytes, &length, &stamp, error));
     CHECK(platform_is_folder(folder) && !platform_is_folder(read_only) && !platform_is_folder(in_folder("nothing")));
 
-    // Hitting a size limit halfway stands in for a disk that fills up.
+    // A size limit stands in for a disk that is full.
     const char *full = in_folder("full");
     Buffer *old = filled('o', 1000);
     CHECK(save(full, old, error));
@@ -153,7 +153,7 @@ static void test_killed_while_saving(uint64_t seed) {
         CHECK(child >= 0);
 
         if (child == 0) {
-            // It would write to the disk for hours if the test itself is killed.
+            // Without this, it would write to the disk for hours if the test itself is killed.
             while (getppid() == parent) {
                 save(path, second, error);
                 save(path, first, error);
@@ -198,7 +198,6 @@ static void test_recovery(void) {
     char byte;
     CHECK(read(ready[0], &byte, 1) == 1);
 
-    // While that run lives, its work is its own.
     CHECK(!platform_recovery_orphan());
     kill(child, SIGKILL);
     waitpid(child, NULL, 0);
@@ -222,7 +221,7 @@ static void test_killed_while_recovering(void) {
         const char *path = platform_recovery_new();
         CHECK(platform_write(path, WRITE_RECOVERY, "", 0, old, &stamp, error));
 
-        // Going over the size limit ends the process in the middle of the write.
+        // With the default action, going over the size limit ends the process in the middle of the write.
         signal(SIGXFSZ, SIG_DFL);
         CHECK(setrlimit(RLIMIT_FSIZE, &(struct rlimit){20000, 20000}) == 0);
         platform_write(path, WRITE_RECOVERY, "", 0, text, &stamp, error);
@@ -341,7 +340,6 @@ static void test_changing(void) {
     CHECK(platform_new_file(from, error) && !platform_new_file(from, error) && strstr(error, "already taken"));
     CHECK(!platform_new_file(in_folder("none/a.txt"), error) && strstr(error, "no longer exists"));
 
-    // Nothing is ever replaced, but the case of a name can change.
     CHECK(save(from, filled('a', 5), error) && save(in_folder("change/b.txt"), filled('b', 7), error));
     CHECK(!platform_rename(from, in_folder("change/b.txt"), error) && strstr(error, "already taken"));
     CHECK(platform_stamp(from).size == 5 && platform_stamp(in_folder("change/b.txt")).size == 7);
@@ -352,7 +350,6 @@ static void test_changing(void) {
     CHECK(link(from, in_folder("change/e.txt")) == 0);
     CHECK(!platform_rename(from, in_folder("change/e.txt"), error) && strstr(error, "already taken"));
 
-    // A copy has everything that is in a folder, and links stay links.
     char inner[PATH_MAX];
     snprintf(inner, sizeof inner, "%s", in_folder("change/in"));
     CHECK(platform_new_folder(inner, error) && platform_rename(from, in_folder("change/in/c.txt"), error));
@@ -365,7 +362,6 @@ static void test_changing(void) {
     CHECK(!platform_duplicate(inner, in_folder("change/copy"), error) && strstr(error, "already taken"));
     CHECK(access(in_folder("change/copy/in"), F_OK) != 0);
 
-    // One that fails halfway leaves nothing.
     FolderEntry *entries;
     size_t before;
     size_t after;
@@ -374,21 +370,19 @@ static void test_changing(void) {
     CHECK(!platform_duplicate(inner, in_folder("change/other"), error) && strstr(error, "permission"));
     CHECK(platform_list(in_folder("change"), &entries, &after, error) && after == before);
 
-    // A folder goes with everything in it, but not what a link leads to.
     CHECK(save(in_folder("change/kept.txt"), filled('k', 3), error));
     CHECK(symlink("../kept.txt", in_folder("change/in/out")) == 0);
     CHECK(platform_erase(inner, error) && access(inner, F_OK) != 0);
     CHECK(platform_stamp(in_folder("change/kept.txt")).size == 3);
     CHECK(!platform_erase(inner, error) && strstr(error, "no longer exists"));
 
-    // One that may not be deleted says so.
     CHECK(platform_new_folder(inner, error) && platform_new_file(in_folder("change/in/a.txt"), error));
     CHECK(chmod(inner, 0500) == 0 && !platform_erase(inner, error) && strstr(error, "permission"));
     CHECK(chmod(inner, 0700) == 0 && platform_erase(inner, error));
 }
 
 static void test_filter(void) {
-    // Far more than a pipe holds.
+    // A pipe holds far less.
     size_t length = 5000000;
     char *input = malloc(length);
     memset(input, 'x', length);
@@ -398,7 +392,6 @@ static void test_filter(void) {
     CHECK(output_length == length && memcmp(input, output, length) == 0);
     free(output);
 
-    // A program that doesn't read its input.
     const char *const says[] = {"sh", "-c", "printf 'a\\0b'; exit 3", NULL};
     CHECK(platform_filter(says, input, length, &output, &output_length) == 3);
     CHECK(output_length == 3 && memcmp(output, "a\0b", 3) == 0);
@@ -436,7 +429,6 @@ static void *filter_often(void *unused) {
     return NULL;
 }
 
-// Several can run at once, and Swan still has to stop when it is told to.
 static void test_filters_at_once(void) {
     pthread_t threads[4];
     sigset_t blocked;

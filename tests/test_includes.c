@@ -15,7 +15,6 @@ static const Rule folders[] = {
     {"src/language/server/", {"editor/text/", "language/server/", "language/syntax/", "platform/platform.h"}},
     {"src/language/", {""}},
     {"src/actions/action.", {"actions/action."}},
-    // An action may use all of Swan.
     {"src/actions/", {""}},
     {"src/editor/", {"editor/", "platform/platform.h"}},
     {"src/view/",
@@ -28,7 +27,7 @@ static const Rule folders[] = {
     {"src/sidebar/tree.", {"editor/text/", "git/", "sidebar/tree.", "platform/platform.h"}},
     {"src/sidebar/tracking.", {"editor/text/", "git/", "sidebar/tracking.", "sidebar/tree.", "platform/platform.h"}},
     {"src/sidebar/", {""}},
-    // It runs during the build, before Swan is there.
+    // This runs during the build, before Swan is there.
     {"src/settings/building/", {NULL}},
     {"src/settings/settings.",
      {"editor/text/", "generated/settings.", "generated/settings_table.h", "settings/settings.", "platform/platform.h"}},
@@ -83,7 +82,7 @@ static bool exists(const char *path) {
     return file;
 }
 
-// Only src/settings knows all settings. Any other folder gets no more than its own.
+// Only src/settings may include the settings of another folder.
 static bool is_for_others(const char *path, const char *name) {
     char part[NAME_LIMIT];
     size_t folder = strcspn(path + strlen("src/"), "/");
