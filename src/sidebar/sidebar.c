@@ -637,7 +637,7 @@ char *selected_folder(void) {
 }
 
 void move_in_sidebar(const char *from, const char *to) {
-    tree_move(&sidebar.tree, from, to);
+    tree_move(&sidebar.tree, workspace_folder(), from, to);
 }
 
 void show_in_sidebar(const char *const *paths, size_t count) {

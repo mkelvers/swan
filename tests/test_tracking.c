@@ -1464,6 +1464,86 @@ static void test_lost_texts(void) {
     check_no_repository("lost");
 }
 
+static void check_like_disk(const Tree *tree, const char *top) {
+    Tree read = tree_copy(tree);
+    tree_refresh(&read, top);
+    CHECK(read.count == tree->count);
+
+    for (size_t i = 0; i < tree->count; i++) {
+        const TreeRow *row = &tree->rows[i];
+        const TreeRow *other = &read.rows[i];
+        CHECK(strcmp(row->path, other->path) == 0 && row->path_hash == other->path_hash && row->depth == other->depth);
+        CHECK(row->folder == other->folder && row->open == other->open && row->file == other->file);
+        CHECK(row->selected == other->selected);
+    }
+
+    tree_free(&read);
+}
+
+static const char *random_path(uint64_t *random) {
+    static const char *const parents[] = {"", "a/", "B/", "a/B/", "B/a/", "a/B/a/"};
+    static const char *const names[] = {"a", "a", "B", "B", "a b", "z.c", "Z2", ".x", ".git", "\xC3\xA9", "10", "9"};
+    char name[64];
+    snprintf(name, sizeof name, "rows/%s%s", parents[random_number(random) % 6], names[random_number(random) % 12]);
+
+    return in_folder(name);
+}
+
+static void test_own_changes(uint64_t seed) {
+    uint64_t random = seed;
+    write_text("rows/first", "");
+    const char *top = in_folder("rows");
+    char own[PATH_MAX];
+    snprintf(own, sizeof own, "%s", top);
+    Tree tree = OPEN("rows", NULL);
+    char error[ERROR_LIMIT];
+
+    for (int step = 0; step < 300; step++) {
+        const char *from = random_path(&random);
+        const char *to = random_path(&random);
+        size_t length = strlen(from);
+
+        switch (random_number(&random) % 6) {
+        case 0:
+            if (platform_new_file(to, error)) {
+                tree_add(&tree, own, to);
+            }
+            break;
+        case 1:
+            if (platform_new_folder(to, error)) {
+                tree_add(&tree, own, to);
+            }
+            break;
+        case 2:
+            if (platform_erase(from, error)) {
+                tree_remove(&tree, &from, 1);
+            }
+            break;
+        case 3:
+            if (strncmp(from, to, length) != 0 && platform_rename(from, to, error)) {
+                tree_move(&tree, own, from, to);
+            }
+            break;
+        default:
+            if (tree.count > 0) {
+                size_t index = random_number(&random) % tree.count;
+                tree.rows[index].selected = !tree.rows[index].selected;
+
+                if (tree.rows[index].open) {
+                    tree_close(&tree, index);
+                } else if (tree.rows[index].folder) {
+                    CHECK(tree_open(&tree, index, error));
+                }
+            }
+        }
+
+        check_like_disk(&tree, own);
+    }
+
+    tree_free(&tree);
+    CHECK(platform_erase(own, error));
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
@@ -1473,6 +1553,11 @@ int main(int count, char **arguments) {
     test_repositories_inside();
     test_ignored_paths();
     test_states();
+
+    for (uint64_t seed = 1; seed <= 20; seed++) {
+        test_own_changes(seed);
+    }
+
     test_filters_of_repository();
     test_no_repository();
     test_committed();

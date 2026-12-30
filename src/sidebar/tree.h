@@ -30,8 +30,11 @@ void tree_close(Tree *tree, size_t index);
 // Reads everything again. Open folders stay open, unless they can't be read any more, and rows stay selected and as
 // Git had them.
 void tree_refresh(Tree *tree, const char *folder);
-// After a file or a folder has moved. The rows only take the new paths, so that a refresh finds them again.
-void tree_move(Tree *tree, const char *from, const char *to);
+// These follow what was done on the disk, without reading the folder again. A path gets a row only if the folder that it
+// is in is open.
+void tree_add(Tree *tree, const char *folder, const char *path);
+void tree_remove(Tree *tree, const char *const *paths, size_t count);
+void tree_move(Tree *tree, const char *folder, const char *from, const char *to);
 // Takes over what Git said about the rows that are in both.
 void tree_learn(Tree *tree, const Tree *answer);
 // Replaces the rows with those of a copy that was refreshed, and takes them. What Git said and what is selected stays.
