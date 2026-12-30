@@ -71,7 +71,7 @@ bool menu_row_at(const View *view, const Menu *menu, float x, float y, size_t *r
 void draw_menu(Frame *frame, const View *view, const Theme *theme, const Menu *menu) {
     Box box = menu_box(view, menu);
     frame_rectangle(frame, box.x - 1, box.y - 1, box.width + 2, box.height + 2, theme->border);
-    frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->raised);
+    frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->panel);
 
     for (size_t i = 0; i < menu->count; i++) {
         const MenuRow *row = &menu->rows[i];

@@ -3,6 +3,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
+#include <os/log.h>
 #include <removefile.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +17,12 @@ static char *in_home(const char *place) {
     int length = home ? snprintf(path, sizeof path, "%s/%s", home, place) : -1;
 
     return length > 0 && length < (int)sizeof path ? strdup(path) : NULL;
+}
+
+_Noreturn void platform_broken(const char *path, const char *problem) {
+    fprintf(stderr, "swan: %s: %s\n", path, problem);
+    os_log_fault(OS_LOG_DEFAULT, "%{public}s: %{public}s", path, problem);
+    abort();
 }
 
 const char *platform_name(void) {

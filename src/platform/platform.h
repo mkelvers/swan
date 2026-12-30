@@ -97,6 +97,9 @@ char *platform_temporary_folder(void);
 const char *platform_empty_folder(void);
 // The path of a file that is part of Swan.
 char *platform_resource(const char *name);
+// Ends Swan, because a part of it at this path is missing or broken. Also tells the system's log, as nobody sees what an
+// app from the Finder prints.
+_Noreturn void platform_broken(const char *path, const char *problem);
 bool platform_make_folder(const char *path);
 void platform_delete_folder(const char *path);
 bool platform_move(const char *from, const char *to);
