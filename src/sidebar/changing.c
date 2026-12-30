@@ -74,15 +74,11 @@ bool is_changing_files(void) {
     return history.waiting || working.jobs > 0;
 }
 
-static void close_if_wanted(void) {
-    if (!is_changing_files()) {
-        after_saving(true);
-    }
-}
-
 static void show_work(void *context) {
     if (working.jobs > 0) {
-        show_progress(PROGRESS_FILES, (float)(working.finished + 1) / (float)(working.files + 1));
+        size_t finished = working.finished;
+        float done = (float)(finished + 1) / (float)(working.files + 1);
+        show_progress(PROGRESS_FILES, finished < working.files ? done : 0);
         platform_after(PROGRESS_SECONDS, show_work, NULL);
     }
 }
@@ -100,7 +96,7 @@ static void end_work(void) {
         show_progress(PROGRESS_FILES, 0);
     }
 
-    close_if_wanted();
+    after_saving(true);
 }
 
 static Batch *new_batch(size_t limit) {
@@ -429,19 +425,11 @@ static void run_waiting(void *session) {
         Batch *batch = history.waiting;
         history.waiting = NULL;
         run(batch);
-        close_if_wanted();
     }
 }
 
 // Takes the batch. Returns false if nothing came of it.
-static bool run(Batch *batch) {
-    // The save would bring the file back to its old path.
-    if (is_being_saved(batch)) {
-        history.waiting = batch;
-        platform_after(SAVING_SECONDS, run_waiting, (void *)history.session);
-        return true;
-    }
-
+static bool carry_out(Batch *batch) {
     uintptr_t session = history.session;
     bool may = may_delete(batch);
 
@@ -478,6 +466,23 @@ static bool run(Batch *batch) {
     batch->empties_clipboard = false;
     remember(batch);
     tell_failures(&failures);
+
+    return changed;
+}
+
+// Takes the batch. Returns false if nothing came of it.
+static bool run(Batch *batch) {
+    // The save would bring the file back to its old path.
+    if (is_being_saved(batch)) {
+        history.waiting = batch;
+        platform_after(SAVING_SECONDS, run_waiting, (void *)history.session);
+        return true;
+    }
+
+    // Otherwise Swan could quit behind the question.
+    working.jobs++;
+    bool changed = carry_out(batch);
+    end_work();
 
     return changed;
 }
