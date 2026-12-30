@@ -304,18 +304,21 @@ size_t buffer_line_end(const Buffer *buffer, size_t line) {
     return carriage_return ? end - 1 : end;
 }
 
+// Walking that far takes no time that anyone could notice, even through a screen of lines that aren't ASCII.
+#define PLACE_GAP (PIECE_LIMIT / 16)
+
 size_t buffer_remember(const Buffer *buffer, size_t line_start, int tab_width, Place place) {
-    if (place.offset - line_start >= PIECE_LIMIT) {
+    if (place.offset - line_start >= PLACE_GAP) {
         if (!buffer->places) {
             // Remembering changes nothing a caller can see, so it is allowed on a
             // buffer that is only being read.
             ((Buffer *)buffer)->places = places_new();
         }
 
-        places_add(buffer->places, line_start, tab_width, PIECE_LIMIT, place);
+        places_add(buffer->places, line_start, tab_width, PLACE_GAP, place);
     }
 
-    return place.offset + PIECE_LIMIT;
+    return place.offset + PLACE_GAP;
 }
 
 Place buffer_recall(const Buffer *buffer, size_t line_start, int tab_width, size_t offset_limit, size_t column_limit) {

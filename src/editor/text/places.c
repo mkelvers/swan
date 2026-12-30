@@ -4,7 +4,8 @@
 
 #include <string.h>
 
-enum { LINE_LIMIT = 64, PLACE_LIMIT = 64 };
+// All lines of a tall screen should fit, or each frame walks through them again.
+enum { LINE_LIMIT = 256, PLACE_LIMIT = 64 };
 
 typedef struct {
     int owners;
