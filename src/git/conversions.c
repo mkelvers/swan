@@ -21,7 +21,7 @@ bool *find_conversions(const char *folder, const char *paths, size_t length, siz
     bool *converted = allocate(count * sizeof *converted);
     char *output;
     size_t output_length;
-    bool found = git_ask(folder, question, paths, length, &output, &output_length) == 0;
+    bool found = git_ask_index(folder, NULL, question, paths, length, &output, &output_length) == 0;
     const char *next = output;
     const char *end = found ? output + output_length : output;
 

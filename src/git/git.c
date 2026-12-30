@@ -17,15 +17,11 @@ static char *setting_of(const char *name, const char *value) {
     return setting;
 }
 
-static int ask(const char *folder, const char *index, const char *const *arguments, const char *input, size_t length,
-               char **output, size_t *output_length) {
-    char *setting = index ? setting_of("GIT_INDEX_FILE", index) : NULL;
+static int run(const char *folder, const char *const *settings, size_t setting_count, const char *const *arguments,
+               const char *input, size_t length, char **output, size_t *output_length) {
     // Without the locks, it can't get in the way of a Git that someone else runs at the same time.
-    // To make the index sparse, it would add objects to the repository even when it only reads.
-    const char *const whole[] = {"env", setting, "git", "-c", "core.fsmonitor=false", "-c", "index.sparse=false",
-                                 "--no-optional-locks", "-C", folder};
-    const char *const *start = index ? whole : whole + 2;
-    size_t used = sizeof whole / sizeof *whole - (size_t)(start - whole);
+    const char *const start[] = {"git", "-c", "core.fsmonitor=false", "--no-optional-locks", "-C", folder};
+    size_t used = setting_count + sizeof start / sizeof *start;
     size_t count = 0;
 
     while (arguments[count]) {
@@ -33,18 +29,22 @@ static int ask(const char *folder, const char *index, const char *const *argumen
     }
 
     const char **all = allocate((used + count + 1) * sizeof *all);
-    memcpy(all, start, used * sizeof *all);
+
+    for (size_t i = 0; i < setting_count; i++) {
+        all[i] = settings[i];
+    }
+
+    memcpy(all + setting_count, start, sizeof start);
     memcpy(all + used, arguments, (count + 1) * sizeof *all);
     int result = platform_filter(all, input, length, output, output_length);
     free(all);
-    free(setting);
 
     return result;
 }
 
 int git_ask(const char *folder, const char *const *arguments, const char *input, size_t length, char **output,
             size_t *output_length) {
-    return ask(folder, NULL, arguments, input, length, output, output_length);
+    return run(folder, NULL, 0, arguments, input, length, output, output_length);
 }
 
 char *git_line(const char *folder, const char *const *arguments) {
@@ -61,6 +61,66 @@ char *git_line(const char *folder, const char *const *arguments) {
     }
 
     return output;
+}
+
+char *git_path(const char *folder, const char *name) {
+    // A linked worktree and a submodule have it elsewhere.
+    char *found = git_line(folder, (const char *const[]){"rev-parse", "--git-path", name, NULL});
+
+    if (!found || *found == '/') {
+        return found;
+    }
+
+    size_t size = strlen(folder) + strlen(found) + 2;
+    char *path = allocate(size);
+    snprintf(path, size, "%s/%s", folder, found);
+    free(found);
+
+    return path;
+}
+
+// The path is one of a list, so it has to be in quotes.
+static char *setting_of_objects(const char *path) {
+    static const char name[] = "GIT_ALTERNATE_OBJECT_DIRECTORIES=\"";
+    char *setting = allocate(sizeof name + 2 * strlen(path) + 1);
+    size_t length = sizeof name - 1;
+    memcpy(setting, name, length);
+
+    for (; *path; path++) {
+        if (*path == '"' || *path == '\\') {
+            setting[length++] = '\\';
+        }
+
+        setting[length++] = *path;
+    }
+
+    memcpy(setting + length, "\"", 2);
+
+    return setting;
+}
+
+int git_ask_index(const char *folder, const char *index, const char *const *arguments, const char *input,
+                  size_t length, char **output, size_t *output_length) {
+    char *objects = git_path(folder, "objects");
+    *output = NULL;
+    *output_length = 0;
+
+    if (!objects) {
+        return -1;
+    }
+
+    // It finds the objects that are there, but has no place for others.
+    char *place = setting_of("GIT_OBJECT_DIRECTORY", platform_empty_folder());
+    char *source = setting_of_objects(objects);
+    char *other = index ? setting_of("GIT_INDEX_FILE", index) : NULL;
+    const char *const settings[] = {"env", place, source, other};
+    int result = run(folder, settings, index ? 4 : 3, arguments, input, length, output, output_length);
+    free(objects);
+    free(place);
+    free(source);
+    free(other);
+
+    return result;
 }
 
 static void add_setting(Arguments *arguments, const char *name, const char *value) {
@@ -135,7 +195,7 @@ int git_ask_unfiltered(const char *folder, const char *index, const char *const 
 
         all.items = reallocate(all.items, (all.count + count + 1) * sizeof *all.items);
         memcpy(all.items + all.count, arguments, (count + 1) * sizeof *all.items);
-        result = ask(folder, index, all.items, "", 0, output, length);
+        result = git_ask_index(folder, index, all.items, "", 0, output, length);
     }
 
     for (size_t i = 0; i < all.owned_count; i++) {

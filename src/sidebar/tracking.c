@@ -44,7 +44,7 @@ static void ask_if_ignored(Group group, bool heed_tracked) {
 
     char *answer;
     size_t answer_length;
-    bool answered = git_ask(group.folder, arguments, question, length, &answer, &answer_length) == 0;
+    bool answered = git_ask_index(group.folder, NULL, arguments, question, length, &answer, &answer_length) == 0;
     const char *next = answer;
     const char *end = answered ? answer + answer_length : answer;
 

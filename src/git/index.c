@@ -1,26 +1,12 @@
 #include "index.h"
 
 #include "editor/text/allocate.h"
-#include "git.h"
+#include "platform/platform.h"
 
 static char *path_in(const char *folder, const char *name) {
     size_t size = strlen(folder) + strlen(name) + 2;
     char *path = allocate(size);
     snprintf(path, size, "%s/%s", folder, name);
-
-    return path;
-}
-
-char *index_find(const char *folder) {
-    // A linked worktree and a submodule have it elsewhere.
-    char *found = git_line(folder, (const char *const[]){"rev-parse", "--git-path", "index", NULL});
-
-    if (!found || *found == '/') {
-        return found;
-    }
-
-    char *path = path_in(folder, found);
-    free(found);
 
     return path;
 }

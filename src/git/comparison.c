@@ -297,7 +297,7 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
         return NO_REPOSITORY;
     }
 
-    char *index = index_find(folder);
+    char *index = git_path(folder, "index");
     CompareResult result = index ? find_start(folder, since, &commit, &comparison->branch) : NO_REPOSITORY;
     char *copy = result == COMPARED ? index_copy(index) : NULL;
     free(index);
@@ -323,7 +323,7 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
     free(output);
 
     if (compared) {
-        compared = git_ask(folder, fresh, "", 0, &output, &length) == 0;
+        compared = git_ask_index(folder, NULL, fresh, "", 0, &output, &length) == 0;
 
         if (compared) {
             read_new(&entries, folder, output, length);

@@ -795,8 +795,11 @@ static int print_attributes(const char *paths, size_t length, char **output, siz
 
 int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
                     size_t *output_length) {
-    // It is told which index to use.
-    arguments += strcmp(arguments[0], "env") == 0 ? 2 : 0;
+    if (strcmp(arguments[0], "env") == 0) {
+        while (strcmp(*++arguments, "git") != 0) {
+        }
+    }
+
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
     fake.filters++;
 
