@@ -220,12 +220,62 @@ static void add_layer(Syntax *syntax, Layer layer, size_t start, size_t end) {
     }
 }
 
+static void add_around_gap(Syntax *syntax, Layer layer, size_t start, size_t end) {
+    Change gap = syntax->gap;
+    size_t moved = gap.old_end - gap.new_end;
+
+    // What reaches into the gap and past it is found at its first byte.
+    if (start < gap.new_end) {
+        add_layer(syntax, layer, start < gap.start ? start : gap.start, end <= gap.start ? end : gap.start + 1);
+    }
+
+    if (end > gap.new_end) {
+        add_layer(syntax, layer, (start > gap.new_end ? start : gap.new_end) + moved, end + moved);
+    }
+}
+
+static void close_gap(Syntax *syntax) {
+    Change gap = syntax->gap;
+    size_t moved = gap.old_end - gap.new_end;
+    size_t count = 0;
+
+    for (size_t i = 0; i < syntax->match_count; i++) {
+        Match match = syntax->matches[i];
+        match.start = match.start >= gap.old_end ? match.start - moved
+                      : match.start >= gap.start ? gap.new_end
+                                                 : match.start;
+        match.end = match.end >= gap.old_end ? match.end - moved
+                    : match.end > gap.start  ? gap.new_end
+                                             : match.end;
+
+        if (match.start < match.end) {
+            syntax->matches[count++] = match;
+        }
+    }
+
+    syntax->match_count = count;
+}
+
 size_t find_matches(Syntax *syntax, size_t start, size_t end) {
     syntax->match_count = 0;
 
-    if (syntax->tree) {
-        add_layer(syntax, (Layer){syntax->language, syntax->tree, 0, 0}, start, end);
-        qsort(syntax->matches, syntax->match_count, sizeof *syntax->matches, by_place);
+    if (!syntax->tree) {
+        return 0;
+    }
+
+    Layer layer = {syntax->language, syntax->tree, 0, 0};
+
+    if (syntax->newest) {
+        add_around_gap(syntax, layer, start, end);
+    } else {
+        add_layer(syntax, layer, start, end);
+    }
+
+    qsort(syntax->matches, syntax->match_count, sizeof *syntax->matches, by_place);
+
+    // They have to be in order before that, as those cut at the gap can end up at the same place.
+    if (syntax->newest) {
+        close_gap(syntax);
     }
 
     return syntax->match_count;
@@ -240,7 +290,7 @@ static bool is_long(const Buffer *text, size_t line) {
 }
 
 static Block new_block(Syntax *syntax, size_t offset) {
-    const Buffer *text = syntax->text;
+    const Buffer *text = newest_text(syntax);
     size_t line = buffer_line_at(text, offset);
     bool in_pieces = is_long(text, line);
     size_t first = in_pieces ? line : line / BLOCK_LINES * BLOCK_LINES;
@@ -321,7 +371,7 @@ static Block *find_block(Syntax *syntax, size_t offset) {
 }
 
 Kind syntax_kind_at(Syntax *syntax, size_t offset) {
-    if (!syntax || !syntax->tree || offset >= buffer_length(syntax->text)) {
+    if (!syntax || !syntax->tree || offset >= buffer_length(newest_text(syntax))) {
         return KIND_TEXT;
     }
 

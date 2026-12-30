@@ -5,6 +5,18 @@ description: Build, test, benchmark or launch Swan. Use before running any check
 
 # Test Swan
 
+Use `just debug` first, for a bug and for a change. It runs Swan without a window, does what you tell it, and answers in JSON. You don't need to open Swan or to write a program of your own. [docs/internals/debugging.md](../../../docs/internals/debugging.md) has the inputs, the events and `jq` lines.
+
+- `just debug check <folder>` compares Swan with Git, `grep`, the disk and the language server on any project. Start with this one.
+- `just debug run <folder> <script.jsonl>` does what a script says and shows what happened. Reproduce a bug like this before you change code, and run the same script afterwards.
+- `--timing` measures each input. `--source <checkout>` runs another version, to compare before and after.
+- Start one `check` at a time. Those of all agents share 3 GB, so more of them only wait. A `run` doesn't wait for them.
+- A crash or a hang gives you the stacks and a command that repeats it.
+
+It doesn't pass what it can't see: read `not_tested` and `needs_the_real_app` in the summary, and tell the user about them.
+
+## The other checks
+
 Close Swan first, and check that it has exited. Never run two copies.
 
 - `just app` builds Swan without opening it. Use it to check that the code compiles.

@@ -138,6 +138,14 @@ static size_t run_end(size_t first, char *text, size_t room, float *right) {
 static void add_screen(Json *json) {
     char text[4096];
     float right;
+    json_open(json, "kinds", '{');
+
+    // Several can have the same colour, and then a text has the name of the first.
+    for (size_t i = 0; i < KIND_COUNT; i++) {
+        json_text(json, kind_name((Kind)i), color_name(theme()->kinds[i], true));
+    }
+
+    json_close(json, '}');
     json_open(json, "texts", '[');
 
     for (size_t i = 0; i < frame->count;) {
@@ -294,6 +302,7 @@ static void add_menus(Json *json) {
 bool answer_from_screen(Json *json, const char *what) {
     if (strcmp(what, "screen") == 0) {
         draw_now();
+        json_number(json, "sidebar_cell_width", app.left.view.font.cell_width);
         add_screen(json);
     } else if (strcmp(what, "blank") == 0) {
         add_blank(json);

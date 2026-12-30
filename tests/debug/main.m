@@ -420,7 +420,11 @@ int main(int count, char **arguments) {
             char *line = read_line(false);
 
             if (line) {
-                run_line(line);
+                // AppKit has one around each event too.
+                @autoreleasepool {
+                    run_line(line);
+                }
+
                 free(line);
             } else {
                 pump(0.01);
