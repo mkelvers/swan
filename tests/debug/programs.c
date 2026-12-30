@@ -372,3 +372,153 @@ PlatformProcess *seen_platform_start(const char *const *arguments, const char *f
 
     return program->real;
 }
+
+typedef struct {
+    Program *program;
+    char *bytes;
+    size_t length;
+} Message;
+
+static void say_later(void *context) {
+    Message *message = context;
+    Program *program = message->program;
+
+    if (program->real && program->in.start < program->in.length) {
+        platform_after(0.005, say_later, message); // The server is in the middle of one.
+        return;
+    }
+
+    pending.jobs--;
+
+    if (program->real) {
+        output(program, message->bytes, message->length);
+    }
+
+    free(message->bytes);
+    free(message);
+}
+
+// The body is what goes between the braces.
+static char *framed(const char *body, size_t *length) {
+    size_t room = strlen(body) + 128;
+    char *bytes = allocate(room);
+    static const char start[] = "{\"jsonrpc\":\"2.0\",";
+    *length = (size_t)snprintf(bytes, room, "Content-Length: %zu\r\n\r\n%s%s}", sizeof start + strlen(body), start, body);
+
+    return bytes;
+}
+
+static void say(Program *program, const char *body) {
+    Message *message = allocate(sizeof *message);
+    message->program = program;
+    message->bytes = framed(body, &message->length);
+    pending.jobs++;
+    platform_after(0, say_later, message);
+}
+
+typedef struct StandIn {
+    char *method;
+    char *answer; // NULL if the server answers by itself again.
+    struct StandIn *next;
+} StandIn;
+
+static StandIn *stand_ins;
+
+void answer_instead(const char *method, char *answer) {
+    StandIn *stand_in = allocate(sizeof *stand_in);
+    *stand_in = (StandIn){duplicate(method), answer, stand_ins};
+    stand_ins = stand_in;
+}
+
+static bool answered_instead(Program *program, const char *body, size_t length) {
+    yyjson_doc *document = stand_ins ? yyjson_read(body, length, 0) : NULL;
+    yyjson_val *root = yyjson_doc_get_root(document);
+    const char *method = yyjson_get_str(yyjson_obj_get(root, "method"));
+    char *id = yyjson_val_write(yyjson_obj_get(root, "id"), 0, NULL);
+    const StandIn *found = method && id ? stand_ins : NULL;
+
+    while (found && strcmp(found->method, method) != 0) {
+        found = found->next;
+    }
+
+    const char *answer = found ? found->answer : NULL;
+
+    if (answer) {
+        size_t room = strlen(answer) + strlen(id) + 16;
+        char *reply = allocate(room);
+        snprintf(reply, room, "\"id\":%s,%s", id, answer);
+        say(program, reply);
+        free(reply);
+    }
+
+    free(id);
+    yyjson_doc_free(document);
+
+    return answer;
+}
+
+// Swan sends each message as a whole.
+void seen_platform_send(PlatformProcess *process, char *bytes, size_t length) {
+    Program *program = program_of(process);
+    Site from = seen_site;
+    const char *body;
+    size_t size;
+    bool taken = false;
+    inbox_add(&program->out, bytes, length);
+
+    while (inbox_next(&program->out, &body, &size) == INBOX_MESSAGE) {
+        seen_site = from;
+        message_event(program, body, size, true);
+        taken = answered_instead(program, body, size);
+    }
+
+    if (taken) {
+        free(bytes);
+    } else {
+        platform_send(process, bytes, length);
+    }
+}
+
+void seen_platform_stop(PlatformProcess *process) {
+    Program *program = program_of(process);
+    Event event = event_begin("process.stopped");
+    json_number(&event.fields, "process", program->number);
+    json_number(&event.fields, "pid", program->pid);
+    event_now(&event);
+    forget_requests(program);
+    program->real = NULL;
+    platform_stop(process);
+}
+
+int process_pid(PlatformProcess *process) {
+    Program *program = program_of(process);
+
+    return process && program ? program->pid : 0;
+}
+
+static char *with_method(const char *start, const char *method, yyjson_val *parameters) {
+    char *text = yyjson_val_write(parameters, 0, NULL);
+    size_t room = (text ? strlen(text) : 0) + strlen(start) + strlen(method) + 64;
+    char *body = allocate(room);
+    snprintf(body, room, "%s\"method\":\"%s\",\"params\":%s", start, method, text ? text : "null");
+    free(text);
+
+    return body;
+}
+
+void ask_server(PlatformProcess *process, const char *method, yyjson_val *parameters) {
+    static int number;
+    char start[64];
+    size_t length;
+    snprintf(start, sizeof start, "\"id\":\"debug-%d\",", ++number);
+    char *body = with_method(start, method, parameters);
+    char *message = framed(body, &length);
+    seen_platform_send(process, message, length);
+    free(body);
+}
+
+void server_says(PlatformProcess *process, const char *method, yyjson_val *parameters) {
+    char *body = with_method("", method, parameters);
+    say(program_of(process), body);
+    free(body);
+}
