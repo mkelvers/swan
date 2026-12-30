@@ -28,7 +28,7 @@ bool is_starting(void) {
 void update_title(void) {
     Tab *tab = current_tab();
 
-    // The tab already has the name of the file.
+    // The tab already shows the name of the file.
     if (workspace_folder()) {
         platform_title(workspace_folder(), tab && is_modified(tab));
     } else if (tab) {

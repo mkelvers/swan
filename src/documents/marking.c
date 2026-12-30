@@ -10,9 +10,9 @@
 #define SIZE_LIMIT ((size_t)16 * 1024 * 1024)
 
 typedef struct {
-    Buffer *text; // NULL if there is none.
+    Buffer *text; // NULL if the last commit doesn't have the file.
     Endings endings;
-    bool known; // Whether it is what Git says now.
+    bool known; // False if there may be another commit since.
 } Committed;
 
 static struct {
@@ -26,7 +26,7 @@ static struct {
     bool ready;
 } marks;
 
-// Only one at a time. It has what it works with to itself.
+// Only the background uses this while `running` is true.
 static struct {
     bool running;
     char *path;

@@ -16,7 +16,7 @@
 
 static struct {
     float scroll;
-    // The bar follows the current tab only when one of these changes, so that it can be scrolled away from it.
+    // The bar scrolls to the current tab only when one of these changes, so that it can be scrolled away from it.
     uint64_t followed;
     size_t count;
     float width;
@@ -24,10 +24,10 @@ static struct {
     bool has_mouse;
     float x;
     float y;
-    bool dragging; // The current tab, once the mouse has moved far enough.
+    bool dragging; // The mouse has moved far enough to drag the current tab.
     float pressed_x;
     float drag_x;
-    float grabbed; // Where in the tab the mouse holds it.
+    float grabbed; // Where the mouse holds the tab, from the tab's left edge.
 } bar;
 
 static float bar_width(void) {
@@ -122,7 +122,7 @@ bool click_tab_bar(float x) {
     return true;
 }
 
-// Where the mouse holds the dragged tab, from the left of the bar. It can be outside.
+// From the left of the bar. It can be outside.
 static float held_at(void) {
     return bar.drag_x - app.left.x - bar.grabbed;
 }
@@ -138,7 +138,7 @@ static float dragged_left(void) {
     return view_snap(&app.left.view, (double)left);
 }
 
-// How far the tab is held past an edge of the bar, which is less than 0 on the left.
+// Less than 0 at the left edge.
 static float held_past_edge(void) {
     if (dragged_fits()) {
         return held_at() - dragged_left();
@@ -150,7 +150,6 @@ static float held_past_edge(void) {
     return x < EDGE_WIDTH ? x - EDGE_WIDTH : fmaxf(0, x - (bar_width() - EDGE_WIDTH));
 }
 
-// The place that is nearest to the dragged tab.
 static size_t dragged_place(void) {
     float dragged = bar.scroll + dragged_left();
     float left = 0;
@@ -191,7 +190,7 @@ bool scroll_dragged_tab(void) {
 
     float over = held_past_edge();
 
-    // Less is only the rounding to whole pixels.
+    // Less than a pixel is only rounding.
     if (fabsf(over) < 1) {
         return false;
     }
@@ -219,7 +218,7 @@ bool drop_tab(bool keep) {
     }
 
     bar.dragging = false;
-    // It may be partly out of view now.
+    // The tab may be partly out of view now.
     bar.followed = 0;
     platform_redraw();
 

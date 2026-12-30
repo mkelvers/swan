@@ -10,7 +10,7 @@
 
 enum { LINES_AROUND = 3 };
 
-// All the texts together.
+// For all files of a list together.
 #define TOTAL_LIMIT ((size_t)64 * 1024 * 1024)
 // Git looks at as much of a file to tell whether it is text.
 #define LOOKED_AT 8000
@@ -20,7 +20,7 @@ typedef struct {
     Buffer *text;
 } Unsaved;
 
-// Only one at a time. It has what it works with to itself.
+// Only the background uses this while `running` is true.
 static struct {
     bool running;
     bool opening;
@@ -34,18 +34,18 @@ static struct {
 } job;
 
 static struct {
-    bool opening; // Someone asked for a list that isn't there yet.
+    bool opening; // Somebody asked for a list that isn't there yet.
     Since since;
     bool outdated;
     bool planned;
-    double rested; // When Git may be asked again without a pause.
-    uint64_t tab;  // The one with a list that was in sight last, or 0.
+    double rested; // When Git may run again without a pause.
+    uint64_t tab;  // The tab with a list that was in sight last, or 0.
 } state;
 
 static size_t count_lines(const Buffer *text) {
     size_t count = buffer_line_count(text);
 
-    // The break at the end of a file doesn't start a line.
+    // The line break at the end of a file doesn't start a line.
     return buffer_line_start(text, count - 1) == buffer_length(text) ? count - 1 : count;
 }
 
@@ -61,7 +61,7 @@ static char *copy_text(const Buffer *text, size_t *length) {
     return bytes;
 }
 
-// What the file has now, with the changes that aren't saved yet. Returns false if it isn't shown.
+// Reads the text with its unsaved changes. Returns false if the list shouldn't show it. The caller frees the bytes.
 static bool read_text(const char *path, char **bytes, size_t *length) {
     char *composed = platform_compose(path);
     const Buffer *unsaved = NULL;
@@ -91,10 +91,10 @@ static bool read_text(const char *path, char **bytes, size_t *length) {
 }
 
 typedef struct {
-    size_t source; // What the lines lead to, or NOWHERE.
+    size_t source; // What a click on the lines opens, or NOWHERE.
     size_t old_source;
     size_t new_source;
-    size_t line_count; // Of the new one.
+    size_t line_count; // Of the new text.
 } Sources;
 
 static void add_same(Listing *list, const Sources *sources, size_t line, size_t end) {
@@ -105,7 +105,7 @@ static void add_same(Listing *list, const Sources *sources, size_t line, size_t 
 }
 
 static void add_change(Listing *list, const Sources *sources, const LineChange *change) {
-    // Without anything after them, they lead to the end.
+    // With no lines after them, removed lines lead to the end of the file.
     size_t next = change->start < sources->line_count || change->start == 0 ? change->start : sources->line_count - 1;
 
     for (size_t i = 0; i < change->old_count; i++) {
@@ -121,7 +121,7 @@ static void add_change(Listing *list, const Sources *sources, const LineChange *
 }
 
 static void add_lines(Listing *list, const Sources *sources, const LineChange *changes, size_t count) {
-    size_t shown = 0; // The lines before it are in the list, or left out.
+    size_t shown = 0; // The lines before this one are in the list, or left out.
 
     for (size_t i = 0; i < count; i++) {
         const LineChange *change = &changes[i];
@@ -173,7 +173,7 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
 }
 
 static void find_changes(void *context) {
-    // Without the wait for the main thread, which can be busy when the list is ready.
+    // Measured here, because the main thread can be busy when the list is ready.
     double start = platform_time();
     Comparison comparison;
     job.result = compare_files(job.folder, job.since, &comparison);
@@ -199,7 +199,7 @@ static bool lists_changes(const Listing *list) {
     return list && listing_kind(list) != LISTING_USES;
 }
 
-// The workspace, or else the folder of the current file. It is owned, and NULL if there is neither.
+// Returns the workspace, or else the folder of the current file. The caller frees it. NULL if there is neither.
 static char *folder_to_compare(void) {
     if (workspace_folder()) {
         return duplicate(workspace_folder());

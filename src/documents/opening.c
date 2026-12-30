@@ -57,7 +57,7 @@ int ask_about(const char *title, const char *const *names, size_t count, const c
     }
 
     snprintf(text + length, size - length, "%s%s", listed > 0 ? "\n" : "", detail);
-    // Work in the background can end while the question is open.
+    // What the background finds can't open a file while the question is there.
     forget_definition();
     int answer = platform_ask(title, text, buttons, button_count);
     free(text);
@@ -89,7 +89,7 @@ void close_unneeded_server(void) {
 }
 
 static bool servers_started;
-// How many times several files are being opened. The system can ask for more while an error is shown.
+// More than 1 if the system asks for more files while an error is shown.
 static size_t openings;
 
 void show_language(void) {
@@ -97,7 +97,7 @@ void show_language(void) {
         open_syntax();
     }
 
-    // The files before the last one would each start a server that nobody needs.
+    // Each file before the last one would start a server that nobody needs.
     if (openings > 0) {
         server_rest(app.server);
         return;
@@ -286,7 +286,7 @@ static bool same_line(const Buffer *old, size_t old_line, const Buffer *now, siz
     return same;
 }
 
-// How a line ends doesn't matter for where it went.
+// Where a line went doesn't depend on how it ends.
 static char *text_to_follow(const Buffer *buffer, size_t *length) {
     char *text = allocate(buffer_length(buffer) + 1);
     *length = unify_endings(text, buffer_read(buffer, 0, buffer_length(buffer), text));
@@ -298,9 +298,8 @@ static char *text_to_follow(const Buffer *buffer, size_t *length) {
     return text;
 }
 
-// Where the lines went that were at the top of the window and at the cursor.
 static void follow_lines(const Buffer *old, const Buffer *now, size_t *top, size_t *cursor) {
-    // Reading so much would hold up the window.
+    // Comparing more would hold up the window.
     if (buffer_length(old) > FOLLOW_LIMIT || buffer_length(now) > FOLLOW_LIMIT) {
         return;
     }
@@ -328,7 +327,7 @@ void show_newer(LoadedFile file) {
     app.left.stamp = file.stamp;
     tab->byte_order_mark = file.byte_order_mark;
 
-    // It is an edit like any other, so that the colors stay and undo can bring the old text back.
+    // An edit like any other, so that the colors stay and undo can bring the old text back.
     if (buffer_difference(editor->buffer, newer, &change)) {
         leave_link();
         clear_uses();
@@ -360,7 +359,7 @@ void show_newer(LoadedFile file) {
             editor_select(editor, kept ? start + anchor : start, kept ? start + head : start);
         }
 
-        // At the very top, what is added there comes into sight.
+        // At the very top, new lines come into sight.
         if (view->scroll_y > 0) {
             view->scroll_y = fmax(0, view->scroll_y + ((double)top - (double)old_top) * line_height);
         }

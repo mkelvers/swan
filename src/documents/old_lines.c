@@ -10,16 +10,16 @@
 #include <math.h>
 #include <string.h>
 
-// Wider than the bars, and up to the line numbers.
+// Wider than the bars, up to the line numbers.
 #define BAR_ROOM 14
-// The mark for lines that are gone is thin.
+// The mark for removed lines is thin.
 #define MARK_ROOM 6
 
 struct OldLines {
     OpenChange shown;
     Buffer *text;
     Endings endings;
-    uint64_t version; // Of the marks that it was last matched with.
+    uint64_t version; // The version of the marks that this was last matched with.
 };
 
 static OldLines *current(void) {
@@ -79,7 +79,7 @@ static void follow_change(const Marks *marks) {
     for (size_t i = 0; marks->old && i < marks->count; i++) {
         const LineChange *now = &marks->list[i];
 
-        // Only the old text keeps its line numbers while someone types, and only the new one while someone commits.
+        // While somebody types, only the old text keeps its line numbers. When somebody commits, only the new one does.
         if (committed ? touch(now->start, now->count, was->start, was->count)
                       : touch(now->old_start, now->old_count, was->old_start, was->old_count)) {
             old->shown.change = *now;
@@ -168,7 +168,7 @@ void click_change(float x, float y) {
     set_gap(change->start, change->old_count);
     size_t start = buffer_line_start(app.left.editor.buffer, line_of(change));
     editor_select(&app.left.editor, start, start);
-    // Of a long change, the beginning may be out of sight.
+    // The beginning of a long change may be out of sight.
     View *view = &app.left.view;
     view->scroll_y = fmin(view->scroll_y, (double)change->start * (double)view->font.line_height);
     refresh(app.left.editor.revision);
@@ -187,7 +187,7 @@ static void restore(const Buffer *text, const LineChange *change, bool converted
     char *lines = allocate(length);
     buffer_read(text, old_start, length, lines);
 
-    // Git makes "\n" of each "\r\n" in the file, so its lines have to become like the others again.
+    // Git makes "\n" of each "\r\n" in the file, so the old lines have to become like the others again.
     if (converted && strcmp(editor->newline, "\r\n") == 0) {
         char *matched = match_newlines(editor, lines, length, &length);
         free(lines);
@@ -198,7 +198,6 @@ static void restore(const Buffer *text, const LineChange *change, bool converted
     free(lines);
 }
 
-// As one edit. Those that aren't wanted have been left out of the list.
 static void restore_all(const Buffer *text, const LineChange *list, size_t count, bool converted) {
     Editor *editor = &app.left.editor;
 

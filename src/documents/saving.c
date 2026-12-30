@@ -76,7 +76,7 @@ static void save_done(void *context) {
     }
 }
 
-// Returns false if no other path was chosen.
+// Returns false if no other path was chosen. The tab can be gone then.
 static bool choose_path_for(uint64_t id) {
     Tab *tab = tab_with(id);
     show_tab(tab);
@@ -105,7 +105,7 @@ static bool choose_path_for(uint64_t id) {
     free(app.left.path);
     app.left.path = path;
     open_language();
-    // The save panel has already asked about replacing an existing file.
+    // The save panel has already asked about replacing the file.
     app.left.stamp = platform_stamp(path);
 
     return true;
@@ -149,7 +149,7 @@ bool save_tab(Tab *tab, bool choose_path) {
         return false;
     }
 
-    // It may have begun while the question was open.
+    // The write of the settings may have begun while the question was open.
     if (wait_for_zoom(tab)) {
         return true;
     }

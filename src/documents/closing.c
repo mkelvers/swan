@@ -22,8 +22,8 @@ typedef enum {
 } Closing;
 
 static struct {
-    Closing waiting; // For files to be saved.
-    uint64_t tab;    // The only one that it is about, or 0.
+    Closing waiting; // What goes on once the files are saved.
+    uint64_t tab;    // The only tab that it is about, or 0 for all.
     char *folder;    // The workspace that opens afterwards, or NULL.
     bool asking;
     bool failed;
@@ -85,7 +85,7 @@ static int ask(uint64_t only, size_t count) {
     return answer;
 }
 
-// Returns true if nothing would be lost, or if the answer was that it may be.
+// Returns true if nothing would be lost, or if the user doesn't mind.
 static bool settle(uint64_t only, bool *saves) {
     size_t count = 0;
     size_t index = 0;
@@ -123,7 +123,7 @@ static bool may_close(Closing what, uint64_t only, const char *folder) {
         return false;
     }
 
-    // While a save runs the text on disk isn't final, so wait for it.
+    // While a file is being saved, the text on the disk isn't final.
     if (any_saving(only)) {
         wait_for(what, only, folder);
         return false;
@@ -138,7 +138,7 @@ static bool may_close(Closing what, uint64_t only, const char *folder) {
     if (saves && what != CLOSE_NOTHING) {
         wait_for(what, only, folder);
 
-        // Those with a dialog of their own may be done already.
+        // Files can be saved already if a dialog was open for another one.
         if (!any_saving(only)) {
             after_saving(true);
         }
@@ -190,7 +190,7 @@ void after_saving(bool succeeded) {
     char *folder = closing.folder;
     closing.folder = NULL;
 
-    // More may have been typed while it was being saved.
+    // More may have been typed while the file was being saved.
     if (may_close(what, only, folder)) {
         close_now(what, only, folder);
     }
