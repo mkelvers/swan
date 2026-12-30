@@ -461,6 +461,30 @@ static void test_conversions(void) {
 
     // Reading the last commit runs no program, not even the user's own.
     CHECK(platform_stamp(in_folder("converted/ran")).file == 0);
+    write_text("converted/program", "#!/bin/sh\necho other pointer\n");
+    write_text("converted/small.bin", "tiny");
+    write_text("converted/ends.c", "a\r\nc\r\n");
+    write_text("converted/new.bin", "new");
+
+    for (size_t i = 0; i < NAMES; i++) {
+        write_text(paths[i], "changed");
+    }
+
+    CHECK(unlink(in_folder("converted/gone.bin")) == 0);
+    Comparison since;
+    CHECK(compare_files(in_folder("converted"), SINCE_COMMIT, &since) == COMPARED);
+
+    for (size_t i = 0; i < NAMES; i++) {
+        const ComparedFile *file = compared(&since, paths[i]);
+        CHECK(file && file->opaque && file->old.there && !file->old.text);
+    }
+
+    CHECK(compared(&since, "converted/gone.bin")->gone && !compared(&since, "converted/new.bin")->opaque);
+    CHECK(was(compared(&since, "converted/small.bin"), "small") && was(compared(&since, "converted/ends.c"), "a\nb\n"));
+    comparison_free(&since);
+    CHECK(compare_files(in_folder("converted/folder"), SINCE_COMMIT, &since) == COMPARED && since.count == 1);
+    CHECK(compared(&since, "converted/folder/a.c")->opaque);
+    comparison_free(&since);
     GIT("converted", "config", "--global", "--remove-section", "filter.lfs");
 }
 
