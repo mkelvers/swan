@@ -348,7 +348,7 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
     }
 
     // This can finish the parse of a part, which forgets every block.
-    kept.can_wait = kinds;
+    kept.can_wait = found;
     Block block = new_block(syntax, offset);
     size_t size = block.end - block.start;
 

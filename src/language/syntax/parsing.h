@@ -86,7 +86,7 @@ typedef struct {
     size_t shown_before;
     bool missing; // From what was looked up last.
     bool needed; // Without waiting for the background.
-    bool can_wait; // As its colours are known.
+    bool can_wait; // As the background has it already, or its colours are known.
 } KeptCode;
 
 extern KeptCode kept;
