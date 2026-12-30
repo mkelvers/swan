@@ -2,6 +2,8 @@
 
 import os, random
 
+WORDS = "alpha beta gamma count value while return node list index".split()
+
 
 def write(folder, name, data):
     path = os.path.join(folder, name)
@@ -9,6 +11,17 @@ def write(folder, name, data):
 
     with open(path, "wb") as file:
         file.write(data if isinstance(data, bytes) else data.encode())
+
+
+def prose(size, seed=1):
+    pick = random.Random(seed)
+    lines, length = [], 0
+
+    while length < size:
+        lines.append("  ".join(pick.choice(WORDS) for _ in range(9)))
+        length += len(lines[-1]) + 1
+
+    return "\n".join(lines) + "\n"
 
 
 def embedded_code(folder):
@@ -22,8 +35,13 @@ def list_in_text(folder):
     write(folder, "points.go", "package points\n\nconst name = \"points\"\n\nconst points = `\nvar route = [%s]\n`\n" % points)
 
 
+def large_file(folder):
+    write(folder, "large.txt", prose(10_000_000))
+
+
 CASES = {
     # What it is about: the project, the languages and the checks that could see it. Then how the reason starts if a check rightly can't say anything.
     "typing in a long script inside a page": (embedded_code, "html,javascript,css", "editing,colours"),
     "a typo in a file with a long list in a text": (list_in_text, "go", "editing"),
+    "searching a large file": (large_file, "c", "speed"),
 }
