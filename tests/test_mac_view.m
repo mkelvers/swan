@@ -1352,6 +1352,8 @@ int main(int count, char **arguments) {
         use_c(arguments[2]);
         [NSApplication sharedApplication];
         window_open();
+        // macOS keeps the frame of a window with such a name in the preferences of whoever runs this.
+        CHECK(window_view().window.frameAutosaveName.length == 0);
         renderer = [window_view() valueForKey:@"renderer"];
         app_start(NULL, 0);
         [window_view() syncWithWindow];
