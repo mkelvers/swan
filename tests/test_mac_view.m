@@ -333,6 +333,37 @@ static StartView *start_view(void) {
     return nil;
 }
 
+@interface StartView (Animation)
+- (void)animate:(CADisplayLink *)link;
+@end
+
+@interface Tick : NSObject
+@property(readonly) CFTimeInterval duration;
+@end
+
+@implementation Tick
+- (CFTimeInterval)duration {
+    return 1.0 / 60;
+}
+@end
+
+static bool screen_is_off(void) {
+    NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+
+    return CGDisplayIsAsleep(CGMainDisplayID()) || [session[@"CGSSessionScreenIsLocked"] boolValue];
+}
+
+static bool lifts_to(StartView *start, double lift) {
+    return soon(^bool {
+        // A screen that is off or locked doesn't tick.
+        if (screen_is_off() && [start valueForKey:@"animation"]) {
+            [start animate:(CADisplayLink *)[Tick new]];
+        }
+
+        return [[start valueForKey:@"lift"] doubleValue] == lift && ![start valueForKey:@"animation"];
+    });
+}
+
 static bool panel_opened;
 
 static void close_panel(void *unused) {
@@ -364,13 +395,14 @@ static void test_start_view(NSString *folder) {
     [window orderBack:nil];
     [start mouseEntered:[NSEvent new]];
     CHECK(still || [[start valueForKey:@"lift"] doubleValue] < 1);
-    CHECK(soon(^bool {
-        return [[start valueForKey:@"lift"] doubleValue] == 1 && ![start valueForKey:@"animation"];
-    }));
+    CHECK(lifts_to(start, 1));
+
+    if (screen_is_off()) {
+        printf("mac view: the screen is off, so nothing checked that it moves the start view by itself\n");
+    }
+
     [start mouseExited:[NSEvent new]];
-    CHECK(soon(^bool {
-        return [[start valueForKey:@"lift"] doubleValue] == 0 && ![start valueForKey:@"animation"];
-    }));
+    CHECK(lifts_to(start, 0));
     [window orderOut:nil];
 
     platform_after(0.5, close_panel, NULL);
