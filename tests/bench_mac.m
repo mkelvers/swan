@@ -67,7 +67,7 @@ static void measure(const char *path) {
     window_open();
     Renderer *renderer = [window_view() valueForKey:@"renderer"];
     double start = milliseconds();
-    app_start(path);
+    app_start(&path, 1);
     app_resize(1400, 900, 2);
     app_set_active(true);
     printf("    %-22s        %7.1f ms\n", "open", milliseconds() - start);

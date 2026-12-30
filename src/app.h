@@ -4,7 +4,7 @@
 #include "view/frame.h"
 #include "view/layout.h"
 
-void app_start(const char *path);
+void app_start(const char *const *paths, size_t count);
 void app_stop(void);
 void app_open(const char *path);
 // Opens each file in a tab and shows the last one. A folder would replace the tabs, so it only opens if there are no

@@ -942,7 +942,7 @@ int main(int count, char **arguments) {
         [NSApplication sharedApplication];
         window_open();
         renderer = [window_view() valueForKey:@"renderer"];
-        app_start(NULL);
+        app_start(NULL, 0);
         [window_view() syncWithWindow];
         app_set_active(true);
         test_settings(folder);

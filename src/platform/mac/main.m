@@ -7,13 +7,13 @@
 @end
 
 @implementation AppDelegate {
-    NSString *_path;
+    NSArray<NSURL *> *_urls;
     BOOL _started;
 }
 
-- (instancetype)initWithPath:(NSString *)path {
+- (instancetype)initWithURLs:(NSArray<NSURL *> *)urls {
     self = [super init];
-    _path = path;
+    _urls = urls;
 
     return self;
 }
@@ -25,7 +25,9 @@
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     // Showing the window last means that it appears with the file already in it.
     window_open();
-    app_start(_path.fileSystemRepresentation);
+    const char **paths = paths_of(_urls);
+    app_start(paths, _urls.count);
+    free(paths);
     [window_view() syncWithWindow];
     _started = YES;
     [NSApp activateIgnoringOtherApps:YES];
@@ -34,12 +36,14 @@
 
 - (void)application:(NSApplication *)application openURLs:(NSArray<NSURL *> *)urls {
     if (!_started) {
-        _path = urls.firstObject.path;
+        _urls = urls;
         return;
     }
 
     [window_view().window makeKeyAndOrderFront:nil];
-    app_open(urls.firstObject.fileSystemRepresentation);
+    const char **paths = paths_of(urls);
+    app_open_all(paths, urls.count);
+    free(paths);
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)application {
@@ -58,16 +62,16 @@
 
 int main(int count, char **arguments) {
     @autoreleasepool {
-        NSString *path = nil;
+        NSArray<NSURL *> *urls = @[];
 
         if (count > 1) {
-            path = [NSURL fileURLWithPath:@(arguments[1])].path;
+            urls = @[ [NSURL fileURLWithPath:@(arguments[1])] ];
         }
 
         // Otherwise the system would open the same argument a second time.
         [NSUserDefaults.standardUserDefaults registerDefaults:@{@"NSTreatUnknownArgumentsAsOpen" : @"NO"}];
         NSApplication *app = NSApplication.sharedApplication;
-        AppDelegate *delegate = [[AppDelegate alloc] initWithPath:path];
+        AppDelegate *delegate = [[AppDelegate alloc] initWithURLs:urls];
         app.activationPolicy = NSApplicationActivationPolicyRegular;
         app.delegate = delegate;
         [app run];

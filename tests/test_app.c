@@ -18,7 +18,7 @@
 enum { SAVE = 0, DONT_SAVE = 1, CANCEL = 2 };
 
 static void start(const char *path) {
-    app_start(path);
+    app_start(&path, path ? 1 : 0);
     app_resize(800, 600, 2);
 }
 
