@@ -29,8 +29,10 @@ typedef struct Batch {
     struct Batch *next;
 } Batch;
 typedef struct {
-    Batch *batch;
     char **sources;
+    char **copies; // NULL for those that failed.
+    size_t count;
+    char *folder; // NULL for the one that each file is in.
     char (*errors)[ERROR_LIMIT];
     uintptr_t session;
 } CopyJob;
@@ -594,97 +596,90 @@ void move_files(char *const *paths, size_t count, const char *folder) {
     move_all(paths, count, folder, false);
 }
 
+static char *copy_into(const char *folder, const char *source, char error[ERROR_LIMIT]) {
+    if (goes_into_itself(source, folder)) {
+        snprintf(error, ERROR_LIMIT, "A folder can’t go into itself.");
+        return NULL;
+    }
+
+    for (;;) {
+        char *path = free_path(&(Batch){0}, source, folder);
+
+        if (platform_duplicate(source, path, error)) {
+            return path;
+        }
+
+        // Another copy can have taken the name in the meantime.
+        bool taken = exists(platform_stamp(path));
+        free(path);
+
+        if (!taken) {
+            return NULL;
+        }
+    }
+}
+
 static void copy_in_background(void *context) {
     CopyJob *job = context;
 
-    for (size_t i = 0; i < job->batch->count; i++) {
-        if (platform_duplicate(job->sources[i], job->batch->changes[i].after, job->errors[i])) {
-            job->errors[i][0] = 0;
-        }
+    for (size_t i = 0; i < job->count; i++) {
+        char *folder = job->folder ? duplicate(job->folder) : folder_of(job->sources[i]);
+        job->copies[i] = copy_into(folder, job->sources[i], job->errors[i]);
+        free(folder);
     }
 }
 
 static void copied(void *context) {
     CopyJob *job = context;
-    Batch *batch = job->batch;
-    size_t count = batch->count;
+    Batch *batch = new_batch(job->count);
     Failures failures = {0};
-    batch->count = 0;
 
-    for (size_t i = 0; i < count; i++) {
-        if (job->errors[i][0]) {
-            add_failure(&failures, "copy", job->sources[i], job->errors[i]);
-            free_change(&batch->changes[i]);
+    for (size_t i = 0; i < job->count; i++) {
+        if (job->copies[i]) {
+            batch->changes[batch->count++] = (FileChange){.after = job->copies[i]};
         } else {
-            batch->changes[batch->count++] = batch->changes[i];
+            add_failure(&failures, "copy", job->sources[i], job->errors[i]);
         }
     }
 
-    free_paths(job->sources, count);
-    free(job->errors);
-    bool same_workspace = job->session == history.session;
-    free(job);
-
-    if (!same_workspace) {
+    if (job->session == history.session) {
+        show_copies(job->copies, job->count);
+        remember(batch);
+    } else {
         free_batch(batch);
-        return;
     }
 
-    for (size_t i = 0; i < batch->count; i++) {
-        add_to_sidebar(batch->changes[i].after);
-    }
-
-    sidebar_changed();
-
-    if (batch->count > 0 && in_sidebar() && !is_naming()) {
-        show_targets(batch, SIZE_MAX);
-    }
-
-    remember(batch);
+    free_paths(job->sources, job->count);
+    free(job->copies);
+    free(job->folder);
+    free(job->errors);
+    free(job);
     tell_failures(&failures);
 }
 
-// Takes the batch, which has a change for each source.
-static void start_copying(Batch *batch, char **sources) {
+static void start_copying(char *const *paths, size_t count, const char *folder) {
     CopyJob *job = allocate(sizeof *job);
-    *job = (CopyJob){batch, sources, allocate(batch->count * sizeof *job->errors), history.session};
+    *job = (CopyJob){.sources = allocate(count * sizeof *job->sources),
+                     .copies = allocate(count * sizeof *job->copies),
+                     .count = count,
+                     .folder = folder ? duplicate(folder) : NULL,
+                     .errors = allocate(count * sizeof *job->errors),
+                     .session = history.session};
+
+    for (size_t i = 0; i < count; i++) {
+        job->sources[i] = duplicate(paths[i]);
+    }
+
     stay_in_sidebar();
     platform_background(copy_in_background, copied, job);
 }
 
 void copy_files(char *const *paths, size_t count, const char *folder) {
-    Failures failures = {0};
-    Batch *batch = new_batch(count);
-    char **sources = allocate(count * sizeof *sources);
-
-    for (size_t i = 0; i < count; i++) {
-        if (goes_into_itself(paths[i], folder)) {
-            add_failure(&failures, "copy", paths[i], "A folder can’t go into itself.");
-            continue;
-        }
-
-        sources[batch->count] = duplicate(paths[i]);
-        char *path = free_path(batch, paths[i], folder);
-        batch->changes[batch->count++] = (FileChange){.after = path};
-    }
-
-    start_copying(batch, sources);
-    tell_failures(&failures);
+    start_copying(paths, count, folder);
 }
 
 void duplicate_files(char *const *paths, size_t count) {
-    Batch *batch = new_batch(count);
-    char **sources = allocate(count * sizeof *sources);
-
-    for (size_t i = 0; i < count; i++) {
-        char *folder = folder_of(paths[i]);
-        sources[i] = duplicate(paths[i]);
-        char *path = free_path(batch, paths[i], folder);
-        batch->changes[batch->count++] = (FileChange){.after = path};
-        free(folder);
-    }
-
-    start_copying(batch, sources);
+    start_copying(paths, count, NULL);
 }
 
 void paste_files(const char *folder) {

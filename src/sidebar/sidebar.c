@@ -70,6 +70,17 @@ static struct {
     bool outdated;
 } refreshing;
 
+static struct {
+    char **paths;
+    size_t count;
+} copies;
+
+static void forget_copies(void) {
+    free_paths(copies.paths, copies.count);
+    copies.paths = NULL;
+    copies.count = 0;
+}
+
 static void find_in_background(void *context) {
     // Only what Git takes, because the main thread can be too busy to show the answer for much longer.
     double start = platform_time();
@@ -307,6 +318,7 @@ void restart_sidebar(void) {
     cancel_name();
     close_menu();
     forget_changes();
+    forget_copies();
     const char *folder = workspace_folder();
     char error[ERROR_LIMIT];
     sidebar.scroll = 0;
@@ -345,13 +357,22 @@ static void show_refreshed(void *context) {
         rows_changed();
     }
 
+    // This refresh can have read the folder before the copies were there.
+    bool read_copies = fits && !refreshing.outdated;
+
+    if (read_copies && copies.count > 0 && sidebar.focused && !is_naming()) {
+        show_in_sidebar((const char *const *)copies.paths, copies.count);
+    }
+
     tree_free(&refreshing.tree);
     free(refreshing.folder);
 
-    if (!fits) {
+    if (!fits || (!read_copies && copies.count > 0)) {
         refresh_sidebar();
     } else if (refreshing.outdated) {
         plan_refresh();
+    } else {
+        forget_copies();
     }
 }
 
@@ -365,6 +386,19 @@ void refresh_sidebar(void) {
         refreshing.folder = duplicate(workspace_folder());
         platform_background(refresh_in_background, show_refreshed, NULL);
     }
+}
+
+void show_copies(char *const *paths, size_t count) {
+    forget_copies();
+    copies.paths = allocate(count * sizeof *copies.paths);
+
+    for (size_t i = 0; i < count; i++) {
+        if (paths[i]) {
+            copies.paths[copies.count++] = duplicate(paths[i]);
+        }
+    }
+
+    refresh_sidebar();
 }
 
 void sidebar_changed(void) {
@@ -1071,6 +1105,7 @@ void stop_sidebar(void) {
     cancel_name();
     close_menu();
     forget_changes();
+    forget_copies();
     memset(&sidebar, 0, sizeof sidebar);
     question.outdated = question.running;
 }
