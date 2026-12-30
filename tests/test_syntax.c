@@ -1106,6 +1106,30 @@ static void test_parse_reaches_limit(void) {
     seconds_per_look = 0;
 }
 
+static void test_limit_at_gap(void) {
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, "let b = [];", 11);
+
+    for (size_t i = 0; i < 4 * MANY_NODES; i++) {
+        buffer_replace(text, 9, 9, "1,", 2);
+    }
+
+    Syntax *syntax = syntax_open("a.js", text);
+    finish_work();
+    seconds_per_look = 1;
+    background_seconds_per_look = LIMIT_SECONDS * 2;
+    buffer_replace(text, 8, 9 + 8 * MANY_NODES, "", 0);
+    syntax_update(syntax, text);
+    finish_one();
+    CHECK(syntax->newest && !syntax->job);
+    syntax_update(syntax, text);
+    CHECK(!syntax->job);
+    seconds_per_look = 0;
+    background_seconds_per_look = 0;
+    syntax_close(syntax);
+    buffer_free(text);
+}
+
 // Each step back is an older text, but only the first of them undoes what is being parsed.
 static void test_undo_held_down(void) {
     static const char *const texts[] = {"int a;", "int b;", "int c;"};
@@ -1962,6 +1986,7 @@ int main(int count, char **arguments) {
     test_undo_of_one_unparsed_edit();
     test_undo_held_down();
     test_parse_reaches_limit();
+    test_limit_at_gap();
     test_typing_at_gap();
     test_typing_over_much();
     test_after_gap();

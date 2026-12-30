@@ -118,11 +118,14 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
         return;
     }
 
-    bool had_gap = syntax->newest;
-    bool changed = edit_beside_gap(syntax, text) || follow_text(syntax, syntax->text, text);
+    Change change;
 
-    if (!changed && !had_gap) {
+    if (!buffer_difference(newest_text(syntax), text, &change)) {
         return;
+    }
+
+    if (!edit_beside_gap(syntax, text)) {
+        follow_text(syntax, syntax->text, text);
     }
 
     forget_blocks(syntax);
