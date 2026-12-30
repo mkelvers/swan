@@ -12,7 +12,7 @@ fi
 
 work=build/compiling
 rm -rf $work
-mkdir $work
+mkdir -p $work/linked
 
 while IFS='|' read -r name flags files; do
     flags=$(echo $2 $flags)
@@ -26,7 +26,9 @@ while IFS='|' read -r name flags files; do
         *) linked="$linked $file" ;;
         esac
     done
-    echo "clang $flags $3 $linked -o build/$(echo $name)" >> "$work/programs"
+    name=$(echo $name)
+    # Clang removes the old program before it writes the new one, and another run may be starting it.
+    echo "clang $flags $3 $linked -o $work/linked/$name && mv $work/linked/$name build/$name" >> "$work/programs"
 done
 
 # A new header can hide another of the same name, so the names of all headers count too. Clang doesn't list those of the
