@@ -429,6 +429,41 @@ static void test_comparison(void) {
     comparison_free(&since);
 }
 
+// Git has only a pointer to such a file, or another form of it.
+static void test_conversions(void) {
+    static const char *const names[] = {"large.bin", "gone.bin", "id.c", "encoded.c", "folder/a.c", "blåbær\n.bin"};
+    enum { NAMES = sizeof names / sizeof *names };
+    char paths[NAMES][64];
+    write_text("converted/.gitattributes", "*.bin filter=lfs -text\nsmall.bin -filter\nid.c ident\n"
+                                           "encoded.c working-tree-encoding=ISO-8859-1\nends.c text eol=crlf\n");
+    write_text("converted/folder/.gitattributes", "a.c filter=lfs\n");
+    write_text("converted/program", "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\necho pointer\n");
+    CHECK(chmod(in_folder("converted/program"), 0700) == 0);
+    write_text("converted/small.bin", "small");
+    write_text("converted/ends.c", "a\r\nb\r\n");
+
+    for (size_t i = 0; i < NAMES; i++) {
+        snprintf(paths[i], sizeof paths[i], "converted/%s", names[i]);
+        write_text(paths[i], "one");
+    }
+
+    GIT("converted", "init", "--quiet");
+    GIT("converted", "config", "--global", "filter.lfs.clean", in_folder("converted/program"));
+    GIT("converted", "config", "--global", "filter.lfs.smudge", in_folder("converted/program"));
+    COMMIT("converted");
+    CHECK(unlink(in_folder("converted/ran")) == 0);
+    check_committed("converted/small.bin", "small");
+    check_committed("converted/ends.c", "a\nb\n");
+
+    for (size_t i = 0; i < NAMES; i++) {
+        check_committed(paths[i], NULL);
+    }
+
+    // Reading the last commit runs no program, not even the user's own.
+    CHECK(platform_stamp(in_folder("converted/ran")).file == 0);
+    GIT("converted", "config", "--global", "--remove-section", "filter.lfs");
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
@@ -441,6 +476,7 @@ int main(int count, char **arguments) {
     test_no_repository();
     test_committed();
     test_comparison();
+    test_conversions();
     test_program_of_repository();
     printf("tracking: passed\n");
 }
