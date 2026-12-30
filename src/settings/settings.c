@@ -63,7 +63,6 @@ bool settings_read(const char *text, size_t length, Settings *settings, void (*r
         int line;
         int start = 0;
 
-        // The parser begins its messages with "(line 2) ".
         if (sscanf(result.errmsg, "(line %d) %n", &line, &start) == 1 && start > 0) {
             snprintf(problem, sizeof problem, "line %d: %s", line, result.errmsg + start);
             report(problem);
@@ -152,6 +151,7 @@ static bool add_line(const char *text, size_t length, const char *name, double v
         return true;
     }
 
+    // At the end, the line would belong to the last table.
     *edit = (SettingEdit){0};
     snprintf(edit->text, sizeof edit->text, "%s = %g%s", name, value, newline);
 
@@ -166,6 +166,7 @@ bool settings_edit(const char *text, size_t length, SettingId id, double value, 
     double number = given.type == TOML_UNKNOWN ? setting->initial : number_in(given);
     toml_free(result);
     *edit = (SettingEdit){0};
+    // The file has fewer digits than the value, and is compared with it.
     char written[32];
     snprintf(written, sizeof written, "%g", value);
     value = strtod(written, NULL);
