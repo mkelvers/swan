@@ -20,8 +20,8 @@ typedef struct {
 enum {
     MASK_WIDTH = 4096,
     MASK_HEIGHT = 1024,
-    COLOR_WIDTH = 2048,
-    COLOR_HEIGHT = 512,
+    COLOR_WIDTH = 4096,
+    COLOR_HEIGHT = 256,
     MAX_HEIGHT = 16384, // Every Mac that Swan supports can have this.
 };
 
