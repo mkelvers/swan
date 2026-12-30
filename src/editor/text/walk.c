@@ -11,8 +11,9 @@ typedef enum {
     KIND_WORD,
 } Kind;
 
+// Without branches, so that the compiler can compare many bytes at once.
 static bool is_plain(char byte) {
-    return byte >= 0x20 && byte < 0x7F;
+    return (byte >= 0x20) & (byte < 0x7F);
 }
 
 size_t walk_cluster(const Buffer *buffer, size_t offset, char *out) {
@@ -183,6 +184,29 @@ size_t walk_columns(const char *cluster, size_t length, size_t column, int tab_w
     return (size_t)unicode_width(cluster, length);
 }
 
+static size_t count_plain(const char *text, size_t length) {
+    enum { BLOCK = 64 };
+    size_t count = 0;
+
+    for (; length - count >= BLOCK; count += BLOCK) {
+        unsigned char other = 0;
+
+        for (size_t i = 0; i < BLOCK; i++) {
+            other |= !is_plain(text[count + i]);
+        }
+
+        if (other) {
+            break;
+        }
+    }
+
+    while (count < length && is_plain(text[count])) {
+        count++;
+    }
+
+    return count;
+}
+
 static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, size_t column_limit, int tab_width) {
     size_t start = buffer_line_start(buffer, line);
     size_t end = buffer_line_end(buffer, line);
@@ -194,18 +218,21 @@ static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, s
         size_t available;
         const char *chunk = buffer_chunk(buffer, place.offset, &available);
         size_t room = end - place.offset < available ? end - place.offset : available;
+        // Only a tab has more columns than bytes.
         size_t columns_left = column_limit - place.column;
         room = columns_left < room ? columns_left : room;
-        size_t plain = 0;
-
-        while (plain < room && is_plain(chunk[plain])) {
-            plain++;
-        }
+        size_t plain = count_plain(chunk, room);
 
         // The last one may join with what follows, so leave it to the slow path.
         if (plain > 1) {
             place.offset += plain - 1;
             place.column += plain - 1;
+        } else if (room > 1) {
+            // Not further than the next place to remember, as this isn't as fast as plain text.
+            size_t limit = remember_from - place.offset;
+            size_t columns;
+            place.offset += unicode_simple(chunk, available, limit < room ? limit : room, &columns);
+            place.column += columns;
         }
 
         char cluster[CLUSTER_LIMIT];
