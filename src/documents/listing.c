@@ -131,6 +131,11 @@ static char *add_space(Listing *list, size_t length) {
 
 void listing_add_line(Listing *list, ListedLine line, Target target) {
     if (list->line_count > 0) {
+        // A carriage return at the end of the last line would otherwise count as a part of its break.
+        if (list->length > 0 && list->text[list->length - 1] == '\r') {
+            *add_space(list, 1) = '\r';
+        }
+
         *add_space(list, 1) = '\n';
     }
 

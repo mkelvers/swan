@@ -3074,6 +3074,22 @@ static void test_restoring_ends(void) {
     }
 }
 
+// Only the last carriage return belongs to the end of a line. The editor shows the others, so the list has to as well.
+static void check_returns(bool converted) {
+    fake.endings_converted = converted;
+    fake.committed = converted ? "one\ntwo\n" : "one\r\ntwo\r\n";
+    fake.compared = ":100644 100644 aa 00 M\na.txt\n";
+    fake_file("/project/a.txt", "one\r\r\ntwo\r\n\r\r\nlast\r");
+    start("/project/a.txt");
+    run_action("git: show changes");
+    fake_finish_work();
+    CHECK(shows("one␍") && shows("last␍"));
+    CHECK(has_text("a.txt\none\none\r\r\ntwo\n\r\r\nlast\r"));
+    CHECK(state_of(1) == LINE_REMOVED && state_of(2) == LINE_ADDED && state_of(3) == LINE_SAME);
+    CHECK(state_of(4) == LINE_ADDED && state_of(5) == LINE_ADDED);
+    stop();
+}
+
 static void test_line_endings(void) {
     const Theme *theme = theme_for(false);
     fake_file("/project/a.txt", "one\ntwo\r\nthree\nfour");
@@ -3124,6 +3140,8 @@ static void test_line_endings(void) {
     fake_finish_work();
     CHECK(has_text("a.txt\none\ntwo\nTWO\nthree"));
     stop();
+    check_returns(true);
+    check_returns(false);
 
     // The cursor follows its line when another program also changes how that ends.
     fake.committed = NULL;
