@@ -3,9 +3,22 @@
 #include "allocate.h"
 
 uint32_t count_newlines(const char *text, size_t length) {
+    enum { BLOCK = 128 };
     uint32_t count = 0;
+    size_t i = 0;
 
-    for (size_t i = 0; i < length; i++) {
+    // Counting a block in a single byte lets the compiler handle many more of them at once.
+    for (; i + BLOCK <= length; i += BLOCK) {
+        uint8_t found = 0;
+
+        for (size_t j = 0; j < BLOCK; j++) {
+            found += text[i + j] == '\n';
+        }
+
+        count += found;
+    }
+
+    for (; i < length; i++) {
         count += text[i] == '\n';
     }
 

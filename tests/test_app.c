@@ -1,11 +1,14 @@
 #include "examples.h"
 
+#include "actions/action.h"
 #include "app.h"
 #include "documents/tabs.h"
+#include "editor/text/walk.h"
 #include "fake_server.h"
 #include "language/information.h"
 #include "settings/applying.h"
 #include "sides.h"
+#include "view/draw.h"
 #include "view/file_icons.h"
 #include "view/scroll.h"
 #include "view/theme.h"
@@ -45,7 +48,7 @@ static const char *current_path(void) {
 static void test_missing_language(void) {
     char home[] = "build/empty-home-XXXXXX";
     CHECK(mkdtemp(home));
-    link_folder("languages", home, ".swan");
+    link_folder("resources/languages", home, ".swan");
     // Swan looks for languages once, so this needs a Swan of its own.
     pid_t child = fork();
     CHECK(child >= 0);
@@ -309,6 +312,13 @@ static void test_workspace(void) {
     // The start view comes back once nothing is open.
     CHECK(!fake.start_shown && app_close_tab() && fake.start_shown && !app_close_tab());
     stop();
+}
+
+// People write both in the same list of keys.
+static void test_action_names(void) {
+    for (const Action *action = first_action(); action; action = action->next) {
+        CHECK(command_named(action->name) == COMMAND_NONE);
+    }
 }
 
 static void run_action(const char *name) {
@@ -3152,6 +3162,14 @@ static void test_changes(void) {
     fake_finish_work();
     CHECK(fake.questions == questions + 1 && strstr(fake.last_question, "main branch"));
 
+    // Git needs a copy of its index, which a full disk has no place for.
+    fake_file("/project/.git/index", "");
+    fake.changes_fail = true;
+    run_action("git: show changes");
+    fake_finish_work();
+    CHECK(fake.questions == questions + 2 && strstr(fake.last_detail, "temporary copy"));
+    fake.changes_fail = false;
+
     // Closing everything while Git is being asked does no harm.
     run_action("git: show changes");
     fake_answer(DONT_SAVE);
@@ -3364,8 +3382,7 @@ static void match_columns(const unsigned char *text, size_t length, const unsign
     }
 }
 
-static void check_matches(size_t line, const bool *columns, size_t count) {
-    const Frame *frame = app_draw();
+static void check_matches(const Frame *frame, size_t line, const bool *columns, size_t count) {
     const View *view = &app.left.view;
     double cell = (double)view->font.cell_width;
     double left = (double)(app.left.x + view_text_left(view, &app.left.editor)) - view->scroll_x;
@@ -3424,8 +3441,10 @@ static void fuzz_matches(uint64_t seed) {
         }
 
         for (int step = 0; step < 30; step++) {
+            const Frame *frame = app_draw();
+
             for (size_t line = 0; line < LINES; line++) {
-                check_matches(line, columns[line], WIDEST);
+                check_matches(frame, line, columns[line], WIDEST);
             }
 
             // First around the match that it went to, then far away.
@@ -3812,20 +3831,27 @@ static void test_settings(void) {
     change_settings("theme = \"light\"\n");
     CHECK(app.font_size == 13 && fake.appearance == APPEARANCE_LIGHT && complains(NULL));
 
-    // Whatever is wrong, the last ones that worked stay.
-    static const Example wrong[] = {
-        {"font_size = 20\ntheme =\n", "settings.toml: (line 2)"},
-        {"font_size = 20\ntheme = 1\n", "theme has to be \"system\", \"light\" or \"dark\""},
-        {"font_size = 20\ntheme = \"blue\"\n", "theme has to be \"system\", \"light\" or \"dark\""},
-        {"font_size = 41\ntheme = \"dark\"\n", "font_size has to be a number from 8 to 40"},
-        {"font_size = \"20\"\ntheme = \"dark\"\n", "font_size has to be a number from 8 to 40"},
-        {"font_size = 20\nfont = \"Menlo\"\n", "there is no setting called “font”"},
+    // What is wrong keeps the last value that worked. The rest applies, unless the file isn't TOML.
+    static const struct {
+        const char *text;
+        const char *problem;
+        float font_size;
+        Appearance appearance;
+    } wrong[] = {
+        {"font_size = 20\ntheme =\n", "settings.toml: line 2: ", 13, APPEARANCE_LIGHT},
+        {"font_size = 20\ntheme = 1\n", "settings.toml: line 2: theme has to be \"system\", \"light\" or \"dark\"", 20,
+         APPEARANCE_LIGHT},
+        {"font_size = 41\ntheme = \"dark\"\n", "settings.toml: line 1: font_size has to be a number from 8 to 40", 13,
+         APPEARANCE_DARK},
+        {"font_size = 20\nfont = \"Menlo\"\n", "settings.toml: line 2: there is no setting called “font”", 20,
+         APPEARANCE_SYSTEM},
     };
 
     for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
-        change_settings(wrong[i].first);
-        CHECK(complains(wrong[i].second));
-        CHECK(app.font_size == 13 && fake.appearance == APPEARANCE_LIGHT);
+        change_settings("theme = \"light\"\n");
+        change_settings(wrong[i].text);
+        CHECK(complains(wrong[i].problem));
+        CHECK(app.font_size == wrong[i].font_size && fake.appearance == wrong[i].appearance);
     }
 
     CHECK(!complains("theme has to be"));
@@ -3915,6 +3941,29 @@ static void test_saving_zoom(void) {
     change_settings("font_size = 30\n");
     fake_wait(1);
     CHECK(saved_as("font_size = 31\n") && app.font_size == 31 && complains(NULL));
+
+    // So it is if only the size is wrong, while the rest applies.
+    change_settings("font_size = \"20\"\ntheme = \"light\"\n");
+    CHECK(app.font_size == 31 && fake.appearance == APPEARANCE_LIGHT);
+    app_command(COMMAND_ZOOM_IN);
+    change_settings("font_size = \"20\"\ntheme = \"dark\"\n");
+    fake_wait(1);
+    CHECK(app.font_size == 32 && fake.appearance == APPEARANCE_DARK);
+    CHECK(saved_as("font_size = \"20\"\ntheme = \"dark\"\n"));
+    change_settings("font_size = 31\n");
+    fake_wait(1);
+    CHECK(saved_as("font_size = 32\n") && app.font_size == 32 && complains(NULL));
+
+    // A mistake elsewhere holds back neither somebody else's size nor the one from zooming.
+    app_command(COMMAND_ZOOM_IN);
+    change_settings("font_size = 25\ntheme = 1\n");
+    fake_wait(1);
+    CHECK(app.font_size == 25 && saved_as("font_size = 25\ntheme = 1\n"));
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    CHECK(app.font_size == 26 && saved_as("font_size = 26\ntheme = 1\n") && complains("line 2: theme has to be"));
+    change_settings("font_size = 31\n");
+    CHECK(app.font_size == 31 && complains(NULL));
 
     fake.writes_fail = true;
     app_command(COMMAND_ZOOM_IN);
@@ -4255,6 +4304,42 @@ static size_t cursor_offset(void) {
     InputContext context = app_input_context();
 
     return context.base + context.selection_start;
+}
+
+// How many pieces the underlines of the mistakes are drawn in.
+static size_t underlined(void) {
+    const Frame *frame = app_draw();
+    size_t steps = 0;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+        steps += item->height == 1 && item->width < 1 && item->color == theme_for(false)->error;
+    }
+
+    return steps;
+}
+
+static void test_problems_on_long_line(void) {
+    char text[3001];
+    memset(text, 'x', sizeof text - 1);
+    text[sizeof text - 1] = 0;
+    fake_file("/a.c", text);
+    start("/a.c");
+    begin_server("{\"textDocumentSync\":2}");
+    const SaidProblem apart[] = {{0, 1000, 1010, 1, "near"}, {0, 2000, 2010, 1, "far"}, {0}};
+    say_problems("file:///a.c", 1, apart);
+    CHECK(underlined() == 0);
+    CHECK(app_key(KEY_F8, 0) && underlined() > 0);
+    CHECK(app_key(KEY_F8, 0) && underlined() > 0);
+    app_command(COMMAND_DOCUMENT_END);
+    CHECK(underlined() == 0);
+
+    // One that begins before what is in sight and ends after it.
+    const SaidProblem across[] = {{0, 10, 2990, 1, "across"}, {0}};
+    say_problems("file:///a.c", 1, across);
+    app.left.view.scroll_x /= 2;
+    CHECK(underlined() > 0);
+    stop();
 }
 
 static void test_problems(void) {
@@ -4759,12 +4844,17 @@ static void test_definition_elsewhere(void) {
     fake_file("/two/.clangd", "");
     fake_file("/one/a.c", "int one;\n");
     fake_file("/two/b.c", "int two;\n");
+    fake_file("/two/b.sh", "echo two\n");
     fake_file("/one/n.txt", "words\n");
     start("/one/a.c");
     begin_server(extras);
     app_command(COMMAND_DEFINE);
     answer_definition("/two/b.c", 0, 4);
     CHECK(strcmp(fake.title, "/two/b.c") == 0 && cursor_offset() == 4);
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/one/a.c") == 0 && fake.programs_started == 1);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/two/b.sh", 0, 5);
+    CHECK(strcmp(fake.title, "/two/b.sh") == 0 && cursor_offset() == 5);
     CHECK(fake.programs_started == 2 && fake.programs_stopped == 1 && strcmp(fake.program_folder, "/two") == 0);
     begin_server(extras);
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/one/a.c") == 0 && fake.programs_started == 3);
@@ -4950,6 +5040,13 @@ static void copy_all(void) {
     app_command(COMMAND_COPY);
 }
 
+static bool lists_references(const char *all, const char *uses, bool uses_first) {
+    bool answered = say_references(all, uses, uses_first);
+    fake_finish_work();
+
+    return answered;
+}
+
 static void test_references(void) {
     static const SaidPlace said_uses[] = {
         {"/w/src/b.c", 11, 4, 7}, {"/w/src/b.c", 2, 0, 3}, {"/w/src/b.c", 2, 6, 9}, {"/w/src/b.c", 5, 0, 3},
@@ -4982,7 +5079,7 @@ static void test_references(void) {
     // The definition leads to the header, and still it shows where the name is used.
     app_follow(x, y);
     answer_definition("/w/a.h", 0, 4);
-    CHECK(tab_count() == 1 && say_references(all, uses, false) && tab_count() == 2);
+    CHECK(tab_count() == 1 && lists_references(all, uses, false) && tab_count() == 2);
     CHECK(strcmp(display_name(current_tab()), "one") == 0 && current_listing());
     CHECK(drawn_in(theme->same_name) == 4 && item_of("s", 0)->color == theme->muted && item_of("N", 0)->color == theme->muted);
     CHECK(shows("No such file.") && shows("812345678011121"));
@@ -5044,7 +5141,7 @@ static void test_references(void) {
     app_command(COMMAND_DEFINE);
     answer_definition("/w/a.c", 0, 4);
     size_t before = tab_count();
-    CHECK(say_references(all, list_places(uses, (SaidPlace[]){{"/w/a.c", 1, 10, 13}, {0}}), true) && tab_count() == before);
+    CHECK(lists_references(all, list_places(uses, (SaidPlace[]){{"/w/a.c", 1, 10, 13}, {0}}), true) && tab_count() == before);
     CHECK(current_listing() && shows("a.c") && shows("int two = one;"));
 
     // Unsaved changes of the file count too. A tab that was closed is skipped on the way back.
@@ -5055,7 +5152,7 @@ static void test_references(void) {
     app_command(COMMAND_LEFT);
     app_command(COMMAND_DEFINE);
     answer_definition("/w/a.c", 0, 6);
-    CHECK(say_references(all, list_places(uses, (SaidPlace[]){{"/w/a.c", 0, 6, 9}, {0}}), true) && shows("//int one;"));
+    CHECK(lists_references(all, list_places(uses, (SaidPlace[]){{"/w/a.c", 0, 6, 9}, {0}}), true) && shows("//int one;"));
     CHECK(app_key(KEY_ENTER, 0) && strcmp(current_path(), "/w/a.c") == 0);
 
     for (size_t i = 0; i < tab_count(); i++) {
@@ -5071,6 +5168,356 @@ static void test_references(void) {
     app_open("/w");
     CHECK(tab_count() == 0);
     stop();
+}
+
+static void define_on(size_t line) {
+    app_command(COMMAND_DOCUMENT_START);
+
+    for (size_t i = 0; i < line; i++) {
+        app_command(COMMAND_DOWN);
+    }
+
+    app_command(COMMAND_LINE_END);
+    app_command(COMMAND_LEFT);
+    app_command(COMMAND_DEFINE);
+}
+
+static bool answer_references(size_t line) {
+    SaidPlace said[] = {{"/w/b.c", line, 0, 3}, {"/w/link.c", 0, 0, 3}, {"/w/a.c", line, 4, 7}, {0}};
+    char all[PLACES_LIMIT];
+    char uses[PLACES_LIMIT];
+    list_places(all, said);
+    said[2] = (SaidPlace){0};
+
+    return say_references(all, list_places(uses, said), false);
+}
+
+static void answer_uses(size_t line) {
+    answer_definition("/w/a.c", line, 4);
+    CHECK(answer_references(line));
+}
+
+static void find_uses(size_t line) {
+    define_on(line);
+    answer_uses(line);
+}
+
+static void drag_by(float x, float y, float right, float down) {
+    app_mouse_down(x, y, 1, false);
+    app_mouse_drag(x + right, y + down);
+    app_mouse_up();
+}
+
+static void start_with_uses(void) {
+    fake_file("/w/.clangd", "");
+    fake_file("/w/a.c", "int one;\nint two;\n");
+    fake_file("/w/b.c", "one;\ntwo;\n");
+    fake_link("/w/link.c", "/w/a.c");
+    fake_file("/other/c.txt", "");
+    start("/w");
+    app_open("/w/a.c");
+    app_resize(1000, 600, 2);
+    begin_server(finds_references);
+    fake_finish_work();
+}
+
+// The files are read in the background, and until that is done the user can go on with something else.
+static void test_waiting_for_references(void) {
+    start_with_uses();
+
+    // It has the text from when it was asked for, also under another name of the file.
+    app_command(COMMAND_DOCUMENT_END);
+    type("// unsaved");
+    find_uses(0);
+    CHECK(tab_count() == 1 && strcmp(current_path(), "/w/a.c") == 0);
+    fake_finish_work();
+    CHECK(tab_count() == 2 && lists("b.c\none;\ntwo;\n\nlink.c\nint one;\nint two;\n// unsaved"));
+    CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 7);
+
+    // Only the last name counts, from the moment it is asked about.
+    find_uses(0);
+    find_uses(1);
+    fake_finish_work();
+    CHECK(tab_count() == 3 && strcmp(display_name(current_tab()), "two") == 0 && app_close_tab());
+    app_open("/w/a.c");
+    find_uses(0);
+    define_on(1);
+    fake_finish_work();
+    CHECK(!current_listing() && tab_count() == 2);
+    answer_uses(1);
+    fake_finish_work();
+    CHECK(strcmp(display_name(current_tab()), "two") == 0 && tab_count() == 3);
+    fake_answer(DONT_SAVE);
+    stop();
+
+    // A change by another program doesn't get in the way, even if the place to go back to is gone.
+    start_with_uses();
+    find_uses(1);
+    fake_file("/w/a.c", "new");
+    app_set_active(true);
+    CHECK(shows("new"));
+    fake_finish_work();
+    CHECK(current_listing() && lists("b.c\none;\ntwo;\n\nlink.c\nint one;\nint two;"));
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0 && cursor_offset() == 3);
+    stop();
+
+    // Work can end while a question is open.
+    start_with_uses();
+    app_command(COMMAND_DOCUMENT_END);
+    type("// unsaved");
+    find_uses(0);
+    fake.while_asking = fake_finish_work;
+    fake_answer(CANCEL);
+    CHECK(!app_may_close() && !current_listing() && tab_count() == 1);
+    fake_answer(DONT_SAVE);
+    stop();
+
+    // What leaves the user in place doesn't end the wait.
+    for (int step = 0; step < 3; step++) {
+        start_with_uses();
+        define_on(0);
+
+        for (int i = 0; i < 3; i++) {
+            if (i == step) {
+                app_command(COMMAND_COPY);
+                app_command(COMMAND_ZOOM_IN);
+                app_command(COMMAND_SAVE);
+                CHECK(!app_key('q', MODIFIER_CONTROL));
+                app_scroll(0, -10);
+                app_mouse_move(500, 300);
+                app_resize(1000, app.left.y + app.left.view.font.line_height, 2);
+                Box handle = scroll_handle(&app.left.view, &app.left.editor);
+                CHECK(handle.height > 0);
+                drag_by(app.left.x + handle.x + 2, app.left.y + handle.y + 1, 0, 5);
+                drag_by(app.left.x, app.left.y + 1, 20, 0);
+            }
+
+            if (i == 0) {
+                answer_definition("/w/a.c", 0, 4);
+            } else if (i == 1) {
+                CHECK(answer_references(0));
+            }
+        }
+
+        fake_finish_work();
+        CHECK(current_listing() && tab_count() == 2);
+        stop();
+    }
+
+    // Nor does a key that means nothing in the sidebar, where the keyboard stays after a click with Cmd.
+    float x;
+    float y;
+    start_with_uses();
+    point_at(5, 0, &x, &y);
+    app_command(COMMAND_SIDEBAR);
+    app_follow(x, y);
+    app_mouse_up();
+    answer_uses(0);
+    CHECK(!app_key('q', MODIFIER_CONTROL));
+    fake_finish_work();
+    CHECK(current_listing());
+    stop();
+
+    // Closing ends the wait even if it has to wait for a save itself.
+    for (int i = 0; i < 6; i++) {
+        bool quits = i >= 3;
+        int step = i % 3;
+        start_with_uses();
+        define_on(0);
+
+        if (step > 0) {
+            answer_definition("/w/a.c", 0, 4);
+        }
+
+        if (step > 1) {
+            CHECK(answer_references(0));
+        }
+
+        app_command(COMMAND_SAVE);
+        CHECK(quits ? !app_may_close() : app_close_tab() && tab_count() == 1);
+
+        if (step == 0) {
+            answer_definition("/w/a.c", 0, 4);
+        }
+
+        if (step < 2) {
+            answer_references(0);
+        }
+
+        fake_finish_work();
+        CHECK(fake.quit == quits && !current_listing() && tab_count() == (quits ? 1 : 0));
+        stop();
+    }
+
+    // A tab that closes late doesn't end what was asked for since.
+    start_with_uses();
+    app_open("/w/b.c");
+    app_command(COMMAND_SAVE);
+    CHECK(app_close_tab() && tab_count() == 2);
+    app_open("/w/a.c");
+    find_uses(0);
+    fake_finish_work();
+    CHECK(current_listing() && tab_count() == 2);
+    stop();
+
+    // Selecting ends it too, with a button that was down before.
+    start_with_uses();
+    point_at(5, 0, &x, &y);
+    app_mouse_down(x, y, 1, false);
+    app_command(COMMAND_DEFINE);
+    answer_uses(0);
+    app_mouse_drag(x, y + app.left.view.font.line_height);
+    app_mouse_up();
+    fake_finish_work();
+    CHECK(!current_listing());
+    stop();
+
+    // So can another save, which then asks for a path.
+    start_with_uses();
+    type("//");
+    app_command(COMMAND_SAVE);
+    app_command(COMMAND_SAVE_AS);
+    find_uses(0);
+    fake_choose(NULL);
+    fake_finish_work();
+    CHECK(!current_listing() && tab_count() == 1);
+    stop();
+
+    enum {
+        OPEN,
+        OPEN_AGAIN,
+        OPEN_AND_RETURN,
+        FROM_LIST,
+        NEW,
+        CLOSE,
+        TYPE,
+        TYPE_AND_UNDO,
+        COMPOSE,
+        CLICK,
+        BACK,
+        FIND,
+        FIND_AND_RETURN,
+        PANEL,
+        PANEL_AND_RETURN,
+        SIDEBAR,
+        WORKSPACE,
+        CASES
+    };
+    enum { DEFINING, FINDING, LISTING, STEPS };
+
+    for (int i = 0; i < CASES * STEPS; i++) {
+        int step = i % STEPS;
+        start_with_uses();
+        find_uses(1);
+        fake_finish_work();
+        CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0);
+        app_open("/w/b.c");
+        app_open("/w/a.c");
+        define_on(0);
+
+        if (step > DEFINING) {
+            answer_definition("/w/a.c", 0, 4);
+        }
+
+        if (step > FINDING) {
+            CHECK(answer_references(0));
+        }
+
+        switch (i / STEPS) {
+        case OPEN:
+            app_open("/w/b.c");
+            break;
+        case OPEN_AGAIN:
+            app_open("/w/a.c");
+            break;
+        case OPEN_AND_RETURN:
+            app_open("/w/b.c");
+            app_open("/w/a.c");
+            break;
+        case FROM_LIST:
+            for (size_t j = 0; !current_listing(); j++) {
+                show_tab(tab_at(j));
+            }
+
+            app_command(COMMAND_DOCUMENT_END);
+            CHECK(app_key(KEY_ENTER, 0) && strcmp(current_path(), "/w/a.c") == 0);
+            break;
+        case NEW:
+            app_command(COMMAND_NEW);
+            break;
+        case CLOSE:
+            CHECK(app_close_tab() && tab_count() == 2);
+            break;
+        case TYPE:
+            type("x");
+            break;
+        case TYPE_AND_UNDO:
+            type("x");
+            app_command(COMMAND_UNDO);
+            break;
+        case COMPOSE:
+            app_compose("x", 1, 1);
+            break;
+        case CLICK:
+            app_mouse_down(500, 300, 1, false);
+            app_mouse_up();
+            break;
+        case BACK:
+            CHECK(app_key('-', MODIFIER_CONTROL));
+            break;
+        case FIND:
+            app_command(COMMAND_FIND);
+            break;
+        case FIND_AND_RETURN:
+            app_command(COMMAND_FIND);
+            app_command(COMMAND_CANCEL);
+            break;
+        case PANEL:
+            app_command(COMMAND_PANEL);
+            break;
+        case PANEL_AND_RETURN:
+            app_command(COMMAND_PANEL);
+            app_command(COMMAND_CANCEL);
+            break;
+        case SIDEBAR:
+            app_command(COMMAND_SIDEBAR);
+            break;
+        case WORKSPACE:
+            app_open("/other");
+            CHECK(tab_count() == 0);
+            break;
+        }
+
+        size_t tabs = tab_count();
+        const Tab *tab = current_tab();
+        const Editor *editor = focused();
+        size_t cursor = tab ? cursor_offset() : 0;
+
+        if (step == DEFINING && server_runs()) {
+            answer_definition("/w/a.c", 0, 4);
+        }
+
+        if (step < LISTING && server_runs()) {
+            answer_references(0);
+        }
+
+        fake_finish_work();
+
+        if (tab_count() != tabs || current_tab() != tab || focused() != editor || (tab && cursor_offset() != cursor)) {
+            fprintf(stderr, "case %d, step %d\n", i / STEPS, step);
+            CHECK(false);
+        }
+
+        fake_answer(DONT_SAVE);
+        stop();
+    }
+
+    // Swan can stop before the list is there.
+    start_with_uses();
+    find_uses(0);
+    app_stop();
+    fake_finish_work();
+    fake_reset();
 }
 
 static void test_no_references(void) {
@@ -5106,7 +5553,7 @@ static void test_no_references(void) {
     app_command(COMMAND_DOCUMENT_START);
     app_follow(x, y);
     answer_definition("/w/a.c", 0, 4);
-    CHECK(say_references(own, use, false) && strcmp(fake.title, "one") == 0 && app_close_tab());
+    CHECK(lists_references(own, use, false) && strcmp(fake.title, "one") == 0 && app_close_tab());
     app_open("/w/a.c");
 
     // An answer that comes after going to another tab leads nowhere.
@@ -5115,6 +5562,7 @@ static void test_no_references(void) {
     answer_definition("/w/a.c", 0, 4);
     app_open("/w/b.h");
     say_references(own, own, false);
+    fake_finish_work();
     CHECK(strcmp(current_path(), "/w/b.h") == 0 && !current_listing());
     stop();
 }
@@ -5205,7 +5653,7 @@ static void test_references_without_project(void) {
     say_problems("file:///w/late.c", 1, none);
     CHECK(!say_references(uses, uses, false));
     say_problems("file:///w/src/in/a.h", 1, none);
-    CHECK(say_references(uses, uses, false) && current_listing() && shows("b.c") && !has_popup());
+    CHECK(lists_references(uses, uses, false) && current_listing() && shows("b.c") && !has_popup());
     sent = take_sent();
     CHECK(was_told(&sent, "textDocument/didClose", "/w/b.c") && was_told(&sent, "textDocument/didClose", "/w/src/in/a.h"));
     free_sent(&sent);
@@ -5214,7 +5662,7 @@ static void test_references_without_project(void) {
     // What it has read already isn't read again, unless it or the headers have changed.
     look_for_one();
     fake_finish_work();
-    CHECK(say_references(uses, uses, false) && current_listing() && app_close_tab());
+    CHECK(lists_references(uses, uses, false) && current_listing() && app_close_tab());
     fake_file("/w/b.c", "two;");
     platform_delete("/w/late.c");
     look_for_one();
@@ -5228,7 +5676,7 @@ static void test_references_without_project(void) {
     static const SaidPlace lost[] = {{"/w/b.c", 2, 0, 3}, {"/w/late.c", 0, 11, 14}, {0}};
     list_places(uses, lost);
     say_problems("file:///w/src/in/a.h", 1, none);
-    CHECK(say_references(uses, uses, false) && !current_listing());
+    CHECK(lists_references(uses, uses, false) && !current_listing());
     fake_file("/w/b.c", "one;");
     static const SaidPlace back[] = {{"/w/b.c", 0, 0, 3}, {0}};
     list_places(uses, back);
@@ -5238,7 +5686,7 @@ static void test_references_without_project(void) {
     // A server that never says that it has read a file isn't waited for forever.
     CHECK(!say_references(uses, uses, false));
     fake_wait(11);
-    CHECK(say_references(uses, uses, false) && current_listing() && app_close_tab());
+    CHECK(lists_references(uses, uses, false) && current_listing() && app_close_tab());
 
     // Going to another tab or typing ends the search, before and after the files are found.
     for (int i = 0; i < 4; i++) {
@@ -5386,7 +5834,7 @@ static void test_reading_ahead(void) {
             say_problems("file:///w/c.c", 1, none);
         }
 
-        CHECK(say_references(uses, uses, false) && current_listing() && shows("b.c"));
+        CHECK(lists_references(uses, uses, false) && current_listing() && shows("b.c"));
 
         // It is told only once, until it has to start again.
         CHECK(app_close_tab());
@@ -6137,9 +6585,238 @@ static void fuzz_server(uint64_t seed) {
     stop();
 }
 
+typedef struct {
+    uint64_t text;
+    uint32_t pixels[200][1200];
+} Picture;
+
+static uint64_t fnv(uint64_t hash, const void *data, size_t length) {
+    const unsigned char *bytes = data;
+
+    for (size_t i = 0; i < length; i++) {
+        hash = (hash ^ bytes[i]) * 1099511628211u;
+    }
+
+    return hash;
+}
+
+// Everything on screen between the line numbers and the right edge, moved to where it is without scrolling.
+static void take_picture(Picture *picture, const Frame *frame, const View *view, float text_left, double from,
+                         double to) {
+    memset(picture, 0, sizeof *picture);
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+        double left = (double)(item->x - text_left) + view->scroll_x;
+        double right = left + (double)item->width;
+
+        // The line numbers and what hides the text under them don't move.
+        if (item->x < text_left && item->x + item->width <= text_left) {
+            continue;
+        }
+
+        if (item->text_length > 0) {
+            if (right > from && left < to) {
+                double numbers[] = {left, (double)item->y, (double)item->width};
+                picture->text = fnv(picture->text, numbers, sizeof numbers);
+                picture->text = fnv(picture->text, frame->text + item->text, item->text_length);
+                picture->text = fnv(picture->text, &item->color, sizeof item->color);
+            }
+
+            continue;
+        }
+
+        for (int y = (int)item->y; y < (int)(item->y + item->height) && y < 200; y++) {
+            for (int x = (int)(2 * (fmax(left, from) - from)); x < (int)(2 * (fmin(right, to) - from)); x++) {
+                if (y >= 0) {
+                    picture->pixels[y][x] = item->color;
+                }
+            }
+        }
+    }
+}
+
+static size_t near_edge(const Editor *editor, size_t line, size_t column, uint64_t *random) {
+    size_t length = buffer_length(editor->buffer);
+    size_t beside = column + random_number(random) % 7;
+    size_t offset = walk_to_column(editor->buffer, line, beside > 3 ? beside - 3 : 0, editor->tab_width).offset;
+
+    // Servers can also mean a place inside a character.
+    offset += random_number(random) % 4 == 0;
+
+    return offset < length ? offset : length;
+}
+
+enum { SIDEWAYS_LINES = 8, SIDEWAYS_COLUMNS = 3000 };
+typedef struct {
+    bool columns[SIDEWAYS_LINES + 1][SIDEWAYS_COLUMNS];
+} Marked;
+
+typedef enum { USED, UNDERLINED, SELECTED } Mark;
+
+// The columns that a range marks. An underline is never narrower than one column, and a selected newline takes one.
+static void mark(Marked *marked, const Editor *editor, size_t start, size_t end, Mark kind) {
+    const Buffer *buffer = editor->buffer;
+
+    for (size_t line = buffer_line_at(buffer, start); line <= buffer_line_at(buffer, end); line++) {
+        size_t line_start = buffer_line_start(buffer, line);
+        size_t line_end = buffer_line_end(buffer, line);
+        size_t first = start > line_start ? start : line_start;
+        size_t last = end < line_end ? end : line_end;
+
+        bool newline = kind == SELECTED && end > line_end;
+
+        if (first > last || (first == last && !newline && (kind != UNDERLINED || start < line_start))) {
+            continue;
+        }
+
+        size_t from = walk_to_offset(buffer, line, first, editor->tab_width).column;
+        size_t to = walk_to_offset(buffer, line, last, editor->tab_width).column;
+        to += newline || (kind == UNDERLINED && to == from);
+        CHECK(to <= SIDEWAYS_COLUMNS);
+        memset(marked->columns[line] + from, true, to - from);
+    }
+}
+
+static void check_marked(const Marked *marked, const Frame *frame, const View *view, float text_left, Mark kind) {
+    uint32_t color = kind == SELECTED ? theme_for(false)->selection : theme_for(false)->same_name;
+    static Marked drawn;
+    memset(&drawn, 0, sizeof drawn);
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+
+        if (kind == UNDERLINED ? item->height == 1 && item->width < 1 : item->color == color) {
+            size_t line = (size_t)((item->y - VIEW_TOP) / view->font.line_height);
+            size_t from = (size_t)((item->x - text_left) / view->font.cell_width);
+            size_t to = (size_t)ceil((double)((item->x + item->width - text_left) / view->font.cell_width));
+            memset(drawn.columns[line] + from, true, to - from);
+        }
+    }
+
+    CHECK(memcmp(&drawn, marked, sizeof drawn) == 0);
+}
+
+static int by_start(const void *a, const void *b) {
+    size_t x = ((const Problem *)a)->start;
+    size_t y = ((const Problem *)b)->start;
+
+    return (x > y) - (x < y);
+}
+
+// A view that is scrolled sideways has to show what one shows that is wide enough for all of the text.
+static void fuzz_sideways(uint64_t seed) {
+    enum { LINES = SIDEWAYS_LINES, PARTS = 90, LONGEST_PART = 26, PROBLEMS = 40, USES = 12, SHOWN = 50 };
+    static const char *const parts[] = {"a", "b", "ab", " ", "plain words ", "\t", "\xC3\xA6", "\xE6\xBC\xA2",
+                                        "\xF0\x9F\x98\x80", "e\xCC\x81", "\xE2\x80\x8B", "\xFF", "\xF0\x9F",
+                                        "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9"};
+    uint64_t random = seed * 0x9E3779B97F4A7C15u + 21;
+    char *bytes = malloc(LINES * PARTS * LONGEST_PART);
+    size_t filled = 0;
+
+    for (size_t line = 0; line < LINES; line++) {
+        size_t count = random_number(&random) % PARTS;
+
+        for (size_t i = 0; i < count; i++) {
+            const char *part = parts[random_number(&random) % (sizeof parts / sizeof *parts)];
+            memcpy(bytes + filled, part, strlen(part));
+            filled += strlen(part);
+        }
+
+        bytes[filled++] = '\n';
+    }
+
+    Editor editor;
+    editor_open(&editor, bytes, filled);
+    size_t length = buffer_length(editor.buffer);
+    const Theme *theme = theme_for(false);
+    Frame frame = {0};
+
+    for (int round = 0; round < 12; round++) {
+        View view = {.height = 200, .scale = 2, .font = {.cell_width = 8, .line_height = 18}};
+        float text_left = view_text_left(&view, &editor);
+        size_t column = random_number(&random) % 4 ? random_number(&random) % 160 : 0;
+        double from = (double)column * 8 + (double)(random_number(&random) % 16) / 2;
+        double to = from + SHOWN * 8;
+        size_t right = column + SHOWN;
+        Problem problems[PROBLEMS];
+        Use uses[USES];
+
+        for (size_t i = 0; i < PROBLEMS + USES; i++) {
+            size_t line = random_number(&random) % LINES;
+            size_t start = near_edge(&editor, line, random_number(&random) % 2 ? column : right, &random);
+            start = random_number(&random) % 8 ? start : buffer_line_start(editor.buffer, line);
+            size_t sizes[] = {0, 1, 3, random_number(&random) % 60, random_number(&random) % 900};
+            size_t end = start + sizes[random_number(&random) % 5];
+            end = end < length ? end : length;
+
+            if (i < PROBLEMS) {
+                Severity severity = (Severity)(PROBLEM_ERROR + random_number(&random) % 4);
+                problems[i] = (Problem){.start = start, .end = end, .severity = severity, .message = ""};
+            } else {
+                size_t line_end = buffer_line_end(editor.buffer, buffer_line_at(editor.buffer, start));
+                uses[i - PROBLEMS] = (Use){.start = start, .end = end < line_end ? end : line_end};
+            }
+        }
+
+        qsort(problems, PROBLEMS, sizeof *problems, by_start);
+        size_t head = near_edge(&editor, random_number(&random) % LINES, column, &random);
+        size_t anchor = near_edge(&editor, random_number(&random) % LINES, right, &random);
+        editor_select(&editor, random_number(&random) % 3 ? anchor : head, head);
+        Match link = {uses[0].start, uses[0].end};
+        DrawOptions options = {
+            .query = "ab",
+            .query_length = random_number(&random) % 2 ? 2 : 0,
+            .problems = problems,
+            .problem_count = random_number(&random) % (PROBLEMS + 1),
+            .uses = uses,
+            .use_count = random_number(&random) % (USES + 1),
+            .link = random_number(&random) % 2 && link.end > link.start ? &link : NULL,
+        };
+
+        view.width = text_left + 30000;
+        frame_begin(&frame, 0);
+        draw_editor(&frame, &view, &editor, theme, options);
+        static Marked marked;
+        memset(&marked, 0, sizeof marked);
+
+        for (size_t i = 0; i < options.problem_count; i++) {
+            mark(&marked, &editor, problems[i].start, problems[i].end, UNDERLINED);
+        }
+
+        check_marked(&marked, &frame, &view, text_left, UNDERLINED);
+        memset(&marked, 0, sizeof marked);
+
+        for (size_t i = 0; i < options.use_count; i++) {
+            mark(&marked, &editor, uses[i].start, uses[i].end, USED);
+        }
+
+        check_marked(&marked, &frame, &view, text_left, USED);
+        memset(&marked, 0, sizeof marked);
+        const Selection *selection = &editor.selections[0];
+        mark(&marked, &editor, selection_start(selection), selection_end(selection), SELECTED);
+        check_marked(&marked, &frame, &view, text_left, SELECTED);
+        static Picture wanted;
+        static Picture picture;
+        take_picture(&wanted, &frame, &view, text_left, from, to);
+        size_t drawn = frame.count;
+        view.width = text_left + SHOWN * 8;
+        view.scroll_x = from;
+        frame_begin(&frame, 0);
+        draw_editor(&frame, &view, &editor, theme, options);
+        take_picture(&picture, &frame, &view, text_left, from, to);
+        CHECK(memcmp(&picture, &wanted, sizeof picture) == 0);
+        CHECK(frame.count <= drawn);
+    }
+
+    frame_free(&frame);
+    editor_close(&editor);
+}
+
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
+    test_action_names();
     test_missing_language();
     use_languages("build/home");
     test_missing_server();
@@ -6216,6 +6893,7 @@ int main(int count, char **arguments) {
     test_colors();
     test_idle();
     test_problems();
+    test_problems_on_long_line();
     test_suggestions();
     test_suggestions_in_header();
     test_suggested_values();
@@ -6235,6 +6913,7 @@ int main(int count, char **arguments) {
     test_uses();
     test_link();
     test_references();
+    test_waiting_for_references();
     test_no_references();
     test_references_without_project();
     test_index_links();
@@ -6248,6 +6927,10 @@ int main(int count, char **arguments) {
         fuzz_sidebar(seed);
         fuzz_server(seed);
         fuzz_markdown(seed);
+
+        if (seed % 4 == 0) {
+            fuzz_sideways(seed);
+        }
     }
 
     printf("app: passed, seeds %llu to %llu\n", (unsigned long long)first, (unsigned long long)(first + rounds - 1));

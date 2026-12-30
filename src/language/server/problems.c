@@ -68,21 +68,21 @@ static bool add_source(Document *document, Problem problem) {
 
 static void use_problems(Document *document, yyjson_val *list, unsigned source) {
     forget_from(document, source);
-    size_t most = document->problem_count + yyjson_arr_size(list);
+    size_t count;
+    RangedItem *ranges = read_ranges(list, &count);
+    size_t most = document->problem_count + count;
     document->problems = reallocate(document->problems, most * sizeof *document->problems);
-    yyjson_arr_iter items = yyjson_arr_iter_with(list);
 
-    for (yyjson_val *item; (item = yyjson_arr_iter_next(&items));) {
-        const char *message = yyjson_get_str(yyjson_obj_get(item, "message"));
-        yyjson_val *range = yyjson_obj_get(item, "range");
-        int severity = yyjson_get_int(yyjson_obj_get(item, "severity"));
+    for (size_t i = 0; i < count; i++) {
+        const char *message = yyjson_get_str(yyjson_obj_get(ranges[i].item, "message"));
+        int severity = yyjson_get_int(yyjson_obj_get(ranges[i].item, "severity"));
 
-        if (!message || !range) {
+        if (!message) {
             continue;
         }
 
-        Problem problem = {.start = read_position(document->text, yyjson_obj_get(range, "start")),
-                           .end = read_position(document->text, yyjson_obj_get(range, "end")),
+        Problem problem = {.start = position_offset(document->text, ranges[i].start),
+                           .end = position_offset(document->text, ranges[i].end),
                            .severity = PROBLEM_ERROR,
                            .message = duplicate(message),
                            .sources = source};
@@ -96,6 +96,7 @@ static void use_problems(Document *document, yyjson_val *list, unsigned source) 
         }
     }
 
+    free(ranges);
     qsort(document->problems, document->problem_count, sizeof *document->problems, by_start);
     platform_redraw();
 }

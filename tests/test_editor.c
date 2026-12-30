@@ -654,12 +654,102 @@ static void test_work_in_repeating_text(void) {
     }
 }
 
+static void test_command_names(void) {
+    for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
+        const char *name = command_name((Command)i);
+
+        if (!name) {
+            fprintf(stderr, "command %d has no name in commands.c\n", i);
+        }
+
+        CHECK(name && strstr(name, ": "));
+    }
+
+    // Two with the same name would both be found as the first.
+    for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
+        CHECK(command_named(command_name((Command)i)) == (Command)i);
+    }
+
+    CHECK(command_named("edit: nothing") == COMMAND_NONE);
+}
+
 static void test_keymap(void) {
     bool extend;
     CHECK(keymap_command(KEY_LEFT, MODIFIER_SHIFT | MODIFIER_OPTION, &extend) == COMMAND_WORD_LEFT && extend);
     CHECK(keymap_command('z', MODIFIER_COMMAND | MODIFIER_SHIFT, &extend) == COMMAND_REDO && !extend);
     CHECK(keymap_command('c', MODIFIER_COMMAND | MODIFIER_SHIFT, &extend) == COMMAND_NONE);
     CHECK(keymap_command('a', 0, &extend) == COMMAND_NONE);
+}
+
+static bool shows_shortcut(Command command, uint32_t wanted, unsigned wanted_modifiers) {
+    uint32_t key;
+    unsigned modifiers;
+
+    return keymap_shortcut(command, &key, &modifiers) && key == wanted && modifiers == wanted_modifiers;
+}
+
+static bool complains(const char *text, const char *wanted) {
+    char problem[ERROR_LIMIT] = "";
+    bool right = keymap_read(text, strlen(text), problem);
+
+    if (strcmp(problem, wanted) != 0) {
+        fprintf(stderr, "said: %s\n", problem);
+        return false;
+    }
+
+    return !right;
+}
+
+static void test_reading_keys(void) {
+    char problem[ERROR_LIMIT];
+    size_t length;
+    char *keys = read_file("build/keys/mac.toml", &length);
+
+    if (!keymap_read(keys, length, problem)) {
+        fprintf(stderr, "keys/mac.toml: %s\n", problem);
+        CHECK(false);
+    }
+
+    for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
+        uint32_t key;
+        unsigned modifiers;
+        CHECK(keymap_shortcut((Command)i, &key, &modifiers));
+    }
+
+    CHECK(shows_shortcut(COMMAND_ZOOM_IN, '=', MODIFIER_COMMAND));
+    CHECK(shows_shortcut(COMMAND_SAVE_AS, 's', MODIFIER_COMMAND | MODIFIER_SHIFT));
+
+    // The first one in a list is what the menus show.
+    static const char several[] = "[edit]\nredo = ['shift+cmd++', 'a']\nundo = 'f8'\nnew_line = []\n";
+    CHECK(keymap_read(several, strlen(several), problem));
+    bool extend;
+    CHECK(keymap_command('+', MODIFIER_COMMAND | MODIFIER_SHIFT, &extend) == COMMAND_REDO);
+    CHECK(keymap_command('a', 0, &extend) == COMMAND_REDO && keymap_command(KEY_F8, 0, &extend) == COMMAND_UNDO);
+    CHECK(shows_shortcut(COMMAND_REDO, '+', MODIFIER_COMMAND | MODIFIER_SHIFT));
+    CHECK(!shows_shortcut(COMMAND_COPY, 'c', MODIFIER_COMMAND) && !shows_shortcut(COMMAND_NEWLINE, KEY_ENTER, 0));
+
+    CHECK(complains("[edit]\nredo = 'cmd+f5'\n", "line 2: there is no key called “f5”: redo = 'cmd+f5'"));
+    CHECK(complains("edit.redo = 'cmd+Z'", "line 1: there is no key called “Z”: edit.redo = 'cmd+Z'"));
+    CHECK(complains("edit.redo = 'cmd+'", "line 1: there is no key called “cmd+”: edit.redo = 'cmd+'"));
+    CHECK(complains("edit.redo = ''", "line 1: there is no key called “”: edit.redo = ''"));
+    CHECK(complains("edit.redo = 'super+z'", "line 1: there is no modifier called “super”: edit.redo = 'super+z'"));
+    CHECK(complains("edit.redo = 'cmd+cmd+z'", "line 1: “cmd” is there twice: edit.redo = 'cmd+cmd+z'"));
+    CHECK(complains("edit.rendo = 'a'", "line 1: there is no command called “rendo” in [edit]: edit.rendo = 'a'"));
+    CHECK(complains("edti.redo = 'a'", "line 1: there is no command called “redo” in [edti]: edti.redo = 'a'"));
+    CHECK(complains("redo = 'a'", "line 1: “redo” has to be in a section: redo = 'a'"));
+    CHECK(complains("edit.redo = 1", "line 1: a command needs a shortcut or a list of them: edit.redo = 1"));
+    CHECK(complains("edit.redo = [\n'a',\n1]", "line 3: a command needs a shortcut or a list of them: 1]"));
+    CHECK(complains("[edit]\nredo = 'a'\nredo = 'b'\n", "line 3: duplicate key: redo = 'b'"));
+    CHECK(complains("[edit]\nundo = 'cmd+shift+a'\nredo = 'shift+cmd+a'\n",
+                    "line 3: “shift+cmd+a” is already the shortcut of “edit: undo”: redo = 'shift+cmd+a'"));
+    // Only one way to write a name, or a command could be there twice.
+    CHECK(complains("[edit]\nnew_line = 'a'\n'new line' = 'b'\n",
+                    "line 3: there is no command called “new line” in [edit]: 'new line' = 'b'"));
+
+    // A text that is wrong changes nothing.
+    CHECK(shows_shortcut(COMMAND_REDO, '+', MODIFIER_COMMAND | MODIFIER_SHIFT));
+    CHECK(keymap_read(keys, length, problem));
+    free(keys);
 }
 
 static void check_pairs(const Editor *editor) {
@@ -771,7 +861,9 @@ int main(int count, char **arguments) {
     test_find_in_damaged_text();
     test_find_at_end_of_run();
     test_work_in_repeating_text();
+    test_command_names();
     test_keymap();
+    test_reading_keys();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

@@ -18,3 +18,10 @@ void send_changed(Server *server, const Buffer *text, Change change);
 void send_about_document(Server *server, const Document *about, const char *method);
 Position position_in(yyjson_val *position);
 size_t read_position(const Buffer *text, yyjson_val *position);
+typedef struct {
+    yyjson_val *item;
+    Position start;
+    Position end;
+} RangedItem;
+// What has a range, in the order of the text. In any other order, each one can need a walk through a long line again.
+RangedItem *read_ranges(yyjson_val *list, size_t *count);

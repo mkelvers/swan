@@ -1,5 +1,7 @@
 #include "examples.h"
 
+#include "editor/text/unicode.h"
+#include "editor/text/walk.h"
 #include "fake_server.h"
 #include "language/server/messages.h"
 #include "language/server/positions.h"
@@ -84,6 +86,105 @@ static void test_positions(void) {
     CHECK(length == 6 && memcmp(repaired, "\xC3\xA6\xEF\xBF\xBD!", 6) == 0);
     free(repaired);
     buffer_free(text);
+}
+
+static size_t plain_units(const Buffer *text, size_t start, size_t end, size_t unit_limit, size_t *reached) {
+    char *bytes = malloc(end - start + 1);
+    buffer_read(text, start, end - start, bytes);
+    size_t units = 0;
+    size_t size;
+    size_t i = 0;
+
+    for (; i < end - start; i += size) {
+        size_t more = unicode_decode(bytes + i, end - start - i, &size) > 0xFFFF ? 2 : 1;
+
+        if (units + more > unit_limit) {
+            break;
+        }
+
+        units += more;
+    }
+
+    free(bytes);
+    *reached = start + i;
+
+    return units;
+}
+
+static void check_position(const Buffer *text, size_t offset, size_t extra_units) {
+    size_t line = buffer_line_at(text, offset);
+    size_t start = buffer_line_start(text, line);
+    size_t reached;
+    size_t units = plain_units(text, start, offset, SIZE_MAX, &reached);
+    Position position = position_at(text, offset);
+    CHECK(position.line == line && position.unit == units);
+
+    position.unit += extra_units;
+    plain_units(text, start, buffer_line_end(text, line), position.unit, &reached);
+    CHECK(position_offset(text, position) == reached);
+}
+
+static void test_position_before_split_character(void) {
+    enum { LENGTH = 6000 };
+    char *bytes = malloc(LENGTH);
+    memset(bytes, 'x', LENGTH);
+    Buffer *text = buffer_new(bytes, LENGTH);
+
+    // Wherever a walk stopped to remember a place, the character before it can still change.
+    for (size_t offset = 4080; offset < 4110; offset++) {
+        buffer_replace(text, offset, offset, "\xE2", 1);
+        check_position(text, LENGTH, 0);
+        buffer_replace(text, offset + 1, offset + 1, "\x82\xAC", 2);
+        check_position(text, LENGTH, 0);
+        buffer_replace(text, offset, offset + 3, "", 0);
+    }
+
+    buffer_free(text);
+}
+
+static void test_long_lines(uint64_t seed) {
+    enum { PARTS = 6000, LONGEST_PART = 12 };
+    static const char *const parts[] = {"a", "plain text ", "\t", "\xC3\xA6", "\xE6\xBC\xA2", "\xF0\x9F\x98\x80",
+                                        "e\xCC\x81", "\r", "\xF0\x9F", "\x98", "\xE2", "\xFF"};
+    uint64_t random = seed * 0x9E3779B97F4A7C15u + 3;
+    char *bytes = malloc(PARTS * LONGEST_PART);
+    size_t filled = 0;
+
+    for (size_t i = 0; i < PARTS; i++) {
+        const char *part = i % 2500 == 2499 ? "\n" : parts[random_number(&random) % (sizeof parts / sizeof *parts)];
+        memcpy(bytes + filled, part, strlen(part));
+        filled += strlen(part);
+    }
+
+    Buffer *text = buffer_new(bytes, filled);
+    Buffer *before = buffer_copy(text);
+
+    for (int step = 0; step < 60; step++) {
+        size_t offset = random_number(&random) % (buffer_length(text) + 1);
+
+        if (step % 3 == 0) {
+            const char *part = step % 15 == 0 ? "\n" : parts[random_number(&random) % (sizeof parts / sizeof *parts)];
+            size_t removed = random_number(&random) % 5;
+            size_t rest = buffer_length(text) - offset;
+            buffer_replace(text, offset, offset + (removed < rest ? removed : rest), part, strlen(part));
+        } else if (step % 20 == 19) {
+            buffer_restore(text, before);
+        } else if (step % 20 == 7) {
+            buffer_free(before);
+            before = buffer_copy(text);
+        }
+
+        // Drawing remembers columns along the same lines.
+        size_t length = buffer_length(text);
+        offset = random_number(&random) % (length + 1);
+        walk_to_offset(text, buffer_line_at(text, offset), offset, 4);
+        check_position(text, offset, random_number(&random) % 3);
+        check_position(text, random_number(&random) % (length + 1), random_number(&random) % 3);
+        check_position(before, random_number(&random) % (buffer_length(before) + 1), 1);
+    }
+
+    buffer_free(text);
+    buffer_free(before);
 }
 
 static void test_conversation(void) {
@@ -549,10 +650,112 @@ static void test_questions(void) {
     fake_reset();
 }
 
+static void test_project_roots(void) {
+    static const char *const made[][2] = {
+        {"/rust/Cargo.toml",
+         "[workspace]\nmembers = [\"crates/*\", \"out/in\"]\nexclude = [\"crates/apart\", \"./out/\", 7]\n"},
+        {"/rust/crates/a/Cargo.toml", "[package]\n"},
+        {"/rust/crates/apart/Cargo.toml", "[package]\n"},
+        {"/rust/crates/apart2/Cargo.toml", "[package]\n"},
+        {"/rust/out/Cargo.toml", "[package]\n"},
+        {"/rust/out/in/Cargo.toml", "[package]\n"},
+        {"/rust/fuzz/Cargo.toml", "[package]\n[workspace]\n"},
+        {"/rust/broken/Cargo.toml", "[workspace\n"},
+        {"/home/Cargo.toml", "[package]\n"},
+        {"/home/Cargo.lock", ""},
+        {"/home/alone/Cargo.toml", "[package]\n"},
+        {"/user/Cargo.toml", "[workspace]\n"},
+        {"/user/.cargo/registry/a/Cargo.toml", "[package]\n"},
+        {"/go/go.work", ""},
+        {"/go/go.mod", ""},
+        {"/go/a/go.mod", ""},
+        {"/module/go.mod", ""},
+        {"/module/tools/go.mod", ""},
+        {"/web/package.json", ""},
+        {"/web/tsconfig.json", ""},
+        {"/web/apps/a/tsconfig.json", ""},
+        {"/web/apps/b/package.json", ""},
+    };
+    static const struct {
+        const char *path;
+        const char *root;
+    } cases[] = {
+        {"/rust/build.rs", "/rust"},
+        {"/rust/crates/a/src/a.rs", "/rust"},
+        {"/rust/crates/apart/src/a.rs", "/rust/crates/apart"},
+        {"/rust/crates/apart2/src/a.rs", "/rust"},
+        {"/rust/out/a.rs", "/rust/out"},
+        {"/rust/out/in/a.rs", "/rust"},
+        {"/rust/fuzz/a.rs", "/rust/fuzz"},
+        {"/rust/broken/a.rs", "/rust"},
+        {"/home/alone/src/a.rs", "/home/alone"},
+        {"/user/.cargo/registry/a/src/a.rs", "/user/.cargo/registry/a"},
+        {"/lone/a.rs", "/lone"},
+        {"/go/a/b/a.go", "/go"},
+        {"/module/a.go", "/module"},
+        {"/module/tools/a.go", "/module/tools"},
+        {"/web/apps/a/src/a.ts", "/web/apps/a"},
+        {"/web/apps/b/src/a.ts", "/web/apps/b"},
+        {"/web/apps/c/a.ts", "/web"},
+    };
+    Buffer *text = text_of("");
+
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        for (size_t j = 0; j < sizeof made / sizeof *made; j++) {
+            fake_file(made[j][0], made[j][1]);
+        }
+
+        Server *server = server_open(NULL, cases[i].path, text);
+
+        if (strcmp(fake.program_folder, cases[i].root) != 0) {
+            fprintf(stderr, "%s is in %s, and not in %s\n", cases[i].path, fake.program_folder, cases[i].root);
+            exit(1);
+        }
+
+        server_close(server);
+        fake_reset();
+    }
+
+    buffer_free(text);
+}
+
+static void test_there_and_back(void) {
+    fake_file("/work/Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\n");
+    fake_file("/work/a/Cargo.toml", "[package]\n");
+    fake_file("/work/b/Cargo.toml", "[package]\n");
+    fake_file("/registry/c/Cargo.toml", "[package]\n");
+    Buffer *text = text_of("");
+    Server *server = server_open(NULL, "/work/a/a.rs", text);
+    begin_server("{\"textDocumentSync\":2,\"definitionProvider\":true}");
+    server = server_open(server, "/work/b/b.rs", text);
+    server = server_open(server, "/work/a/a.rs", text);
+    CHECK(fake.programs_started == 1);
+
+    // Nobody else knows how this project uses what a definition led to.
+    CHECK(!server_fits(server, "/registry/c/c.rs", text));
+    CHECK(server_define(server, "/work/a/a.rs", 0, defined));
+    CHECK(say_result("textDocument/definition", "{\"uri\":\"file:///registry/c/c.rs\"}"));
+    CHECK(server_fits(server, "/registry/c/c.rs", text) && !server_fits(server, "/registry/c/d.rs", text));
+    server = server_open(server, "/registry/c/c.rs", text);
+    CHECK(server_find_link(server, "/registry/c/c.rs", 0, defined));
+    CHECK(say_result("textDocument/definition", "{\"uri\":\"file:///registry/c/d.rs\"}"));
+    server = server_open(server, "/registry/c/d.rs", text);
+    server = server_open(server, "/registry/c/c.rs", text);
+    server = server_open(server, "/work/a/a.rs", text);
+    CHECK(fake.programs_started == 1);
+
+    // A file that was opened by itself is a project of its own.
+    server = server_open(server, "/registry/c/e.rs", text);
+    CHECK(fake.programs_started == 2 && strcmp(fake.program_folder, "/registry/c") == 0);
+    server_close(server);
+    buffer_free(text);
+    fake_reset();
+}
+
 static void test_uses(void) {
     static const char method[] = "textDocument/documentHighlight";
-    static const char uses[] = "[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}},"
-                               "{\"range\":{\"start\":{\"line\":1,\"character\":2},\"end\":{\"line\":1,\"character\":3}}},"
+    static const char uses[] = "[{\"range\":{\"start\":{\"line\":1,\"character\":2},\"end\":{\"line\":1,\"character\":3}}},"
+                               "{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}},"
                                "{\"range\":{\"start\":{\"line\":1,\"character\":0},\"end\":{\"line\":0,\"character\":0}}},{},7]";
     Buffer *text = text_of("a;\n  a;\n");
     Server *server = server_open(NULL, "/a.c", text);
@@ -856,6 +1059,7 @@ int main(int count, char **arguments) {
     if (first == 0) {
         test_inbox();
         test_positions();
+        test_position_before_split_character();
         test_conversation();
         test_problems();
         test_pulled_problems();
@@ -864,6 +1068,8 @@ int main(int count, char **arguments) {
         test_suggestions();
         test_filter();
         test_questions();
+        test_project_roots();
+        test_there_and_back();
             test_trouble();
         test_uses();
         test_references();
@@ -872,6 +1078,7 @@ int main(int count, char **arguments) {
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         test_edits(seed);
+        test_long_lines(seed);
     }
 
     printf("server: passed, seeds %llu to %llu\n", (unsigned long long)first, (unsigned long long)(first + rounds - 1));
