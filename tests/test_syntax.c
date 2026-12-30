@@ -1159,7 +1159,7 @@ static void test_typing_at_gap(void) {
     CHECK(syntax->newest && syntax_kind_at(syntax, place) == KIND_STRING && !syntax_may_pair(syntax, place + 1, '('));
     CHECK(syntax_may_pair(syntax, buffer_length(text), '('));
 
-    // Without its end it no longer holds what is typed there, and without its beginning neither.
+    // Without its end it holds what is typed there, and without its beginning it doesn't.
     for (int i = 0; i < 2; i++) {
         size_t start = i ? 8 : START + 5;
         size_t end = i ? START + 5 + REMOVED : buffer_length(before);
@@ -1169,7 +1169,7 @@ static void test_typing_at_gap(void) {
         buffer_replace(text, start, end, "", 0);
         syntax_update(syntax, text);
         type_at(syntax, text, start, "''");
-        CHECK(syntax->newest && syntax_kind_at(syntax, start) == KIND_TEXT);
+        CHECK(syntax->newest && syntax_kind_at(syntax, start) == (i ? KIND_TEXT : KIND_STRING));
         CHECK(syntax_kind_at(syntax, i ? start + 2 : start - 1) == KIND_STRING);
         CHECK(!syntax_may_pair(syntax, start + 1, '('));
     }
@@ -1178,6 +1178,181 @@ static void test_typing_at_gap(void) {
     check_tree(syntax, text);
     syntax_close(syntax);
     buffer_free(before);
+    buffer_free(text);
+    finish_work();
+    seconds_per_look = 0;
+}
+
+// A key typed over a large selection knows at once whether it is in a comment, as the tree is parsed around what is gone.
+static void test_typing_over_much(void) {
+    static const struct {
+        const char *path;
+        const char *before;
+        const char *line;
+        const char *after;
+        Kind kind;
+    } files[] = {
+        {"a.c", "int a;\n// see ", "int b = 1;\n", "\nint c;\n", KIND_COMMENT},
+        {"a.c", "int a;\n/* see ", "int b = 1;\n", " */\nint c;\n", KIND_COMMENT},
+        {"a.py", "a = 1\n# see ", "b = 1\n", "\nc = 1\n", KIND_COMMENT},
+        {"a.js", "let a = `see ", "let b = 1;\n", "`;\nlet c = 1;\n", KIND_STRING},
+        {"a.html", "<script>\n// see ", "let b = 1;\n", "\n</script>\n", KIND_COMMENT},
+    };
+
+    int halfway = 0;
+
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+        size_t start = strlen(files[i].before);
+        Buffer *text = buffer_new(NULL, 0);
+        replace_all(text, files[i].before, start);
+
+        while (buffer_length(text) < start + 3 * LARGE_REMOVAL) {
+            size_t end = buffer_length(text);
+            buffer_replace(text, end, end, files[i].line, strlen(files[i].line));
+        }
+
+        size_t end = buffer_length(text);
+        buffer_replace(text, end, end, files[i].after, strlen(files[i].after));
+        Buffer *before = buffer_copy(text);
+        Syntax *syntax = syntax_open(files[i].path, text);
+        finish_work();
+        draw(syntax, text);
+        finish_work();
+        buffer_replace(text, start, end, "x", 1);
+        syntax_update(syntax, text);
+        CHECK(!syntax->newest && !syntax->job);
+        CHECK(syntax_kind_now(syntax, start) == files[i].kind && !syntax_may_pair(syntax, start + 1, '('));
+        type_at(syntax, text, start + 1, "y");
+        CHECK(syntax_kind_now(syntax, start + 1) == files[i].kind && !syntax_may_pair(syntax, start + 2, '('));
+        finish_work();
+        check_tree(syntax, text);
+        buffer_restore(text, before);
+        syntax_update(syntax, text);
+        finish_work();
+
+        // Even if there is only time for the first of the two parses.
+        for (int looks = 1; looks < 80; looks++) {
+            seconds_per_look = 1.0 / 1024 / looks;
+            buffer_replace(text, start, end, "x", 1);
+            syntax_update(syntax, text);
+            seconds_per_look = 0;
+
+            if (!syntax->newest && syntax->job) {
+                CHECK(syntax_kind_at(syntax, start) == files[i].kind);
+                halfway++;
+            }
+
+            finish_work();
+            check_tree(syntax, text);
+            buffer_restore(text, before);
+            syntax_update(syntax, text);
+            finish_work();
+        }
+
+        buffer_free(before);
+        syntax_close(syntax);
+        buffer_free(text);
+        finish_work();
+    }
+
+    CHECK(halfway > 0);
+}
+
+// Everything after a large deletion goes by where it is now.
+static void test_after_gap(void) {
+    static const struct {
+        const char *path;
+        const char *after;
+        const char *place;
+        char open;
+        bool pairs;
+    } files[] = {
+        {"a.c", "\n// see\nint c;\n", "\nint c", '(', false},
+        {"a.c", "\n/* see */\nint c;\n", "\nint c", '(', true},
+        {"a.js", "\nlet c = `see $ d`;\n", " d`", '{', true},
+        {"a.js", "\nlet c = `see $ d`;\n", " d`", '(', false},
+    };
+
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+        Buffer *text = buffer_new(NULL, 0);
+        replace_all(text, files[i].after, strlen(files[i].after));
+
+        while (buffer_length(text) < 5 * LARGE_REMOVAL) {
+            buffer_replace(text, 0, 0, "b = 1;\n", 7);
+        }
+
+        Syntax *syntax = syntax_open(files[i].path, text);
+        finish_work();
+        seconds_per_look = 1;
+        buffer_replace(text, 7, 7 + 7 * (LARGE_REMOVAL / 7 + 1), "", 0);
+        syntax_update(syntax, text);
+        char *bytes = flatten(text);
+        size_t place = (size_t)(strstr(bytes, files[i].place) - bytes);
+        CHECK(syntax->newest && syntax_may_pair(syntax, place, files[i].open) == files[i].pairs);
+
+        // A small edit there leaves the gap as it is, and large ones make it reach over both.
+        size_t end = syntax->gap.new_end;
+        type_at(syntax, text, buffer_length(text), "\n");
+        CHECK(syntax->newest && syntax->gap.new_end == end);
+        buffer_replace(text, 0, LARGE_REMOVAL + 1, "/", 1);
+        syntax_update(syntax, text);
+        CHECK(syntax->newest && syntax->gap.start == 0);
+        end = buffer_length(text);
+        char *much = calloc(1, LARGE_REMOVAL + 2);
+        memset(much, '\n', LARGE_REMOVAL + 1);
+        type_at(syntax, text, buffer_length(text), much);
+        CHECK(syntax->newest && syntax->gap.new_end > end);
+        free(much);
+        free(bytes);
+        finish_work();
+        check_tree(syntax, text);
+        syntax_close(syntax);
+        buffer_free(text);
+        finish_work();
+        seconds_per_look = 0;
+    }
+
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, "</script>\n", 10);
+
+    for (int i = 0; i < 80; i++) {
+        buffer_replace(text, 0, 0, i < 40 ? "let bc = 23;\n" : "const a = 1;\n", 13);
+
+        if (i == 39) {
+            buffer_replace(text, 0, 0, "</script>\n<script>\n", 19);
+        }
+    }
+
+    buffer_replace(text, 0, 0, "<script>\n", 9);
+
+    for (int i = 0; i < LARGE_REMOVAL / 4; i++) {
+        buffer_replace(text, 0, 0, "<p>a</p>\n", 9);
+    }
+
+    Syntax *syntax = syntax_open("a.html", text);
+    finish_work();
+    expect_kinds(syntax, text, "const", KIND_KEYWORD);
+    expect_kinds(syntax, text, "let", KIND_KEYWORD);
+    seconds_per_look = 1;
+    buffer_replace(text, 9, 9 + 9 * (LARGE_REMOVAL / 9 + 1), "", 0);
+    syntax_update(syntax, text);
+    CHECK(syntax->newest);
+    expect_kinds(syntax, text, "const", KIND_KEYWORD);
+    expect_kinds(syntax, text, "let", KIND_KEYWORD);
+    finish_work();
+    check_tree(syntax, text);
+
+    // Each keeps its own tree when it moves to where the other was.
+    for (int i = 0; i < 40; i++) {
+        buffer_replace(text, 0, 0, "<p>ab</p>\n\n\n\n", 13);
+    }
+
+    syntax_update(syntax, text);
+    expect_kinds(syntax, text, "1;", KIND_NUMBER);
+    expect_kinds(syntax, text, "23", KIND_NUMBER);
+    finish_work();
+    check_tree(syntax, text);
+    syntax_close(syntax);
     buffer_free(text);
     finish_work();
     seconds_per_look = 0;
@@ -1210,6 +1385,17 @@ static void fuzz_gap(uint64_t seed) {
     finish_work();
     draw(syntax, text);
     finish_work();
+    remove_much(text, &random);
+    syntax_update(syntax, text);
+    syntax_update(moved, text);
+    CHECK(!syntax->newest && !syntax->job);
+    finish_work();
+    check_tree(syntax, text);
+    buffer_restore(text, before);
+    syntax_update(syntax, text);
+    syntax_update(moved, text);
+    finish_work();
+
     size_t count = find_matches(syntax, 0, length);
     bool has_code = false;
 
@@ -1538,6 +1724,8 @@ int main(int count, char **arguments) {
     test_undo_of_one_unparsed_edit();
     test_undo_held_down();
     test_typing_at_gap();
+    test_typing_over_much();
+    test_after_gap();
 
     for (int i = 0; i < 2; i++) {
         threaded = i;
