@@ -60,7 +60,17 @@ bool settings_read(const char *text, size_t length, Settings *settings, void (*r
     char problem[ERROR_LIMIT];
 
     if (!result.ok) {
-        report(result.errmsg);
+        int line;
+        int start = 0;
+
+        // The parser writes a line as (line 2).
+        if (sscanf(result.errmsg, "(line %d) %n", &line, &start) == 1 && start > 0) {
+            snprintf(problem, sizeof problem, "line %d: %s", line, result.errmsg + start);
+            report(problem);
+        } else {
+            report(result.errmsg);
+        }
+
         toml_free(result);
         return false;
     }

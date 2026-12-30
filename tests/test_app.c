@@ -3836,7 +3836,7 @@ static void test_settings(void) {
         float font_size;
         Appearance appearance;
     } wrong[] = {
-        {"font_size = 20\ntheme =\n", "settings.toml: (line 2)", 13, APPEARANCE_LIGHT},
+        {"font_size = 20\ntheme =\n", "settings.toml: line 2: ", 13, APPEARANCE_LIGHT},
         {"font_size = 20\ntheme = 1\n", "settings.toml: line 2: theme has to be \"system\", \"light\" or \"dark\"", 20,
          APPEARANCE_LIGHT},
         {"font_size = 41\ntheme = \"dark\"\n", "settings.toml: line 1: font_size has to be a number from 8 to 40", 13,
