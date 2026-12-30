@@ -7,6 +7,8 @@ typedef struct {
     size_t column;
 } Place;
 typedef struct Places Places;
+// Given as the tab width, it makes the columns count UTF-16 units.
+#define UTF16_UNITS 0
 Places *places_new(void);
 Places *places_copy(const Places *places);
 void places_free(Places *places);

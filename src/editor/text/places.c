@@ -111,13 +111,8 @@ static Entry *entry_of(Places *places, size_t line_start, int tab_width) {
     for (size_t i = 0; i < places->count; i++) {
         Entry entry = places->entries[i];
 
-        if (entry.start != line_start) {
+        if (entry.start != line_start || entry.line->tab_width != tab_width) {
             continue;
-        }
-
-        if (entry.line->tab_width != tab_width) {
-            remove_entry(places, i);
-            return NULL;
         }
 
         memmove(&places->entries[1], &places->entries[0], i * sizeof entry);
