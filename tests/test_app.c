@@ -6379,9 +6379,16 @@ static void test_growing_list(void) {
     free(all);
 }
 
-// The texts of a long list aren't kept, so what is in sight is read again. The colors depend on all that is above a line.
+static void read_what_is_shown(void) {
+    app_draw();
+    fake_finish_work();
+    app_draw();
+    fake_finish_work();
+}
+
+// The colors of a line depend on all that is above it in its file.
 static void test_colors_of_long_list(void) {
-    enum { FILES = 12 };
+    enum { FILES = 24 };
     static const SaidPlace here[] = {{"/w/a.c", 0, 4, 7}, {0}};
     SaidPlace use[FILES + 1] = {{0}};
     char paths[FILES][16];
@@ -6411,29 +6418,34 @@ static void test_colors_of_long_list(void) {
     CHECK(say_references(list_places(own, here), uses, false));
     fake_finish_work();
     CHECK(current_listing() && listed_files() == FILES);
-    app_draw();
-    fake_finish_work();
+    read_what_is_shown();
     CHECK(color_of('A') == comment);
 
     // Its lines are those of the old text, so the new one can't say anything about them.
     fake_file(paths[FILES - 2], "int now;\n");
     app_command(COMMAND_DOCUMENT_END);
-    CHECK(color_of('L') == plain);
-    fake_finish_work();
-    app_draw();
-    fake_finish_work();
-    CHECK(color_of('L') == comment && color_of('K') == plain);
+    CHECK(color_of('X') == plain);
+    read_what_is_shown();
+    CHECK(color_of('X') == comment && color_of('W') == plain);
 
-    // What was in sight before gets its colors again.
+    for (int i = 0; i < 3; i++) {
+        app_command(COMMAND_PAGE_UP);
+        read_what_is_shown();
+    }
+
+    // Only a text that was dropped has to be read again.
+    fake_file(paths[FILES - 1], "int now;\n");
+    fake_file(paths[0], "int now;\n");
+    app_command(COMMAND_DOCUMENT_END);
+    read_what_is_shown();
+    CHECK(color_of('X') == plain && color_of('V') == comment);
     app_command(COMMAND_DOCUMENT_START);
-    app_draw();
-    fake_finish_work();
-    app_draw();
-    fake_finish_work();
+    read_what_is_shown();
     CHECK(color_of('A') == comment);
 
     // The list can be gone before the texts are there.
-    app_command(COMMAND_DOCUMENT_END);
+    app_command(COMMAND_PAGE_DOWN);
+    app_command(COMMAND_PAGE_DOWN);
     app_draw();
     CHECK(app_close_tab());
     fake_finish_work();
