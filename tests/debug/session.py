@@ -1,0 +1,169 @@
+"""Runs swan-debug in a process of its own, keeps everything that it says, and explains how it ended."""
+
+import ctypes, fcntl, hashlib, os, shutil, stat, subprocess, tempfile, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPOSITORY = os.path.dirname(os.path.dirname(HERE))
+# What Swan reads while it runs, with where a checkout has it. The icons are downloaded, so they come from this one.
+RESOURCES = {"icons": "build/icons", "keys": "resources/keys", "recipes": "resources/languages", "shaders": "src/platform/mac/shaders", "themes": "resources/themes"}
+KEPT_SECONDS = 3 * 24 * 3600
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+class Failed(Exception):
+    """The run is over. The log says why."""
+
+    def __init__(self, failure):
+        super().__init__(failure["error"]["message"])
+        self.failure = failure
+
+
+def clone(source, target):
+    if libc.clonefile(os.fsencode(source), os.fsencode(target), 0) != 0:
+        done = subprocess.run(["cp", "-cR", source, target], stderr=subprocess.PIPE)
+        closed = closed_in(source)
+
+        for path in closed:
+            copy = target + path[len(source):]
+            parent = os.path.dirname(copy)
+            mode = os.stat(parent).st_mode
+            os.chmod(parent, mode | 0o700)
+
+            if os.path.isdir(path):
+                os.makedirs(copy, exist_ok=True)
+            elif not os.path.lexists(copy):
+                os.close(os.open(copy, os.O_CREAT | os.O_WRONLY))
+
+            os.chmod(copy, os.lstat(path).st_mode & 0o777, follow_symlinks=False)
+            os.chmod(parent, mode)
+
+        if done.returncode != 0 and not closed:
+            raise OSError(done.stderr.decode("utf-8", "replace"))
+
+
+def closed_in(source):
+    """What nobody may read, so that the copy can only have its name. Never a link, whose copy leads to the same place."""
+    closed = []
+    shut = lambda path, how: not os.path.islink(path) and not os.access(path, how)
+
+    for root, folders, files in os.walk(source):
+        found = [name for name in folders if shut(os.path.join(root, name), os.R_OK | os.X_OK)]
+        folders[:] = [name for name in folders if name not in found]
+        closed += [os.path.join(root, name) for name in found + [name for name in files if shut(os.path.join(root, name), os.R_OK)]]
+
+    return closed
+
+
+def forget_old(folder):
+    """What nobody has used for days."""
+    for name in os.listdir(folder) if os.path.isdir(folder) else ():
+        path = os.path.join(folder, name)
+
+        if time.time() - os.path.getmtime(path) > KEPT_SECONDS:
+            remove(path)
+
+
+def languages_in(source):
+    """Older checkouts have them somewhere else."""
+    folder = source + "/" + RESOURCES["recipes"]
+
+    return folder if os.path.isdir(folder) else source + "/languages"
+
+
+def version_of(source, flags):
+    compiler = subprocess.run(["clang", "--version"], stdout=subprocess.PIPE, text=True).stdout
+    parts = [flags, compiler, str(RESOURCES)]
+
+    for folder, wanted in ((source + "/src", None), (source + "/languages", None), (source + "/resources", None), (HERE, (".c", ".h", ".m", ".sh")), (REPOSITORY, ("justfile",)), (REPOSITORY + "/tests", ("compile.sh",))):
+        for root, folders, files in os.walk(folder):
+            folders[:] = [] if folder.startswith(REPOSITORY) and wanted and len(wanted) == 1 else sorted(folders)
+
+            for name in sorted(files):
+                if not wanted or name.endswith(wanted):
+                    path = os.path.join(root, name)
+                    parts.append(os.path.relpath(path, folder) + hashlib.sha1(open(path, "rb").read()).hexdigest())
+
+    return hashlib.sha1("\n".join(parts).encode()).hexdigest()[:12]
+
+
+def build(source, flags):
+    """The folder with the program for this source and all that it needs. Each version of it is made once."""
+    programs = REPOSITORY + "/build/debug/programs"
+    os.makedirs(programs, exist_ok=True)
+
+    while True:
+        version = version_of(source, flags)
+        target = os.path.join(programs, version)
+
+        if os.path.exists(target):
+            os.utime(target)
+            return target
+
+        with open(REPOSITORY + "/build/debug/lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # Two agents in one checkout would remove each other's libraries.
+
+            if os.path.exists(target):
+                continue
+
+            made = tempfile.mkdtemp(prefix=target + ".")
+            done = subprocess.run(["just", "--justfile", REPOSITORY + "/justfile", "compile-debug", source, made, flags],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+
+            if version_of(source, flags) != version:  # Someone changed it meanwhile, so what this is made of isn't known.
+                shutil.rmtree(made)
+                continue
+
+            if done.returncode != 0:
+                shutil.rmtree(made, ignore_errors=True)
+                raise SystemExit("\n".join(list(dict.fromkeys(done.stdout.splitlines()))[:60]) + "\nswan-debug doesn't compile")
+
+
+            for name, place in RESOURCES.items():
+                place = languages_in(source) if name == "recipes" else os.path.join(REPOSITORY if place.startswith("build/") else source, place)
+
+                if os.path.exists(place):  # Older checkouts don't have all of them.
+                    clone(place, made + "/" + name)
+
+            clone(os.path.join(REPOSITORY, "build/home/Library/Application Support/Swan/Languages"), made + "/grammars")
+            schemas = (source + "/build/generated/settings.schema.json", source + "/src/settings.schema.json")
+            shutil.copy(next(filter(os.path.exists, schemas)), made)
+            os.rename(made, target)
+
+
+def identity(folder):
+    """Which folder it is. None if there is none, or a link to one, which a script can have put in its place."""
+    try:
+        about = os.lstat(folder)
+    except FileNotFoundError:
+        return None
+
+    return (about.st_dev, about.st_ino) if stat.S_ISDIR(about.st_mode) else None
+
+
+def remove(folder):
+    """Never what a link leads to."""
+    if os.path.lexists(folder) and not identity(folder):
+        os.unlink(folder)
+        return
+
+    shutil.rmtree(folder, ignore_errors=True)
+
+    if os.path.lexists(folder):
+        try:
+            open_folders(folder)
+        except OSError:
+            pass  # What belongs to someone else stays.
+
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def open_folders(folder):
+    """Go makes the folders of its modules read-only, and a script can close or lock one."""
+    os.chflags(folder, 0, follow_symlinks=False)
+    os.chmod(folder, 0o700)
+
+    for entry in os.scandir(folder):
+        if entry.is_dir(follow_symlinks=False):
+            open_folders(entry.path)
+        elif entry.stat(follow_symlinks=False).st_flags:
+            os.chflags(entry.path, 0, follow_symlinks=False)
