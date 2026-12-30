@@ -15,7 +15,7 @@ content() {
         pwd -P
         # Paths, kinds, permissions and links, and then the text of all files, also of those that Git doesn't know.
         find . \( -path ./build -o -path ./.git \) -prune -o -exec stat -f '%N %Sp %Y' {} +
-        find . \( -path ./build -o -path ./.git \) -prune -o ! -type d -print0 | xargs -0 sha256sum
+        find . \( -path ./build -o -path ./.git \) -prune -o \( -type f -o -type l \) -print0 | xargs -0 sha256sum
         # Libraries and languages, which are only made once.
         find build/sources build/languages build/home -exec stat -f '%N %z %Fm %Y' {} +
         sw_vers
