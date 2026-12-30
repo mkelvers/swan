@@ -158,11 +158,18 @@ static Place walk_from(const Row *row, const Shown *shown, Place last, size_t of
     return walk_to_start(row, shown, on_the_way ? last : shown->left, offset);
 }
 
-// Not for spaces. Joiners and Korean vowels only count if they are alone.
-static bool is_invisible(uint32_t point) {
+static bool draws_nothing(uint32_t point) {
+    bool selector = (point >= 0xFE00 && point <= 0xFE0F) || (point >= 0xE0100 && point <= 0xE01EF);
+    bool tag = point >= 0xE0020 && point <= 0xE007F;
+
     switch (point) {
+    case 0x180E: // Fonts have a picture for this one, which belongs in Mongolian words.
+        return false;
+    case 0x034F:
     case 0x115F:
     case 0x1160:
+    case 0x17B4:
+    case 0x17B5:
     case 0x200C:
     case 0x200D:
     case 0x3164:
@@ -170,11 +177,22 @@ static bool is_invisible(uint32_t point) {
     case 0xFFFC:
         return true;
     default:
-        return unicode_is_control(point);
+        return selector || tag || unicode_is_control(point);
     }
 }
 
-// Returns false if the character has a picture of its own.
+static bool is_invisible(const char *cluster, size_t size) {
+    size_t step;
+
+    for (size_t i = 0; i < size; i += step) {
+        if (!draws_nothing(unicode_decode(cluster + i, size - i, &step))) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 static bool find_sign(const char *cluster, size_t size, char sign[3]) {
     enum { DELETE = 0x7F, NEXT_LINE = 0x85, LINE_SEPARATOR = 0x2028, PARAGRAPH_SEPARATOR = 0x2029 };
     size_t decoded;
@@ -187,7 +205,7 @@ static bool find_sign(const char *cluster, size_t size, char sign[3]) {
         memcpy(sign, "\xEF\xBF\xBD", 3);
     } else if (point == NEXT_LINE || point == LINE_SEPARATOR || point == PARAGRAPH_SEPARATOR) {
         memcpy(sign, "\xE2\x90\xA4", 3);
-    } else if (decoded == size && is_invisible(point)) {
+    } else if (is_invisible(cluster, size)) {
         memcpy(sign, "\xE2\xAC\x9A", 3);
     } else {
         return false;
