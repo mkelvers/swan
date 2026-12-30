@@ -12,8 +12,10 @@ typedef struct {
     size_t new_end;
 } Change;
 Buffer *buffer_new(char *bytes, size_t length);
+// The copy doesn't remember any places, because the history has one for every step.
 Buffer *buffer_copy(const Buffer *buffer);
 void buffer_free(Buffer *buffer);
+// Takes the text of another one, and keeps the places that are still right.
 void buffer_restore(Buffer *buffer, const Buffer *source);
 void buffer_replace(Buffer *buffer, size_t start, size_t end, const char *text, size_t length);
 bool buffer_difference(const Buffer *before, const Buffer *after, Change *change);

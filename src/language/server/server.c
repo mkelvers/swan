@@ -210,8 +210,7 @@ void server_update(Server *server, const Buffer *text) {
     }
 
     move_problems(&server->edited, change);
-    buffer_free(server->edited.text);
-    server->edited.text = buffer_copy(text);
+    buffer_restore(server->edited.text, text);
 
     if (server->sync != SYNC_NONE) {
         ask_problems(server);
