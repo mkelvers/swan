@@ -161,7 +161,10 @@ static bool in_string_or_comment(Syntax *syntax, size_t offset, const Language *
         return false;
     }
 
+    // A guess would end up in the text.
+    syntax->code_needed = true;
     size_t count = find_matches(syntax, offset - 1, offset);
+    syntax->code_needed = false;
     char around[3] = {0};
     buffer_read(syntax->text, offset - 1, 2, around);
     bool inside = false;
