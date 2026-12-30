@@ -825,6 +825,15 @@ static void test_paths_through_link(void) {
     check_quiet("leads", "led to/.git", SINCE_COMMIT, "*changed.c");
 }
 
+static void test_path_with_line_break(void) {
+    CHECK(mkdir(in_folder("objects\nindex\n"), 0700) == 0);
+    make_repository("objects\nindex\n/whole");
+    COMMIT("objects\nindex\n/whole");
+    GIT("objects\nindex\n/whole", "worktree", "add", "--quiet", "--detach", in_folder("broken"));
+    make_changes("broken");
+    check_quiet("broken", "objects\nindex\n/whole/.git", SINCE_COMMIT, CHANGES);
+}
+
 // As a program does that compresses folders. What is in the file is then beside it.
 static void compress(const char *path) {
     struct {
@@ -950,6 +959,7 @@ int main(int count, char **arguments) {
     test_quiet_looks_elsewhere();
     test_quiet_looks_at_other_indexes();
     test_paths_through_link();
+    test_path_with_line_break();
     test_compressed_index();
     test_hooks_of_repository();
     test_locked_index();
