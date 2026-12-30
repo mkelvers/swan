@@ -502,10 +502,10 @@ static void settle_guesses(const GitPlace *place, const char *commit, Entries *e
     for (size_t i = 0; i < entries->count; i++) {
         ComparedFile *file = &entries->entries[i].file;
         const Entry *other = find_entry(&added, file->path);
-        const OldText *text = other && other->file.old.text ? &other->file.old : &file->old;
+        // The index has no text of a link, or of what the current branch deleted, so nothing with "\r\n" either.
+        const OldText *text = other ? &other->file.old : &file->old;
 
-        // It is not in the index if the current branch deleted it, so there is nothing that Git has with "\r\n".
-        if (text->text && (!other || other->file.old.there)) {
+        if (text->text) {
             file->endings = settle_endings(file->endings, text->text, text->length);
         }
     }
