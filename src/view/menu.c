@@ -45,7 +45,6 @@ Box menu_box(const View *view, const Menu *menu) {
     return (Box){view_snap(view, (double)left), view_snap(view, (double)top), width, height};
 }
 
-// The first and the last row reach the edges of the menu.
 static Box row_box(const View *view, const Menu *menu, Box box, size_t row) {
     float top = row == 0 ? 0 : row_top(view, row);
     float bottom = row + 1 == menu->count ? box.height : row_top(view, row + 1);

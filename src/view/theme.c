@@ -7,7 +7,7 @@
 #include <string.h>
 #include <tomlc17.h>
 
-// Swan's own grammar for C can't parse an index inside offsetof.
+// The usual offsetof(Theme, list[index]) is an error in Swan's own grammar for C.
 #define OFFSET_IN(list, index) (offsetof(Theme, list) + (index) * sizeof(uint32_t))
 
 typedef struct {
@@ -57,7 +57,7 @@ static_assert(COLOR_COUNT == sizeof(Theme) / sizeof(uint32_t), "every colour in 
 static Theme dark_theme;
 static Theme light_theme;
 
-// Without a name it is about the section itself.
+// Without a name, asks about the section itself.
 static bool is_known(const char *section, const char *name) {
     for (size_t i = 0; i < COLOR_COUNT; i++) {
         if (strcmp(colors[i].section, section) == 0 && (!name || strcmp(colors[i].name, name) == 0)) {
@@ -68,7 +68,7 @@ static bool is_known(const char *section, const char *name) {
     return false;
 }
 
-// The line is 0 if there is none to point at.
+// The line is 0 if there is none to point at. Always returns false.
 static bool complain(char problem[ERROR_LIMIT], int line, const char *section, const char *name, const char *what) {
     char place[32] = "";
 

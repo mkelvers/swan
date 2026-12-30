@@ -15,7 +15,6 @@ typedef struct {
     size_t columns;
 } TextRow;
 
-// Breaks after the last space that fits, or in the middle of a word that is longer than the row.
 static TextRow next_row(const char *text, size_t length, size_t start, size_t limit) {
     TextRow row = {start, start, start, 0};
     TextRow broken = row;
@@ -83,7 +82,7 @@ static Layout lay_out(const View *view, Box anchor, const Note *note) {
         widest = row.columns > widest ? row.columns : widest;
     }
 
-    // Leaves the next line free, so that the mouse can get to what is there.
+    // The next line stays free, so that the mouse can get to it.
     float gap = line_height + 2;
     float above = anchor.y - gap - margin;
     float below = view->height - margin - anchor.y - anchor.height - gap;
@@ -162,7 +161,7 @@ static void draw_shade(const Popup *popup, Box box) {
     frame_rectangle(popup->frame, box.x, box.y, box.width, box.height, popup->theme->background);
 }
 
-// Reaches into the empty lines around it, so that the code needs no room of its own.
+// Reaches into the empty lines around the code.
 static void draw_block(const Popup *popup, const Layout *layout, size_t first, size_t count, float y) {
     const float beside = 6;
     const float above = 4;
@@ -191,7 +190,7 @@ static void draw_blocks(const Popup *popup, const Layout *layout, size_t top) {
     }
 }
 
-// Finds the next part of the row whose bytes are alike, and where it is.
+// Returns false if no other part of the row has the look.
 static bool next_part(const Popup *popup, TextRow row, unsigned look, size_t *offset, size_t *column, size_t *start,
                       size_t *columns) {
     bool found = false;
@@ -247,7 +246,7 @@ static void draw_selection(const Popup *popup, TextRow row, float y, Match selec
         i += size;
     }
 
-    // A selected line break shows too.
+    // A selected line break shows as one more column.
     end += row.next > row.end && row.end >= selected.start && row.end < selected.end;
 
     if (end > start && selected.start < row.next) {

@@ -8,7 +8,7 @@
 
 enum { INDENT_COLUMNS = 2, ICON_COLUMNS = 2, NAME_COLUMN = 3, SHORTEST_NAME = 8 };
 
-// Solid shapes look bolder than the names beside them in the same color.
+// In the same color, solid shapes look bolder than the names beside them.
 static const uint32_t icon_opacity = 0x9E;
 
 float file_row_height(const View *view) {
@@ -73,7 +73,7 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
     float height = file_row_height(view);
     float room = columns_across(view, width);
 
-    // It covers the line beside the list, so that the current file and its text are one surface.
+    // Only the current file covers the line beside the list, so that it and its text are one surface.
     if (row.selected) {
         frame_rectangle(frame, 0, y, width - 1, height, theme->selection);
     } else if (row.current) {
