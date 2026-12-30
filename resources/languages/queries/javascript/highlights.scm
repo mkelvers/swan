@@ -42,7 +42,6 @@
 
 [(comment) (html_comment) (hash_bang_line)] @comment
 
-; A small letter means an element of HTML, so only the others are names of functions.
 (jsx_opening_element name: (_) @type)
 (jsx_closing_element name: (_) @type)
 (jsx_self_closing_element name: (_) @type)

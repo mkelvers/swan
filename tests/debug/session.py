@@ -4,7 +4,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
 # AppKit says this when it looks for the other programs and finds the walls.
 WALLED = re.compile(r"_LSModifyNotification|com\.apple\.hiservices-xpcservice|message reply handler: Connection invalid")
-# Where a checkout has them. The icons are downloaded, so they come from this one.
+# Where a checkout has what Swan reads while it runs. The icons are downloaded, so they come from this one.
 RESOURCES = {"icons": "build/icons", "keys": "resources/keys", "recipes": "resources/languages", "shaders": "src/platform/mac/shaders", "themes": "resources/themes"}
 RUNS = os.path.join(REPOSITORY, "build/debug/runs")
 CHECKED = "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"

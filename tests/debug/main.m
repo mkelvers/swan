@@ -193,7 +193,6 @@ static bool server_reads(void) {
 #if __has_include("language/server/search.h")
     return server_is_searching(app.server);
 #else
-    // Older checkouts.
     return app.server && app.server->references.unread > 0;
 #endif
 }

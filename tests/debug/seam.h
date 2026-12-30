@@ -47,7 +47,6 @@ extern bool records_text;
 char *next_answer(void);
 // Swan ignores the answer.
 void ask_server(PlatformProcess *process, const char *method, yyjson_val *parameters);
-// As if the server had sent it.
 void server_says(PlatformProcess *process, const char *method, yyjson_val *parameters);
 // The server no longer gets such requests. Takes the answer: "result":… or "error":…. NULL lets the server answer again.
 void answer_instead(const char *method, char *answer);
