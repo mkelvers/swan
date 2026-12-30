@@ -172,6 +172,25 @@ size_t unicode_cluster(const char *text, size_t length) {
     return end;
 }
 
+static bool stands_alone(uint32_t properties) {
+    uint32_t break_class = properties & BREAK_MASK;
+
+    return break_class == BREAK_OTHER || break_class == BREAK_LV || break_class == BREAK_LVT;
+}
+
+bool unicode_breaks(uint32_t before, uint32_t after) {
+    uint32_t left = properties_of(before);
+    uint32_t right = properties_of(after);
+
+    if (stands_alone(left) && stands_alone(right)) {
+        return true;
+    }
+
+    // An emoji or a consonant can join with one from further back.
+    return (right & BREAK_MASK) == BREAK_OTHER && !(right & (PICTOGRAPH | CONSONANT)) &&
+           (left & BREAK_MASK) != BREAK_PREPEND;
+}
+
 int unicode_width(const char *cluster, size_t length) {
     size_t size;
     uint32_t properties = properties_of(unicode_decode(cluster, length, &size));
