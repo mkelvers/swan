@@ -1,6 +1,6 @@
 """Runs swan-debug in a process of its own, keeps everything that it says, and explains how it ended."""
 
-import ctypes, fcntl, hashlib, os, shutil, stat, subprocess, sys, tempfile, time
+import collections, ctypes, fcntl, glob, hashlib, os, re, shutil, stat, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
@@ -283,6 +283,38 @@ def build(source, flags):
             schemas = (source + "/build/generated/settings.schema.json", source + "/src/settings.schema.json")
             shutil.copy(next(filter(os.path.exists, schemas)), made)
             os.rename(made, target)
+
+
+def languages_of(source):
+    """From languages.toml, with only what is needed here, as this Python can't read TOML."""
+    found = collections.OrderedDict()
+    current = None
+
+    for line in open(languages_in(source) + "/languages.toml"):
+        section = re.match(r"\[(language\.)?([\w-]+)\]", line)
+
+        if section:
+            current = {"files": [], "server": None, "needs": []} if section.group(1) else None
+
+            if current is not None:
+                found[section.group(2)] = current
+        elif current is not None:
+            name, _, value = line.partition("=")
+
+            if name.strip() in ("files", "needs"):
+                current[name.strip()] = re.findall(r'"([^"]*)"', value)
+            elif name.strip() == "server":
+                current["server"] = value.strip().strip('"')
+
+    return found
+
+
+def missing_servers(source, languages):
+    """Those of these languages whose server isn't here. Swan would download it in every run."""
+    known = languages_of(source)
+    has = lambda name: name is None or (name == "clangd" and shutil.which("clangd")) or glob.glob("%s/build/debug/servers/%s-*" % (REPOSITORY, name))
+
+    return [name for name in languages if name in known and not has(known[name]["server"])]
 
 
 def identity(folder):
