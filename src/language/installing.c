@@ -236,7 +236,6 @@ void install_servers(void) {
 }
 
 void start_installing(void) {
-    languages_report_to(show_failure);
     install_languages(language_installed, language_progress);
 }
 

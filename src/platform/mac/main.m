@@ -24,6 +24,7 @@
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     // Showing the window last means that it appears with the file already in it.
+    app_prepare();
     window_open();
     size_t count;
     const char **paths = paths_of(_urls, &count);

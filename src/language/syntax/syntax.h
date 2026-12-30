@@ -15,6 +15,7 @@ typedef enum {
     KIND_COUNT,
 } Kind;
 typedef struct Syntax Syntax;
+void syntax_prepare(void);
 Syntax *syntax_open(const char *path, const Buffer *text);
 void syntax_close(Syntax *syntax);
 // Lets go of the text and does nothing else anymore. Then another thread can close it, which takes longer.

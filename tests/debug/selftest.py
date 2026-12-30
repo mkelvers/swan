@@ -115,6 +115,7 @@ EVERYTHING = [
     ({"do": "shell", "run": "printf 'theme = \"dark\"\\n' > $HOME/.swan/settings.toml"}, [], None),
     ({"do": "action", "name": "settings: open"}, [], None),
     ({"do": "shell", "run": "printf 'languages = [\"c\"]\\n[language.broken]\\nfiles = [\"*.broken\"]\\ngrammar = { git = \"/nowhere\", rev = \"%s\" }\\n' 1234567890123456789012345678901234567890 > $HOME/.swan/languages.toml"}, [], None),
+    ({"do": "shell", "run": "ln -s main.c link.c"}, [], None),
     ({"do": "action", "name": "git: show changes"}, [], lambda s: s["listing"]),
     ({"do": "get", "what": "listing"}, [], answered("listing")),
     ({"do": "dark", "on": True}, [], lambda s: calls(s, "app_set_dark")),
