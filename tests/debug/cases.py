@@ -95,6 +95,16 @@ def saved_again(folder):
     write(folder, "0.txt", "one\nchanged\n")
 
 
+def converted_by_git(folder):
+    subprocess.run(["git", "-C", folder, "init", "-q"], check=True)
+    subprocess.run(["git", "-C", folder, "config", "filter.letters.clean", "tr a-z A-Z"], check=True)
+    subprocess.run(["git", "-C", folder, "config", "filter.letters.smudge", "tr A-Z a-z"], check=True)
+    write(folder, ".gitattributes", "*.txt filter=letters\n")
+    write(folder, "letters.txt", "one\ntwo\nthree\n")
+    commit(folder)
+    write(folder, "letters.txt", "one\ntwo\nthree\nfour\n")
+
+
 CASES = {
     # What it is about: the project, the languages and the checks that could see it. Then how the reason starts if a check rightly can't say anything.
     "typing in a long script inside a page": (embedded_code, "html,javascript,css", "editing,colours"),
@@ -108,4 +118,5 @@ CASES = {
     "restoring a line with another line ending": (mixed_line_endings, "c", "line marks"),
     "a repository with SHA-256 names": (longer_names_in_git, "c", "sidebar,line marks,changes list"),
     "a file that was only saved again": (saved_again, "c", "changes list"),
+    "files that Git converts": (converted_by_git, "c", "line marks,changes list", "Git converts this file"),
 }
