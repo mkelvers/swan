@@ -4,6 +4,8 @@
 #include "editor/text/unicode.h"
 #include "platform/platform.h"
 
+#include <string.h>
+
 static NSInteger cut_count = -1; // The change count of the clipboard when files were last cut.
 // Other programs only get valid text, but moving damaged text within Swan must not change it.
 static NSPasteboardType const exact_bytes = @"local.swan.editor.bytes";
@@ -31,10 +33,21 @@ char *platform_paste(size_t *length) {
     return copy;
 }
 
+static bool starts_with_mark(const char *text, size_t length) {
+    static const char mark[] = "\xEF\xBB\xBF";
+
+    return length >= sizeof mark - 1 && memcmp(text, mark, sizeof mark - 1) == 0;
+}
+
 void platform_copy(const char *text, size_t length) {
     NSPasteboard *clipboard = NSPasteboard.generalPasteboard;
     [clipboard clearContents];
     NSString *string = [[NSString alloc] initWithBytes:text length:length encoding:NSUTF8StringEncoding];
+
+    // NSString leaves out a byte order mark at the start.
+    if (!string || starts_with_mark(text, length)) {
+        [clipboard setData:[NSData dataWithBytes:text length:length] forType:exact_bytes];
+    }
 
     if (!string) {
         size_t repaired_length;
@@ -43,7 +56,6 @@ void platform_copy(const char *text, size_t length) {
                                                 length:repaired_length
                                               encoding:NSUTF8StringEncoding
                                           freeWhenDone:YES];
-        [clipboard setData:[NSData dataWithBytes:text length:length] forType:exact_bytes];
     }
 
     [clipboard setString:string forType:NSPasteboardTypeString];
