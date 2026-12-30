@@ -23,7 +23,7 @@ typedef struct Batch {
     FileChange *changes;
     size_t count;
     bool undoing;
-    bool again;
+    bool redoing;
     bool pasting; // The clipboard is of no use afterwards.
     bool permanent;
     struct Batch *next;
@@ -214,7 +214,7 @@ static bool may_delete(const Batch *batch) {
              unsaved > 0 && batch->permanent ? " " : "", batch->permanent ? "This cannot be undone." : "");
 
     // What was already done once can be done again, so only what would be lost is worth a question.
-    bool asks = count > 0 && (unsaved > 0 || !batch->again);
+    bool asks = count > 0 && (unsaved > 0 || !batch->redoing);
     bool may = !asks || ask_about(title, names, count, detail, buttons, 2) == 0;
     free(names);
 
@@ -275,11 +275,11 @@ static void remember(Batch *batch) {
         return;
     }
 
-    if (!batch->again) {
+    if (!batch->redoing) {
         free_batches(&history.undone);
     }
 
-    batch->again = true;
+    batch->redoing = true;
     push(batch->undoing ? &history.undone : &history.done, batch);
 }
 
@@ -366,7 +366,7 @@ static bool run(Batch *batch) {
 
     // Another workspace can open while the question does.
     if (!may || session != history.session) {
-        if (batch->again && session == history.session) {
+        if (batch->redoing && session == history.session) {
             push(batch->undoing ? &history.done : &history.undone, batch);
         } else {
             free_batch(batch);
@@ -594,10 +594,10 @@ static void copied(void *context) {
 
     free_paths(job->sources, count);
     free(job->errors);
-    bool current = job->session == history.session;
+    bool same_workspace = job->session == history.session;
     free(job);
 
-    if (!current) {
+    if (!same_workspace) {
         free_batch(batch);
         return;
     }
