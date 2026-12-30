@@ -1,13 +1,16 @@
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <fts.h>
 #include <libproc.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -19,19 +22,67 @@ static void stop(int reason) {
     interrupted = reason;
 }
 
-static void take_lock(void) {
-    char path[PATH_MAX];
-    size_t size = confstr(_CS_DARWIN_USER_TEMP_DIR, path, sizeof path);
-    if (!size || size > sizeof path || strlcat(path, "/swan-tests.lock", sizeof path) >= sizeof path) {
+static void find_temporary(char path[PATH_MAX], const char *name) {
+    size_t size = confstr(_CS_DARWIN_USER_TEMP_DIR, path, PATH_MAX);
+    if (!size || size > PATH_MAX || strlcat(path, name, PATH_MAX) >= PATH_MAX) {
         errx(1, "cannot locate the per-user temporary folder");
     }
+}
+
+static void take_lock(pid_t parent) {
+    char path[PATH_MAX];
+    find_temporary(path, "swan-tests.lock");
 
     int file = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (file < 0 || flock(file, LOCK_EX | LOCK_NB) < 0) {
-        if (errno == EWOULDBLOCK) {
-            errx(1, "another Swan check is running");
+    if (file < 0) {
+        err(1, "cannot open %s", path);
+    }
+
+    for (bool told = false; flock(file, LOCK_EX | LOCK_NB) < 0;) {
+        if (errno != EWOULDBLOCK) {
+            err(1, "cannot lock %s", path);
         }
-        err(1, "cannot lock %s", path);
+        if (getppid() != parent) {
+            errx(1, "lost parent");
+        }
+        if (!told) {
+            warnx("waiting for another Swan check to end");
+            told = true;
+        }
+        usleep(500000);
+    }
+}
+
+static void remove_scratch(char *path) {
+    FTS *folder = fts_open((char *[]){path, NULL}, FTS_PHYSICAL, NULL);
+    if (!folder) {
+        err(1, "cannot look in %s", path);
+    }
+
+    // Go makes the folders of its modules read-only, and a stopped test can leave locked files.
+    for (FTSENT *entry; (entry = fts_read(folder));) {
+        if (entry->fts_info == FTS_D) {
+            lchflags(entry->fts_accpath, 0);
+            chmod(entry->fts_accpath, 0700);
+        } else if (remove(entry->fts_accpath) < 0 && errno == EPERM) {
+            lchflags(entry->fts_accpath, 0);
+            remove(entry->fts_accpath);
+        }
+    }
+
+    fts_close(folder);
+    if (access(path, F_OK) == 0) {
+        warnx("cannot remove all of %s", path);
+    }
+}
+
+// Only the check that holds the lock uses the folder, so what is in it is from one that was killed.
+static void make_scratch(char path[PATH_MAX]) {
+    find_temporary(path, "swan-check-scratch");
+    remove_scratch(path);
+    // What can't be removed must not stop every check after it.
+    if ((mkdir(path, 0700) < 0 && errno != EEXIST) || setenv("TMPDIR", path, 1) < 0) {
+        err(1, "cannot make %s", path);
     }
 }
 
@@ -158,8 +209,10 @@ int main(int count, char **args) {
     unsigned seconds = number(args[1]);
     size_t limit = (size_t)number(args[2]) << 20;
     pid_t parent = getppid();
-    take_lock();
+    take_lock(parent);
     check_running();
+    char scratch[PATH_MAX];
+    make_scratch(scratch);
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
     signal(SIGHUP, stop);
@@ -168,5 +221,6 @@ int main(int count, char **args) {
     pid_t child = start(args + 3);
     int result = watch(child, parent, limit);
     cleanup(child);
+    remove_scratch(scratch);
     return result;
 }
