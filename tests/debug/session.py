@@ -1,15 +1,18 @@
 """Runs swan-debug in a process of its own, keeps everything that it says, and explains how it ended."""
 
-import collections, ctypes, fcntl, glob, hashlib, json, os, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
+import base64, collections, ctypes, fcntl, glob, hashlib, json, os, queue, re, select, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
+# What AppKit says when it looks for the other programs and finds the walls.
+WALLED = re.compile(r"_LSModifyNotification|com\.apple\.hiservices-xpcservice|message reply handler: Connection invalid")
 # What Swan reads while it runs, with where a checkout has it. The icons are downloaded, so they come from this one.
 RESOURCES = {"icons": "build/icons", "keys": "resources/keys", "recipes": "resources/languages", "shaders": "src/platform/mac/shaders", "themes": "resources/themes"}
 RUNS = os.path.join(REPOSITORY, "build/debug/runs")
 CHECKED = "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 FAST = "-g -O2"
 LARGE = 3000  # Files.
+SHELL_SECONDS = 120
 KEPT_SECONDS = 3 * 24 * 3600
 libc = ctypes.CDLL(None, use_errno=True)
 
@@ -26,6 +29,8 @@ QUESTIONS = {"file.stamp", "file.resolve", "program.look", "recovery.orphan"}
 
 # Found before a run that could change it.
 GIT = shutil.which("git")
+# Its file monitor would write into the project of the user, and stay after the run.
+UNWATCHED = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "false"}
 
 
 class Failed(Exception):
@@ -555,6 +560,40 @@ class Log:
         return event
 
 
+class Stream:
+    """Takes all that Swan says right away. If nobody did, the pipe would be full at some time and Swan would stand still."""
+
+    def __init__(self, source):
+        self.source = source
+        self.data = queue.SimpleQueue()
+        self.ready, self.wake = os.pipe()
+        self.thread = threading.Thread(target=self.pour, daemon=True)
+        self.thread.start()
+
+    def pour(self):
+        data = True
+
+        while data:
+            data = os.read(self.source, 1 << 20)
+            self.data.put(data)
+            os.write(self.wake, b".")
+
+    def fileno(self):
+        return self.ready
+
+    def read(self):
+        """The next part, which is empty at the end."""
+        os.read(self.ready, 1)
+
+        return self.data.get()
+
+    def close(self):
+        self.thread.join()
+
+        for file in (self.source, self.ready, self.wake):
+            os.close(file)
+
+
 class Session:
     def __init__(self, project, folder=None, source=REPOSITORY, timing=False, languages=("c",), show="none", seconds=600,
                  memory=3072, hang=15, environment=None, log=None, without_server=None, keep=False, in_place=False, internet=False):
@@ -647,6 +686,257 @@ class Session:
 
         return re.sub(r"^server = .*\n", "", section, flags=re.M)
 
+    def start(self, paths=(), environment=None, answers=()):
+        opened = [self.resolve(path) for path in paths]
+        self.environment.update(environment or {})
+        real = os.path.expanduser("~")
+        self.surroundings = {"PATH": os.environ["PATH"], "SHELL": "/bin/sh", "HOME": self.home, "CFFIXED_USER_HOME": self.home, "LANG": "en_US.UTF-8",
+                      "TMPDIR": self.run + "/tmp", "GIT_CONFIG_NOSYSTEM": "1", **UNWATCHED,
+                      "RUSTUP_HOME": os.environ.get("RUSTUP_HOME", real + "/.rustup"), **self.environment}
+        ours, theirs = os.pipe()
+        self.stops = self.log.counts["run.stopped"]
+        self.family = {}
+        self.server = None
+        self.child = subprocess.Popen(
+            [*self.walls(), "/bin/sh", "-c", 'exec "$0" "$@" 3>&%d' % theirs, self.program + "/swan-debug", self.home, self.program, str(int(self.log.seq)),
+             "timing" if self.timing else "all", str(self.limits[2])],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0, pass_fds=[theirs], env=self.surroundings,
+            cwd=self.home)
+        os.close(theirs)
+        self.reader = Stream(ours)
+        self.buffer = b""
+
+        if self.last["do"] != "kill" and self.last["do"] != "restart":
+            self.last = {"do": "start", "paths": list(paths), "environment": environment or {}}
+            self.inputs.write("".join(json.dumps(line) + "\n" for line in [self.last] + [{"do": "answer", "text": answer} for answer in answers]))
+            self.inputs.flush()
+
+        self.send({"paths": opened})
+
+        return self.wait_done(answers)
+
+    def walls(self):
+        """What the system allows Swan, Git, a server or a script, so that a mistake in one of them can't change anything of the user. The last
+        rule that fits is the one that counts."""
+        name = lambda kind, *names: " ".join("(%s %s)" % (kind, json.dumps(name, ensure_ascii=False)) for name in names)
+        services = ["com.apple.FSEvents", "com.apple.system.opendirectoryd.libinfo"]
+        network = "(deny network*)"
+
+        if self.options["internet"]:
+            services += ["com.apple.SystemConfiguration.configd", "com.apple.trustd", "com.apple.trustd.agent"]
+            network = "(deny network-outbound (remote unix-socket))(allow network-outbound (remote unix-socket %s))" % name("literal", "/private/var/run/mDNSResponder")
+
+        rules = [
+            "(version 1)(allow default)",
+            "(deny mach-lookup)(allow mach-lookup %s %s)" % (name("global-name", *services), name("xpc-service-name", "com.apple.MTLCompilerService")),
+            "(deny appleevent-send)(deny lsopen)(deny job-creation)(deny distributed-notification-post)(deny user-preference-write)",
+            "(deny signal)(allow signal (target same-sandbox))",
+            network,
+            # Swan puts its unfinished downloads, and what goes through a filter, into the folder of the system.
+            '(deny file-write*)(allow file-write* %s (regex #"^/private/var/folders/[^/]+/[^/]+/T/swan-[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9](/|$)"))' % name("literal", "/dev/null", "/dev/zero", "/dev/dtracehelper", "/dev/stdout", "/dev/stderr"),
+            "(allow file-write* %s)" % name("subpath", "/dev/fd", self.run, *([] if self.in_place else [self.project])),
+        ]
+
+        return ["/usr/bin/sandbox-exec", "-p", "".join(rules)]
+
+    def resolve(self, path):
+        path = path.replace("$PROJECT", self.project).replace("$HOME", self.home).replace("$RUN", self.run)
+
+        return path if path.startswith("/") or not path else os.path.normpath(self.project + "/" + path)
+
+    def send(self, message):
+        try:
+            self.child.stdin.write(json.dumps(message, ensure_ascii=False).encode("utf-8", "surrogateescape") + b"\n")
+        except BrokenPipeError:
+            pass  # How it ended is found while waiting.
+
+    def do(self, message, answers=()):
+        """Sends one input and waits until Swan is done with it. Returns the event that says how it went."""
+        self.inputs.write(json.dumps(message) + "\n")
+
+        for answer in answers:
+            self.inputs.write(json.dumps({"do": "answer", "text": answer}) + "\n")
+
+        self.inputs.flush()
+        self.last = message
+        self.said = None
+        what = message.get("do")
+
+        try:
+            if what in ("kill", "restart"):
+                return self.restart(message, answers)
+            elif not self.child:
+                return self.not_done("Swan has quit")
+            elif what == "quit":
+                return self.quit(answers)
+            elif what == "write":
+                return self.write(message, answers)
+            elif what == "shell":
+                return self.shell(message, answers)
+            elif what == "signal":
+                return self.send_signal(message, answers)
+            elif what == "wait":
+                return self.wait_event(message)
+
+            self.send(self.resolved(message))
+        except KeyError as error:
+            return self.not_done("it needs %s" % error)
+        except (AttributeError, TypeError, ValueError, OSError) as error:
+            return self.not_done(str(error))
+
+        return self.wait_done(answers)
+
+    def not_done(self, why):
+        return self.log.add("input.done", {"code": "failed", "message": why}, input=None, do=self.last.get("do"), settled=True)
+
+    def resolved(self, message):
+        what = message.get("do")
+        message = dict(message)
+
+        for name in ("path", "to"):
+            if isinstance(message.get(name), str):
+                message[name] = self.resolve(message[name])
+
+        if what in ("open", "drop") and "paths" in message:
+            message["paths"] = [self.resolve(path) for path in message["paths"]]
+
+        if what in ("ask", "say", "stand_in"):
+            message = json.loads(json.dumps(message).replace("$PROJECT", self.project))
+
+        return message
+
+    def write(self, message, answers):
+        path = os.path.realpath(self.resolve(message["path"]))
+        data = base64.b64decode(message["base64"]) if "base64" in message else message.get("text", "").encode()
+
+        if self.in_place or not path.startswith((self.project + "/", self.run + "/")):
+            raise ValueError("%s isn't a part of this run" % path)
+
+        start = time.time()
+
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+
+            with open(path, "wb") as file:
+                file.write(data)
+        except OSError as error:
+            return self.not_done(str(error))
+
+        return self.after_others(None, answers, start, path=path, bytes=len(data))
+
+    def shell(self, message, answers):
+        """What another program does meanwhile. It can go on in the background until the run ends."""
+        start = time.time()
+        self.events = []
+        self.answers = list(answers)
+        environment = {**self.surroundings, "PROJECT": self.project}
+        # All that it starts ends with this pipe, also if the supervisor is killed.
+        script = 'exec 3<&0 </dev/null; ({ cat <&3; kill -KILL 0; } >/dev/null 2>&1 &); exec 3<&-; exec /bin/sh -c "$1"'
+
+        with tempfile.TemporaryFile() as output:
+            other = subprocess.Popen([*self.walls(), "/bin/sh", "-c", script, "sh", message["run"]], cwd=self.project, stdin=subprocess.PIPE,
+                                     stdout=output, stderr=subprocess.STDOUT, start_new_session=True, env=environment)
+            self.others.append(other)
+
+            while other.poll() is None and time.time() - start < SHELL_SECONDS and self.child:
+                self.listen(0.02)
+
+            late = other.poll() is None
+
+            if late:
+                self.end_other(other)
+
+            output.seek(0)
+            text = output.read()[-4000:].decode("utf-8", "replace")
+
+        why = "it was stopped after %d seconds" % SHELL_SECONDS if late else "it exited with %d" % other.returncode
+        error = {"code": "failed", "message": why} if other.returncode else None
+
+        return self.after_others(error, self.answers, start, run=message["run"], exit=other.returncode, output=text)
+
+    def send_signal(self, message, answers):
+        """The walls keep a script from every process but its own, so this is the only way to stop Swan or its server from outside."""
+        start = time.time()
+        process = {"swan": self.child.pid, "server": self.server}.get(message["to"])
+        number = getattr(signal, "SIG" + message["name"], None)
+
+        if not process or not number or process == self.server and (process not in self.family or born(process) != self.family[process]):
+            raise ValueError("it needs a name such as KILL, and swan or a running server")
+
+        self.events = []
+        os.kill(process, number)
+        self.listen(0.02)
+
+        return self.after_others(None, answers, start, to=message["to"], signal=message["name"])
+
+    def end_other(self, other):
+        other.stdin.close()
+
+        try:
+            other.wait(2)
+        except subprocess.TimeoutExpired:
+            os.killpg(other.pid, signal.SIGKILL)  # It has stopped what listens to the pipe. Its group is still its own until it is waited for.
+            other.wait()
+
+    def after_others(self, error, answers, start, **fields):
+        self.log.add("outside.ran", error, ran_ms=round((time.time() - start) * 1000), **fields)
+
+        if not self.child:
+            return self.not_done("Swan has quit")
+
+        before = self.events if "run" in fields else []
+        self.send({"do": "settle", "least": 0.7})
+        done = self.wait_done(answers)
+        self.events = before + self.events
+
+        if error:
+            done.update(ok=False, error=error)
+
+        return done
+
+    def wait_event(self, message):
+        end = time.time() + message.get("seconds", 20)
+        wanted = message.get("with", {})
+        old = list(self.events)
+
+        while True:
+            for event in old + self.events:
+                if event["kind"] == message["kind"] and all(event.get(name) == value for name, value in wanted.items()):
+                    return {"ok": True, "found": event}
+
+            if time.time() > end:
+                return self.log.add("wait.failed", {"code": "timeout", "message": "%s didn't come" % message["kind"]})
+
+            if not self.child:
+                return self.not_done("Swan has quit")
+
+            self.send({"do": "settle", "least": 0.2})
+            self.wait_done()
+            old += self.events
+
+    def restart(self, message, answers=()):
+        if message["do"] == "kill":
+            self.log.add("run.killed_on_purpose")
+            self.stop_child()
+        elif self.child:
+            self.quit(answers)
+
+            if self.child:
+                return self.not_done("Swan didn't quit")
+
+        self.state = None
+
+        return self.start(message.get("paths", ()), message.get("environment"), answers if message["do"] == "kill" else ())
+
+    def quit(self, answers=()):
+        """Swan goes on if an answer says so."""
+        if not self.child:
+            return self.not_done("Swan has quit")
+
+        self.send({"do": "quit"})
+
+        return self.wait_done(answers)
+
     def close(self):
         self.stop_child()
 
@@ -673,3 +963,253 @@ class Session:
         for name in os.listdir(self.home) if still(self.home) else ():
             if not name.endswith(".errors"):
                 remove(self.home + "/" + name)
+
+    def stop_child(self):
+        if self.child:
+            self.meet_family()
+            self.child.kill()
+            self.child.wait()
+            self.end_family()
+            self.reader.close()
+            self.child.stdin.close()
+            self.child.stdout.close()
+            self.child = None
+
+    def meet_family(self):
+        self.family.update((pid, born(pid)) for pid in children_of(self.child.pid))
+
+    def end_family(self):
+        """What Swan started. A server that stands still doesn't notice that Swan is gone."""
+        for pid, start in self.family.items():
+            if start and born(pid) == start:
+                os.kill(pid, signal.SIGKILL)
+
+    def wait_done(self, answers=()):
+        """Reads events until the input is done."""
+        self.events = []
+        answers = list(answers)
+        self.done = None
+        self.answers = answers
+
+        while self.done is None:
+            if not self.listen(0.2):
+                return {"ok": True, "do": "quit"}
+
+        end = time.time() + 10
+
+        while self.done.get("quits") and self.listen(0.1):
+            if time.time() > end:
+                self.fail("hang", "it didn't end within 10 seconds", stacks=stack_of(self.child.pid))
+
+        return self.done
+
+    def listen(self, seconds):
+        """Returns False once the child has left as it should."""
+        if stopping.is_set():
+            sys.exit(1)
+
+        ready, _, _ = select.select([self.reader, self.child.stdout], [], [], seconds)
+
+        if self.child.stdout in ready:
+            data = os.read(self.child.stdout.fileno(), 1 << 16)
+            self.printed += data
+            lines = self.printed.split(b"\n")
+            self.printed = lines.pop()
+
+            for line in lines:
+                self.print_line(line.decode("utf-8", "replace"))
+
+        if self.reader in ready:
+            data = self.reader.read()
+
+            if data:
+                lines = (self.buffer + data).split(b"\n")
+                self.buffer = lines.pop()
+
+                for line in lines:
+                    self.hear(line)
+            else:
+                return self.child_ended()
+
+        self.watch_limits()
+
+        return True
+
+    def print_line(self, text):
+        if WALLED.search(text):
+            return
+
+        self.tail.append(text)
+
+        if (not self.said or self.said.startswith("swan: ")) and re.search(r"Assertion failed|runtime error:|ERROR: AddressSanitizer|out of memory|^swan: |\*\*\* Terminating app", text):
+            self.said = text
+
+        self.log.add("log.printed", text=text)
+
+    def hear(self, line):
+        if not line:
+            return
+
+        try:
+            event = json.loads(line)
+        except ValueError:
+            self.log.add("run.broken_line", {"code": "half_written", "message": "it ended in the middle of an event"},
+                         text=line.decode("utf-8", "replace")[-2000:])
+            return
+
+        if "stopped" in event:
+            self.explain(event["stopped"], event["signal"])
+
+        if event["kind"] == "state.full":
+            self.see_state(event)
+            return
+
+        self.log.heard(line + b"\n", event)
+        self.events.append(event)
+        kind = event["kind"]
+
+        if kind == "input.done":
+            self.done = event
+            self.read_server_errors()
+        elif kind == "process.started":
+            self.meet_family()
+            self.server = event["pid"] if event["pid"] in self.family else None
+        elif kind == "process.ended":
+            self.read_server_errors(event["process"])
+        elif kind == "server.received" and event["method"] == "textDocument/publishDiagnostics" and "body" in event:
+            self.diagnostics[event["body"]["params"]["uri"]] = event["body"]["params"]["diagnostics"]
+        elif kind == "server.received" and event["answers"] == "initialize" and "body" in event:
+            self.offered = (event["body"].get("result") or {}).get("capabilities", {})
+        elif kind == "dialog.ask":
+            self.answer(event)
+        elif kind == "run.started" and not event["ok"]:
+            self.fail("not_isolated", event["error"]["message"])
+
+    def answer(self, event):
+        if not self.answers:
+            self.fail("unanswered", "Swan asked something that no input answers: %s" % event["title"], question=event["title"],
+                      detail=event["detail"], buttons=event["buttons"])
+
+        text = self.answers.pop(0)
+        self.send({"do": "answer", "text": self.resolve(text) if event["title"] in ("open", "save") and text else text})
+
+    def see_state(self, event):
+        new = {name: value for name, value in event.items() if name not in
+               ("seq", "t", "kind", "cause", "thread", "source", "in", "ok", "ms", "error")}
+        old, self.state = self.state, new
+
+        if old is None:
+            self.log.add("state.first", cause=event["cause"], state={name: value for name, value in new.items() if name != "private"})
+            return
+
+        for kind, before, after in (("state.changed", {**old, "private": None}, {**new, "private": None}),
+                                    ("state.private", old["private"], new["private"])):
+            changes = changes_between(before, after)
+
+            if changes:
+                self.events.append(self.log.add(kind, cause=event["cause"], count=len(changes), changes=changes))
+
+    def read_server_errors(self, ended=None):
+        for name in sorted(os.listdir(self.home)) if os.path.isdir(self.home) else ():
+            if re.fullmatch(r"server-\d+\.errors", name):
+                with open(self.home + "/" + name, "rb") as file:
+                    file.seek(self.errors_read.get(name, 0))
+                    data = file.read(1 << 16)
+                    self.errors_read[name] = file.tell()
+
+                number = int(re.sub(r"\D", "", name))
+
+                if data:
+                    self.last_words[number] = (self.last_words.get(number, b"") + data)[-1500:]
+                    self.log.add("server.printed", process=number, text=data.decode("utf-8", "replace"))
+
+        if ended in self.last_words:
+            self.log.add("server.last_words", process=ended, text=self.last_words[ended].decode("utf-8", "replace"))
+
+    def watch_limits(self):
+        if not self.child:
+            return
+
+        self.meet_family()
+        ours = [self.child.pid] + [other.pid for other in self.others if other.poll() is None]
+        each = {pid: usage_of(pid)[0] for one in ours for pid in [one] + children_of(one)}
+        own = sum(each.values())
+        self.peak = max(self.peak, own)
+        used = sum(usage_of(pid)[0] for pid in children_of(os.getpid()))
+
+        # Several at once have to share it, and the largest gives way.
+        if own > self.limits[1] or (used > self.limits[1] and own * 2 >= used):
+            self.fail("memory", "it, its servers and the scripts used %d MB of the %d MB that all runs of this command may have" % (own >> 20, self.limits[1] >> 20),
+                      megabytes={name_of(pid): bytes >> 20 for pid, bytes in each.items()}, stacks=stack_of(self.child.pid))
+
+        if time.time() > self.until:
+            self.fail("time", "it took more than %d seconds" % self.limits[0], stacks=stack_of(self.child.pid))
+
+    def child_ended(self):
+        self.child.stdin.close()
+        status = self.child.wait()
+        self.end_family()
+        rest = self.child.stdout.read()
+
+        for line in (self.printed + rest).splitlines():
+            self.print_line(line.decode("utf-8", "replace"))
+
+        self.printed = b""
+
+        if self.buffer:
+            self.hear(self.buffer)
+
+        self.reader.close()
+        self.child.stdout.close()
+        self.child = None
+
+        if status < 0:
+            self.fail("killed", "signal %d (%s) ended it" % (-status, signal.Signals(-status).name), signal=-status)
+        elif status != 0 or self.log.counts["run.stopped"] == self.stops:
+            self.fail("exit", "it exited with %d before it was told to" % status, exit=status)
+
+        return False
+
+    def explain(self, code, number):
+        """It stands still and waits to be looked at."""
+        stacks = stack_of(self.child.pid)
+        os.set_blocking(self.child.stdout.fileno(), False)
+        self.printed += self.child.stdout.read() or b""
+
+        for line in self.printed.splitlines():
+            self.print_line(line.decode("utf-8", "replace"))
+
+        self.printed = b""
+        main = next((thread["frames"] for thread in stacks if thread["thread"] == "main"), [])
+        crashed = next((thread["frames"] for thread in stacks if thread.get("crashed")), main)
+        place = next((frame for frame in crashed if frame["in"] == "swan-debug" and frame["at"]), {})
+
+        if code == "hang":
+            message = "the main thread didn't come back for %g seconds" % self.limits[2]
+        else:
+            # Swan also prints what the user should know, which is no reason unless it gave up itself.
+            told = self.said and (number == signal.SIGABRT or not self.said.startswith("swan: "))
+            message = self.said if told else "signal %d (%s)" % (number, signal.Signals(number).name)
+
+        self.fail(code, message, signal=number or None, at=place.get("at"), function=place.get("function"), stacks=stacks, printed=list(self.tail)[-60:])
+
+    def keep_project(self):
+        """A project that was only made for this run is gone later, and the replay needs it."""
+        project, kept = self.options["project"], self.run + "/original"
+
+        if project.startswith(os.path.realpath(RUNS)) and not os.path.exists(kept):
+            clone_project(project, kept)
+            self.options["project"] = kept
+            json.dump(self.options, open(self.run + "/run.json", "w"))
+
+    def fail(self, code, message, **fields):
+        if stopping.is_set():
+            sys.exit(1)
+
+        recent = [{name: value for name, value in event.items() if name in ("seq", "kind", "in", "source", "error", "path", "do", "input", "method", "function")}
+                  for event in list(self.log.recent)[-20:]]
+        self.stop_child()
+        self.keep_project()
+        failure = self.log.add("run.failed", {"code": code, "message": message}, last_input=self.last, recent_events=recent, log=self.run + "/events.jsonl", **fields)
+
+        raise Failed(failure)
