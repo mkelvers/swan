@@ -165,6 +165,11 @@ static bool has_color(CTLineRef line) {
     _masks = (Atlas){.width = MASK_WIDTH, .height = MASK_HEIGHT};
     _masks.texture = [self textureWithWidth:MASK_WIDTH height:MASK_HEIGHT format:MTLPixelFormatR8Unorm];
     _colors = (Atlas){.width = COLOR_WIDTH, .height = COLOR_HEIGHT};
+    _full = NO;
+}
+
+- (size_t)count {
+    return _others[0].count + _others[1].count + _icons.count;
 }
 
 - (BOOL)grow:(Atlas *)atlas {
@@ -194,11 +199,10 @@ static bool has_color(CTLineRef line) {
     return YES;
 }
 
-- (BOOL)grow {
+- (void)grow {
     BOOL masks = [self grow:&_masks];
     BOOL colors = [self grow:&_colors];
-
-    return masks || colors;
+    _full = !masks && !colors;
 }
 
 - (id<MTLTexture>)masks {
@@ -231,6 +235,10 @@ static bool has_color(CTLineRef line) {
 }
 
 - (BOOL)rasterise:(const char *)bytes length:(size_t)length cells:(uint32_t)cells bold:(BOOL)bold into:(Slot *)slot {
+    if (_full) {
+        return NO;
+    }
+
     CTFontRef font = bold ? _boldFont : _font;
     NSString *text = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding] ?: @"\uFFFD";
     CTLineRef line = [self newLine:text font:font];
@@ -332,7 +340,7 @@ static bool has_color(CTLineRef line) {
     *slot = (Slot){.kind = KIND_MASK, .ready = true};
     uint32_t width = cells * _cellWidth + 2 * _margin;
 
-    if (!reserve(&_masks, width, _cellHeight, slot)) {
+    if (_full || !reserve(&_masks, width, _cellHeight, slot)) {
         return NO;
     }
 

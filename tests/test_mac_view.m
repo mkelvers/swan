@@ -946,6 +946,39 @@ static void test_many_characters(void) {
     check_screen(characters, EMOJI, @"colors");
 }
 
+// The letters are so big that the largest texture can't hold them all.
+static void test_too_many_characters(void) {
+    enum { COUNT = 400 };
+    uint32_t characters[COUNT];
+
+    for (uint32_t i = 0; i < COUNT; i++) {
+        characters[i] = 0x4E00 + i;
+    }
+
+    Renderer *drawing = [Renderer new];
+    FontSize font = [drawing loadFont:200 scale:2];
+    Frame frame = {0};
+    fill_frame(&frame, font, characters, 0, COUNT);
+    pixels_of(drawing, &frame, 64, 64);
+    id<MTLTexture> before = texture_of(drawing, @"masks");
+    pixels_of(drawing, &frame, 64, 64);
+    CHECK(texture_of(drawing, @"masks") == before);
+
+    // The next screen needs little, so all of it is there.
+    fill_frame(&frame, font, characters, COUNT - 4, 4);
+    pixels_of(drawing, &frame, 64, 64);
+    Characters *kept = [drawing valueForKey:@"characters"];
+    Slot slot;
+    CHECK(texture_of(drawing, @"masks") != before);
+
+    for (uint32_t i = COUNT - 4; i < COUNT; i++) {
+        const char *text = [NSString stringWithFormat:@"%C", (unichar)characters[i]].UTF8String;
+        CHECK([kept find:text length:strlen(text) cells:2 bold:NO slot:&slot]);
+    }
+
+    frame_free(&frame);
+}
+
 static void test_language_loads(void) {
     app_resize(760, 460, 2);
     app_set_dark(true);
@@ -1032,6 +1065,7 @@ int main(int count, char **arguments) {
         CHECK(!start_view());
         test_window_draws();
         test_many_characters();
+        test_too_many_characters();
         test_language_loads();
         test_tab_clicks(folder);
         test_undo_during_drag();
