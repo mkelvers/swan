@@ -53,8 +53,8 @@ static void test_shipped(const char *path) {
     char *rest = strdup(text);
     char *lines = rest;
     char *line;
-    char table[32] = "";
-    int table_line = 0;
+    char section[32] = "";
+    int section_line = 0;
     size_t count = 0;
 
     // Swan can't do without any of them.
@@ -62,16 +62,10 @@ static void test_shipped(const char *path) {
         char name[32];
         char wanted[ERROR_LIMIT];
 
-        if (sscanf(line, "[%31[a-z]]", table) == 1) {
-            table_line = number;
+        if (sscanf(line, "[%31[a-z]]", section) == 1) {
+            section_line = number;
         } else if (sscanf(line, "%31[a-z_] =", name) == 1) {
-            char place[32] = "";
-
-            if (table_line) {
-                snprintf(place, sizeof place, "line %d: ", table_line);
-            }
-
-            snprintf(wanted, sizeof wanted, "%s“%s%s%s” is missing", place, table, *table ? "." : "", name);
+            snprintf(wanted, sizeof wanted, "line %d: “%s.%s” is missing", section_line, section, name);
             CHECK(complains_with(text, number, "", wanted));
             count++;
         }
@@ -85,12 +79,12 @@ static void test_shipped(const char *path) {
 static void test_colors(void) {
     size_t length;
     char *text = read_file("build/themes/dark.toml", &length);
-    char *changed = with_line(text, 1, "background = '#0a1B2c'");
+    char *changed = with_line(text, 2, "background = '#0a1B2c'");
     Theme theme;
     char problem[ERROR_LIMIT];
     CHECK(theme_read(changed, strlen(changed), &theme, problem) && theme.background == 0x0A1B2CFF);
     free(changed);
-    changed = with_line(text, 1, "background = \"#01020304\"");
+    changed = with_line(text, 2, "background = \"#01020304\"");
     CHECK(theme_read(changed, strlen(changed), &theme, problem) && theme.background == 0x01020304);
     free(changed);
 
@@ -112,12 +106,12 @@ static void test_colors(void) {
         "{ r = 1 }",
     };
     static const char wanted[] =
-        "line 1: “background” has to be a colour such as \"#0B0B0E\", or \"#F1F1F433\" with opacity";
+        "line 2: “window.background” has to be a colour such as \"#0B0B0E\", or \"#F1F1F433\" with opacity";
 
     for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
         char line[64];
         snprintf(line, sizeof line, "background = %s", wrong[i]);
-        CHECK(complains_with(text, 1, line, wanted));
+        CHECK(complains_with(text, 2, line, wanted));
     }
 
     free(text);
@@ -126,11 +120,11 @@ static void test_colors(void) {
 static void test_names(void) {
     size_t length;
     char *text = read_file("build/themes/dark.toml", &length);
-    CHECK(complains_with(text, 1, "backgruond = \"#0B0B0E\"", "line 1: “backgruond” isn't the name of a colour"));
-    CHECK(complains_with(text, 19, "keyword = \"#0B0B0E\"", "line 19: “keyword” isn't the name of a colour"));
-    CHECK(complains_with(text, 20, "[code]\nmuted = \"#0B0B0E\"", "line 21: “code.muted” isn't the name of a colour"));
-    CHECK(complains_with(text, 20, "[more]\n[code]", "line 20: “more” isn't the name of a colour"));
-    CHECK(complains("", "“background” is missing"));
+    CHECK(complains_with(text, 2, "backgruond = '#0B0B0E'", "line 2: “window.backgruond” isn't the name of a colour"));
+    CHECK(complains_with(text, 2, "muted = '#0B0B0E'", "line 2: “window.muted” isn't the name of a colour"));
+    CHECK(complains_with(text, 1, "[windows]", "line 1: “windows” isn't a section of a theme"));
+    CHECK(complains_with(text, 1, "text = '#0B0B0E'\n[window]", "line 1: “text” isn't a section of a theme"));
+    CHECK(complains("", "“window.background” is missing"));
     CHECK(complains("background =\n", "(line 1) missing value"));
     free(text);
 }

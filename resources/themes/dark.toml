@@ -1,21 +1,31 @@
+[window]
 background = "#0B0B0E"
-raised = "#17171C" # The sidebar, the tabs, menus and panels.
+panel = "#17171C"
 title_bar = "#26262D"
 border = "#34343D"
-text = "#F1F1F4"
-muted = "#91919B"
-file = "#C1C1C8" # The names in the sidebar.
 accent = "#FE75C9"
-danger = "#FF626B" # Errors, and what was deleted.
-warning = "#FFA53B"
-added = "#5FDB8A"
-changed = "#C9A24A"
+scrollbar = "#F1F1F433"
+
+[text]
+normal = "#F1F1F4"
+muted = "#91919B"
+file_name = "#C1C1C8"
+link = "#68B3FE"
+
+[editor]
 current_line = "#141419"
 selection = "#313974"
-use = "#23263F" # Everywhere else that the name at the cursor is used.
-match = "#642352" # What a search found.
-link = "#68B3FE"
-scrollbar = "#F1F1F433"
+same_name = "#23263F"
+search_result = "#642352"
+
+[problems]
+error = "#FF626B"
+warning = "#FFA53B"
+
+[changes]
+added = "#5FDB8A"
+changed = "#C9A24A"
+deleted = "#FF626B"
 
 [code]
 text = "#F1F1F4"
@@ -28,8 +38,7 @@ type = "#4EEDFD"
 constant = "#FF7D81"
 punctuation = "#B0B0B7"
 
-# The swan that shows while nothing is open.
-[swan]
-lightest = "#F1F1F4"
+[logo]
+light = "#F1F1F4"
 middle = "#C2C2C9"
-darkest = "#8F8F99"
+dark = "#8F8F99"

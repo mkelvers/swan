@@ -140,7 +140,7 @@ void draw_notice(Frame *frame, const Theme *theme) {
     }
 
     Box box = mark_box(&view);
-    frame_character(frame, box.x, box.y, box.width, box.height, theme->danger, mark, strlen(mark));
+    frame_character(frame, box.x, box.y, box.width, box.height, theme->error, mark, strlen(mark));
 
     if (notice.pointed) {
         draw_popup(frame, &view, theme, box, &notice.note, 0, (Match){0});

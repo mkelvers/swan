@@ -11,30 +11,31 @@
 #define OFFSET_IN(list, index) (offsetof(Theme, list) + (index) * sizeof(uint32_t))
 
 typedef struct {
-    const char *table; // Empty for the colours that aren't in one.
+    const char *section;
     const char *name;
     size_t offset;
 } Color;
 
 static const Color colors[] = {
-    {"", "background", offsetof(Theme, background)},
-    {"", "raised", offsetof(Theme, raised)},
-    {"", "title_bar", offsetof(Theme, title_bar)},
-    {"", "border", offsetof(Theme, border)},
-    {"", "text", offsetof(Theme, text)},
-    {"", "muted", offsetof(Theme, muted)},
-    {"", "file", offsetof(Theme, file)},
-    {"", "accent", offsetof(Theme, accent)},
-    {"", "danger", offsetof(Theme, danger)},
-    {"", "warning", offsetof(Theme, warning)},
-    {"", "added", offsetof(Theme, added)},
-    {"", "changed", offsetof(Theme, changed)},
-    {"", "current_line", offsetof(Theme, current_line)},
-    {"", "selection", offsetof(Theme, selection)},
-    {"", "use", offsetof(Theme, use)},
-    {"", "match", offsetof(Theme, match)},
-    {"", "link", offsetof(Theme, link)},
-    {"", "scrollbar", offsetof(Theme, scrollbar)},
+    {"window", "background", offsetof(Theme, background)},
+    {"window", "panel", offsetof(Theme, panel)},
+    {"window", "title_bar", offsetof(Theme, title_bar)},
+    {"window", "border", offsetof(Theme, border)},
+    {"window", "accent", offsetof(Theme, accent)},
+    {"window", "scrollbar", offsetof(Theme, scrollbar)},
+    {"text", "normal", offsetof(Theme, text)},
+    {"text", "muted", offsetof(Theme, muted)},
+    {"text", "file_name", offsetof(Theme, file_name)},
+    {"text", "link", offsetof(Theme, link)},
+    {"editor", "current_line", offsetof(Theme, current_line)},
+    {"editor", "selection", offsetof(Theme, selection)},
+    {"editor", "same_name", offsetof(Theme, same_name)},
+    {"editor", "search_result", offsetof(Theme, search_result)},
+    {"problems", "error", offsetof(Theme, error)},
+    {"problems", "warning", offsetof(Theme, warning)},
+    {"changes", "added", offsetof(Theme, added)},
+    {"changes", "changed", offsetof(Theme, changed)},
+    {"changes", "deleted", offsetof(Theme, deleted)},
     {"code", "text", OFFSET_IN(kinds, KIND_TEXT)},
     {"code", "keyword", OFFSET_IN(kinds, KIND_KEYWORD)},
     {"code", "string", OFFSET_IN(kinds, KIND_STRING)},
@@ -44,9 +45,9 @@ static const Color colors[] = {
     {"code", "type", OFFSET_IN(kinds, KIND_TYPE)},
     {"code", "constant", OFFSET_IN(kinds, KIND_CONSTANT)},
     {"code", "punctuation", OFFSET_IN(kinds, KIND_PUNCTUATION)},
-    {"swan", "lightest", OFFSET_IN(swan, 0)},
-    {"swan", "middle", OFFSET_IN(swan, 1)},
-    {"swan", "darkest", OFFSET_IN(swan, 2)},
+    {"logo", "light", OFFSET_IN(logo, 0)},
+    {"logo", "middle", OFFSET_IN(logo, 1)},
+    {"logo", "dark", OFFSET_IN(logo, 2)},
 };
 enum { COLOR_COUNT = sizeof colors / sizeof *colors };
 static_assert(COLOR_COUNT == sizeof(Theme) / sizeof(uint32_t), "every colour in a theme needs a name");
@@ -54,19 +55,10 @@ static_assert(COLOR_COUNT == sizeof(Theme) / sizeof(uint32_t), "every colour in 
 static Theme dark_theme;
 static Theme light_theme;
 
-static bool is_table(const char *name) {
+// Without a name it is about the section itself.
+static bool is_known(const char *section, const char *name) {
     for (size_t i = 0; i < COLOR_COUNT; i++) {
-        if (*name && strcmp(colors[i].table, name) == 0) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-static bool is_color(const char *table, const char *name) {
-    for (size_t i = 0; i < COLOR_COUNT; i++) {
-        if (strcmp(colors[i].table, table) == 0 && strcmp(colors[i].name, name) == 0) {
+        if (strcmp(colors[i].section, section) == 0 && (!name || strcmp(colors[i].name, name) == 0)) {
             return true;
         }
     }
@@ -75,29 +67,33 @@ static bool is_color(const char *table, const char *name) {
 }
 
 // The line is 0 if there is none to point at.
-static bool complain(char problem[ERROR_LIMIT], int line, const char *table, const char *name, const char *what) {
+static bool complain(char problem[ERROR_LIMIT], int line, const char *section, const char *name, const char *what) {
     char place[32] = "";
 
     if (line > 0) {
         snprintf(place, sizeof place, "line %d: ", line);
     }
 
-    snprintf(problem, ERROR_LIMIT, "%s“%.40s%s%.80s” %s", place, table, *table ? "." : "", name, what);
+    snprintf(problem, ERROR_LIMIT, "%s“%.40s%s%.80s” %s", place, section, *name ? "." : "", name, what);
 
     return false;
 }
 
-static bool check_names(toml_datum_t values, const char *table, char problem[ERROR_LIMIT]) {
-    for (int i = 0; i < values.u.tab.size; i++) {
-        const char *name = values.u.tab.key[i];
-        toml_datum_t value = values.u.tab.value[i];
+static bool check_names(toml_datum_t sections, char problem[ERROR_LIMIT]) {
+    for (int i = 0; i < sections.u.tab.size; i++) {
+        const char *section = sections.u.tab.key[i];
+        toml_datum_t values = sections.u.tab.value[i];
 
-        if (!*table && value.type == TOML_TABLE && is_table(name)) {
-            if (!check_names(value, name, problem)) {
-                return false;
+        if (values.type != TOML_TABLE || !is_known(section, NULL)) {
+            return complain(problem, values.lineno, section, "", "isn't a section of a theme");
+        }
+
+        for (int j = 0; j < values.u.tab.size; j++) {
+            const char *name = values.u.tab.key[j];
+
+            if (!is_known(section, name)) {
+                return complain(problem, values.u.tab.value[j].lineno, section, name, "isn't the name of a colour");
             }
-        } else if (!is_color(table, name)) {
-            return complain(problem, value.lineno, table, name, "isn't the name of a colour");
         }
     }
 
@@ -122,18 +118,18 @@ static bool read_color(toml_datum_t value, uint32_t *color) {
     return true;
 }
 
-static bool read_colors(toml_datum_t values, Theme *theme, char problem[ERROR_LIMIT]) {
+static bool read_colors(toml_datum_t sections, Theme *theme, char problem[ERROR_LIMIT]) {
     for (size_t i = 0; i < COLOR_COUNT; i++) {
         const Color *color = &colors[i];
-        toml_datum_t table = *color->table ? toml_get(values, color->table) : values;
-        toml_datum_t value = toml_get(table, color->name);
+        toml_datum_t section = toml_get(sections, color->section);
+        toml_datum_t value = toml_get(section, color->name);
 
         if (value.type == TOML_UNKNOWN) {
-            return complain(problem, *color->table ? table.lineno : 0, color->table, color->name, "is missing");
+            return complain(problem, section.lineno, color->section, color->name, "is missing");
         }
 
         if (!read_color(value, (uint32_t *)((char *)theme + color->offset))) {
-            return complain(problem, value.lineno, color->table, color->name,
+            return complain(problem, value.lineno, color->section, color->name,
                             "has to be a colour such as \"#0B0B0E\", or \"#F1F1F433\" with opacity");
         }
     }
@@ -149,7 +145,7 @@ bool theme_read(const char *text, size_t length, Theme *theme, char problem[ERRO
         snprintf(problem, ERROR_LIMIT, "%s", result.errmsg);
     }
 
-    bool right = result.ok && check_names(result.toptab, "", problem) && read_colors(result.toptab, &read, problem);
+    bool right = result.ok && check_names(result.toptab, problem) && read_colors(result.toptab, &read, problem);
     toml_free(result);
 
     if (right) {

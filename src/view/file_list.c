@@ -16,7 +16,7 @@ float file_row_height(const View *view) {
 }
 
 void draw_file_list(Frame *frame, const Theme *theme, float width, float height) {
-    frame_rectangle(frame, 0, 0, width, height, theme->raised);
+    frame_rectangle(frame, 0, 0, width, height, theme->panel);
     frame_rectangle(frame, width - 1, 0, 1, height, theme->border);
 }
 
@@ -47,8 +47,8 @@ void draw_name_row(Frame *frame, const View *view, const Theme *theme, float y, 
                    const Editor *field, bool wrong, bool cursor_visible) {
     float height = file_row_height(view);
     Theme own = *theme;
-    own.kinds[KIND_TEXT] = wrong ? theme->danger : theme->text;
-    frame_rectangle(frame, 0, y, width - 1, height, wrong ? theme->danger : theme->accent);
+    own.kinds[KIND_TEXT] = wrong ? theme->error : theme->text;
+    frame_rectangle(frame, 0, y, width - 1, height, wrong ? theme->error : theme->accent);
     frame_rectangle(frame, 1, y + 1, width - 3, height - 2, theme->background);
     draw_row_icon(frame, view, y, width, row, theme->text);
     draw_field(frame, view, field, &own, name_text_box(view, y, width, row.depth), "", cursor_visible);
@@ -63,7 +63,7 @@ static uint32_t name_color(const Theme *theme, GitState state, uint32_t color) {
     case GIT_CHANGED:
         return theme->changed;
     case GIT_CONFLICT:
-        return theme->danger;
+        return theme->error;
     }
 
     return color;
@@ -84,7 +84,7 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
 
     uint32_t color = row.ignored                                      ? theme->muted
                      : row.selected || row.current || row.under_mouse ? theme->text
-                                                                      : theme->file;
+                                                                      : theme->file_name;
     float used = indent_of(view, width, row.depth) + NAME_COLUMN;
     draw_row_icon(frame, view, y, width, row, color);
     draw_words(frame, view, FILE_LIST_SIDE + used * view->font.cell_width, y + 2, row.name,

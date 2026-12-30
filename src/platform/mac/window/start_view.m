@@ -142,7 +142,7 @@ static const NSPoint middle = {501.65, 500.65};
 }
 
 - (void)drawRect:(NSRect)dirty {
-    const uint32_t *shades = theme_for(view_is_dark(self))->swan;
+    const uint32_t *shades = theme_for(view_is_dark(self))->logo;
     CGFloat pressed = self.highlighted ? 0.97 : 1;
     NSAffineTransform *place = [NSAffineTransform transform];
     [place scaleBy:self.bounds.size.width / area.size.width];
