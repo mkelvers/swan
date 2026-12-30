@@ -71,8 +71,8 @@ bool language_server_wants_snippets(const Language *language);
 bool is_checksum(const char *text);
 // What clang calls the language, or NULL if clang isn't what compiles it.
 const char *language_for_clang(const Language *language);
-// The name of a header that those of the system include, or NULL when there are no more.
-const char *clang_system_header(int index);
+// Swan's own data. NULL when there are no more.
+const char *clang_setting(const char *key, int index);
 bool language_has(const Language *language, const char *name, const char *value);
 // Both return NULL and give the problem if it can't be done. Any thread can call them.
 const struct TSLanguage *language_load_grammar(const Language *language, char problem[ERROR_LIMIT]);

@@ -42,7 +42,8 @@ typedef struct {
     Strings includes; // Each begins with its quote or <.
     Strings headers; // Options for the folders that an #include counts from.
     Strings hiding; // Folders with a header that would take the place of one of the system.
-    Strings quoted; // Headers that are found by quotes.
+    Strings quoted; // Headers that are found by quotes, without the ../ before them.
+    Strings hidden; // Headers of the project that one of the system takes the place of.
     Strings ignored_read;
     ServerFile *read;
     size_t read_count;
@@ -496,7 +497,7 @@ static size_t length_before(const char *path, const char *include) {
 static void find_hiding(Search *search) {
     const char *name;
 
-    for (int i = 0; (name = clang_system_header(i)); i++) {
+    for (int i = 0; (name = clang_setting("system_headers", i)); i++) {
         Strings found = {0};
 
         for (int ignored = 0; ignored < 2; ignored++) {
@@ -523,10 +524,10 @@ static bool hides_system(const Search *search, const char *path, size_t length) 
     return hides;
 }
 
-static bool is_of_system(const char *include) {
+static bool is_listed(const char *key, const char *include) {
     const char *name;
 
-    for (int i = 0; (name = clang_system_header(i)); i++) {
+    for (int i = 0; (name = clang_setting(key, i)); i++) {
         if (strcmp(name, include) == 0) {
             return true;
         }
@@ -535,9 +536,30 @@ static bool is_of_system(const char *include) {
     return false;
 }
 
+static bool system_has(const char *include) {
+    bool has = is_listed("system_headers", include) || is_listed("compiler_headers", include);
+    const char *folder;
+
+    for (int i = 0; !has && (folder = clang_setting("system_folders", i)); i++) {
+        char *path = path_join(folder, include);
+        has = exists(platform_stamp(path));
+        free(path);
+    }
+
+    return has;
+}
+
+static void add_quoted(Search *search, const char *include) {
+    while (strncmp(include, "./", 2) == 0 || strncmp(include, "../", 3) == 0) {
+        include = strchr(include, '/') + 1;
+    }
+
+    add(&search->quoted, duplicate(include));
+}
+
 static bool is_quoted(const Search *search, const char *path) {
     for (size_t i = 0; i < search->quoted.count; i++) {
-        if (strcmp(search->quoted.items[i], path) == 0) {
+        if (ends_with(path, search->quoted.items[i])) {
             return true;
         }
     }
@@ -563,14 +585,15 @@ static void add_header(Search *search, char quote, const char *path, const char 
 
     if (quote == '"') {
         add_option(search, "-iquote", path, length);
-        add(&search->quoted, duplicate(path));
     } else if (hides_system(search, path, length) || !first_name) {
         add_option(search, "-idirafter", path, length);
-        // Otherwise it counts as one of the system, and clangd leaves out the uses of its macros.
-        add_option(search, "--no-system-header-prefix=", include, strlen(include));
-        // The server reads the system's instead. If quotes find the project's own, that is what the others want.
-        bool hidden = is_of_system(include) && !is_quoted(search, path);
-        search->left_out = search->left_out || (hidden && has_sought(search, path));
+
+        if (system_has(include)) {
+            add(&search->hidden, duplicate(path));
+        } else {
+            // Otherwise it counts as one of the system, and clangd leaves out the uses of its macros.
+            add_option(search, "--no-system-header-prefix=", include, strlen(include));
+        }
     } else {
         add_option(search, "-I", path, length);
     }
@@ -642,6 +665,11 @@ static void find_headers(Search *search) {
 
         for (size_t i = 0; i < includes.count; i++) {
             size_t nearest = SIZE_MAX;
+
+            if (includes.items[i][0] == '"') {
+                add_quoted(search, includes.items[i] + 1);
+            }
+
             find_header(search, includes.items[i], false, &nearest);
             find_header(search, includes.items[i], true, &nearest);
         }
@@ -652,6 +680,12 @@ static void find_headers(Search *search) {
     qsort(search->headers.items, search->headers.count, sizeof(char *), by_depth);
     keep_different(&search->headers);
     keep_first_places(&search->headers);
+
+    // If quotes find the project's own, that is what the others want.
+    for (size_t i = 0; !search->left_out && i < search->hidden.count; i++) {
+        const char *path = search->hidden.items[i];
+        search->left_out = has_sought(search, path) && !is_quoted(search, path);
+    }
 }
 
 static void add_file(ServerFile **files, size_t *count, const char *path, FileStamp stamp) {
@@ -727,6 +761,7 @@ static void free_part(Search *search) {
     free_strings(&search->headers);
     free_strings(&search->hiding);
     free_strings(&search->quoted);
+    free_strings(&search->hidden);
     free_strings(&search->ignored_folders);
     free_strings(&search->ignored_paths);
     free_strings(&search->ignored_read);
