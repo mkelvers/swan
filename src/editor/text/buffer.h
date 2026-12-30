@@ -16,7 +16,7 @@ Buffer *buffer_new(char *bytes, size_t length);
 // The copy remembers only a few places in long lines, because the history has one for every step.
 Buffer *buffer_copy(const Buffer *buffer);
 void buffer_free(Buffer *buffer);
-// Takes the text of another one and what it remembers, and keeps the places that are still right.
+// Takes the text of another one, which needn't be a copy, and what it remembers. Keeps the places that are still right.
 void buffer_restore(Buffer *buffer, const Buffer *source);
 void buffer_replace(Buffer *buffer, size_t start, size_t end, const char *text, size_t length);
 // Grows with every edit and comes back with the text that is restored, so of two copies it tells which text is older.
