@@ -220,6 +220,7 @@ static void list_places(void *context) {
         }
     }
 
+    listing_finish(job->list);
     free_references(list);
 }
 

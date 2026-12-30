@@ -35,10 +35,10 @@ struct Listing {
     size_t use_capacity;
     size_t highest_number;
     bool more;
-    // Taken by the editor of the tab.
     char *text;
     size_t length;
     size_t capacity;
+    Buffer *shown; // The text once the list is finished, until the editor of the tab takes it.
 };
 
 Listing *listing_new(ListingKind kind, const char *name, const char *folder) {
@@ -65,6 +65,7 @@ void listing_free(Listing *list) {
     free(list->codes);
     free(list->uses);
     free(list->text);
+    buffer_free(list->shown);
     free(list->name);
     free(list->folder);
     free(list);
@@ -186,6 +187,16 @@ void listing_forget_text(Listing *list, size_t source) {
     list->sources[source].text = NULL;
 }
 
+void listing_finish(Listing *list) {
+    // Every text has a line.
+    if (list->line_count == 0) {
+        listing_add_line(list, (ListedLine){0}, (Target){.source = NOWHERE});
+    }
+
+    list->shown = buffer_new(list->text, list->length);
+    list->text = NULL;
+}
+
 static bool same_folder(const char *a, const char *b) {
     return a && b ? strcmp(a, b) == 0 : a == b;
 }
@@ -224,21 +235,14 @@ static void select_line(size_t line) {
     platform_redraw();
 }
 
-// Every text has a line.
-static void fill_empty(Listing *list) {
-    if (list->line_count == 0) {
-        listing_add_line(list, (ListedLine){0}, (Target){.source = NOWHERE});
-    }
-}
-
 static void put_in_tab(Listing *list) {
     Tab *tab = current_tab();
     listing_free(tab->listing);
     editor_close(&app.left.editor);
     tab->listing = list;
 
-    editor_open(&app.left.editor, list->text, list->length);
-    list->text = NULL;
+    editor_open_buffer(&app.left.editor, list->shown);
+    list->shown = NULL;
     app.left.editor.read_only = true;
     tab->saved = app.left.editor.revision;
     app.left.view.widest = 0;
@@ -246,7 +250,6 @@ static void put_in_tab(Listing *list) {
 }
 
 void show_listing(Listing *list) {
-    fill_empty(list);
     Tab *tab = tab_for(list);
 
     if (tab) {
@@ -327,10 +330,9 @@ static size_t line_again(const Listing *old, size_t line, const Listing *list) {
 }
 
 static bool same_list(const Listing *old, const Listing *list) {
-    const Buffer *text = app.left.editor.buffer;
+    Change change;
 
-    if (old->line_count != list->line_count || buffer_length(text) != list->length ||
-        strcmp(old->name, list->name) != 0) {
+    if (old->line_count != list->line_count || strcmp(old->name, list->name) != 0) {
         return false;
     }
 
@@ -344,12 +346,7 @@ static bool same_list(const Listing *old, const Listing *list) {
         }
     }
 
-    char *shown = allocate(list->length);
-    buffer_read(text, 0, list->length, shown);
-    bool same = list->length == 0 || memcmp(shown, list->text, list->length) == 0;
-    free(shown);
-
-    return same;
+    return !buffer_difference(app.left.editor.buffer, list->shown, &change);
 }
 
 // Opening the languages again would show all of it without colors for a moment. Both have their files in the same order.
@@ -385,7 +382,6 @@ static void keep_colors(Listing *old, Listing *list) {
 void renew_listing(Listing *list) {
     Listing *old = current_listing();
     View *view = &app.left.view;
-    fill_empty(list);
 
     if (same_list(old, list)) {
         listing_free(list);

@@ -187,6 +187,8 @@ static void find_changes(void *context) {
         for (size_t i = 0; i < comparison.count; i++) {
             add_file(job.list, &comparison.files[i], &total);
         }
+
+        listing_finish(job.list);
     }
 
     comparison_free(&comparison);

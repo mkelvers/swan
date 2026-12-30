@@ -36,6 +36,8 @@ void listing_add_use(Listing *list, Use use);
 void listing_forget_text(Listing *list, size_t source);
 // An empty line, unless the list is still empty.
 void listing_add_gap(Listing *list);
+// Nothing can be added after that, and only then can it go into a tab.
+void listing_finish(Listing *list);
 // Goes to the tab that has this one already, or to a new one.
 void show_listing(Listing *list);
 // Puts it in the place of the one in the current tab, which has its files in the same order. What is in the window stays
