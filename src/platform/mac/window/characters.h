@@ -21,9 +21,15 @@ typedef struct {
 @property(readonly) uint32_t cellWidth;
 @property(readonly) uint32_t cellHeight;
 @property(readonly) uint32_t margin;
+// There is no room for more characters, and there can't be more room either.
+@property(readonly) BOOL full;
 - (instancetype)initWithDevice:(id<MTLDevice>)device;
 - (void)loadFont:(float)points scale:(float)scale;
 - (void)forgetAll;
+// How many it keeps, without the plain ones.
+- (size_t)count;
+// Makes more room after a texture had none left, and keeps all characters where they are.
+- (void)grow;
 - (id<MTLTexture>)masks;
 - (id<MTLTexture>)colors;
 // Returns NO if the texture is full.
