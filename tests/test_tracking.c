@@ -4,6 +4,7 @@
 #include "git/comparison.h"
 #include "git/index.h"
 #include "git/git.h"
+#include "git/ignored.h"
 #include "git/lines.h"
 #include "sidebar/tracking.h"
 
@@ -169,6 +170,51 @@ static void test_repositories_inside(void) {
 
 static GitState state(const Tree *tree, const char *name) {
     return tree->rows[row_of(tree, in_folder(name))].state;
+}
+
+static bool holds_ignored(const char *asked, const char *name) {
+    char *root = platform_resolve(in_folder(asked));
+    char *path = platform_resolve(in_folder(name));
+    IgnoredPaths ignored = {0};
+    CHECK(root && path);
+    ignored_add(&ignored, root);
+    bool holds = ignored_holds(&ignored, path);
+    ignored_free(&ignored);
+    free(root);
+    free(path);
+
+    return holds;
+}
+
+static void test_ignored_paths(void) {
+    write_text("list/.gitignore", "/out\n*.gen.h\n");
+    write_text("list/a.c", "");
+    write_text("list/a\u030A.gen.h", "");
+    write_text("list/line\nbreak.gen.h", "");
+    write_text("list/kept.gen.h", "");
+    write_text("list/out-not/a.c", "");
+    write_text("list/out/deep/a.c", "");
+    write_text("list/out/kept.c", "");
+    write_text("list/src/.gitignore", "local.h\n");
+    write_text("list/src/local.h", "");
+    write_text("list/local.h", "");
+    write_text("list/inner/.gitignore", "own.c\n");
+    write_text("list/inner/own.c", "");
+    CHECK(!holds_ignored("list", "list/out/deep/a.c"));
+    GIT("list", "init", "--quiet");
+    GIT("list", "add", "--force", "kept.gen.h", "out/kept.c");
+    GIT("list/inner", "init", "--quiet");
+
+    CHECK(holds_ignored("list", "list/out/deep/a.c") && holds_ignored("list", "list/out/deep"));
+    CHECK(holds_ignored("list", "list/a\u030A.gen.h") && holds_ignored("list", "list/line\nbreak.gen.h"));
+    CHECK(!holds_ignored("list", "list/kept.gen.h") && !holds_ignored("list", "list/out/kept.c"));
+    CHECK(!holds_ignored("list", "list/a.c") && !holds_ignored("list", "list/out-not/a.c"));
+    CHECK(holds_ignored("list", "list/src/local.h") && !holds_ignored("list", "list/local.h"));
+    CHECK(holds_ignored("list/src", "list/src/local.h") && !holds_ignored("list/src", "list/a\u030A.gen.h"));
+    CHECK(!holds_ignored("list", "list/inner/own.c") && holds_ignored("list/inner", "list/inner/own.c"));
+
+    // Someone who opens an ignored folder wants to see what is in it.
+    CHECK(!holds_ignored("list/out", "list/out/deep/a.c") && !holds_ignored("list/out/deep", "list/out/deep/a.c"));
 }
 
 #define COMMIT(name) GIT(name, "add", "--all"); GIT(name, "commit", "--quiet", "--message=test")
@@ -1332,6 +1378,7 @@ int main(int count, char **arguments) {
     CHECK(setenv("GIT_DIR", "/nowhere", 1) == 0);
     test_rules();
     test_repositories_inside();
+    test_ignored_paths();
     test_states();
     test_filters_of_repository();
     test_no_repository();
