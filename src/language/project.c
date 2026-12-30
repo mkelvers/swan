@@ -441,15 +441,26 @@ static bool hides_system(const Strings *paths, const char *folder, size_t length
     return false;
 }
 
-static char *option_for(const Search *search, char quote, const char *folder, size_t length) {
-    bool hides = hides_system(&search->paths, folder, length) || hides_system(&search->ignored_paths, folder, length);
-    // clangd leaves out the uses of what is in a folder of the system, and -idirafter makes it one.
-    const char *option = quote == '"' ? "-iquote" : hides ? "-idirafter" : "-I";
+static void add_option(Search *search, const char *option, const char *value, size_t length) {
     size_t size = strlen(option) + length + 1;
     char *text = allocate(size);
-    snprintf(text, size, "%s%.*s", option, (int)length, folder);
+    snprintf(text, size, "%s%.*s", option, (int)length, value);
+    add(&search->headers, text);
+}
 
-    return text;
+static void add_header(Search *search, char quote, const char *path, const char *include, bool first_name) {
+    size_t length = strlen(path) - strlen(include) - 1;
+    bool hides = hides_system(&search->paths, path, length) || hides_system(&search->ignored_paths, path, length);
+
+    if (quote == '"') {
+        add_option(search, "-iquote", path, length);
+    } else if (hides || !first_name) {
+        add_option(search, "-idirafter", path, length);
+        // Otherwise it counts as one of the system, and clangd leaves out the uses of its macros.
+        add_option(search, "--no-system-header-prefix=", include, strlen(include));
+    } else {
+        add_option(search, "-I", path, length);
+    }
 }
 
 static void read_ignored(Search *search, const char *path) {
@@ -482,7 +493,17 @@ static bool is_ignored(const Search *search, const char *path) {
     return ignored;
 }
 
-// With src/own leading to lib, <own/a.h> is lib/a.h.
+static void find_by_first_names(const Search *search, const char *include, bool ignored, Strings *found) {
+    const Strings *paths = ignored ? &search->ignored_paths : &search->paths;
+    const char *name = name_of(include);
+
+    for (size_t i = first_named(paths, name); is_named(paths, i, name); i++) {
+        if (ends_with(paths->items[i], include)) {
+            add(found, duplicate(paths->items[i]));
+        }
+    }
+}
+
 static void find_by_other_names(const Search *search, const char *include, bool ignored, Strings *found) {
     const Strings *names = &search->other_names;
 
@@ -505,24 +526,12 @@ static void find_by_other_names(const Search *search, const char *include, bool 
     }
 }
 
-static void find_named(const Search *search, const char *include, bool ignored, Strings *found) {
-    const Strings *paths = ignored ? &search->ignored_paths : &search->paths;
-    const char *name = name_of(include);
-
-    for (size_t i = first_named(paths, name); is_named(paths, i, name); i++) {
-        if (ends_with(paths->items[i], include)) {
-            add(found, duplicate(paths->items[i]));
-        }
-    }
-
-    find_by_other_names(search, include, ignored, found);
-}
-
 static void find_header(Search *search, const char *quoted, bool ignored, size_t *nearest) {
-    size_t size = strlen(quoted + 1);
     size_t limit = *nearest;
     Strings found = {0};
-    find_named(search, quoted + 1, ignored, &found);
+    find_by_first_names(search, quoted + 1, ignored, &found);
+    size_t first_names = found.count;
+    find_by_other_names(search, quoted + 1, ignored, &found);
 
     for (size_t i = 0; i < found.count; i++) {
         const char *path = found.items[i];
@@ -532,7 +541,7 @@ static void find_header(Search *search, const char *quoted, bool ignored, size_t
             continue;
         }
 
-        add(&search->headers, option_for(search, *quoted, path, strlen(path) - size - 1));
+        add_header(search, *quoted, path, quoted + 1, i < first_names);
         *nearest = depth < *nearest ? depth : *nearest;
 
         if (ignored) {
