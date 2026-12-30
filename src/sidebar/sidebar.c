@@ -403,6 +403,7 @@ void show_copies(char *const *paths, size_t count) {
 }
 
 void sidebar_changed(void) {
+    forget_copies();
     show_rows();
     refresh_sidebar();
 }
