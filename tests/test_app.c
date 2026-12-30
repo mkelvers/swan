@@ -2487,12 +2487,39 @@ static void test_quitting_during_changes(void) {
     stop();
 }
 
+static void finish_behind_question(void) {
+    fake.busy = false;
+    fake_finish_work();
+    fake_wait(1);
+    CHECK(!fake.quit && is_there("/project/a copy.txt"));
+}
+
+static void test_quitting_much_later(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    click_name("b.txt");
+    command_click("a.txt");
+    fake.busy = true;
+    app_key('d', MODIFIER_COMMAND);
+    CHECK(!app_may_close() && app_close_tab() && tab_count() == 0);
+
+    app_key(KEY_ESCAPE, 0);
+    command_click("b.txt");
+    fake.while_asking = finish_behind_question;
+    fake_answer(1);
+    app_command(COMMAND_DELETE_LINE_LEFT);
+    CHECK(!fake.while_asking && fake.quit && is_there("/project/b.txt") && progress() == 0);
+    stop();
+}
+
 static void test_closing_during_changes(void) {
     fake_file("/project/a.txt", "a");
     fake_file("/project/b/", "");
     start("/project");
     click_name("a.txt");
     type("my ");
+    fake_wait(5);
     fake.busy = true;
     app_command(COMMAND_SAVE);
     command_click("a.txt");
@@ -2502,9 +2529,15 @@ static void test_closing_during_changes(void) {
     app_command(COMMAND_PASTE);
     run_action("workspace: close");
     CHECK(workspace_folder() && is_there("/project/a.txt"));
+    app_key('d', MODIFIER_COMMAND);
     fake.busy = false;
+    CHECK(fake_finish_one());
+    fake.busy = true;
     fake_wait(1);
-    CHECK(!workspace_folder() && strcmp(fake_contents("/project/b/a.txt"), "my a") == 0 && !is_there("/project/a.txt"));
+    CHECK(!workspace_folder());
+    fake.busy = false;
+    fake_finish_work();
+    CHECK( strcmp(fake_contents("/project/b/a.txt"), "my a") == 0 && !is_there("/project/a.txt"));
 
     app_open("/project");
     click_name("b");
@@ -2538,6 +2571,15 @@ static void test_changes_during_copy(void) {
     app_key('z', MODIFIER_COMMAND);
     app_key('z', MODIFIER_COMMAND);
     CHECK(!is_there("/project/a copy.txt") && !is_there("/project/a copy 2.txt") && is_there("/project/b copy.txt"));
+
+    fake_wait(5);
+    app_key(KEY_ESCAPE, 0);
+    command_click("b.txt");
+    app_key('d', MODIFIER_COMMAND);
+    CHECK(fake_finish_one());
+    app_key('z', MODIFIER_COMMAND);
+    fake_finish_work();
+    CHECK(is_selected("b.txt"));
     stop();
 }
 
@@ -8209,6 +8251,7 @@ int main(int count, char **arguments) {
     test_watching();
     test_refreshing_in_background();
     test_quitting_during_changes();
+    test_quitting_much_later();
     test_closing_during_changes();
     test_changes_during_copy();
     test_changes_before_shown();
