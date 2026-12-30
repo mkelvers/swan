@@ -116,7 +116,6 @@ static void check_difference(const Buffer *before, const Model *old, const Buffe
     CHECK(same || (change.start == start && change.old_end == old->length - tail && change.new_end == new->length - tail));
 }
 
-// Random text never has so many in a row.
 static void test_only_newlines(void) {
     for (size_t length = 0; length < 1000; length++) {
         char *bytes = malloc(length + 1);
@@ -201,7 +200,6 @@ static void fuzz_buffer(uint64_t seed) {
     buffer_free(buffer);
     free(model.bytes);
 
-    // Copies must be untouched by later edits, and outlive the original.
     for (size_t i = 0; i < COPIES; i++) {
         if (copies[i]) {
             check_same(copies[i], &copied[i], CHECK_SAMPLED);
@@ -385,7 +383,7 @@ static Clusters clusters_of(const Buffer *buffer) {
     return clusters;
 }
 
-// Words are found a block at a time, and have to be the same as when looking at one character after another.
+// walk_word_right looks at a block at a time, so this compares it with looking at one character after another.
 static void fuzz_words(uint64_t seed) {
     static const char *const parts[] = {"a", "Z", "_", "0", "\x01", "\x7F", " ", "\t", ".", "(", "\n", "\r\n",
                                         "\u4E2D", "\u0301", "\u0600", "\U0001F1E9\U0001F1F0", "\U0001F1E9",
@@ -419,7 +417,7 @@ static void fuzz_words(uint64_t seed) {
         char first_byte = 0;
         buffer_read(buffer, line_start, 1, &first_byte);
 
-        // It is only exact near the start of the line, and if that isn't damaged.
+        // walk_previous is only exact near the start of the line, and if that isn't damaged.
         if (offset > line_start && offset - line_start <= CLUSTER_LIMIT * 4 && first_byte != '\x80') {
             CHECK(walk_previous(buffer, offset) == clusters.stops[i - 1]);
         }
@@ -469,7 +467,7 @@ static void test_words_in_odd_places(void) {
     CHECK(walk_word_right(buffer, 0) == 6);
     buffer_free(buffer);
 
-    // Longer than a cluster can be, so it is cut.
+    // Longer than CLUSTER_LIMIT, so it is cut.
     enum { SIGNS = 257 };
     char text[SIGNS * 2 + 2] = {0};
 
@@ -595,8 +593,8 @@ static void test_place_before_split_accent(void) {
 }
 
 static size_t random_text(uint64_t *random, size_t pieces, char *out) {
-    // Wide characters, tabs, and parts that join with whatever is next to them:
-    // accents, flags, families, Hangul, Devanagari, a prepended mark, damaged bytes.
+    // Many of these join with whatever is next to them: accents, flags, families, Hangul, Devanagari, a prepended mark
+    // and damaged bytes.
     static const char *const parts[] = {
         "a", "plain text ", "\t", "漢", "😀", "\xCC\x81", "🇩", "🇰", "👩", "\xE2\x80\x8D", "\xEF\xB8\x8F",
         "ᄀ", "ᅡ", "ᆨ", "한", "하", "é", "क", "ि", "\xE0\xA5\x8D", "🏽", "\xD8\x80", "\r", "\xF0\x9F", "\x80", "\xFF",
@@ -646,11 +644,10 @@ static void test_long_runs(void) {
 static void fuzz_places(uint64_t seed) {
     enum { LONGEST_PART = 16, COPIES = 4 };
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 5;
-    // Only the large size spans several pieces in the build with full-size ones.
+    // Without a small PIECE_LIMIT, only the large size spans several pieces.
     size_t initial = seed % 5 == 0 ? 12000 : 1500;
     char *bytes = malloc(initial * LONGEST_PART);
     size_t filled = random_text(&random, initial, bytes);
-    // Half the runs have several long lines, where an edit moves the ones below.
     uint32_t newline_odds = seed % 2 ? 6 : 40;
 
     for (size_t i = 0; seed % 2 && i < 6; i++) {
@@ -673,8 +670,7 @@ static void fuzz_places(uint64_t seed) {
         } else if (action == 1 && copies[slot]) {
             buffer_restore(buffer, copies[slot]);
         } else {
-            // Mostly typing and deleting in one spot, sometimes just after a walk
-            // has ended there, and sometimes somewhere new.
+            // Mostly in one spot, sometimes just after a walk has ended there, and sometimes somewhere new.
             char text[8 * LONGEST_PART];
             size_t start = action < 5 ? random_number(&random) % (length + 1) : typing;
             size_t removed = action % 3 == 0 ? random_number(&random) % 9 : 0;
@@ -727,7 +723,6 @@ static void test_line_count(void) {
     }
 }
 
-// The cursor and the view can be far apart on one line, and neither may have to walk far on the next frame.
 static void test_places_everywhere(void) {
     enum { LENGTH = 400000, FAR = 4096 };
     char *bytes = malloc(LENGTH);
@@ -747,7 +742,6 @@ static void test_places_everywhere(void) {
         CHECK(offset - buffer_recall(buffer, 0, 4, offset, SIZE_MAX).offset < FAR);
     }
 
-    // An edit only forgets what is after it.
     Buffer *copy = buffer_copy(buffer);
     buffer_replace(buffer, LENGTH / 2, LENGTH / 2, "x", 1);
     CHECK(LENGTH / 2 - buffer_recall(buffer, 0, 4, LENGTH, SIZE_MAX).offset < FAR);
@@ -755,7 +749,6 @@ static void test_places_everywhere(void) {
     buffer_free(buffer);
 }
 
-// Undo may only leave a short walk to any place, and hardly one to where the view was.
 static void test_places_after_undo(void) {
     enum { LENGTH = 1000000, VIEW = 700000, NEAR = PIECE_LIMIT / 8, FAR = LENGTH / 32, MOST = 100 };
     static const Change edits[] = {{0, LENGTH, 0}, {0, 0, 0}, {LENGTH / 2, LENGTH, 0}, {VIEW, VIEW + 2, 0}};
@@ -819,7 +812,6 @@ static Buffer *accented_lines(size_t lines, size_t length) {
     return buffer_new(bytes, total);
 }
 
-// What undo brings back is on the screen, or where the cursor goes at the end of the line.
 static void test_places_near_view(void) {
     enum { LENGTH = 1000000, NEAR = 2048 };
     Buffer *buffer = accented_lines(1, LENGTH);
@@ -836,7 +828,6 @@ static void test_places_near_view(void) {
     buffer_free(buffer);
 }
 
-// Undo and redo hand places back and forth, and may not lose any on the way.
 static void test_places_after_many_undos(void) {
     enum { LINES = 12, LENGTH = 200000, FAR = LENGTH / 32 };
     Buffer *buffer = accented_lines(LINES, LENGTH);
@@ -859,7 +850,7 @@ static void test_places_after_many_undos(void) {
             CHECK(offset - buffer_recall(buffer, start, 4, offset, SIZE_MAX).offset < FAR);
         }
 
-        // Looking around adds places, and these may not push out the others.
+        // Looking around adds places, which must not push out the others.
         walk_to_offset(buffer, (size_t)round, (size_t)round * (LENGTH + 1) + LENGTH / 3, 4);
         before = buffer_copy(buffer);
         buffer_restore(buffer, after);
@@ -886,7 +877,7 @@ static void test_places_after_edit_and_undo(void) {
     buffer_free(buffer);
 }
 
-// Two tabs of the same file are one file for its server, so it can get the text of the other one.
+// The server has one document for all tabs with the same path, so it can get the text of another tab.
 static void test_restore_of_another_text(void) {
     enum { LENGTH = 200000 };
     Buffer *buffer = accented_lines(1, LENGTH);
@@ -912,7 +903,6 @@ static size_t memory_in_use(void) {
     return statistics.size_in_use;
 }
 
-// Two tabs with the same path hand their texts to the same copy.
 static void test_memory_of_restores(void) {
     enum { PIECES = 500, ROUNDS = 100, MOST = 20000 };
     Buffer *buffer = buffer_new(NULL, 0);
@@ -930,12 +920,11 @@ static void test_memory_of_restores(void) {
         used = round == 0 ? memory_in_use() : used;
     }
 
-    // The checker for memory holds on to what was freed.
+    // AddressSanitizer holds on to what was freed.
     CHECK(__has_feature(address_sanitizer) || memory_in_use() < used + MOST);
     buffer_free(buffer);
 }
 
-// The history has a copy for every step.
 static void test_memory_of_copies(void) {
     enum { LINES = 20, LENGTH = 100000, STEPS = 100, MOST = 8192 };
     Buffer *buffer = accented_lines(LINES, LENGTH);
@@ -951,7 +940,6 @@ static void test_memory_of_copies(void) {
         copies[step] = buffer_copy(buffer);
         buffer_replace(buffer, LENGTH / 2 + step, LENGTH / 2 + step, "x", 1);
 
-        // The view moves sideways on all lines.
         for (size_t line = 0; line < LINES; line++) {
             walk_to_offset(buffer, line, buffer_line_start(buffer, line) + step * 5 % 18 * 5000 + 1000, 4);
         }
@@ -977,7 +965,6 @@ static void test_places_of_lines(void) {
         }
     }
 
-    // Typing at the end of the first line moves the second one.
     places_edit(places, LENGTH, LENGTH, 7);
     CHECK(places_find(places, starts[0], 4, LENGTH, SIZE_MAX).offset == LENGTH - GAP);
     CHECK(places_find(places, starts[1] + 7, 4, SIZE_MAX, SIZE_MAX).offset == starts[1] + 7 + LENGTH);
