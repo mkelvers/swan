@@ -6606,8 +6606,10 @@ typedef struct {
     bool columns[SIDEWAYS_LINES + 1][SIDEWAYS_COLUMNS];
 } Marked;
 
-// The columns that a range marks. An underline is never narrower than one column.
-static void mark(Marked *marked, const Editor *editor, size_t start, size_t end, bool underline) {
+typedef enum { USED, UNDERLINED, SELECTED } Mark;
+
+// The columns that a range marks. An underline is never narrower than one column, and a selected newline takes one.
+static void mark(Marked *marked, const Editor *editor, size_t start, size_t end, Mark kind) {
     const Buffer *buffer = editor->buffer;
 
     for (size_t line = buffer_line_at(buffer, start); line <= buffer_line_at(buffer, end); line++) {
@@ -6616,26 +6618,29 @@ static void mark(Marked *marked, const Editor *editor, size_t start, size_t end,
         size_t first = start > line_start ? start : line_start;
         size_t last = end < line_end ? end : line_end;
 
-        if (first > last || (first == last && (!underline || start < line_start))) {
+        bool newline = kind == SELECTED && end > line_end;
+
+        if (first > last || (first == last && !newline && (kind != UNDERLINED || start < line_start))) {
             continue;
         }
 
         size_t from = walk_to_offset(buffer, line, first, editor->tab_width).column;
         size_t to = walk_to_offset(buffer, line, last, editor->tab_width).column;
-        to = underline && to == from ? from + 1 : to;
+        to += newline || (kind == UNDERLINED && to == from);
         CHECK(to <= SIDEWAYS_COLUMNS);
         memset(marked->columns[line] + from, true, to - from);
     }
 }
 
-static void check_marked(const Marked *marked, const Frame *frame, const View *view, float text_left, bool underline) {
+static void check_marked(const Marked *marked, const Frame *frame, const View *view, float text_left, Mark kind) {
+    uint32_t color = kind == SELECTED ? theme_for(false)->selection : theme_for(false)->same_name;
     static Marked drawn;
     memset(&drawn, 0, sizeof drawn);
 
     for (size_t i = 0; i < frame->count; i++) {
         const DrawItem *item = &frame->items[i];
 
-        if (underline ? item->height == 1 && item->width < 1 : item->color == theme_for(false)->same_name) {
+        if (kind == UNDERLINED ? item->height == 1 && item->width < 1 : item->color == color) {
             size_t line = (size_t)((item->y - VIEW_TOP) / view->font.line_height);
             size_t from = (size_t)((item->x - text_left) / view->font.cell_width);
             size_t to = (size_t)ceil((double)((item->x + item->width - text_left) / view->font.cell_width));
@@ -6730,17 +6735,21 @@ static void fuzz_sideways(uint64_t seed) {
         memset(&marked, 0, sizeof marked);
 
         for (size_t i = 0; i < options.problem_count; i++) {
-            mark(&marked, &editor, problems[i].start, problems[i].end, true);
+            mark(&marked, &editor, problems[i].start, problems[i].end, UNDERLINED);
         }
 
-        check_marked(&marked, &frame, &view, text_left, true);
+        check_marked(&marked, &frame, &view, text_left, UNDERLINED);
         memset(&marked, 0, sizeof marked);
 
         for (size_t i = 0; i < options.use_count; i++) {
-            mark(&marked, &editor, uses[i].start, uses[i].end, false);
+            mark(&marked, &editor, uses[i].start, uses[i].end, USED);
         }
 
-        check_marked(&marked, &frame, &view, text_left, false);
+        check_marked(&marked, &frame, &view, text_left, USED);
+        memset(&marked, 0, sizeof marked);
+        const Selection *selection = &editor.selections[0];
+        mark(&marked, &editor, selection_start(selection), selection_end(selection), SELECTED);
+        check_marked(&marked, &frame, &view, text_left, SELECTED);
         static Picture wanted;
         static Picture picture;
         take_picture(&wanted, &frame, &view, text_left, from, to);
