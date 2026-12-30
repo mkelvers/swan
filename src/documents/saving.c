@@ -1,6 +1,7 @@
 #include "saving.h"
 
 #include "closing.h"
+#include "language/definitions.h"
 #include "opening.h"
 #include "recovering.h"
 #include "settings/applying.h"
@@ -79,6 +80,7 @@ static void save_done(void *context) {
 static bool choose_path_for(uint64_t id) {
     Tab *tab = tab_with(id);
     show_tab(tab);
+    forget_definition();
     char *path = app.left.path ? platform_choose_save(NULL, display_name(tab))
                                : platform_choose_save(workspace_folder(), "Untitled.txt");
     tab = tab_with(id);
@@ -120,6 +122,8 @@ static bool may_overwrite(Tab *tab) {
     static const char *const buttons[] = {"Overwrite", "Cancel"};
     char title[ERROR_LIMIT];
     snprintf(title, sizeof title, "“%.150s” changed on disk", display_name(tab));
+
+    forget_definition();
 
     return platform_ask(title, "Another program changed it. Saving replaces those changes.", buttons, 2) == 0;
 }

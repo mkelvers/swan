@@ -36,8 +36,7 @@ fake_platform := "src/platform/mac/system.c tests/fake_platform.c"
 syntax_test := text + " src/language/syntax/languages.c src/language/syntax/parsing.c src/language/syntax/rules.c src/language/syntax/coloring.c src/platform/mac/system.c tests/test_syntax.c"
 
 app := "build/Swan.app"
-# How many processes a check or a build may have at once. Many more compilers make other apps stutter, and many more tests
-# need too much memory.
+# How many files are compiled at once. Many more make other apps stutter.
 jobs := "5"
 # This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
 low_priority := "nice -n 10"
@@ -80,10 +79,19 @@ test-all: compile-libraries install-languages file-icons recipes shaders themes 
 run-tests: compile-tests
     #!/bin/sh
     set -eu
+    run() { xargs -P $1 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _; }
+    # These mostly wait for the system, so they run beside the ones that keep a processor busy. More of either need too
+    # much memory at once.
     {
-        # The slowest come first, so that none of them is left to run alone at the end.
         echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
         echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
+        echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
+        echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
+    } | run 2 &
+    waiting=$!
+    {
+        echo "build/mac_view characters"
+        echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
         # The ones that need much memory are mixed with small ones.
         for seed in $(seq 0 200 1400); do
             echo "build/app $seed 200"
@@ -98,13 +106,12 @@ run-tests: compile-tests
         done
         echo build/includes $(find src -name '*.[ch]' -not -path 'src/platform/mac/*')
         echo build/grammars $(find src -name '*.[ch]') tests/*.[ch] tests/languages/*/sample.*
-        echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
         echo build/settings
         echo build/theme
         echo build/lines 0 5000
-        echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
-        echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
-    } | xargs -P {{jobs}} -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
+    } | run 4
+    wait $waiting
+    echo "all tests passed"
 
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
 check-servers: guard

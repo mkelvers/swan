@@ -11,7 +11,11 @@ Nothing waits for the server. Each edit sends only the changed range, and answer
 
 Servers send mistakes by themselves, answer when they are asked, or do both. rust-analyzer does both and finds different ones each way: what Cargo says only comes by itself. Swan keeps the two lists apart, so that one doesn't take the place of the other, and shows both without repeats.
 
-Only one server runs at a time. Switching to a file in the same project keeps it running. Switching to another project or language replaces it. A file without a server leaves the last one running while another tab needs it. A file in no project joins the server that is running, but rust-analyzer has to hear about such a file when it starts, so there each one gets its own.
+Only one server runs at a time. Switching to a file in the same project keeps it running. Switching to another project or language replaces it, because servers load a whole project when they start. A file without a server leaves the last one running while another tab needs it. A file in no project joins the server that is running, but rust-analyzer has to hear about such a file when it starts, so there each one gets its own.
+
+In a Cargo or Go workspace, each part looks like a project of its own. Going by those would restart the server at every step from one part to the next, so the top of the workspace counts instead. Some projects lie inside a workspace without belonging to it, and there the server wouldn't know their files. So Swan reads `[workspace]` like Cargo does, and doesn't go by `Cargo.lock` or the outermost `Cargo.toml`. gopls sorts this out by itself. For other languages the nearest project counts, as a nearer `tsconfig.json` has settings of its own.
+
+A definition can lead out of the project, such as into the standard library of Go. The server that led there stays for that file, because it knows which version the project uses. As long as it runs, that is also so if you open the file from the sidebar. Any other file outside the project gets a server for its own.
 
 ## Installing
 
@@ -48,3 +52,5 @@ Command-clicking a definition lists its uses in all files. LSP doesn't say wheth
 If clangd hasn't finished indexing, Swan searches the project for files that contain the name and opens those in clangd first. clangd then decides which matches really are the same symbol.
 
 The results are a read-only tab made of lines from the files. It shows them as they were when it opened.
+
+A name can be used in thousands of files, and reading those takes seconds. So Swan puts the list together in the background, with a copy of the text of the current file, as nothing else has its unsaved changes. The list never leaves anything out. Typing, moving the cursor, a click, Escape, going anywhere else, or a question to you drops it, so that it never covers what you went on with. The same goes for a definition that the server hasn't found yet. VS Code does this too, while Neovim, Helix and Zed jump whenever the answer comes. What leaves you where you are, such as copying, saving or scrolling, doesn't drop it, and once the server has answered, neither does a change by another program.

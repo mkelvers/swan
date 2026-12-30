@@ -620,6 +620,11 @@ bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT
     return put(real, to, true, error);
 }
 
+// Only Git reads the copy.
+bool platform_copy_file(const char *from, const char *to) {
+    return !fake.changes_fail;
+}
+
 bool platform_trash(const char *path, char **where, char error[ERROR_LIMIT]) {
     char place[256];
     fake_file("/trash/", "");
@@ -665,6 +670,12 @@ char *platform_recovery_orphan(void) {
 void platform_background(void (*work)(void *), void (*done)(void *), void *context) {
     CHECK(job_count < JOB_LIMIT);
     jobs[job_count++] = (Job){work, done, context};
+}
+
+void platform_each(void (*work)(void *context, size_t index), void *context, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        work(context, i);
+    }
 }
 
 void platform_after(double seconds, void (*callback)(void *), void *context) {
@@ -802,6 +813,10 @@ static int print_attributes(const char *const *arguments, const char *paths, siz
 
 int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
                     size_t *output_length) {
+    while (strchr(arguments[0], '=')) {
+        arguments++;
+    }
+
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
     fake.filters++;
     now += fake.filter_seconds;
@@ -842,8 +857,8 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
         return fake.committed ? 0 : 128;
     }
 
-    if (has_argument(arguments, "--show-prefix")) {
-        return print("\n", '\n', output, output_length);
+    if (has_argument(arguments, "--git-path")) {
+        return print(".git/objects\n--//\n.git/index\n--//\n\n", '\n', output, output_length);
     }
 
     if (has_argument(arguments, "status")) {

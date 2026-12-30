@@ -5,11 +5,11 @@
 #include "git.h"
 
 // What Git already has of a file is what was added for the next commit, which can differ from the last one.
-static Endings settle_guess(const char *folder, const char *object, const char *text, size_t length) {
+static Endings settle_guess(const GitPlace *place, const char *object, const char *text, size_t length) {
     const char *const arguments[] = {"cat-file", "blob", object, NULL};
     char *added;
     size_t added_length;
-    bool found = git_ask(folder, arguments, "", 0, &added, &added_length) == 0;
+    bool found = git_ask_index(place, NULL, arguments, "", 0, &added, &added_length) == 0;
     Endings endings = settle_endings(ENDINGS_GUESSED, found ? added : text, found ? added_length : length);
     free(added);
 
@@ -35,10 +35,12 @@ bool committed_text(const char *path, char **text, size_t *length, Endings *endi
     snprintf(object, size, "HEAD:./%s", composed);
     // The root of the disk keeps its slash.
     name[name == real] = 0;
-    Conversion *conversion = find_conversions(real, composed, strlen(composed) + 1, 1);
+    GitPlace place;
+    bool opened = git_open(real, &place);
+    Conversion *conversion = opened ? find_conversions(&place, composed, strlen(composed) + 1, 1) : NULL;
     // This runs none of the filters that a repository can choose.
     const char *const arguments[] = {"cat-file", "blob", object, NULL};
-    bool found = !conversion->opaque && git_ask(real, arguments, "", 0, text, length) == 0;
+    bool found = opened && !conversion->opaque && git_ask(real, arguments, "", 0, text, length) == 0;
 
     if (!found) {
         free(*text);
@@ -47,10 +49,11 @@ bool committed_text(const char *path, char **text, size_t *length, Endings *endi
     } else {
         // Without the commit, the rest names what was added.
         *endings = conversion->endings == ENDINGS_GUESSED
-                       ? settle_guess(real, object + strlen("HEAD"), *text, *length)
+                       ? settle_guess(&place, object + strlen("HEAD"), *text, *length)
                        : conversion->endings;
     }
 
+    git_close(&place);
     free(conversion);
     free(object);
     free(composed);

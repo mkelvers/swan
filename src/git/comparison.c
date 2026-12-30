@@ -3,6 +3,7 @@
 #include "conversions.h"
 #include "editor/text/allocate.h"
 #include "git.h"
+#include "index.h"
 
 #include <inttypes.h>
 
@@ -176,7 +177,8 @@ static bool has_old_text(const Entry *entry) {
 }
 
 // What Git has of some files is not what was in them.
-static void read_conversions(const char *folder, Entries *entries) {
+static void read_conversions(const GitPlace *place, Entries *entries) {
+    const char *folder = place->folder;
     size_t start = strlen(folder);
     start += start == 0 || folder[start - 1] != '/';
     char *paths = NULL;
@@ -196,7 +198,7 @@ static void read_conversions(const char *folder, Entries *entries) {
         length += size;
     }
 
-    Conversion *conversions = find_conversions(folder, paths, length, entries->count);
+    Conversion *conversions = find_conversions(place, paths, length, entries->count);
 
     for (size_t i = 0; i < entries->count; i++) {
         Entry *entry = &entries->entries[i];
@@ -290,6 +292,25 @@ static void read_old_texts(const char *folder, Entries *entries) {
     free(output);
 }
 
+static bool is_unreadable(const char *path) {
+    char *bytes;
+    size_t length;
+    FileStamp stamp;
+    char error[ERROR_LIMIT];
+
+    if (platform_stamp(path).file == 0) {
+        return false;
+    }
+
+    if (!platform_read(path, &bytes, &length, &stamp, error)) {
+        return true;
+    }
+
+    free(bytes);
+
+    return false;
+}
+
 static Entry *find_entry(const Entries *entries, const char *path) {
     Entry key = {.file = {.path = (char *)path}};
 
@@ -301,7 +322,7 @@ static bool is_guessed(const Entry *entry) {
 }
 
 // What Git already has of a file is what was added for the next commit, which can differ from the old text.
-static void settle_guesses(const char *folder, const char *commit, Entries *entries) {
+static void settle_guesses(const GitPlace *place, const char *commit, Entries *entries) {
     // Turned around, the old side is what was added.
     const char *const question[] = {"diff", "--cached", "-R", "--raw", "-z", "--no-abbrev", "--no-renames",
                                     "--no-ext-diff", "--relative", commit, "--", ".", NULL};
@@ -320,8 +341,8 @@ static void settle_guesses(const char *folder, const char *commit, Entries *entr
     char *output;
     size_t length;
 
-    if (git_ask(folder, question, "", 0, &output, &length) == 0) {
-        read_changed(&added, folder, output, length);
+    if (git_ask_index(place, NULL, question, "", 0, &output, &length) == 0) {
+        read_changed(&added, place->folder, output, length);
     }
 
     free(output);
@@ -337,7 +358,7 @@ static void settle_guesses(const char *folder, const char *commit, Entries *entr
     }
 
     if (differ) {
-        read_old_texts(folder, &added);
+        read_old_texts(place->folder, &added);
     }
 
     for (size_t i = 0; i < entries->count; i++) {
@@ -366,11 +387,19 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
         return NO_REPOSITORY;
     }
 
-    char *inside = git_line(folder, (const char *const[]){"rev-parse", "--show-prefix", NULL});
-    CompareResult result = inside ? find_start(folder, since, &commit, &comparison->branch) : NO_REPOSITORY;
-    free(inside);
+    GitPlace place;
+    bool opened = git_open(folder, &place);
+    CompareResult result = opened ? find_start(folder, since, &commit, &comparison->branch) : NO_REPOSITORY;
+    char *copy = result == COMPARED ? index_copy(place.index) : NULL;
 
-    if (result != COMPARED) {
+    if (result == COMPARED && !copy) {
+        // Git can't read it either.
+        result = is_unreadable(place.index) ? NO_REPOSITORY : NO_COPY;
+    }
+
+    if (!copy) {
+        git_close(&place);
+        free(commit);
         return result;
     }
 
@@ -380,7 +409,8 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
     char *output;
     size_t length;
     Entries entries = {0};
-    bool compared = git_ask_unfiltered(folder, changed, &output, &length) == 0;
+    bool compared = git_ask_unfiltered(&place, copy, changed, &output, &length) == 0;
+    index_copy_delete(copy);
 
     if (compared) {
         read_changed(&entries, folder, output, length);
@@ -389,7 +419,7 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
     free(output);
 
     if (compared) {
-        compared = git_ask(folder, fresh, "", 0, &output, &length) == 0;
+        compared = git_ask_index(&place, NULL, fresh, "", 0, &output, &length) == 0;
 
         if (compared) {
             read_new(&entries, folder, output, length);
@@ -401,11 +431,12 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
     if (entries.count > 0) {
         qsort(entries.entries, entries.count, sizeof *entries.entries, by_path);
         join_same(&entries);
-        read_conversions(folder, &entries);
+        read_conversions(&place, &entries);
         read_old_texts(folder, &entries);
-        settle_guesses(folder, commit, &entries);
+        settle_guesses(&place, commit, &entries);
     }
 
+    git_close(&place);
     comparison->files = allocate(entries.count * sizeof *comparison->files);
     comparison->count = entries.count;
 

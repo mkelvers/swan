@@ -31,6 +31,7 @@ typedef enum {
     COMPARED,
     NO_REPOSITORY,
     NO_MAIN_BRANCH,
+    NO_COPY, // Of the index, which Git needs.
 } CompareResult;
 // Also counts new files that Git doesn't have yet, but none that it ignores. It waits for Git, so call it in the
 // background.

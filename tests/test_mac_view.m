@@ -8,7 +8,10 @@
 #include "app.h"
 #include "documents/changes.h"
 #include "documents/tabs.h"
+#include "git/committed.h"
+#include "git/comparison.h"
 #include "sides.h"
+#include "sidebar/tracking.h"
 #include "view/draw.h"
 #include "platform/mac/window/characters.h"
 #include "view/file_icons.h"
@@ -891,6 +894,117 @@ static void test_watching(NSString *folder) {
     [window_view() syncWithWindow];
 }
 
+static void remember_folder(void *context, const char *path) {
+    // Git gives an object that it needs again a new time, and Swan leaves out what is that deep.
+    if (!strstr(path, "/objects")) {
+        [(__bridge NSMutableArray *)context addObject:@(path)];
+    }
+}
+
+// All changes before it have been reported too.
+static void pass_marker(NSString *folder, NSMutableArray *reported) {
+    NSString *marker = [folder stringByAppendingPathComponent:@"marker"];
+    change(marker, "touch \"$1/a\" && rm \"$1/a\"");
+    CHECK(soon(^bool { return [reported containsObject:marker]; }));
+    [reported removeObject:marker];
+}
+
+// Swan looks again when something changes in the folder of Git, so a look that changes something there never ends.
+static void test_unnoticed_looks(NSString *folder) {
+    NSString *place = [folder stringByAppendingPathComponent:@"unnoticed"];
+    change(place, "mkdir -p \"$1/marker\" && cd \"$1\" && for kind in plain sparse; do "
+                  "git init --quiet $kind && mkdir $kind/in $kind/out && "
+                  "for file in a.c in/a.c out/a.c; do echo old > $kind/$file; done && git -C $kind add . && "
+                  "git -C $kind -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit "
+                  "--quiet --message=test || exit 1; done && "
+                  "git -C sparse sparse-checkout set --cone --sparse-index in && "
+                  "git -C plain worktree add --quiet --detach ../linked && "
+                  "for kind in plain sparse linked; do echo new > $kind/a.c && git -C $kind config core.autocrlf true && "
+                  "git -C $kind add a.c && echo newer > $kind/a.c && echo old > $kind/in/a.c || exit 1; done");
+    NSMutableArray *reported = [NSMutableArray new];
+    PlatformWatch *watch = platform_watch(place.fileSystemRepresentation, remember_folder, (__bridge void *)reported);
+    pass_marker(place, reported);
+
+    for (NSString *kind in @[ @"plain", @"sparse", @"linked" ]) {
+        // The last ones can still be reported twice.
+        [reported removeAllObjects];
+        NSString *project = [place stringByAppendingPathComponent:kind];
+        Comparison comparison;
+        CHECK(compare_files(project.fileSystemRepresentation, SINCE_COMMIT, &comparison) == COMPARED);
+        CHECK(comparison.count == 1);
+        comparison_free(&comparison);
+        Tree tree = {0};
+        char error[ERROR_LIMIT];
+        CHECK(tree_read(&tree, project.fileSystemRepresentation, error));
+        track_rows(&tree, project.fileSystemRepresentation);
+        tree_free(&tree);
+        char *text;
+        size_t length;
+        Endings endings;
+        CHECK(committed_text([project stringByAppendingPathComponent:@"a.c"].fileSystemRepresentation, &text, &length,
+                             &endings));
+        free(text);
+        pass_marker(place, reported);
+
+        if (reported.count > 0) {
+            NSLog(@"%@: %@", kind, reported);
+            CHECK(!"unnoticed");
+        }
+    }
+
+    platform_unwatch(watch);
+}
+
+static size_t looks_in(NSString *log) {
+    NSString *text = [NSString stringWithContentsOfFile:log encoding:NSUTF8StringEncoding error:NULL];
+
+    return [text componentsSeparatedByString:@" status "].count;
+}
+
+// Counts how often Swan asks Git after one change.
+static void test_looks_settle(NSString *folder) {
+    NSString *place = [folder stringByAppendingPathComponent:@"settling"];
+    NSString *log = [place stringByAppendingPathComponent:@"git/log"];
+    change(place, "mkdir -p \"$1/git\" && cd \"$1\" && git init --quiet whole && echo old > whole/a.c && "
+                  "git -C whole add . && git -C whole -c user.name=test -c user.email=test@example.com "
+                  "-c commit.gpgsign=false commit --quiet --message=test && "
+                  "git -C whole worktree add --quiet --detach ../linked && "
+                  "printf '#!/bin/sh\\necho \"$*\" >> \"%s\"\\nexec \"%s\" \"$@\"\\n' \"$1/git/log\" "
+                  "\"$(command -v git)\" > git/git && chmod +x git/git");
+    char *paths = strdup(getenv("PATH"));
+    NSString *counted = [NSString stringWithFormat:@"%@/git:%s", place, paths];
+    CHECK(setenv("PATH", counted.fileSystemRepresentation, 1) == 0);
+
+    for (NSString *kind in @[ @"whole", @"linked" ]) {
+        NSString *project = [place stringByAppendingPathComponent:kind];
+        app_open(project.fileSystemRepresentation);
+        app_open([project stringByAppendingPathComponent:@"a.c"].fileSystemRepresentation);
+        [window_view() syncWithWindow];
+        show_changes(SINCE_COMMIT);
+        CHECK(soon(^bool { return current_listing(); }));
+        size_t before = looks_in(log);
+        change(project, "echo new > \"$1/a.c\"");
+        CHECK(soon(^bool { return looks_in(log) > before; }));
+
+        // More than one can come from opening the project. The next one would be about a second after the last.
+        for (size_t quiet = 0, last = before; quiet < 25; quiet++) {
+            wait_for(0.1);
+            size_t looks = looks_in(log);
+            quiet = looks == last ? quiet : 0;
+            last = looks;
+            CHECK(looks <= before + 5);
+        }
+
+        app_close_tab();
+        app_close_tab();
+    }
+
+    CHECK(setenv("PATH", paths, 1) == 0);
+    free(paths);
+    app_open(folder.fileSystemRepresentation);
+    [window_view() syncWithWindow];
+}
+
 static bool is_empty(Characters *characters, const char *icon) {
     Slot slot;
     CHECK([characters findIcon:icon length:strlen(icon) cells:2 slot:&slot]);
@@ -1119,6 +1233,14 @@ static void test_dropping_files(NSString *folder) {
 
 int main(int count, char **arguments) {
     @autoreleasepool {
+        // These need much memory, so they get a process of their own that ends soon.
+        if (count == 2 && strcmp(arguments[1], "characters") == 0) {
+            test_many_characters();
+            test_too_many_characters();
+            printf("mac view: characters passed\n");
+            return 0;
+        }
+
         CHECK(count > 2);
         NSString *folder = @(arguments[2]);
         NSString *path = [folder stringByAppendingPathComponent:@"sample.c"];
@@ -1135,12 +1257,6 @@ int main(int count, char **arguments) {
         app_open(path.fileSystemRepresentation);
         CHECK(!start_view());
         test_window_draws();
-        @autoreleasepool {
-            test_many_characters();
-        }
-        @autoreleasepool {
-            test_too_many_characters();
-        }
         test_language_loads();
         test_tab_clicks(folder);
         test_undo_during_drag();
@@ -1148,6 +1264,8 @@ int main(int count, char **arguments) {
         test_sidebar(folder);
         test_line_marks(folder);
         test_watching(folder);
+        test_unnoticed_looks(folder);
+        test_looks_settle(folder);
         test_clipboard(folder);
         test_changing_files(folder);
         app_open(path.fileSystemRepresentation);
