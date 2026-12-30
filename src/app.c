@@ -17,6 +17,7 @@
 #include "language/linking.h"
 #include "language/project.h"
 #include "language/suggesting.h"
+#include "language/syntax/languages.h"
 #include "language/syntax/syntax.h"
 #include "language/uses.h"
 #include "mouse.h"
@@ -86,6 +87,7 @@ static void programs_found(void) {
 }
 
 void app_prepare(void) {
+    languages_report_to(show_failure);
     syntax_prepare();
 }
 
