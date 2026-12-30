@@ -250,7 +250,7 @@ TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node
         kept.added += size_of(code);
         make_newest(code);
 
-        if (frame.spent >= PARSE_SECONDS && !kept.needed) {
+        if ((kept.can_wait || frame.spent >= PARSE_SECONDS) && !kept.needed) {
             parse_later(code);
         }
 
