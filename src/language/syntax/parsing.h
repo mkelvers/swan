@@ -99,7 +99,7 @@ struct Syntax {
     int depth;
     Part parts[PART_LIMIT];
     size_t part_count;
-    Block blocks[BLOCK_LIMIT]; // A ring, from the oldest on.
+    Block *blocks; // A ring of BLOCK_LIMIT, from the oldest on. A part has none.
     size_t oldest_block;
     size_t block_count;
     size_t block_bytes;

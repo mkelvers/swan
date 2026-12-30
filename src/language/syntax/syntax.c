@@ -57,6 +57,7 @@ void syntax_close(Syntax *syntax) {
     buffer_free(syntax->text);
     buffer_free(syntax->parsed);
     forget_blocks(syntax);
+    free(syntax->blocks);
     free(syntax->matches);
     free(syntax);
 }

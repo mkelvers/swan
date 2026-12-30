@@ -311,6 +311,10 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
         return KIND_TEXT;
     }
 
+    if (!syntax->blocks) {
+        syntax->blocks = allocate(BLOCK_LIMIT * sizeof *syntax->blocks);
+    }
+
     Block *found = find_block(syntax, offset);
     unsigned char *kinds = NULL;
 
