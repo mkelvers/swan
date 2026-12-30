@@ -505,9 +505,14 @@ static void test_split_characters(void) {
     buffer_free(text);
 }
 
-static void test_too_big(void) {
+static void test_too_big(bool most_parts) {
     static char big[SYNTAX_LIMIT + 1];
-    memset(big, ';', sizeof big);
+
+    for (size_t i = 0; i < sizeof big; i++) {
+        static const char part[] = "int a; /* The time goes up with the number of parts, and not with the size. */ ";
+        big[i] = most_parts ? ';' : part[i % (sizeof part - 1)];
+    }
+
     Buffer *text = buffer_new(NULL, 0);
     Syntax *syntax = syntax_open("a.c", text);
     check_tree(syntax, text);
@@ -661,7 +666,8 @@ int main(int count, char **arguments) {
 
     for (int i = 0; i < 2; i++) {
         threaded = i;
-        test_too_big();
+        // This is slow, so of all processes that run at once only one does it with as many parts as fit.
+        test_too_big(first == 0);
         test_close_while_parsing();
         test_redraws_when_ready();
         test_long_code();
