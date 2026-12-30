@@ -90,7 +90,7 @@ static char *without_snippets(const char *text, size_t *start, size_t *end) {
     char *plain = allocate(strlen(text) + 1);
     size_t length = 0;
     size_t open = 0;
-    size_t selected = 0; // How deep the place is that will be selected, while it is open.
+    size_t selected_depth = 0;
     size_t first = SIZE_MAX;
     *start = SIZE_MAX;
 
@@ -99,9 +99,9 @@ static char *without_snippets(const char *text, size_t *start, size_t *end) {
             plain[length++] = text[1];
             text += 2;
         } else if (*text == '}' && open > 0) {
-            if (open == selected) {
+            if (open == selected_depth) {
                 *end = length;
-                selected = 0;
+                selected_depth = 0;
             }
 
             open--;
@@ -119,7 +119,7 @@ static char *without_snippets(const char *text, size_t *start, size_t *end) {
                 first = number;
                 *start = length;
                 *end = length;
-                selected = braces ? open : 0;
+                selected_depth = braces ? open : 0;
             }
 
             if (braces && *text == '|') {
