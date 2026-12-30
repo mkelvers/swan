@@ -98,6 +98,66 @@ static void test_keeps_attributes(void) {
     buffer_free(more);
 }
 
+static bool save_shared(const char *path, const Buffer *text, FileStamp *stamp, char error[ERROR_LIMIT]) {
+    *stamp = (FileStamp){0};
+
+    return platform_write(path, WRITE_SHARED, "", 0, text, stamp, error);
+}
+
+static void test_shared(void) {
+    const char *path = in_folder("shared");
+    const char *other = in_folder("shared-too");
+    char error[ERROR_LIMIT];
+    FileStamp stamp;
+    Buffer *small = filled('s', 1000);
+    Buffer *large = filled('l', 5000000);
+    CHECK(save(path, small, error) && !platform_stamp(path).shared);
+    CHECK(link(path, other) == 0 && chmod(path, 0751) == 0 && platform_stamp(path).shared);
+    int64_t file = platform_stamp(path).file;
+
+    // Both names get a longer text, and a shorter one.
+    CHECK(save_shared(path, large, &stamp, error) && holds(path, 'l', 5000000) && holds(other, 'l', 5000000));
+    CHECK(save_shared(other, small, &stamp, error) && holds(path, 's', 1000) && holds(other, 's', 1000));
+    struct stat status;
+    CHECK(stat(path, &status) == 0 && (status.st_mode & 0777) == 0751 && status.st_blocks < 1000);
+    CHECK(platform_stamp(path).file == file && platform_stamp(path).modified == stamp.modified && stamp.shared);
+
+    // Writing the same again takes no more of the disk.
+    CHECK(save_shared(path, large, &stamp, error) && stat(path, &status) == 0);
+    blkcnt_t taken = status.st_blocks;
+
+    for (int i = 0; i < 3; i++) {
+        CHECK(save_shared(path, large, &stamp, error) && stat(path, &status) == 0 && status.st_blocks == taken);
+    }
+
+    CHECK(save_shared(path, small, &stamp, error));
+
+    // Nor does a file that grows a little each time.
+    for (size_t i = 0; i < 20; i++) {
+        buffer_replace(small, 0, 0, "s", 1);
+        CHECK(save_shared(path, small, &stamp, error) && stat(path, &status) == 0);
+    }
+
+    CHECK(status.st_blocks * S_BLKSIZE <= 16384);
+
+    // A write that stops in the middle says that the file has changed, and another one makes it whole.
+    signal(SIGXFSZ, SIG_IGN);
+    struct rlimit before;
+    getrlimit(RLIMIT_FSIZE, &before);
+    CHECK(setrlimit(RLIMIT_FSIZE, &(struct rlimit){20000, before.rlim_max}) == 0);
+    CHECK(!save_shared(path, large, &stamp, error) && error[0]);
+    CHECK(setrlimit(RLIMIT_FSIZE, &before) == 0);
+    CHECK(stamp.modified == platform_stamp(path).modified && !holds(path, 's', 1000));
+    CHECK(save_shared(path, large, &stamp, error) && holds(other, 'l', 5000000));
+    CHECK(stat(path, &status) == 0 && status.st_blocks <= taken);
+
+    // A file with one name is replaced, as ever.
+    CHECK(unlink(other) == 0 && save_shared(path, small, &stamp, error) && holds(path, 's', 1020));
+    CHECK(platform_stamp(path).file != file);
+    buffer_free(small);
+    buffer_free(large);
+}
+
 static void test_refuses(void) {
     char error[ERROR_LIMIT];
     Buffer *text = filled('n', 50000);
@@ -457,6 +517,7 @@ int main(int count, char **arguments) {
     snprintf(folder, sizeof folder, "%s", arguments[1]);
     test_leftover_name(); // First, while the names still start from zero.
     test_keeps_attributes();
+    test_shared();
     test_refuses();
     test_listing();
     test_changing();
