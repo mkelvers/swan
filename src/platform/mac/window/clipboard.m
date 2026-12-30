@@ -1,13 +1,21 @@
 #import <AppKit/AppKit.h>
 
 #include "editor/text/allocate.h"
+#include "editor/text/unicode.h"
 #include "platform/platform.h"
 
 static NSInteger cut_count = -1; // The change count of the clipboard when files were last cut.
+// Other programs only get valid text, but moving damaged text within Swan must not change it.
+static NSPasteboardType const exact_bytes = @"local.swan.editor.bytes";
 
 char *platform_paste(size_t *length) {
-    NSString *string = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
-    NSData *text = [string dataUsingEncoding:NSUTF8StringEncoding allowLossyConversion:YES];
+    NSPasteboard *clipboard = NSPasteboard.generalPasteboard;
+    NSData *text = [clipboard dataForType:exact_bytes];
+
+    if (!text) {
+        NSString *string = [clipboard stringForType:NSPasteboardTypeString];
+        text = [string dataUsingEncoding:NSUTF8StringEncoding allowLossyConversion:YES];
+    }
 
     if (text.length == 0) {
         return NULL;
@@ -24,15 +32,21 @@ char *platform_paste(size_t *length) {
 }
 
 void platform_copy(const char *text, size_t length) {
+    NSPasteboard *clipboard = NSPasteboard.generalPasteboard;
+    [clipboard clearContents];
     NSString *string = [[NSString alloc] initWithBytes:text length:length encoding:NSUTF8StringEncoding];
 
-    // A file with damaged characters should still be possible to copy from.
     if (!string) {
-        string = [[NSString alloc] initWithBytes:text length:length encoding:NSISOLatin1StringEncoding];
+        size_t repaired_length;
+        char *repaired = unicode_repair(text, length, &repaired_length);
+        string = [[NSString alloc] initWithBytesNoCopy:repaired
+                                                length:repaired_length
+                                              encoding:NSUTF8StringEncoding
+                                          freeWhenDone:YES];
+        [clipboard setData:[NSData dataWithBytes:text length:length] forType:exact_bytes];
     }
 
-    [NSPasteboard.generalPasteboard clearContents];
-    [NSPasteboard.generalPasteboard setString:string forType:NSPasteboardTypeString];
+    [clipboard setString:string forType:NSPasteboardTypeString];
 }
 
 void platform_copy_files(const char *const *paths, size_t count, bool cut) {

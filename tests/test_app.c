@@ -2929,15 +2929,43 @@ static void test_old_lines(void) {
 
 // The breaks at the ends of both texts are what they were, too.
 static void test_restoring_ends(void) {
-    static const char *const texts[][2] = {
-        {"a", "a\nb"}, {"a", "a\nb\n"}, {"a\n", "a\nb"}, {"a\nb", "a"},       {"a\nb\n", "a"},
-        {"a\nb", "a\n"}, {"", "a\n"},     {"a\n", ""},    {"a\nb\nc", "a\nc"}, {"a\nb", "c\n"},
-        {"a\r\nb\r\n", "a\r\nc\r\n"},
+    static const struct {
+        const char *committed;
+        const char *now;
+        const char *restored; // NULL if it is the committed text.
+    } texts[] = {
+        {"a", "a\nb", NULL},
+        {"a", "a\nb\n", NULL},
+        {"a\n", "a\nb", NULL},
+        {"a\nb", "a", NULL},
+        {"a\nb\n", "a", NULL},
+        {"a\nb", "a\n", NULL},
+        {"", "a\n", NULL},
+        {"a\n", "", NULL},
+        {"a\nb\nc", "a\nc", NULL},
+        {"a\nb", "c\n", NULL},
+        {"a\r\nb\r\n", "a\r\nc\r\n", NULL},
+        // Each line has the break that it had.
+        {"a\r\nb\r\nc\nd\r\ne\r\n", "a\r\nb\r\nC\nd\r\ne\r\n", NULL},
+        {"a\nb\r\nc\nd\n", "a\nc\nd\n", NULL},
+        {"a\nb\nc\r\nd\r\n", "a\nb\n", NULL},
+        {"a\nb\r\nc", "a\nb", NULL},
+        {"a\r\nb\nc", "a\r\nb\nd\n", NULL},
+        {"a\r\nb\nc\r\n", "A\nb\nc\r\n", NULL},
+        {"a\r\nb\r\nc\r\n", "A\nb\r\nc\r\n", NULL},
+        {"a\r\nb\r\n", "x\ny\n", NULL},
+        {"a\r\nb\r\n", "a\r", NULL},
+        // In a file where they were converted, they are like those around them.
+        {"a\nb\nc\n", "a\r\nB\r\nc\r\n", "a\r\nb\r\nc\r\n"},
+        {"a\nb\nc\n", "a\r\nb", "a\r\nb\r\nc\r\n"},
+        {"a\r\nb\r\nc\r\n", "a\nc\n", "a\nb\nc\n"},
+        {"a\nb\nc", "a\r\nb\r\nd\r\n", "a\r\nb\r\nc"},
+        {"a\nb\n", "x\r\ny\r\n", "a\r\nb\r\n"},
     };
 
     for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
-        fake.committed = texts[i][0];
-        fake_file("/project/a.txt", texts[i][1]);
+        fake.committed = texts[i].committed;
+        fake_file("/project/a.txt", texts[i].now);
         start("/project/a.txt");
         app_draw();
         fake_finish_work();
@@ -2945,7 +2973,7 @@ static void test_restoring_ends(void) {
         run_action("git: restore");
 
         // Without a line that differs, a break at the end isn't a change.
-        if (!has_text(texts[i][0])) {
+        if (!has_text(texts[i].restored ? texts[i].restored : texts[i].committed)) {
             fprintf(stderr, "case %zu\n", i);
             CHECK(false);
         }
@@ -2953,6 +2981,17 @@ static void test_restoring_ends(void) {
         fake_answer(DONT_SAVE);
         stop();
     }
+
+    // The changes that stay don't count for how the others end.
+    fake.committed = "a\nb\nc\r\nd\r\ne\r\n";
+    fake_file("/project/a.txt", "A\r\nB\r\nc\r\nD\r\ne\r\n");
+    start("/project/a.txt");
+    app_draw();
+    fake_finish_work();
+    run_action("git: restore");
+    CHECK(has_text("a\nb\nc\r\nD\r\ne\r\n"));
+    fake_answer(DONT_SAVE);
+    stop();
 }
 
 static LineState state_of(size_t line) {
