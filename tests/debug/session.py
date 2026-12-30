@@ -1,6 +1,6 @@
 """Runs swan-debug in a process of its own, keeps everything that it says, and explains how it ended."""
 
-import base64, collections, ctypes, fcntl, glob, hashlib, json, os, queue, re, select, shutil, signal, stat, subprocess, sys, tempfile, threading, time
+import base64, collections, contextlib, ctypes, fcntl, glob, hashlib, json, os, queue, re, select, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
@@ -13,6 +13,9 @@ CHECKED = "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 FAST = "-g -O2"
 LARGE = 3000  # Files.
 SHELL_SECONDS = 120
+PLACES = 2  # For the checks of all worktrees together, and as many for single runs, which then never wait for a check.
+PLACE_MB = 1536
+MOST_MB = PLACES * PLACE_MB
 KEPT_SECONDS = 3 * 24 * 3600
 libc = ctypes.CDLL(None, use_errno=True)
 
@@ -499,6 +502,80 @@ def stop(number, _):
     sys.exit(128 + number)
 
 
+class Places:
+    """The memory that all worktrees share for one kind of run. A run that is killed leaves its place, because the system ends its locks."""
+
+    def __init__(self, kind):
+        self.paths = ["%s/swan-debug-%s-%d.lock" % (os.confstr(65537), kind, i) for i in range(PLACES)]  # _CS_DARWIN_USER_TEMP_DIR
+        self.used = 0
+        self.freed = 0
+        self.changed = threading.Lock()
+
+    def take(self, memory, line=None):
+        """A run with much memory needs all of them. They are always taken in the same order, so two of those can't wait for each other."""
+        whole = memory > PLACE_MB
+        count = PLACES if whole else 1
+        held = []
+        told = False
+        started = time.time()
+
+        while len(held) < count:
+            kept = line.take_kept(count) if line else []
+
+            if kept:
+                held = kept
+                break
+
+            time.sleep(max(0, self.freed + 0.3 - time.time()))  # Another command that waits looks more often than this.
+            left = self.paths[len(held):]
+
+            for path in left[:1] if whole else left:
+                file = open(path, "a")
+
+                try:
+                    fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    file.turn = line and line.next()
+                    held.append(file)
+                    break
+                except BlockingIOError:
+                    file.close()
+            else:
+                if stopping.is_set():
+                    sys.exit(1)
+
+                # Whoever has the places could be waiting for this turn.
+                if line and not self.used:
+                    line.leave()
+
+                if not told and time.time() - started > 1:
+                    print("waiting for another debug run to end, because they share their memory", file=sys.stderr, flush=True)
+                    told = True
+
+                time.sleep(0.1)
+
+        with self.changed:
+            self.used += 1
+
+        return held
+
+    def free(self, held, line=None):
+        with self.changed:
+            self.used -= 1
+
+        if not line or not line.keep(held):
+            self.freed = time.time()
+
+            for file in held:
+                file.close()
+
+
+places = {kind: Places(kind) for kind in ("check", "run")}
+
+
+def usual_memory(project):
+    return MOST_MB if is_large(project) else PLACE_MB
+
+
 def say(event):
     try:
         print(json.dumps(event, ensure_ascii=False), flush=True)
@@ -603,7 +680,8 @@ class Stream:
 
 class Session:
     def __init__(self, project, folder=None, source=REPOSITORY, timing=False, languages=("c",), show="none", seconds=600,
-                 memory=3072, hang=15, environment=None, log=None, without_server=None, keep=False, in_place=False, internet=False):
+                 memory=None, hang=15, environment=None, log=None, without_server=None, keep=False, in_place=False, internet=False, line=None):
+        memory = memory or usual_memory(project)
         self.options = {"project": os.path.realpath(project), "source": os.path.realpath(source), "timing": timing,
                         "languages": list(languages), "seconds": seconds, "memory": memory, "hang": hang, "without_server": missing_servers(source, languages) if without_server is None else list(without_server), "in_place": in_place, "internet": internet}
         self.program = build(self.options["source"], FAST if timing else CHECKED)
@@ -638,21 +716,32 @@ class Session:
 
         self.in_place = in_place
         self.lock = None
+        self.places = places["check" if line else "run"]
+        self.line = line
+        self.held = self.places.take(memory, line)
 
-        if in_place:
-            self.project = self.options["project"]
-        elif is_large(self.options["project"]):
-            self.project, self.lock = kept_copy(self.options["project"])
-        else:
-            clone_project(self.options["project"], self.project)
+        try:
+            with line or contextlib.nullcontext():
+                self.take_project()
+                self.prepare_home()
+        except BaseException:
+            self.places.free(self.held)
+            raise
 
         self.until = time.time() + seconds
-        self.prepare_home()
         self.made = {folder: identity(folder) for folder in (self.run, self.home, self.run + "/project")}
         json.dump(self.options, open(self.run + "/run.json", "w"))
         lost = {"git": "the copy has none that is whole, so it can say something else there than in the project"} if not in_place and git_is_lost(self.options["project"], self.project) else {}
         self.log.add("run.created", **lost, folder=self.run, project=self.project, program=self.program, options=self.options,
                      not_recorded=open(self.program + "/not_recorded").read().split())
+
+    def take_project(self):
+        if self.in_place:
+            self.project = self.options["project"]
+        elif is_large(self.options["project"]):
+            self.project, self.lock = kept_copy(self.options["project"])
+        else:
+            clone_project(self.options["project"], self.project)
 
     def prepare_home(self):
         data = self.home + "/Library/Application Support/Swan"
@@ -962,6 +1051,10 @@ class Session:
         if not self.keep:
             self.remove_made()
 
+        if self.held:
+            self.places.free(self.held, self.line)
+            self.held = []
+
     def remove_made(self):
         """Only the folders that this run has made. A script can have put others in their places, and those stay."""
         still = lambda folder: self.made[folder] and identity(self.run) == self.made[self.run] and identity(folder) == self.made[folder]
@@ -1144,11 +1237,10 @@ class Session:
         each = {pid: usage_of(pid)[0] for one in ours for pid in [one] + children_of(one)}
         own = sum(each.values())
         self.peak = max(self.peak, own)
-        used = sum(usage_of(pid)[0] for pid in children_of(os.getpid()))
 
-        # Several at once have to share it, and the largest gives way.
-        if own > self.limits[1] or (used > self.limits[1] and own * 2 >= used):
-            self.fail("memory", "it, its servers and the scripts used %d MB of the %d MB that all runs of this command may have" % (own >> 20, self.limits[1] >> 20),
+        if own > self.limits[1]:
+            more = ", and --memory can give it up to %d MB" % MOST_MB if self.limits[1] >> 20 < MOST_MB else ""
+            self.fail("memory", "it, its servers and the scripts used %d MB of the %d MB that they may have%s" % (own >> 20, self.limits[1] >> 20, more),
                       megabytes={name_of(pid): bytes >> 20 for pid, bytes in each.items()}, stacks=stack_of(self.child.pid))
 
         if time.time() > self.until:
