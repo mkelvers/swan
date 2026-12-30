@@ -32,7 +32,7 @@ typedef struct {
     void *context;
 } Timer;
 
-enum { FOLDER_LINK_LIMIT = 8, JOB_LIMIT = 16, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
+enum { FOLDER_LINK_LIMIT = 8, JOB_LIMIT = 64, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
 
 static FakeFile files[FILE_LIMIT];
 static FolderLink folder_links[FOLDER_LINK_LIMIT];
@@ -158,6 +158,10 @@ const char *fake_contents(const char *path) {
     FakeFile *file = file_at(path);
 
     return file ? file->bytes : NULL;
+}
+
+const char *fake_path(size_t index) {
+    return files[index].bytes ? files[index].path : NULL;
 }
 
 bool fake_finish_one(void) {
@@ -338,6 +342,10 @@ int platform_ask(const char *title, const char *detail, const char *const *butto
         void (*happens)(void) = fake.while_asking;
         fake.while_asking = NULL;
         happens();
+    }
+
+    if (fake.answers) {
+        return fake.answers(title, detail, count);
     }
 
     if (count == 1) {
@@ -566,10 +574,23 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
     return true;
 }
 
+static void parent_of(const char *path, char folder[256]) {
+    snprintf(folder, 256, "%s", path);
+    *strrchr(folder, '/') = 0;
+}
+
 bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length, const Buffer *text,
                     FileStamp *stamp, char error[ERROR_LIMIT]) {
     if ((fake.writes_fail && kind <= WRITE_SHARED) || (fake.copies_fail && kind == WRITE_COPY)) {
         snprintf(error, ERROR_LIMIT, "The disk is full.");
+        return false;
+    }
+
+    char folder[256];
+    parent_of(path, folder);
+
+    if (kind <= WRITE_SHARED && !in_home(path) && *folder && !platform_is_folder(folder)) {
+        snprintf(error, ERROR_LIMIT, "The folder no longer exists.");
         return false;
     }
 
@@ -610,11 +631,6 @@ void platform_delete(const char *path) {
     }
 }
 
-static void parent_of(const char *path, char folder[256]) {
-    snprintf(folder, 256, "%s", path);
-    *strrchr(folder, '/') = 0;
-}
-
 static bool may_put(const char *path, char error[ERROR_LIMIT]) {
     char folder[256];
     parent_of(path, folder);
@@ -647,6 +663,16 @@ bool platform_new_folder(const char *path, char error[ERROR_LIMIT]) {
     }
 
     return may;
+}
+
+static void keep_parent(const char *path) {
+    char folder[256];
+    parent_of(path, folder);
+
+    if (*folder && !platform_is_folder(folder)) {
+        strcat(folder, "/");
+        fake_file(folder, "");
+    }
 }
 
 static bool put(const char *from, const char *given, bool copy, char error[ERROR_LIMIT]) {
@@ -687,13 +713,7 @@ static bool put(const char *from, const char *given, bool copy, char error[ERROR
         }
     }
 
-    char folder[256];
-    parent_of(from, folder);
-
-    if (*folder && !platform_is_folder(folder)) {
-        strcat(folder, "/");
-        fake_file(folder, "");
-    }
+    keep_parent(from);
 
     return true;
 }
@@ -732,9 +752,23 @@ bool platform_trash(const char *path, char **where, char error[ERROR_LIMIT]) {
 }
 
 bool platform_erase(const char *path, char error[ERROR_LIMIT]) {
-    char *place;
+    char real[256];
+    follow_folders(path, real);
 
-    return platform_trash(path, &place, error) && (free(place), true);
+    if (fake.changes_fail || platform_stamp(real).file == 0) {
+        snprintf(error, ERROR_LIMIT, fake.changes_fail ? "You don’t have permission." : "The file no longer exists.");
+        return false;
+    }
+
+    for (size_t i = 0; i < FILE_LIMIT; i++) {
+        if (files[i].bytes && (strcmp(files[i].path, real) == 0 || inside_folder(real, files[i].path))) {
+            platform_delete(files[i].path);
+        }
+    }
+
+    keep_parent(real);
+
+    return true;
 }
 
 char *platform_resource(const char *name) {
