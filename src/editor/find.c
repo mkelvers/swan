@@ -2,7 +2,7 @@
 
 #include "editor/text/unicode.h"
 
-#include <string.h>
+enum { BLOCK = 32, NOT_ASCII = 0xFF };
 
 // `text` holds the first `available` bytes at `offset`.
 static bool matches_at(const Buffer *buffer, size_t offset, const char *text, size_t available, const char *query,
@@ -42,10 +42,36 @@ static bool matches_at(const Buffer *buffer, size_t offset, const char *text, si
     return true;
 }
 
-static const char *search_byte(const char *from, const char *end, char byte) {
-    const char *found = from < end ? memchr(from, byte, (size_t)(end - from)) : NULL;
+static unsigned char case_bit(unsigned char lower) {
+    return lower >= 'a' && lower <= 'z' ? 'a' - 'A' : 0;
+}
 
-    return found ? found : end;
+static bool can_start(unsigned char byte, unsigned char first) {
+    if (first == NOT_ASCII) {
+        return byte >= 0xC0;
+    }
+
+    // Only the Kelvin sign and the long s match an ASCII letter from outside ASCII.
+    unsigned char other = first == 'k' ? 0xE2 : first == 's' ? 0xC5 : first;
+
+    return (byte | case_bit(first)) == first || byte == other;
+}
+
+// In ASCII text, a match has its letters exactly as far apart as the query does.
+static bool block_can_match(const char *text, unsigned char first, unsigned char last, size_t distance) {
+    const unsigned char *starts = (const unsigned char *)text;
+    const unsigned char *ends = starts + distance;
+    unsigned char first_case = case_bit(first);
+    unsigned char last_case = case_bit(last);
+    unsigned char possible = 0;
+
+    // Without an early exit, the compiler can compare many bytes at once.
+    for (size_t i = 0; i < BLOCK; i++) {
+        bool both = ((starts[i] | first_case) == first) & ((ends[i] | last_case) == last);
+        possible |= both | (starts[i] | ends[i]) >> 7;
+    }
+
+    return possible;
 }
 
 bool find_first(const Buffer *buffer, const char *query, size_t length, size_t from, size_t limit, Match *match) {
@@ -53,12 +79,17 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
         return false;
     }
 
-    // Letters outside ASCII can differ in their first byte between cases, so those
-    // are tried at every character. So are k and s, which the Kelvin sign and the
-    // long s match. The rest jump between likely places.
-    char lower = (char)unicode_fold((unsigned char)query[0]);
-    bool plain = (unsigned char)query[0] < 0x80 && lower != 'k' && lower != 's';
-    char upper = lower >= 'a' && lower <= 'z' ? (char)(lower - 32) : lower;
+    size_t size;
+    uint32_t point = unicode_fold(unicode_decode(query, length, &size));
+    unsigned char first = point < 0x80 ? (unsigned char)point : NOT_ASCII;
+    size_t distance = 0;
+
+    // Any further, and text between the two letters would go unseen by block_can_match.
+    while (distance < BLOCK && distance + 1 < length && (unsigned char)query[distance + 1] < 0x80) {
+        distance++;
+    }
+
+    unsigned char last = distance > 0 ? (unsigned char)unicode_fold((unsigned char)query[distance]) : first;
 
     while (from < limit) {
         size_t available;
@@ -68,34 +99,25 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
             return false;
         }
 
-        const char *end = chunk + (limit - from < available ? limit - from : available);
-        const char *next_lower = plain ? search_byte(chunk, end, lower) : chunk;
-        const char *next_upper = plain ? search_byte(chunk, end, upper) : chunk;
+        size_t end = limit - from < available ? limit - from : available;
 
-        for (const char *cursor = chunk; cursor < end;) {
-            if (plain) {
-                next_lower = next_lower < cursor ? search_byte(cursor, end, lower) : next_lower;
-                next_upper = next_upper < cursor ? search_byte(cursor, end, upper) : next_upper;
-                cursor = next_lower < next_upper ? next_lower : next_upper;
+        for (size_t start = 0; start < end; start += BLOCK) {
+            if (available - start >= BLOCK + distance && !block_can_match(chunk + start, first, last, distance)) {
+                continue;
             }
 
-            if (cursor == end) {
-                break;
+            size_t stop = end - start < BLOCK ? end : start + BLOCK;
+
+            for (size_t i = start; i < stop; i++) {
+                if (can_start((unsigned char)chunk[i], first) &&
+                    matches_at(buffer, from + i, chunk + i, available - i, query, length, &match->end)) {
+                    match->start = from + i;
+                    return true;
+                }
             }
-
-            size_t offset = from + (size_t)(cursor - chunk);
-            bool continuation = ((unsigned char)*cursor & 0xC0) == 0x80;
-
-            if ((plain || !continuation) &&
-                matches_at(buffer, offset, cursor, available - (size_t)(cursor - chunk), query, length, &match->end)) {
-                match->start = offset;
-                return true;
-            }
-
-            cursor++;
         }
 
-        from += (size_t)(end - chunk);
+        from += end;
     }
 
     return false;
