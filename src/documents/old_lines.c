@@ -17,7 +17,7 @@ struct OldLines {
     OpenChange shown;
     Buffer *text;
     Endings endings;
-    uint64_t version;
+    uint64_t marks_version;
 };
 
 static OldLines *current(void) {
@@ -71,11 +71,11 @@ static bool touch(size_t start, size_t count, size_t other, size_t other_count) 
 static void follow_change(const Marks *marks) {
     OldLines *old = current();
 
-    if (!old || !marks->ready || old->version == marks->version) {
+    if (!old || !marks->ready || old->marks_version == marks->version) {
         return;
     }
 
-    old->version = marks->version;
+    old->marks_version = marks->version;
     old->endings = marks->endings;
     const LineChange *was = &old->shown.change;
     Change change;
@@ -166,7 +166,7 @@ void click_change(float x, float y) {
 
     OldLines *old = allocate(sizeof *old);
     current_tab()->old_lines = old;
-    old->version = marks.version;
+    old->marks_version = marks.version;
     old->text = buffer_copy(marks.old);
     old->endings = marks.endings;
     old->shown = (OpenChange){*change, old->text, syntax_open(app.left.path, old->text), false};
