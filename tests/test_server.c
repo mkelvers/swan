@@ -191,7 +191,6 @@ static void test_conversation(void) {
     Buffer *text = text_of("int a;\n");
     Server *server = server_open(NULL, "/work/my code/a.c", text);
     CHECK(strcmp(fake.program, "clangd") == 0 && strcmp(fake.program_folder, "/work/my code") == 0);
-    // What is typed before the server is ready is part of the text that it gets.
     buffer_replace(text, 0, 3, "char", 4);
     server_update(server, text);
     Sent sent = take_sent();
@@ -226,7 +225,6 @@ static void test_conversation(void) {
     CHECK(sent.count == 2 && is_call(sent_at(&sent, 1), "textDocument/didChange"));
     free_sent(&sent);
 
-    // Going to the other tab opens the same path again.
     other = text_of("int c;\n");
     CHECK(server_open(server, "/work/my code/a.c", other) == server);
     buffer_free(other);
@@ -238,7 +236,6 @@ static void test_conversation(void) {
     sent = take_sent();
     free_sent(&sent);
 
-    // Every question from the server gets an answer.
     say("{\"id\":\"q\",\"method\":\"workspace/configuration\",\"params\":{\"items\":[{},{}]}}");
     say("{\"id\":7,\"method\":\"client/registerCapability\",\"params\":{}}");
     say("{\"id\":8,\"method\":\"something/new\"}");
@@ -250,7 +247,6 @@ static void test_conversation(void) {
     CHECK(yyjson_get_int(at(sent_at(&sent, 2), "error.code")) == -32601);
     free_sent(&sent);
 
-    // A file next to it keeps the program, and so does one without a project. One of another project gets a new one.
     server = server_open(server, "/work/my code/b.c", text);
     CHECK(fake.programs_started == 1);
     sent = take_sent();
@@ -314,11 +310,10 @@ static void test_pulled_problems(void) {
     CHECK(say_result("textDocument/diagnostic", PULLED("first")));
     check_problem(server, 0, 4, 5, "first");
 
-    // They may also say that there are none, without having been asked.
+    // Without having been asked, these servers may also say that there are none.
     say_problems("file:///a%20b.c", 1, (const SaidProblem[]){{0}});
     CHECK(problem_count(server) == 1);
 
-    // While it is busy with one question it gets no other, and an answer about an older text isn't used.
     change(server, text, 0, 0, "x");
     Sent sent = take_sent();
     int id = request_id(sent_at(&sent, sent.count - 1));
@@ -334,12 +329,10 @@ static void test_pulled_problems(void) {
     CHECK(problem_count(server) == 0);
     expect_question(0);
 
-    // Saving can change what other files mean.
     server_saved(server);
     CHECK(say_result("textDocument/diagnostic", PULLED("saved")));
     CHECK(problem_count(server) == 1);
 
-    // One that gives up is asked again, but not for ever.
     server_saved(server);
     int tries = 0;
 
@@ -374,7 +367,7 @@ static void test_told_and_pulled(void) {
     check_problem(server, 0, 0, 3, "told");
     check_problem(server, 1, 4, 5, "both");
 
-    // It asks to be asked again when it has read more.
+    // A server says this when it has read more.
     say("{\"id\":9,\"method\":\"workspace/diagnostic/refresh\"}");
     CHECK(say_result("textDocument/diagnostic", PULLED("pulled")));
     CHECK(problem_count(server) == 3);
@@ -386,7 +379,6 @@ static void test_told_and_pulled(void) {
     fake_reset();
 }
 
-// What languages.toml says about a server is part of the first message.
 static void test_start_settings(void) {
     static const struct {
         const char *path;
@@ -487,7 +479,6 @@ static void test_problems(void) {
     CHECK(server_problems(server, "/a b.c", &count)[0].severity == PROBLEM_ERROR);
     CHECK(server_problems(server, "/a b.c", &count)[1].severity == PROBLEM_WARNING);
 
-    // They follow the text until the server has looked again, and what is about an older text or another file is ignored.
     change(server, text, 0, 0, "ab");
     check_problem(server, 0, 13, 16, "first");
     change(server, text, 16, 16, "s");
@@ -535,7 +526,6 @@ static void test_suggestions(void) {
     int id = request_id(last);
     free_sent(&sent);
 
-    // More was typed before the answer came.
     change(server, text, 6, 6, "in");
     char answer[2048];
     static const char items[] =
@@ -562,7 +552,7 @@ static void test_suggestions(void) {
     edit = server_edit_now(server, &found[1], 0);
     CHECK(edit.start == 4 && edit.end == 8 && strcmp(edit.text, "probe()") == 0);
 
-    // What was typed is replaced once, although two edits meet at the cursor. A snippet becomes plain text.
+    // Two edits meet at the cursor, and what was typed must be replaced only once. A snippet becomes plain text.
     edit = server_edit_now(server, &found[2], 0);
     CHECK(edit.start == 6 && edit.end == 8 && strcmp(edit.text, " = {a, b}$5") == 0);
     CHECK(found[2].select_start == 4 && found[2].select_end == 5);
@@ -576,7 +566,6 @@ static void test_suggestions(void) {
     CHECK(edit.start == 3 && edit.end == 5);
     change(server, text, 5, 5, "rin");
 
-    // The old ones stay until new ones come, but not when the server is gone.
     CHECK(server_suggest(server, 8, 0, answered));
     server_suggestions(server, &count, &incomplete);
     CHECK(count == 3 && fake_program_end() && answers == 2);
@@ -646,7 +635,7 @@ static void test_questions(void) {
     check_definition(server, "null", "nowhere:0:0-0:0");
     check_definition(server, "{\"uri\":\"jar:x\"}", "nowhere:0:0-0:0");
 
-    // A link has a question of its own.
+    // Swan asks for a link with a question of its own.
     CHECK(server_define(server, "/a.c", 0, defined) && server_find_link(server, "/a.c", 0, defined));
     Sent sent = take_sent();
     CHECK(sent.count == 2 && request_id(sent_at(&sent, 0)) != request_id(sent_at(&sent, 1)));
@@ -661,7 +650,6 @@ static void test_questions(void) {
 
     free_sent(&sent);
 
-    // An answer about an older text is of no use.
     snprintf(heard, sizeof heard, "silence");
     CHECK(server_define(server, "/a.c", 0, defined));
     change(server, text, 0, 1, "b");
@@ -752,7 +740,7 @@ static void test_there_and_back(void) {
     server = server_open(server, "/work/a/a.rs", text);
     CHECK(fake.programs_started == 1);
 
-    // Nobody else knows how this project uses what a definition led to.
+    // Only the server of the project knows how it uses what a definition led to.
     CHECK(!server_fits(server, "/registry/c/c.rs", text));
     CHECK(server_define(server, "/work/a/a.rs", 0, defined));
     CHECK(say_result("textDocument/definition", "{\"uri\":\"file:///registry/c/c.rs\"}"));
@@ -765,7 +753,6 @@ static void test_there_and_back(void) {
     server = server_open(server, "/work/a/a.rs", text);
     CHECK(fake.programs_started == 1);
 
-    // A file that was opened by itself is a project of its own.
     server = server_open(server, "/registry/c/e.rs", text);
     CHECK(fake.programs_started == 2 && strcmp(fake.program_folder, "/registry/c") == 0);
     server_close(server);
@@ -789,7 +776,6 @@ static void test_uses(void) {
     CHECK(say_result(method, uses) && strcmp(heard, "0 uses") == 0);
     server_close(server);
 
-    // Nobody hears about it if the text has changed before the server is ready, or if it can't tell.
     server = server_open(NULL, "/a.c", text);
     CHECK(server_find_uses(server, "/a.c", 0, found_uses));
     change(server, text, 0, 1, "a");
@@ -874,7 +860,6 @@ static void test_references(void) {
         CHECK(strcmp(heard, symbols[i][1]) == 0);
     }
 
-    // Half an answer is none, whether the text changes or the server closes.
     *heard = 0;
     CHECK(server_find_references(server, "/a.c", 0, found_references) && say_result("textDocument/references", uses));
     change(server, text, 0, 1, "b");
@@ -896,7 +881,6 @@ static void count_references(ReferenceList list, bool private) {
     free_references(&list);
 }
 
-// Nothing overtakes an answer that takes long to read.
 static void test_large_answers(void) {
     enum { COUNT = 5000 };
     static const char offers[] = "{\"textDocumentSync\":2,\"referencesProvider\":{},\"hoverProvider\":true}";
@@ -914,7 +898,7 @@ static void test_large_answers(void) {
     Buffer *text = text_of("a;\n");
 
     for (int step = 0; step < 7; step++) {
-        // Both answers were read, and only have to be put in order.
+        // From here on, both answers were read, and only have to be put in order.
         bool was_read = step > 3;
         int stop = was_read ? step - 3 : step;
         Server *server = server_open(NULL, "/a.c", text);
@@ -987,9 +971,9 @@ typedef struct {
     size_t indexed;
     size_t opened;
     size_t closed;
-    size_t asked; // About each question the server hears twice.
+    size_t asked; // Swan asks the server twice for each question.
     int questions[2];
-    char last[32]; // The last file that was opened.
+    char last[32];
 } Told;
 
 // clangd asks for the progress first, as soon as it hears of new files.
@@ -1037,7 +1021,7 @@ static Told hear(void) {
         }
     }
 
-    // Each file that is opened comes with its own options.
+    // Each file that is opened comes with its own options, which must not count here.
     told.indexed -= fence ? told.opened : told.indexed;
     free_sent(&sent);
 
@@ -1049,7 +1033,7 @@ static Told hear(void) {
     return told;
 }
 
-// Answers the same when the index has nothing left to do.
+// As when the index has nothing left to do.
 static void hear_early(void) {
     index_is_off = true;
     hear();
@@ -1118,7 +1102,6 @@ static void test_searching(void) {
     begin_server(offers);
     hear();
 
-    // The index reads a part of them at a time, and what is known by then can be seen on the way.
     CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files, FILES, true));
     Told told = hear();
     CHECK(told.indexed > 0 && told.indexed < FILES && told.opened == 0 && told.asked == 0);
@@ -1138,7 +1121,7 @@ static void test_searching(void) {
     CHECK(answer_with(SEARCH_GOES_ON) && server_search_in(server, NULL, 0, false) && answer_with(SEARCH_DONE));
     CHECK(!server_hurry_search(server) && !server_search_in(server, files, 1, false) && loads == 0);
 
-    // It knows them from then on. Only the changed ones are opened, few at once, as the index would miss the change.
+    // The index would miss a change, so only the changed files are opened, few at once.
     CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files, FILES, false));
     CHECK(answer_with(SEARCH_DONE));
     CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, changed, 20, false));
@@ -1159,7 +1142,6 @@ static void test_searching(void) {
 
     CHECK(loads == 20 && answer_with(SEARCH_DONE));
 
-    // One that the server never tells about holds up neither what is known, nor the end.
     ServerFile silent[] = {{"/f030.c", new}, {"/f031.c", new}};
     CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, silent, 2, false));
     CHECK(server_hurry_search(server) && answer_with(SEARCH_GOES_ON));
@@ -1173,7 +1155,6 @@ static void test_searching(void) {
     server_forget_definition(server);
     CHECK(hear().closed == 1 && !server_hurry_search(server));
 
-    // One that can't be read anymore can have uses, and one that is gone has none.
     ServerFile unreadable[] = {{"/f050.c", new}};
     loading_fails = true;
     platform_delete("/f050.c");
@@ -1183,7 +1164,7 @@ static void test_searching(void) {
     CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, unreadable, 1, false));
     CHECK(answer_with(SEARCH_GAVE_UP));
 
-    // The server can still name one that is gone. It has the text of the open one, which isn't on the disk either.
+    // The server can still name a file that is gone. It has the text of the open one, which isn't on the disk either.
     static const char places[] = "[{\"uri\":\"file:///a.c\",\"range\":{\"start\":{\"line\":0,\"character\":0},"
                                  "\"end\":{\"line\":0,\"character\":1}}},"
                                  "{\"uri\":\"file:///gone.c\",\"range\":{\"start\":{\"line\":0,\"character\":0},"
@@ -1209,7 +1190,7 @@ static void test_searching(void) {
     CHECK(server_open(server, "/a.c", text) == server);
     hear();
 
-    // The index says nothing about one that it can't read. It is tried again as soon as somebody looks for it.
+    // The index says nothing about a file that it can't read.
     static ServerFile hidden[][2] = {{{"/a1.c", {.file = 1}}, {"/unreadable.c", {.file = 1}}},
                                      {{"/a2.c", {.file = 1}}, {"/in/locked.c", {.file = 1}}},
                                      {{"/a3.c", {.file = 1}}, {"/moved.c", {.file = 1}}}};
@@ -1238,7 +1219,6 @@ static void test_searching(void) {
 
     loading_fails = false;
 
-    // It goes on while another file is open, or none, but not after an edit.
     ServerFile next[] = {{"/f040.c", new}};
     CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, next, 1, false));
     hear();
@@ -1255,7 +1235,6 @@ static void test_searching(void) {
     CHECK(hear().closed == 1 && !server_hurry_search(server));
     server_close(server);
 
-    // With an index that is off, it opens them after a while.
     index_is_off = true;
     server = server_open(NULL, "/a.c", text);
     begin_server(offers);
@@ -1280,7 +1259,7 @@ static void test_searching(void) {
     server_close(server);
     index_is_off = false;
 
-    // One that is only slow gets the next files again.
+    // A server that is only slow gets the next files again.
     server = server_open(NULL, "/a.c", text);
     begin_server(offers);
     hear();
@@ -1298,7 +1277,7 @@ static void test_searching(void) {
     told = hear();
     CHECK(told.indexed == 1 && told.opened == 0);
 
-    // It can be done before it answers what was asked after the files.
+    // The index can be done before it answers what was asked after the files.
     index_says("end");
     CHECK(answer_with(SEARCH_DONE));
     CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files + 2, 1, false));
@@ -1315,7 +1294,6 @@ static void test_searching(void) {
     told = hear();
     CHECK(told.opened == 3 && told.indexed == 0);
 
-    // A file that changes on the way is read again before the end.
     server_forget_definition(server);
     hear();
     fake_file("/b.c", "a;");
@@ -1342,7 +1320,7 @@ static void test_searching(void) {
     CHECK(server_search_references(server, "/other/a.c", 0, by) && server_search_in(server, changed + 150, 40, false));
     CHECK(answer_with(SEARCH_DONE));
 
-    // What is done in the background can end after the search, and after the server.
+    // Work in the background can end after the search, and after the server.
     CHECK(server_search_references(server, "/other/a.c", 0, by) && server_search_in(server, files + 150, 9, false));
     server_forget_definition(server);
     CHECK(hear().opened == 0);
@@ -1375,7 +1353,6 @@ static void test_resting(void) {
     CHECK(!server_fits(server, "/two/b.c", text) && !server_fits(server, "/one/b.c", large));
     CHECK(!server_fits(server, "/one/notes.txt", text) && !server_fits(NULL, "/one/b.c", text));
 
-    // Resting before the server is ready leaves it without a file.
     server_rest(server);
     server_rest(NULL);
     begin_server("{\"textDocumentSync\":{\"change\":2,\"save\":true},\"hoverProvider\":true,"
@@ -1460,12 +1437,10 @@ static void test_trouble(void) {
     server_saved(server);
     fake.programs_missing = false;
 
-    // The next file tries again.
     server = server_open(server, "/b.c", text);
     CHECK(fake.programs_started == 1 && strcmp(fake.program_folder, "/") == 0);
     begin_server("{\"textDocumentSync\":1}");
     CHECK(fake_program_end() && fake.programs_started == 2);
-    // After a crash the server gets the text as it is now.
     buffer_replace(text, 0, 0, "z", 1);
     server_update(server, text);
     begin_server("{\"textDocumentSync\":1}");
@@ -1488,7 +1463,7 @@ static void test_trouble(void) {
     fake_reset();
 }
 
-// Applies what Swan sends the way a server does, and expects to end up with the same text.
+// Applies what Swan sends the way a server does.
 static void follow(Buffer *copy, yyjson_val *call) {
     yyjson_val *change = at(call, "params.contentChanges.0");
     yyjson_val *range = yyjson_obj_get(change, "range");
