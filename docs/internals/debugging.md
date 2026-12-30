@@ -152,7 +152,7 @@ A place is `x` and `y`, `on` with words that are on the screen, where the topmos
 
 A result has what was `expected`, what was `found` and `where`. A check that finds nothing to look at is `not_tested` with a `reason`, and never passed. The summary also lists what needs the real app in every run, so a pass doesn't seem to cover it. A case can say what it can't compare and why. That is under `known_not_tested`, and doesn't change the exit status.
 
-Swan parses short code in Markdown and HTML for a moment in each frame and leaves the rest to the background, so what is still plain depends on how busy the computer is. `get colors` therefore parses all of it first. Whether it arrives in the window too is seen by the drawing check, which looks at the frames before it asks for the colours. For that, `get screen` describes the frame that is in the window, and doesn't draw another one that could hide a missing redraw.
+Swan parses short code in Markdown and HTML for a moment in each frame and leaves the rest to the background, so what is still plain depends on how busy the computer is. The same goes for a long script or code block that wasn't in sight yet. `get colors` therefore answers only when all of it is parsed. Whether it arrives in the window too is seen by the drawing check, which looks at the frames before it asks for the colours. For that, `get screen` describes the frame that is in the window, and doesn't draw another one that could hide a missing redraw.
 
 If something else changes a file of the project while a check reads it, a difference in it is `not_tested`.
 
