@@ -10,18 +10,17 @@ typedef struct {
     size_t length;
     bool there;
 } OldText;
-// A file that differs from a commit.
 typedef struct {
     char *path;
     OldText old;
     Endings endings; // Of the text on the disk.
-    bool gone;   // It isn't there any more.
+    bool gone;
     bool opaque; // A link, a repository, large, converted, or without a text in Git. Only its name is of use.
 } ComparedFile;
 typedef struct {
     ComparedFile *files; // In the order of strcmp.
     size_t count;
-    char *branch; // The one that the commit was found with, or NULL.
+    char *branch; // The main one. NULL for SINCE_COMMIT.
 } Comparison;
 typedef enum {
     SINCE_COMMIT, // The last one.

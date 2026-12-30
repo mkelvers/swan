@@ -71,7 +71,7 @@ static uint64_t hash_of(Line line) {
 
 typedef struct {
     Line *lines; // The first one with each number.
-    uint32_t *slots; // The number and 1, or 0.
+    uint32_t *slots; // The number plus 1, or 0 if the slot is free.
     size_t mask;
     uint32_t count;
 } Numbers;
@@ -114,7 +114,7 @@ static bool same(const Comparison *all, size_t old_place, size_t place) {
     return all->old.lines[old_place] == all->now.lines[place];
 }
 
-// Myers' algorithm. It finds the fewest lines to take out and put in.
+// Myers' algorithm.
 static void compare_closely(Comparison *all, Part part) {
     int64_t old_count = (int64_t)(part.old_end - part.old_start);
     int64_t count = (int64_t)(part.end - part.start);
