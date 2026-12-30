@@ -325,22 +325,28 @@ static void test_strings_and_comments(const char *path, const Example *examples,
     buffer_free(text);
 }
 
-static void test_long_lines(void) {
+// Colours are kept for as many pieces of long lines, and for as much text of short ones, as there is room for.
+static void test_kept_blocks(void) {
     static const char part[] = "int a = f(\"b\", 1); /* c */ ";
     size_t size = sizeof part - 1;
-    size_t count = (SYNTAX_LIMIT - 1) / size;
-    Buffer *text = buffer_new(NULL, 0);
+    size_t count = (SYNTAX_LIMIT - 1) / (size + 1);
 
-    for (size_t i = 0; i < count; i++) {
-        buffer_replace(text, 0, 0, part, size);
+    for (int lines = 0; lines < 2; lines++) {
+        Buffer *text = buffer_new(NULL, 0);
+
+        for (size_t i = 0; i < count; i++) {
+            buffer_replace(text, 0, 0, "\n", (size_t)lines);
+            buffer_replace(text, 0, 0, part, size);
+        }
+
+        Syntax *syntax = syntax_open("a.c", text);
+        finish_work();
+        check_tree(syntax, text);
+        CHECK(syntax->block_bytes <= BLOCKS_BYTES);
+        CHECK(lines ? syntax->block_bytes + BLOCK_BYTES > BLOCKS_BYTES : syntax->block_count == BLOCK_LIMIT);
+        syntax_close(syntax);
+        buffer_free(text);
     }
-
-    Syntax *syntax = syntax_open("a.c", text);
-    finish_work();
-    check_tree(syntax, text);
-    CHECK(syntax->block_count == BLOCK_LIMIT);
-    syntax_close(syntax);
-    buffer_free(text);
 }
 
 static void test_huge_comment(void) {
@@ -657,7 +663,7 @@ int main(int count, char **arguments) {
 
     for_each_language("colours", test_kinds);
     for_each_language("inside a string or comment", test_strings_and_comments);
-    test_long_lines();
+    test_kept_blocks();
 
     for (int i = 0; i < 2; i++) {
         threaded = i;
