@@ -65,7 +65,7 @@ void ask_for_suggestions(char trigger) {
 }
 
 static bool in_code(size_t offset) {
-    Kind kind = syntax_kind_at(app.left.syntax, offset);
+    Kind kind = syntax_kind_now(app.left.syntax, offset);
 
     return kind != KIND_COMMENT && kind != KIND_STRING;
 }
