@@ -237,7 +237,7 @@ static void add_around_gap(Syntax *syntax, Layer layer, size_t start, size_t end
 static void close_gap(Syntax *syntax) {
     Change gap = syntax->gap;
     size_t moved = gap.old_end - gap.new_end;
-    size_t kept = 0;
+    size_t count = 0;
 
     for (size_t i = 0; i < syntax->match_count; i++) {
         Match match = syntax->matches[i];
@@ -249,11 +249,11 @@ static void close_gap(Syntax *syntax) {
                                              : match.end;
 
         if (match.start < match.end) {
-            syntax->matches[kept++] = match;
+            syntax->matches[count++] = match;
         }
     }
 
-    syntax->match_count = kept;
+    syntax->match_count = count;
 }
 
 size_t find_matches(Syntax *syntax, size_t start, size_t end) {
