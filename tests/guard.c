@@ -213,6 +213,13 @@ static pid_t start(char **command) {
     return child;
 }
 
+// The one that hangs or takes too much is among these. The time is how long each has run, and the memory is in KiB.
+static void list_programs(pid_t group) {
+    char command[128];
+    snprintf(command, sizeof command, "ps -o etime=,rss=,command= -g %d | grep ' build/' | cut -c 1-120 >&2", group);
+    system(command);
+}
+
 static int watch(pid_t child, pid_t parent, size_t limit) {
     size_t most = 0;
     while (!interrupted) {
@@ -238,6 +245,7 @@ static int watch(pid_t child, pid_t parent, size_t limit) {
         most = used > most ? used : most;
         if (used > limit) {
             warnx("check exceeded %zu MiB", limit >> 20);
+            list_programs(child);
             return 1;
         }
         usleep(100000);
@@ -245,6 +253,7 @@ static int watch(pid_t child, pid_t parent, size_t limit) {
 
     if (interrupted == SIGALRM) {
         warnx("check timed out");
+        list_programs(child);
         return 124;
     }
     return 128 + interrupted;
