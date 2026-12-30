@@ -83,17 +83,26 @@ static void move_parts(Syntax *syntax, const Buffer *text) {
     }
 }
 
-enum { SAME, ONLY_REMOVED, ADDED };
+// How far a text is from the one parsed last. An undo can put back what was removed, so it is told by its age.
+enum { SAME, OLDER, ONLY_REMOVED, ADDED };
 
 static int distance(const Buffer *parsed, const Buffer *text) {
     Change change;
 
-    return !buffer_difference(parsed, text, &change) ? SAME : change.new_end == change.start ? ONLY_REMOVED : ADDED;
+    if (!buffer_difference(parsed, text, &change)) {
+        return SAME;
+    }
+
+    if (buffer_version(text) < buffer_version(parsed)) {
+        return OLDER;
+    }
+
+    return change.new_end == change.start ? ONLY_REMOVED : ADDED;
 }
 
-// A typo can keep Tree-sitter busy for minutes, so its parse ends once the typo is undone. Typing on never ends one,
-// or a file that is always slow would get no new colours until you stop.
-static bool undoes_change(const Syntax *syntax) {
+// A typo can keep Tree-sitter busy for minutes, so its parse ends once an edit brings the text back. Typing on must not
+// end one, or a file that is always slow would get no new colours until you stop.
+static bool comes_back(const Syntax *syntax) {
     return syntax->tree && distance(syntax->parsed, syntax->text) < distance(syntax->parsed, syntax->job->text);
 }
 
@@ -113,7 +122,7 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
 
     if (!syntax->job) {
         start_parsing(syntax);
-    } else if (buffer_length(text) > SYNTAX_LIMIT || undoes_change(syntax)) {
+    } else if (buffer_length(text) > SYNTAX_LIMIT || comes_back(syntax)) {
         atomic_store(&syntax->job->cancelled, true);
     }
 }
