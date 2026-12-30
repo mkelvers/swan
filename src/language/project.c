@@ -41,8 +41,8 @@ typedef struct {
     Strings files; // The same without links to folders, as clangd's index drops what it reads through one.
     Strings includes; // Each begins with its quote or <.
     Strings headers; // Options for the folders that an #include counts from.
-    Strings passing_on; // Headers that include the system's one by the same name themselves.
-    Strings hiding; // Folders that have another header by a name of the system.
+    Strings hiding; // Folders with a header that would take the place of one of the system.
+    Strings quoted; // Headers that are found by quotes.
     Strings ignored_read;
     ServerFile *read;
     size_t read_count;
@@ -366,10 +366,8 @@ static bool begins_with(const char *text, const char *end, const char *word) {
     return (size_t)(end - text) >= length && memcmp(text, word, length) == 0;
 }
 
-// Returns whether the file passes on to the next header with its own name.
-static bool read_includes(Strings *includes, const char *text, size_t length) {
+static void read_includes(Strings *includes, const char *text, size_t length) {
     const char *end = text + length;
-    bool passes_on = false;
 
     for (const char *line = text; line < end; line++) {
         const char *next = memchr(line, '\n', (size_t)(end - line));
@@ -390,7 +388,6 @@ static bool read_includes(Strings *includes, const char *text, size_t length) {
             continue;
         }
 
-        passes_on = passes_on || begins_with(at, stop, "include_next");
         at = skip_spaces(at + strlen(word), stop);
 
         if (at == stop || (*at != '"' && *at != '<')) {
@@ -403,8 +400,6 @@ static bool read_includes(Strings *includes, const char *text, size_t length) {
             add(includes, part(at, (size_t)(close - at)));
         }
     }
-
-    return passes_on;
 }
 
 static size_t first_named(const Strings *paths, const char *name) {
@@ -494,17 +489,14 @@ static char *folder_before(const char *path, const char *include) {
     return part(path, strlen(path) - strlen(include) - 1);
 }
 
-static bool passes_on(const Search *search, const char *path) {
-    char *real = real_place(path);
-    bool found = false;
-
-    for (size_t i = 0; !found && i < search->passing_on.count; i++) {
-        found = strcmp(search->passing_on.items[i], real) == 0;
+static bool has(const Strings *strings, const char *text) {
+    for (size_t i = 0; i < strings->count; i++) {
+        if (strcmp(strings->items[i], text) == 0) {
+            return true;
+        }
     }
 
-    free(real);
-
-    return found;
+    return false;
 }
 
 static void find_hiding(Search *search) {
@@ -516,9 +508,7 @@ static void find_hiding(Search *search) {
         find_named(search, name, true, &found);
 
         for (size_t j = 0; j < found.count; j++) {
-            if (!passes_on(search, found.items[j])) {
-                add(&search->hiding, folder_before(found.items[j], name));
-            }
+            add(&search->hiding, folder_before(found.items[j], name));
         }
 
         free_strings(&found);
@@ -565,18 +555,16 @@ static void add_header(Search *search, char quote, const char *path, const char 
 
     if (quote == '"') {
         add_option(search, "-iquote", folder);
+        add(&search->quoted, duplicate(path));
     } else if (!bsearch(&folder, search->hiding.items, search->hiding.count, sizeof(char *), by_text)) {
         add_option(search, "-I", folder);
     } else {
         add_option(search, "-idirafter", folder);
-
-        if (is_of_system(include)) {
-            // The server reads the system's header instead, and so it doesn't know the names in this one.
-            search->left_out = search->left_out || has_sought(search, path);
-        } else {
-            // clangd leaves out the uses of macros from the system, and -idirafter makes the folder a part of that.
-            add_option(search, "--no-system-header-prefix=", include);
-        }
+        // Otherwise it counts as one of the system, and clangd leaves out the uses of its macros.
+        add_option(search, "--no-system-header-prefix=", include);
+        // The server reads the system's instead. If quotes find the project's own, that is what the others want.
+        bool hidden = is_of_system(include) && !has(&search->quoted, path);
+        search->left_out = search->left_out || (hidden && has_sought(search, path));
     }
 
     free(folder);
@@ -663,10 +651,7 @@ static void read_file(Search *search, const char *path) {
 
     if (!search->later) {
         add_file(&search->read, &search->read_count, path, file.stamp);
-
-        if (read_includes(&search->includes, file.bytes, file.length)) {
-            add(&search->passing_on, duplicate(path));
-        }
+        read_includes(&search->includes, file.bytes, file.length);
     }
 
     free(file.bytes);
@@ -704,8 +689,8 @@ static void free_part(Search *search) {
     free_strings(&search->other_names);
     free_strings(&search->includes);
     free_strings(&search->headers);
-    free_strings(&search->passing_on);
     free_strings(&search->hiding);
+    free_strings(&search->quoted);
     free_strings(&search->ignored_folders);
     free_strings(&search->ignored_paths);
     free_strings(&search->ignored_read);
