@@ -15,7 +15,7 @@ Only one server runs at a time. Switching to a file in the same project keeps it
 
 In a Cargo or Go workspace, each part looks like a project of its own. Going by those would restart the server at every step from one part to the next, so the top of the workspace counts instead. Some projects lie inside a workspace without belonging to it, and there the server wouldn't know their files. So Swan reads `[workspace]` like Cargo does, and doesn't go by `Cargo.lock` or the outermost `Cargo.toml`. gopls sorts this out by itself. For other languages the nearest project counts, as a nearer `tsconfig.json` has settings of its own.
 
-A definition can lead out of the project, such as into the standard library of Go. The server that led there stays for that file, because it knows which version the project uses. If you open such a file in another way, it gets a server for its own project.
+A definition can lead out of the project, such as into the standard library of Go. The server that led there stays for that file, because it knows which version the project uses. As long as it runs, that is also so if you open the file from the sidebar. Any other file outside the project gets a server for its own.
 
 ## Installing
 
