@@ -546,6 +546,18 @@ static void write_into_a(void) {
     fake_link("/link.txt", "/a.txt");
 }
 
+static void write_save_of_a(void) {
+    save_job_run(tab_of("/a.txt")->save);
+    fake_link("/link.txt", "/a.txt");
+}
+
+static void open_while_asking(void) {
+    app_open("/c.txt");
+    replace_a();
+    app_open("/link.txt");
+    CHECK(strcmp(current_path(), "/a.txt") == 0);
+}
+
 static void test_opening_many(void) {
     CHECK(stamps_for_opening(200, false) <= 2 * stamps_for_opening(100, false) + 10);
     CHECK(stamps_for_opening(200, true) <= 2 * stamps_for_opening(100, true) + 10);
@@ -574,11 +586,36 @@ static void test_opening_many(void) {
     app_open("/link.txt");
     CHECK(tab_count() == 4 && strcmp(current_path(), "/a.txt") == 0);
 
+    // Files are opened from outside while an error is shown.
+    fake.while_asking = open_while_asking;
+    app_open_all((const char *[]){"/c.txt", "/bad.txt", "/b.txt"}, 3);
+    CHECK(tab_count() == 4 && fake.questions == 2);
+
+    // Two disks can use the same number for different files.
+    fake_link("/disk/a.txt", "/a.txt");
+    fake_rewrite("/disk/a.txt", "of another disk");
+    app_open("/disk/a.txt");
+    CHECK(tab_count() == 5 && strcmp(current_path(), "/disk/a.txt") == 0);
+
     // Two paths to a file that no tab has yet.
     fake_file("/d.txt", "d");
     fake_link("/also-d.txt", "/d.txt");
     app_open_all((const char *[]){"/d.txt", "/also-d.txt"}, 2);
-    CHECK(tab_count() == 5);
+    CHECK(tab_count() == 6);
+    stop();
+}
+
+static void test_saving_while_opening(void) {
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    start("/a.txt");
+    type("my ");
+    app_command(COMMAND_SAVE);
+    fake.while_reading = write_save_of_a;
+    app_open_all((const char *[]){"/a.txt", "/b.txt", "/link.txt"}, 3);
+    CHECK(tab_count() == 2 && !fake.while_reading && strcmp(current_path(), "/a.txt") == 0);
+    fake_finish_work();
+    CHECK(!fake.modified);
     stop();
 }
 
@@ -7534,6 +7571,7 @@ int main(int count, char **arguments) {
     test_beside_sidebar();
     test_opening_several();
     test_opening_many();
+    test_saving_while_opening();
     test_saving_all();
     test_panel();
     test_reload();
