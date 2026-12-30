@@ -9,7 +9,7 @@
 typedef struct {
     Editor editor;
     Syntax *syntax;
-    char *path;
+    char *path; // NULL if the text has no file yet, or if it is a list.
     FileStamp stamp;
     View view;
     float x;

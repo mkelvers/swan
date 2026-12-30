@@ -335,7 +335,7 @@ size_t buffer_line_end(const Buffer *buffer, size_t line) {
 size_t buffer_remember(const Buffer *buffer, size_t line_start, int tab_width, Place place) {
     if (place.offset - line_start >= PLACE_GAP) {
         if (!buffer->places) {
-            // The cast is fine, because no caller can see what the buffer remembers.
+            // No caller can see what the buffer remembers, so the cast is fine on the thread that owns the copies.
             ((Buffer *)buffer)->places = places_new();
         }
 

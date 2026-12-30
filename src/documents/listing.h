@@ -23,7 +23,8 @@ void listing_free(Listing *list);
 ListingKind listing_kind(const Listing *list);
 const char *listing_name(const Listing *list);
 const char *listing_folder(const Listing *list);
-// Takes the text, which is NULL if nothing of the file is shown. Returns the number of the source.
+// Takes the text, which is NULL if nothing of the file is shown. Returns the number of the source. Add the sources in
+// the order of strcmp on their paths.
 size_t listing_add_source(Listing *list, const char *path, Buffer *text);
 // Add the words of the line afterwards, if it has any.
 void listing_add_line(Listing *list, ListedLine line, Target target);
@@ -31,8 +32,9 @@ void listing_add_words(Listing *list, const char *words);
 void listing_add_name(Listing *list, size_t source, LineState state);
 // Returns where the line begins in the text of the list.
 size_t listing_add_code(Listing *list, size_t source, size_t line, ListedLine look, Target target);
+// Add them in the order of the text.
 void listing_add_use(Listing *list, Use use);
-// For a source with a long text. Its lines stay in the list, but without colors.
+// Frees the text of a source to save memory. Call it after its last line was added. The lines stay, but without colors.
 void listing_forget_text(Listing *list, size_t source);
 // Does nothing while the list is empty.
 void listing_add_gap(Listing *list);
@@ -40,8 +42,8 @@ void listing_add_gap(Listing *list);
 void listing_finish(Listing *list);
 // These two take the list. This one goes to the tab that has the same list already, or to a new one.
 void show_listing(Listing *list);
-// Replaces the list in the current tab, which has to have its files in the same order. The lines in the window and the
-// selection stay where they are.
+// Replaces the list in the current tab. The selection and the lines in the window stay, but at the very top of the
+// changes new ones come into sight.
 void renew_listing(Listing *list);
 // The rest is for the list in the current tab. This one shows whether there is more than the list has.
 void mark_listing(bool more);

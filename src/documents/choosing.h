@@ -3,7 +3,7 @@
 #include "view/frame.h"
 #include "view/theme.h"
 
-// 0 while no file is open.
+// 0 while no tab is open.
 float tab_bar_space(void);
 bool over_tab_bar(float x, float y);
 // Goes to the tab that is there, or closes it if its × is there. Returns whether a drag can begin there.

@@ -73,7 +73,6 @@ const Frame *app_draw(void) {
         draw_sidebar(&drawing.frame, theme);
     }
 
-    // For the line below the title bar.
     if (!is_starting()) {
         frame_rectangle(&drawing.frame, 0, 0, app.width, 1, theme->border);
     }

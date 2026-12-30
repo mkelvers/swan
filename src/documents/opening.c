@@ -57,7 +57,7 @@ int ask_about(const char *title, const char *const *names, size_t count, const c
     }
 
     snprintf(text + length, size - length, "%s%s", listed > 0 ? "\n" : "", detail);
-    // What the background finds can't open a file while the question is there.
+    // Without this, a definition that is found while the question is open could open a file.
     forget_definition();
     int answer = platform_ask(title, text, buttons, button_count);
     free(text);

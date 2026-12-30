@@ -15,8 +15,9 @@ typedef struct {
 // Takes the bytes, which may be NULL if there are none.
 Buffer *buffer_new(char *bytes, size_t length);
 // The copy remembers only a few places in long lines, because the history has a copy for every step. Copies share their
-// text and count its owners without a lock, so only one thread may copy, change or free them. Another one may read a
-// copy of its own meanwhile.
+// text and count its owners without a lock, so only one thread may copy, change or free them. Another one may meanwhile
+// read a copy of its own with buffer_read or buffer_chunk, but not look for columns in it, because copies share the
+// places that they remember.
 Buffer *buffer_copy(const Buffer *buffer);
 void buffer_free(Buffer *buffer);
 // The source needn't be a copy, and stays as it is.

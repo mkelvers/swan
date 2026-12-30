@@ -140,7 +140,7 @@ __attribute__((noinline)) static bool find_repeating(const Buffer *buffer, Patte
         matched++;
 
         if (matched == pattern->count && pattern->left == 0) {
-            // Damaged text can begin with a byte from the middle of a character.
+            // In damaged text, a match can begin with a byte from the middle of a character.
             if (starts_character(buffer, start.offset)) {
                 *match = (Match){start.offset, reader.offset};
                 return true;
@@ -215,7 +215,7 @@ static bool can_start(const char *text, size_t available, unsigned char first) {
     return other && text[0] == other[0] && (available < 2 || text[1] == other[1]);
 }
 
-// Only right for ASCII text, where a match has its letters as far apart as the query does.
+// In ASCII text, a match has its letters as far apart as the query does. Any other byte counts as a possible match.
 static bool block_can_match(const char *text, unsigned char first, unsigned char last, size_t distance) {
     const unsigned char *starts = (const unsigned char *)text;
     const unsigned char *ends = starts + distance;

@@ -10,7 +10,7 @@
 #define SIZE_LIMIT ((size_t)16 * 1024 * 1024)
 
 typedef struct {
-    Buffer *text; // NULL if the last commit doesn't have the file.
+    Buffer *text; // NULL if there is none to compare with.
     Endings endings;
     bool known; // False if there may be another commit since.
 } Committed;

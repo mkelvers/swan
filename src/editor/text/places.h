@@ -10,7 +10,7 @@ typedef struct Places Places;
 // As the tab width, it makes the columns count UTF-16 units.
 #define UTF16_UNITS 0
 Places *places_new(void);
-// Returns NULL if there is nothing worth keeping, which is only in long lines.
+// Copies only a few places of long lines. Returns NULL if there are none.
 Places *places_copy(const Places *places);
 void places_free(Places *places);
 void places_edit(Places *places, size_t start, size_t end, size_t length);

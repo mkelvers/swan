@@ -24,7 +24,7 @@ typedef struct {
 } Tab;
 size_t tab_count(void);
 Tab *tab_at(size_t index);
-// NULL if no file is open.
+// NULL if no tab is open.
 Tab *current_tab(void);
 // NULL if the current tab is a file, or if there is no tab.
 Listing *current_listing(void);

@@ -21,7 +21,7 @@ void app_set_active(bool active);
 const Frame *app_draw(void);
 bool app_has_start(void);
 void app_command(Command command);
-// Only a few commands work while no file is open.
+// Only a few commands work while no tab is open.
 bool app_allows(Command command);
 bool app_key(uint32_t key, unsigned modifiers);
 #define NO_REPLACEMENT SIZE_MAX

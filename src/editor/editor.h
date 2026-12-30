@@ -41,7 +41,8 @@ typedef struct {
     int tab_width;
     bool indent_with_tabs;
     bool single_line;
-    bool read_only; // Only for the user. The functions here still change it.
+    // Only for the user. editor_insert and editor_compose do nothing then, but editor_change still works.
+    bool read_only;
 } Editor;
 // Takes the bytes.
 void editor_open(Editor *editor, char *bytes, size_t length);
