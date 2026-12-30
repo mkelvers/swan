@@ -3921,6 +3921,55 @@ static void test_hidden_characters(void) {
     stop();
 }
 
+static bool draws(const char *text, const char *sign) {
+    fake_file("/signs.txt", text);
+    start("/signs.txt");
+    bool drawn = is_drawn(sign);
+    stop();
+
+    return drawn;
+}
+
+static void test_invisible_characters(void) {
+    static const char *const newlines[] = {"\xC2\x85", "\xE2\x80\xA8", "\xE2\x80\xA9"};
+    static const char *const others[] = {"\xC2\x80", "\xC2\x9F", "\xC2\xAD", "\xE2\x80\x8B", "\xE2\x80\xAE",
+                                         "\xE2\x81\xA0", "\xEF\xBB\xBF", "\xF3\xA0\x80\x81", "\xE3\x85\xA4",
+                                         "\xEF\xBF\xBC"};
+    char text[16];
+
+    for (size_t i = 0; i < sizeof newlines / sizeof *newlines; i++) {
+        snprintf(text, sizeof text, "a%sb", newlines[i]);
+        CHECK(draws(text, "␤") && !draws(text, newlines[i]));
+    }
+
+    for (size_t i = 0; i < sizeof others / sizeof *others; i++) {
+        snprintf(text, sizeof text, "a%sb", others[i]);
+        CHECK(draws(text, "⬚") && !draws(text, others[i]));
+    }
+
+    static const char *const groups[] = {"\xE2\x80\x8D", "\t\xE2\x80\x8C\xE2\x80\x8C", "\xEF\xBF\xBC\xEF\xB8\x8F",
+                                         "\t\xF3\xA0\x81\x81\xF3\xA0\x81\x82", "\xE1\x85\x9F\xE1\x85\xA0"};
+
+    for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
+        CHECK(draws(groups[i], "⬚"));
+    }
+
+    static const char *const ordinary[] = {
+        "👨\xE2\x80\x8D👩\xE2\x80\x8D👧",
+        "ی\xE2\x80\x8C",
+        "क\xE0\xA5\x8D\xE2\x80\x8Dष",
+        "🏴\xF3\xA0\x81\xA7\xF3\xA0\x81\xBF",
+        "\xE1\x84\x80\xE1\x85\xA0\xE1\x86\xA8",
+        "\xE1\xA0\x8E",
+        "\xC2\xA0",
+        "\xE3\x80\x80",
+    };
+
+    for (size_t i = 0; i < sizeof ordinary / sizeof *ordinary; i++) {
+        CHECK(draws(ordinary[i], ordinary[i]) && !draws(ordinary[i], "⬚"));
+    }
+}
+
 static void test_input_methods(void) {
     fake_file("/a.txt", "caf");
     start("/a.txt");
@@ -8022,6 +8071,7 @@ int main(int count, char **arguments) {
     }
 
     test_hidden_characters();
+    test_invisible_characters();
     test_input_methods();
     test_pairs();
     test_pairs_in_code();
