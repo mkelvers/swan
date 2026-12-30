@@ -2,7 +2,7 @@
 
 import concurrent.futures, json, os, re, shutil, subprocess
 
-from complete import ANSWERS, hidden_state, INPUTS, KINDS, missing, TOLD
+from complete import ANSWERS, HIDDEN_STATE, hidden_state, INPUTS, KINDS, missing, TOLD
 from session import build, CHECKED, Failed, git_is_lost, kept_copy, remove, REPOSITORY, Session
 
 SOURCE = """#include <stdio.h>
@@ -378,6 +378,7 @@ def selftest(folder, log):
     hidden = set(open(session.program + "/hidden").read().splitlines())
     failures += [{"what": what, "name": name, "why": why} for what, name, why in missing(session.program + "/not_recorded") + hidden_state(hidden)]
 
+    wrong("state", set(HIDDEN_STATE) - hidden, "it is gone, so its reason in HIDDEN_STATE in tests/debug/complete.py can go too")
     wrong("app function", set(open(session.program + "/app").read().split()) - functions, "no input leads to it, so add one to EVERYTHING in tests/debug/selftest.py")
     elsewhere = {"system.refused", "run.failed", "run.replayed", "run.left_out", "run.result", "state.full"} | {kind for kind in KINDS if kind.startswith("check.")}
     wrong("event", KINDS - seen - set(NEVER_SEEN) - elsewhere, "no input leads to it, so add one to EVERYTHING in tests/debug/selftest.py, or say in NEVER_SEEN why not")

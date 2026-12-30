@@ -48,23 +48,25 @@ def missing(not_recorded):
 
 def hidden_state(hidden):
     """The same for variables inside functions."""
-    return [("state", name, "it is inside a function, so nothing describes it. Move it out, or say in HIDDEN_STATE in tests/debug/complete.py why nobody needs it") for name in sorted(hidden - set(HIDDEN_STATE))] + \
-           [("state", name, "it is gone, so its reason in HIDDEN_STATE in tests/debug/complete.py can go too") for name in sorted(set(HIDDEN_STATE) - hidden)]
+    return [("state", name, "it is inside a function, so nothing describes it. Move it out, or say in HIDDEN_STATE in tests/debug/complete.py why nobody needs it") for name in sorted(hidden - set(HIDDEN_STATE))]
 
 
 def hidden_in_source():
-    """The compiler knows them exactly, but only self-test compiles. In code that is formatted, only a function has such an indented line."""
+    """Only the plain ones, because a wrong answer would stop every push. The compiler knows them all, but only self-test asks it."""
     found = set()
 
     for path in glob.glob(REPOSITORY + "/src/**/*.c", recursive=True):
         name = os.path.relpath(path, REPOSITORY + "/src")
+        code = re.sub(r"/\*.*?\*/", "", open(path).read(), flags=re.S) if not name.startswith(("platform/", "settings/building/")) else ""
         function = None
 
-        for line in open(path) if not name.startswith(("platform/", "settings/building/")) else ():
-            function = re.match(r"\w.*?(\w+)\(", line) or function
-            variable = re.match(r"\s+(?:_Thread_local )?static ([^=;\[]*?)(\w+)(?: = |[;,\[])", line)
+        for line in code.splitlines():
+            start = re.sub(r"__attribute__\(\(.*?\)\)+ *", "", line)
+            function = re.match(r"\w", start) and re.search(r"(\w+)\(", start) or function
+            variable = re.match(r"\s+static ((?:\w+ )+(?:\* ?(?:const )?)*)(\w+)(?: = |[;,\[])", line)
 
-            if variable and function and not re.search(r"\*const $" if "*" in variable.group(1) else r"\bconst\b", variable.group(1)):
+            # A line of a macro belongs to whoever uses it.
+            if variable and function and not line.endswith("\\") and not re.search(r"\* ?const $" if "*" in variable.group(1) else r"\bconst\b", variable.group(1)):
                 found.add("%s %s.%s" % (name, function.group(1), variable.group(2)))
 
     return found
