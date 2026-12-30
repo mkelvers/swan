@@ -14,19 +14,10 @@ static void forget_oldest_block(Syntax *syntax) {
     free(block->kinds);
 }
 
-static void forget_short_code(Syntax *syntax, int depth) {
-    for (; depth < DEPTH_LIMIT; depth++) {
-        ts_tree_delete(syntax->short_code[depth].tree);
-        syntax->short_code[depth] = (ShortCode){0};
-    }
-}
-
 void forget_blocks(Syntax *syntax) {
     while (syntax->block_count > 0) {
         forget_oldest_block(syntax);
     }
-
-    forget_short_code(syntax, 0);
 }
 
 static bool is_uppercase(const Buffer *text, size_t start, size_t end) {
@@ -86,68 +77,15 @@ typedef struct {
 
 static void add_layer(Syntax *syntax, Layer layer, size_t start, size_t end);
 
-static TSPoint point_within(TSPoint point, TSPoint start) {
-    return (TSPoint){point.row - start.row, point.row == start.row ? point.column - start.column : point.column};
-}
-
-// What is in a node of code isn't code, such as the > at the start of each line in a quotation.
-static void leave_out_children(TSParser *parser, TSNode node) {
-    uint32_t count = ts_node_named_child_count(node);
-
-    if (count == 0) {
-        ts_parser_set_included_ranges(parser, NULL, 0);
-        return;
-    }
-
-    TSRange *ranges = allocate((count + 1) * sizeof *ranges);
-    uint32_t base = ts_node_start_byte(node);
-    TSPoint origin = ts_node_start_point(node);
-    TSRange range = {0};
-    uint32_t kept = 0;
-
-    for (uint32_t i = 0; i <= count; i++) {
-        TSNode child = i < count ? ts_node_named_child(node, i) : node;
-        range.end_byte = (i < count ? ts_node_start_byte(child) : ts_node_end_byte(node)) - base;
-        range.end_point = point_within(i < count ? ts_node_start_point(child) : ts_node_end_point(node), origin);
-
-        if (range.end_byte > range.start_byte) {
-            ranges[kept++] = range;
-        }
-
-        range.start_byte = ts_node_end_byte(child) - base;
-        range.start_point = point_within(ts_node_end_point(child), origin);
-    }
-
-    ts_parser_set_included_ranges(parser, ranges, kept);
-    free(ranges);
-}
-
-static TSTree *parse_short_code(Syntax *syntax, const Language *language, TSNode node, size_t base) {
-    if (!syntax->code_parser) {
-        syntax->code_parser = ts_parser_new();
-    }
-
-    char text[LONG_LINE_BYTES];
-    size_t length = ts_node_end_byte(node) - ts_node_start_byte(node);
-    buffer_read(syntax->text, base, length, text);
-    ts_parser_set_language(syntax->code_parser, language->grammar);
-    leave_out_children(syntax->code_parser, node);
-
-    return ts_parser_parse_string(syntax->code_parser, NULL, text, (uint32_t)length);
-}
-
 static void add_short_code(Syntax *syntax, Layer around, const Language *language, TSNode node, size_t start,
                            size_t end) {
-    int depth = around.depth + 1;
     size_t base = around.base + ts_node_start_byte(node);
-    ShortCode *code = &syntax->short_code[depth];
+    TSTree *tree = tree_of_short_code(syntax, language, node, base);
 
-    if (code->node != node.id || code->start != base || code->language != language) {
-        forget_short_code(syntax, depth);
-        *code = (ShortCode){node.id, base, language, parse_short_code(syntax, language, node, base)};
+    if (tree) {
+        add_layer(syntax, (Layer){language, tree, base, around.depth + 1}, start, end);
+        ts_tree_delete(tree);
     }
-
-    add_layer(syntax, (Layer){language, code->tree, base, depth}, start, end);
 }
 
 static Syntax *part_of(Syntax *syntax, const Language *language, size_t start, size_t end, int depth) {
@@ -218,7 +156,7 @@ static void add_code(Syntax *syntax, Layer around, const TSQueryMatch *match, TS
 
     add_match(syntax, (Match){from, to, match->pattern_index, CODE, around.depth, language});
 
-    // The short ones are parsed while drawing, so that they have their colours at once.
+    // The short ones can be parsed while drawing, so that they have their colours at once.
     if (to - from <= LONG_LINE_BYTES) {
         add_short_code(syntax, around, language, capture.node, start, end);
     } else {

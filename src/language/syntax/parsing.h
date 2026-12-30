@@ -20,7 +20,10 @@
 #define PIECE_BYTES (BLOCK_BYTES / 32)
 #define BLOCKS_BYTES (BLOCK_BYTES * 64)
 
-enum { BLOCK_LIMIT = 1024, PART_LIMIT = 16, DEPTH_LIMIT = 4 };
+// As much as a large screen can be full of.
+#define SHORT_CODE_BYTES (BLOCKS_BYTES / 2)
+
+enum { BLOCK_LIMIT = 1024, PART_LIMIT = 16, DEPTH_LIMIT = 4, SHORT_CODE_LISTS = 256 };
 
 typedef struct {
     Syntax *syntax; // NULL once the file is closed.
@@ -60,12 +63,8 @@ typedef struct {
     bool current; // Its text is that of the file.
 } Part;
 
-typedef struct {
-    const void *node; // What it is in the tree around it.
-    size_t start;
-    const Language *language;
-    TSTree *tree;
-} ShortCode;
+// Code in another language that isn't. It is found by its text, wherever that moves.
+typedef struct ShortCode ShortCode;
 
 struct Syntax {
     TSParser *parser;
@@ -82,7 +81,8 @@ struct Syntax {
     int depth;
     Part parts[PART_LIMIT];
     size_t part_count;
-    ShortCode short_code[DEPTH_LIMIT]; // The last one at each depth, as the next piece of a line often goes on in it.
+    ShortCode *short_code[SHORT_CODE_LISTS];
+    size_t short_code_bytes;
     Block blocks[BLOCK_LIMIT]; // A ring, from the oldest on.
     size_t oldest_block;
     size_t block_count;
@@ -107,3 +107,6 @@ bool follow_text(Syntax *syntax, const Buffer *before, const Buffer *after);
 bool edit_beside_gap(Syntax *syntax, const Buffer *text);
 // Code that is a part of another text, whose colours are looked up again once it is parsed.
 Syntax *open_code(Syntax *around, const Language *language, const Buffer *text, int depth);
+// Returns NULL while it is parsed in the background. Delete it afterwards.
+TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node, size_t start);
+void forget_short_code(Syntax *syntax);
