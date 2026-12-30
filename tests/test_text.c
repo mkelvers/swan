@@ -562,7 +562,7 @@ static Buffer *accented_lines(size_t lines, size_t length) {
 
 // Undo and redo hand places back and forth, and may not lose any on the way.
 static void test_places_after_many_undos(void) {
-    enum { LINES = 8, LENGTH = 200000, FAR = LENGTH / 32 };
+    enum { LINES = 12, LENGTH = 200000, FAR = LENGTH / 32 };
     Buffer *buffer = accented_lines(LINES, LENGTH);
     size_t total = buffer_length(buffer);
 
