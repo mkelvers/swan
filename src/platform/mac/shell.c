@@ -10,7 +10,7 @@
 #define SYSTEM_PATH "/usr/bin:/bin:/usr/sbin:/sbin"
 
 static struct {
-    void (*found)(void); // NULL if the shell isn't running.
+    void (*found)(void);
     PlatformProcess *process;
     char *text;
     size_t length;

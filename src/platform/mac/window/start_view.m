@@ -29,7 +29,6 @@ static const Fold folds[] = {
     {"wing-fold", 0, {337, 680}, -7, 0.06},
 };
 #define FOLD_COUNT (sizeof folds / sizeof *folds)
-// In the coordinates of swan.svg, with room for the lifted wings.
 static const NSRect area = {{180, 245}, {640, 440}};
 static const NSPoint middle = {501.65, 500.65};
 

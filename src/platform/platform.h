@@ -104,7 +104,6 @@ char *platform_recovery_orphan(void);
 // The caller frees each of these. NULL if there is no such place.
 char *platform_config_folder(void);
 char *platform_data_folder(void);
-// Makes a new folder each time.
 char *platform_temporary_folder(void);
 // Deletes everything in the folder that has a name from platform_temporary_folder and was made by a Swan that is gone.
 // NULL is the place where those folders are. It can take long, so call it in the background.

@@ -81,7 +81,6 @@
         y *= 20;
     }
 
-    // Fingers never move perfectly straight.
     if (fabs(x) > fabs(y)) {
         y = 0;
     } else {

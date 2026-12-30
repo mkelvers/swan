@@ -19,18 +19,15 @@ typedef struct {
 @property(readonly) uint32_t cellWidth;
 @property(readonly) uint32_t cellHeight;
 @property(readonly) uint32_t margin;
-// There is no room for more characters, and `grow` can't make more either.
 @property(readonly) BOOL full;
 - (instancetype)initWithDevice:(id<MTLDevice>)device;
 - (void)loadFont:(float)points scale:(float)scale;
 - (void)forgetAll;
-// Leaves out the plain ones.
 - (size_t)count;
 // All characters stay where they are.
 - (void)grow;
 - (id<MTLTexture>)masks;
 - (id<MTLTexture>)colors;
-// Returns NO if the texture is full.
 - (BOOL)find:(const char *)text length:(size_t)length cells:(uint32_t)cells bold:(BOOL)bold slot:(Slot *)slot;
 - (BOOL)findIcon:(const char *)text length:(size_t)length cells:(uint32_t)cells slot:(Slot *)slot;
 @end
