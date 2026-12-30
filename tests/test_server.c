@@ -1003,6 +1003,7 @@ static void answer_fence(int fence) {
 // Answers what Swan asks to know which work of the index is its own.
 static Told hear(void) {
     Told told = {0};
+    fake_finish_work();
     Sent sent = take_sent();
     int fence = 0;
 
@@ -1061,6 +1062,7 @@ static void answer_heard(Told told) {
 }
 
 static bool answer_with(SearchState state) {
+    fake_finish_work();
     *heard = 0;
     bool asked = say_references(some_place, some_place, false);
 
@@ -1270,6 +1272,11 @@ static void test_searching(void) {
     index_says("end");
     CHECK(server_search_references(server, "/other/a.c", 0, by) && server_search_in(server, changed + 150, 40, false));
     CHECK(answer_with(SEARCH_DONE));
+
+    // What is done in the background can end after the search, and after the server.
+    CHECK(server_search_references(server, "/other/a.c", 0, by) && server_search_in(server, files + 150, 9, false));
+    server_forget_definition(server);
+    CHECK(hear().opened == 0);
     server_close(server);
     free_files(files, FILES);
     free_files(changed, FILES);

@@ -17,6 +17,15 @@ enum { INDEX_LIMIT = 50 };
 enum { OPEN_LIMIT = 8 };
 #define QUIET_SECONDS 20
 
+struct LoadJob {
+    Server *server; // NULL once it doesn't wait for the text any more.
+    char *(*load)(const char *path, size_t *length, FileStamp *stamp);
+    Document document; // Without a text if the file can't be read.
+    FileStamp stamp;
+    bool there;
+    WrittenMessage message;
+};
+
 static const Document *asked_about(const Server *server) {
     return server->search.about.path ? &server->search.about : &server->edited;
 }
@@ -29,7 +38,7 @@ static void free_document(Document *document) {
 }
 
 static void close_file(Server *server, Document *file) {
-    if (server->process) {
+    if (server->process && file->text) {
         send_about_document(server, file, "textDocument/didClose");
     }
 
@@ -38,6 +47,11 @@ static void close_file(Server *server, Document *file) {
 
 static void close_unread(Server *server) {
     Search *search = &server->search;
+
+    if (search->loading) {
+        search->loading->server = NULL;
+        search->loading = NULL;
+    }
 
     for (size_t i = 0; i < search->open_count; i++) {
         doubt_read(server, search->open[i].document.path);
@@ -94,21 +108,53 @@ static void moved(Search *search) {
     search->moved = platform_time();
 }
 
-static void open_file(Server *server, const char *path) {
-    Search *search = &server->search;
+static void load_file(void *context) {
+    LoadJob *job = context;
     size_t length;
-    FileStamp stamp;
-    char *text = search->by.load(path, &length, &stamp);
+    char *text = job->load(job->document.path, &length, &job->stamp);
 
     if (text) {
-        forget_read(server, path);
-        Document file = {.language = language_for(path), .path = duplicate(path), .uri = uri_for(path),
-                         .text = buffer_new(text, length), .version = 1};
-        search->open[search->open_count++] = (OpenFile){file, stamp};
-        send_opened(server, &file);
+        job->document.text = buffer_new(text, length);
+        job->message = write_opened(&job->document);
     } else {
-        search->gave_up = search->gave_up || has_stamp(platform_stamp(path));
+        job->there = has_stamp(platform_stamp(job->document.path));
     }
+}
+
+// Any file if the path is NULL.
+static OpenFile *find_unloaded(Search *search, const char *path) {
+    for (size_t i = 0; i < search->open_count; i++) {
+        OpenFile *file = &search->open[i];
+
+        if (!file->document.text && (!path || strcmp(file->document.path, path) == 0)) {
+            return file;
+        }
+    }
+
+    return NULL;
+}
+
+static void file_loaded(void *context);
+
+static void load_next(Server *server) {
+    Search *search = &server->search;
+    const OpenFile *next = find_unloaded(search, NULL);
+
+    if (next && !search->loading) {
+        search->loading = allocate(sizeof *search->loading);
+        const char *path = next->document.path;
+        *search->loading = (LoadJob){.server = server, .load = search->by.load};
+        search->loading->document = (Document){.language = language_for(path), .path = duplicate(path),
+                                               .uri = uri_for(path), .version = 1};
+        platform_background(load_file, file_loaded, search->loading);
+    }
+}
+
+static void open_file(Server *server, char *path) {
+    Search *search = &server->search;
+    forget_read(server, path);
+    search->open[search->open_count++] = (OpenFile){.document.path = path};
+    load_next(server);
 }
 
 static bool is_unread(const Server *server, const ReadFile *file) {
@@ -144,7 +190,6 @@ static void read_more(Server *server) {
 
         if (open) {
             open_file(server, file.path);
-            free(file.path);
         } else {
             add_ahead(server, file);
             room--;
@@ -170,6 +215,37 @@ static void go_on(Server *server) {
     }
 }
 
+static void file_loaded(void *context) {
+    LoadJob *job = context;
+    Server *server = job->server;
+
+    if (server) {
+        Search *search = &server->search;
+        OpenFile *file = find_unloaded(search, job->document.path);
+        search->loading = NULL;
+        free_document(&file->document);
+
+        if (job->document.text) {
+            send_written_opened(server, &job->document, job->message);
+            *file = (OpenFile){job->document, job->stamp};
+            job->document = (Document){0};
+            job->message = (WrittenMessage){0};
+        } else {
+            search->gave_up = search->gave_up || job->there;
+            doubt_read(server, job->document.path);
+            *file = search->open[--search->open_count];
+            moved(search);
+        }
+
+        load_next(server);
+        go_on(server);
+    }
+
+    free_document(&job->document);
+    free(job->message.bytes);
+    free(job);
+}
+
 // The server can tell about a file more often, but then it is closed already.
 void file_was_read(Server *server, const char *path) {
     Search *search = &server->search;
@@ -177,7 +253,7 @@ void file_was_read(Server *server, const char *path) {
     for (size_t i = 0; path && i < search->open_count; i++) {
         OpenFile file = search->open[i];
 
-        if (strcmp(file.document.path, path) == 0) {
+        if (file.document.text && strcmp(file.document.path, path) == 0) {
             search->open[i] = search->open[--search->open_count];
             add_read(server, (ReadFile){.path = duplicate(path), .stamp = file.stamp});
             close_file(server, &file.document);

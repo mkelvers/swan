@@ -31,6 +31,7 @@ typedef struct {
 
 typedef struct ReadingJob ReadingJob; // A message that is too large to read on the main thread.
 typedef struct PlacesJob PlacesJob;
+typedef struct LoadJob LoadJob;
 typedef struct {
     char *path;
     FileStamp stamp; // Zero if nobody knows which text the server has.
@@ -60,6 +61,7 @@ typedef struct {
     bool more;      // Others will follow.
     OpenFile *open; // The server is reading these.
     size_t open_count;
+    LoadJob *loading; // The text of one of them, which the server gets then. NULL if it isn't running.
     bool indexing; // And those that are read ahead.
     double moved;  // When it last read something.
     bool news;     // Since the last question.
