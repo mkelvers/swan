@@ -153,6 +153,8 @@ void start_parsing(Syntax *syntax) {
     if (buffer_length(syntax->text) > SYNTAX_LIMIT) {
         delete_tree(syntax->tree);
         syntax->tree = NULL;
+        buffer_free(syntax->parsed);
+        syntax->parsed = NULL;
         forget_blocks(syntax);
         return;
     }
