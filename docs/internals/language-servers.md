@@ -61,7 +61,7 @@ A file can change while the search goes on, because agents work next to you. Its
 
 clangd names at most 1,000 places unless it is told otherwise, and says nothing about the rest. Swan starts it with `--limit-references=0`. That matters in projects with a build system too.
 
-The project is searched in parts of 20,000 files, and the include paths come from the first one alone. All of Linux would give clangd 3,800 folders to look for each header in. Without its headers, clangd can miss uses in a file and says nothing about it, so with more than one part the dots always stay.
+The project is searched in parts of 20,000 files, and the include paths come from the first one alone. All of Linux would give clangd 3,800 folders to look for each header in. Without its headers, clangd can miss uses in a file and says nothing about it, so the dots always stay if a later part has files for it.
 
 The results are a read-only tab made of lines from the files. It shows them as they were when they were read.
 
