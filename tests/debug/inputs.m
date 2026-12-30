@@ -1,21 +1,26 @@
 #include "inputs.h"
 
+#import <objc/message.h>
 #import <objc/runtime.h>
+#import "outside.h"
 #import "platform/mac/window/text_input.h"
 #import "platform/mac/window/window.h"
 
 #include "actions/action.h"
+#include "actions/commanding.h"
 #include "app.h"
 #include "documents/tabs.h"
 #include "editor/text/unicode.h"
 #include "language/server/connection.h"
 #include "screen.h"
 #include "seam.h"
-#include "sides.h"
+#include "sidebar/naming.h"
 #include "sidebar/sidebar.h"
+#include "sides.h"
 #include "state.h"
 #include "view/scroll.h"
 
+#include <math.h>
 #include <string.h>
 
 static const char *text_of(yyjson_val *input, const char *name) {
@@ -28,15 +33,44 @@ static double number_of(yyjson_val *input, const char *name, double otherwise) {
     return yyjson_is_num(value) ? yyjson_get_num(value) : otherwise;
 }
 
-static NSEventModifierFlags flags_in(const char *text) {
-    NSEventModifierFlags flags = 0;
-    flags |= text && strstr(text, "command") ? NSEventModifierFlagCommand : 0;
-    flags |= text && strstr(text, "shift") ? NSEventModifierFlagShift : 0;
-    flags |= text && strstr(text, "option") ? NSEventModifierFlagOption : 0;
-    flags |= text && strstr(text, "control") ? NSEventModifierFlagControl : 0;
+// Such as "command+shift".
+static bool flags_in(const char *text, size_t length, NSEventModifierFlags *flags) {
+    static const struct {
+        const char *name;
+        NSEventModifierFlags flag;
+    } known[] = {
+        {"command", NSEventModifierFlagCommand},
+        {"shift", NSEventModifierFlagShift},
+        {"option", NSEventModifierFlagOption},
+        {"control", NSEventModifierFlagControl},
+    };
+    *flags = 0;
 
-    return flags;
+    for (size_t i = 0; i < length;) {
+        size_t size = 0;
+        NSEventModifierFlags flag = 0;
+
+        while (i + size < length && text[i + size] != '+') {
+            size++;
+        }
+
+        for (size_t j = 0; j < sizeof known / sizeof *known; j++) {
+            bool same = strlen(known[j].name) == size && strncmp(known[j].name, text + i, size) == 0;
+            flag = same ? known[j].flag : flag;
+        }
+
+        if (!flag) {
+            return false;
+        }
+
+        *flags |= flag;
+        i += size + 1;
+    }
+
+    return true;
 }
+
+static const char no_modifier[] = "the modifiers are command, shift, option and control";
 
 static NSEvent *mouse(NSEventType type, float x, float y, NSEventModifierFlags flags, int clicks) {
     NSPoint place = [window_view() convertPoint:NSMakePoint((CGFloat)x, (CGFloat)y) toView:nil];
@@ -95,17 +129,21 @@ static const char *place_of(yyjson_val *target, float *x, float *y) {
     }
 
     if (yyjson_obj_get(target, "line") && current_tab()) {
-        size_t line = (size_t)number_of(target, "line", 1) - 1;
+        double number = number_of(target, "line", 1);
 
-        if (line >= buffer_line_count(editor->buffer)) {
+        if (number < 1 || number > (double)buffer_line_count(editor->buffer)) {
             return "the text has no such line";
         }
 
-        size_t offset = buffer_line_start(editor->buffer, line) + (size_t)number_of(target, "byte", 0);
+        size_t line = (size_t)number - 1;
+        size_t offset = buffer_line_start(editor->buffer, line);
+        double byte = number_of(target, "byte", 0);
 
-        if (offset > buffer_line_end(editor->buffer, line)) {
+        if (byte < 0 || byte > (double)(buffer_line_end(editor->buffer, line) - offset)) {
             return "the line isn't that long";
         }
+
+        offset += (size_t)byte;
 
         character_place(offset, x, y);
 
@@ -140,11 +178,20 @@ static const char *open_paths(yyjson_val *input) {
 
     if (!paths) {
         const char *path = text_of(input, "path");
-        app_open(path ? path : "");
+
+        if (path) {
+            app_open(path);
+        }
+
         return path ? NULL : "it has no path";
     }
 
     size_t count = yyjson_arr_size(paths);
+
+    if (count == 0) {
+        return "it has no path";
+    }
+
     const char **list = calloc(count + 1, sizeof *list);
 
     for (size_t i = 0; i < count; i++) {
@@ -158,7 +205,7 @@ static const char *open_paths(yyjson_val *input) {
 }
 
 @interface Dropped : NSObject
-@property NSPasteboard *draggingPasteboard;
+@property Clipboard *draggingPasteboard;
 @end
 
 @implementation Dropped
@@ -166,7 +213,7 @@ static const char *open_paths(yyjson_val *input) {
 
 static const char *drop(yyjson_val *input) {
     Dropped *dropped = [Dropped new];
-    dropped.draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
+    dropped.draggingPasteboard = [Clipboard new];
     NSMutableArray *urls = [NSMutableArray new];
     size_t i;
     size_t count;
@@ -176,32 +223,43 @@ static const char *drop(yyjson_val *input) {
         [urls addObject:[NSURL fileURLWithPath:@(yyjson_get_str(path))]];
     }
 
+    if (text_of(input, "path")) {
+        [urls addObject:[NSURL fileURLWithPath:@(text_of(input, "path"))]];
+    }
+
     [dropped.draggingPasteboard writeObjects:urls];
     bool taken = [window_view() performDragOperation:(id<NSDraggingInfo>)dropped];
-    [dropped.draggingPasteboard releaseGlobally];
 
     return taken ? NULL : "the window didn't take it";
 }
 
-// Where the keys are, from code 0 on. The keyboard of the user must not change what a run does.
-static const char plain_keys[] = "asdfhgzxcv\0bqweryt123465=97-80]ou[ip\rlj'k;\\,/nm.\t ";
-static const char shifted[] = "1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?";
+// By their code, from 0 on.
+static const char plain_keys[] = "asdfhgzxcv\0bqweryt123465=97-80]ou[ip\rlj'k;\\,/nm.\t `";
 
-static NSString *with_shift(NSString *text) {
-    const char *key = text.length == 1 ? strchr(shifted, (int)[text characterAtIndex:0]) : NULL;
-
-    return key && key[0] && (key - shifted) % 2 == 0 ? [NSString stringWithFormat:@"%c", key[1]] : text.uppercaseString;
+// Swan has written it, and not AppKit, which gives every view some of its own.
+static bool is_swans(SEL action) {
+    return class_getMethodImplementation(EditorView.class, action) !=
+           class_getMethodImplementation(class_getSuperclass(EditorView.class), action);
 }
 
-static NSString *characters_applying(NSEvent *event, SEL selector, NSEventModifierFlags flags) {
-    NSString *plain = event.charactersIgnoringModifiers;
+const char *why_not(NSMenuItem *item) {
+    bool quits = item.action == @selector(terminate:); // It asks Swan first.
 
-    return flags & NSEventModifierFlagShift ? with_shift(plain) : plain;
+    return !quits && !is_swans(item.action)                         ? "macOS does this one, and a run never reaches macOS"
+           : !quits && ![(id)window_view() validateMenuItem:item] ? "its menu item is disabled"
+                                                                    : NULL;
 }
 
-void use_plain_keyboard(void) {
-    Method method = class_getInstanceMethod(NSEvent.class, @selector(charactersByApplyingModifiers:));
-    method_setImplementation(method, (IMP)characters_applying);
+static const char *run_item(NSMenuItem *item) {
+    const char *problem = why_not(item);
+
+    if (!problem && item.action == @selector(terminate:)) {
+        seen_platform_quit();
+    } else if (!problem) {
+        ((void (*)(id, SEL, id))objc_msgSend)(window_view(), item.action, item);
+    }
+
+    return problem;
 }
 
 static const char *press(const char *name) {
@@ -221,9 +279,13 @@ static const char *press(const char *name) {
     };
     const char *plus = strrchr(name, '+');
     const char *last = plus && plus > name && plus[1] ? plus + 1 : name;
-    NSEventModifierFlags flags = last > name ? flags_in(name) : 0;
+    NSEventModifierFlags flags;
     unsigned short code = 0;
     NSString *characters = nil;
+
+    if (!flags_in(name, last > name ? (size_t)(last - name) - 1 : 0, &flags)) {
+        return no_modifier;
+    }
 
     for (size_t i = 0; i < sizeof special / sizeof *special; i++) {
         if (strcmp(special[i].name, last) == 0) {
@@ -246,33 +308,32 @@ static const char *press(const char *name) {
     // The menu sees a key before the window does.
     for (NSMenuItem *menu in NSApp.mainMenu.itemArray) {
         for (NSMenuItem *item in menu.submenu.itemArray) {
-            NSEventModifierFlags wanted = item.keyEquivalentModifierMask;
-
-            if ([item.keyEquivalent isEqualToString:characters] && wanted == flags &&
-                [window_view() respondsToSelector:item.action]) {
-                if (![(id)window_view() validateMenuItem:item]) {
-                    return "its menu item is disabled";
-                }
-
-                [window_view() tryToPerform:item.action with:item];
-                return NULL;
+            if ([item.keyEquivalent isEqualToString:characters] && item.keyEquivalentModifierMask == flags) {
+                return run_item(item);
             }
         }
     }
 
-    NSString *typed = flags & NSEventModifierFlagShift ? with_shift(characters) : characters;
-    [window_view() keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown
-                                            location:NSZeroPoint
-                                       modifierFlags:flags
-                                           timestamp:0
-                                        windowNumber:0
-                                             context:nil
-                                          characters:typed
-                         charactersIgnoringModifiers:characters
-                                           isARepeat:NO
-                                             keyCode:code]];
+    if (flags & NSEventModifierFlagCommand && [window_view() hasMarkedText]) {
+        return "only an input method knows what this does while text is composed, so finish that with type";
+    }
 
-    return NULL;
+    NSEvent *(^make)(NSString *) = ^(NSString *typed) {
+        return [NSEvent keyEventWithType:NSEventTypeKeyDown
+                                location:NSZeroPoint
+                           modifierFlags:flags
+                               timestamp:0
+                            windowNumber:0
+                                 context:nil
+                              characters:typed
+             charactersIgnoringModifiers:characters
+                               isARepeat:NO
+                                 keyCode:code];
+    };
+    what_was_refused();
+    [window_view() keyDown:make([make(characters) charactersByApplyingModifiers:flags])];
+
+    return what_was_refused() ? "Swan has no such shortcut, and a run never gives a key to macOS" : NULL;
 }
 
 static const char *type(yyjson_val *input) {
@@ -282,6 +343,10 @@ static const char *type(yyjson_val *input) {
 
     if (!text) {
         return "it has no text";
+    }
+
+    if (!has_panel() && !is_naming() && !current_tab()) {
+        return "there is nowhere to type";
     }
 
     for (size_t i = 0; i < length;) {
@@ -308,20 +373,9 @@ static const char *run_menu(const char *name) {
         for (NSMenuItem *item in menu.submenu.itemArray) {
             NSString *full = [NSString stringWithFormat:@"%@ > %@", menu.submenu.title, item.title];
 
-            if (!name || ![full isEqualToString:@(name)]) {
-                continue;
+            if (name && [full isEqualToString:@(name)]) {
+                return run_item(item);
             }
-
-            if (![window_view() respondsToSelector:item.action]) {
-                return "the system does this one, so it needs the real app";
-            }
-
-            if (![(id)window_view() validateMenuItem:item]) {
-                return "it is disabled";
-            }
-
-            [window_view() tryToPerform:item.action with:item];
-            return NULL;
         }
     }
 
@@ -361,6 +415,16 @@ static const char *run_action(const char *name) {
     return "there is no such action";
 }
 
+// Why the mouse can't be used there, or NULL. The view gets nothing from outside of it.
+static const char *not_swans(float x, float y) {
+    NSPoint place = [window_view().superview convertPoint:NSMakePoint((CGFloat)x, (CGFloat)y) fromView:window_view()];
+    NSView *there = [window_view() hitTest:place];
+
+    return !there                   ? "that place is outside of Swan's view"
+           : there != window_view() ? "a button of the start page is there, so use the command open"
+                                    : NULL;
+}
+
 static const char *drag(yyjson_val *input) {
     float from_x;
     float from_y;
@@ -377,6 +441,8 @@ static const char *drag(yyjson_val *input) {
 
     if (problem || scrolled) {
         return problem ? problem : "the two places don't fit on the screen together";
+    } else if (not_swans(from_x, from_y)) {
+        return not_swans(from_x, from_y);
     }
 
     [window_view() mouseDown:mouse(NSEventTypeLeftMouseDown, from_x, from_y, 0, 1)];
@@ -404,8 +470,21 @@ static const char *use_mouse(const char *name, yyjson_val *input) {
         return problem;
     }
 
-    NSEventModifierFlags flags = flags_in(text_of(input, "modifiers"));
+    const char *modifiers = text_of(input, "modifiers");
+    NSEventModifierFlags flags;
     int clicks = (int)number_of(input, "clicks", 1);
+
+    if (!flags_in(modifiers, modifiers ? strlen(modifiers) : 0, &flags)) {
+        return no_modifier;
+    }
+
+    if (not_swans(x, y)) {
+        return not_swans(x, y);
+    }
+
+    if (clicks < 1 || clicks > 3) {
+        return "it can click 1 to 3 times";
+    }
 
     if (strcmp(name, "right_click") == 0) {
         [window_view() rightMouseDown:mouse(NSEventTypeRightMouseDown, x, y, flags, 1)];
@@ -417,6 +496,20 @@ static const char *use_mouse(const char *name, yyjson_val *input) {
             [window_view() mouseUp:mouse(NSEventTypeLeftMouseUp, x, y, flags, i)];
         }
     }
+
+    return NULL;
+}
+
+static const char *resize(yyjson_val *input) {
+    double width = number_of(input, "width", 1200);
+    double height = number_of(input, "height", 800);
+    NSSize smallest = window_view().window.minSize;
+
+    if (width < smallest.width || height < smallest.height || width > 8000 || height > 8000) {
+        return "the window can't be that small or large";
+    }
+
+    show_window_for_debugging((float)width, (float)height);
 
     return NULL;
 }
@@ -436,14 +529,15 @@ static const char *select_text(yyjson_val *input) {
     }
 
     const Buffer *buffer = app.left.editor.buffer;
-    size_t start = (size_t)number_of(input, "start", 0);
-    size_t end = (size_t)number_of(input, "end", (double)start);
+    double start = number_of(input, "start", 0);
+    double end = number_of(input, "end", start);
+    double length = (double)buffer_length(buffer);
 
-    if (start > buffer_length(buffer) || end > buffer_length(buffer)) {
+    if (start < 0 || end < 0 || start > length || end > length) {
         return "the text isn't that long";
     }
 
-    editor_select(&app.left.editor, start, end);
+    editor_select(&app.left.editor, (size_t)start, (size_t)end);
     scroll_to_cursor(&app.left.view, &app.left.editor, REVEAL_CENTER);
     platform_redraw();
 
@@ -573,11 +667,18 @@ const char *run_input(yyjson_val *input) {
     } else if (strcmp(name, "leave") == 0) {
         [window_view() mouseExited:mouse(NSEventTypeMouseMoved, -1, -1, 0, 0)];
     } else if (strcmp(name, "scroll") == 0) {
-        scroll((float)number_of(input, "x", 0), (float)number_of(input, "y", 0));
+        double x = number_of(input, "x", 0);
+        double y = number_of(input, "y", 0);
+
+        if (fabs(x) > 1e6 || fabs(y) > 1e6) {
+            return "it can't scroll that far";
+        }
+
+        scroll((float)x, (float)y);
     } else if (strcmp(name, "select") == 0) {
         return select_text(input);
     } else if (strcmp(name, "resize") == 0) {
-        show_window_for_debugging((float)number_of(input, "width", 1200), (float)number_of(input, "height", 800));
+        return resize(input);
     } else if (strcmp(name, "dark") == 0) {
         app_set_dark(yyjson_get_bool(yyjson_obj_get(input, "on")));
     } else if (strcmp(name, "focus") == 0) {

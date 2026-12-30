@@ -40,9 +40,6 @@ double main_cpu_ms(void);
 double main_instructions(void);
 double all_instructions(void);
 
-// A thread that has used up its stack needs another one to say so.
-void catch_overflow(void);
-
 // Whether events have the text of files and messages.
 extern bool records_text;
 // Waits for the line of input that answers the question. NULL if the answer is empty.

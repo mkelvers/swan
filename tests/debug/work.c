@@ -77,7 +77,6 @@ static void work(void *context) {
     Job *job = context;
     double start = now_ms();
     cause = job->cause;
-    catch_overflow();
     job->work(job->context);
     cause = 0;
     job->worked = now_ms() - start;
@@ -107,6 +106,28 @@ void seen_platform_background(void (*function)(void *), void (*after)(void *), v
     job->number = event_now(&event);
     pending.jobs++;
     platform_background(work, done, job);
+}
+
+typedef struct {
+    void (*work)(void *, size_t);
+    void *context;
+    uint64_t cause;
+} Split;
+
+static void part(void *context, size_t index) {
+    const Split *split = context;
+    uint64_t before = cause;
+    cause = split->cause;
+    split->work(split->context, index);
+    cause = before;
+}
+
+void seen_platform_each(void (*function)(void *, size_t), void *context, size_t count) {
+    Split split = {function, context, cause};
+    Event event = event_begin("job.split");
+    json_number(&event.fields, "parts", (double)count);
+    platform_each(part, &split, count);
+    event_end(&event);
 }
 
 typedef struct Timer {
@@ -170,6 +191,12 @@ double seen_platform_time(void) {
     seen_site = (Site){0};
 
     return platform_time();
+}
+
+const char *seen_platform_empty_folder(void) {
+    seen_site = (Site){0};
+
+    return platform_empty_folder();
 }
 
 typedef struct Watch {

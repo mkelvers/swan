@@ -5,6 +5,7 @@
 #include "app.h"
 #include "colouring.h"
 #include "documents/tabs.h"
+#include "inputs.h"
 #include "seam.h"
 #include "sides.h"
 #include "view/theme.h"
@@ -281,8 +282,8 @@ static void add_menus(Json *json) {
             json_flag(json, "shift", flags & NSEventModifierFlagShift);
             json_flag(json, "control", flags & NSEventModifierFlagControl);
             json_flag(json, "option", flags & NSEventModifierFlagOption);
-            bool ours = [window_view() respondsToSelector:item.action];
-            json_flag(json, "enabled", !ours || [(id)window_view() validateMenuItem:item]);
+            json_flag(json, "enabled", !why_not(item));
+            json_text(json, "why_not", why_not(item));
             json_close(json, '}');
         }
     }
@@ -317,7 +318,7 @@ bool text_place(const char *words, float *x, float *y) {
         const DrawItem *item = &frame->items[i];
 
         // From every character on, so that words in the middle of a line are found too.
-        if (item->text_length > 0 && !item->icon) {
+        if (item->text_length > 0 && !item->icon && !covered(i)) {
             run_end(i, text, sizeof text, &right);
 
             if (strncmp(text, words, strlen(words)) == 0) {

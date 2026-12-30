@@ -3,6 +3,7 @@
 #include "inputs.h"
 
 #import <objc/runtime.h>
+#import "outside.h"
 #import "platform/mac/menus.h"
 #import "platform/mac/window/window.h"
 
@@ -13,24 +14,26 @@
 #include "language/server/connection.h"
 #include "state.h"
 
+#include <fcntl.h>
 #include <libproc.h>
 #include <math.h>
 #include <poll.h>
+#include <pthread/introspection.h>
 #include <pthread.h>
 #include <pwd.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 enum { EVENTS = 3 };
 
-void use_plain_keyboard(void);
 bool records_text;
-static NSPasteboard *clipboard;
 static _Atomic double alive; // When the main thread last came round, or 0 while it may wait.
 static double hang_ms = 15000;
+static pthread_introspection_hook_t next_hook;
 
 const char *__asan_default_options(void);
 const char *__asan_default_options(void) {
@@ -58,7 +61,8 @@ static void crashed(int number) {
     stop_here("crash", number);
 }
 
-void catch_overflow(void) {
+// A thread that has used up its stack needs another one to say so.
+static void catch_overflow(void) {
     static _Thread_local bool ready;
 
     if (!ready) {
@@ -69,9 +73,21 @@ void catch_overflow(void) {
     }
 }
 
+// Every thread, also those that the system makes for a queue.
+static void thread_changed(unsigned event, pthread_t thread, void *address, size_t size) {
+    if (event == PTHREAD_INTROSPECTION_THREAD_START) {
+        catch_overflow();
+    }
+
+    if (next_hook) {
+        next_hook(event, thread, address, size);
+    }
+}
+
 static void catch_crashes(void) {
     static const int signals[] = {SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE};
     catch_overflow();
+    next_hook = pthread_introspection_hook_install(thread_changed);
 
     for (size_t i = 0; i < sizeof signals / sizeof *signals; i++) {
         sigaction(signals[i], &(struct sigaction){.sa_handler = crashed, .sa_flags = SA_ONSTACK}, NULL);
@@ -91,15 +107,6 @@ static void *guard_main(void *parent) {
             stop_here("hang", 0);
         }
     }
-}
-
-static id own_clipboard(id class, SEL selector) {
-    return clipboard;
-}
-
-// The menu item Quit would end this program without a word.
-static void own_terminate(id application, SEL selector, id sender) {
-    seen_platform_quit();
 }
 
 static char *read_line(bool wait) {
@@ -272,6 +279,12 @@ static void run_line(const char *line) {
     json_text(&done.fields, "waiting_for", waiting);
     json_flag(&done.fields, "quits", pending.quit);
 
+    const char *refused = what_was_refused();
+
+    if (refused && !problem) {
+        problem = "Swan passed it on to macOS, which a run never reaches";
+    }
+
     if (problem || !document) {
         event_failed(&done, document ? problem : "it isn't a JSON object");
     }
@@ -289,14 +302,22 @@ static bool lies_in(const char *path, const char *home) {
     return path && realpath(path, real) && strncmp(real, home, length) == 0 && (real[length] == '/' || !real[length]);
 }
 
+static bool same_folder(const char *one, const char *other) {
+    struct stat first;
+    struct stat second;
+
+    return stat(one, &first) != 0 || stat(other, &second) != 0 ||
+           (first.st_dev == second.st_dev && first.st_ino == second.st_ino);
+}
+
 static bool isolated(const char *home) {
     const char *now = getenv("HOME");
     char *config = platform_config_folder();
     char *data = platform_data_folder();
     const struct passwd *user = getpwuid(getuid());
-    bool ok = now && strcmp(now, home) == 0 && (!user || strcmp(home, user->pw_dir) != 0) &&
+    bool ok = now && strcmp(now, home) == 0 && user && !same_folder(home, user->pw_dir) &&
               lies_in(NSHomeDirectory().fileSystemRepresentation, home) && lies_in(config, home) && lies_in(data, home) &&
-              NSPasteboard.generalPasteboard == clipboard && window_view().window.frameAutosaveName.length == 0 &&
+              [NSPasteboard.generalPasteboard isKindOfClass:Clipboard.class] && window_view().window.frameAutosaveName.length == 0 &&
               !window_view().window.visible;
     free(config);
     free(data);
@@ -312,21 +333,25 @@ int main(int count, char **arguments) {
 
     @autoreleasepool {
         events_start(EVENTS, strtoull(arguments[3], NULL, 10), strcmp(arguments[4], "timing") == 0);
+        fcntl(EVENTS, F_SETFD, FD_CLOEXEC); // Not for the programs that Swan starts.
         hang_ms = atof(arguments[5]) * 1000;
         records_text = getenv("SWAN_DEBUG_TEXT");
         catch_crashes();
+        Event started = event_begin("run.started");
+
+        if (can_reach_outside()) {
+            event_failed(&started, "nothing keeps it from the other programs and the clipboard of the user");
+            event_now(&started);
+            return 2;
+        }
+
         [NSUserDefaults.standardUserDefaults registerDefaults:@{@"NSTreatUnknownArgumentsAsOpen" : @"NO"}];
         [NSApplication sharedApplication];
         NSApp.activationPolicy = NSApplicationActivationPolicyProhibited;
-        clipboard = [NSPasteboard pasteboardWithUniqueName];
-        method_setImplementation(class_getClassMethod(NSPasteboard.class, @selector(generalPasteboard)),
-                                 (IMP)own_clipboard);
-        method_setImplementation(class_getInstanceMethod(NSApplication.class, @selector(terminate:)), (IMP)own_terminate);
-        use_plain_keyboard();
+        stay_inside();
         window_open();
         // It would be written to the real preferences, which no other home folder changes.
         [window_view().window setFrameAutosaveName:@""];
-        Event started = event_begin("run.started");
         json_text(&started.fields, "home", arguments[1]);
         json_text(&started.fields, "resources", arguments[2]);
         json_number(&started.fields, "pid", getpid());
@@ -337,11 +362,18 @@ int main(int count, char **arguments) {
             return 2;
         }
 
-        event_now(&started);
+        uint64_t begun = event_now(&started);
         pthread_t guard;
         alive = now_ms();
         pthread_create(&guard, NULL, guard_main, (void *)(intptr_t)getppid());
         build_menus();
+
+        for (NSMenuItem *menu in NSApp.mainMenu.itemArray) {
+            for (NSMenuItem *item in menu.submenu.itemArray) {
+                item.allowsAutomaticKeyEquivalentLocalization = NO; // For the keyboard of the user.
+            }
+        }
+
         // Closing the window ends the app.
         [NSNotificationCenter.defaultCenter addObserverForName:NSWindowWillCloseNotification
                                                         object:window_view().window
@@ -360,7 +392,7 @@ int main(int count, char **arguments) {
             list[i] = yyjson_get_str(yyjson_arr_get(paths, i));
         }
 
-        Turn turn = turn_begin(0);
+        Turn turn = turn_begin(begun);
         app_start(list, length);
         [window_view() syncWithWindow];
         show_window_for_debugging(1200, 800);
@@ -384,7 +416,6 @@ int main(int count, char **arguments) {
         pump(0.3);
         Event ended = event_begin("run.stopped");
         event_now(&ended);
-        [clipboard releaseGlobally];
         _exit(0);
     }
 }
