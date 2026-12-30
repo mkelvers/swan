@@ -4109,6 +4109,39 @@ static void test_hidden_characters(void) {
     stop();
 }
 
+static bool draws(const char *text, const char *sign) {
+    fake_file("/signs.txt", text);
+    start("/signs.txt");
+    bool drawn = is_drawn(sign);
+    stop();
+
+    return drawn;
+}
+
+static void test_invisible_characters(void) {
+    static const char *const newlines[] = {"\xC2\x85", "\xE2\x80\xA8", "\xE2\x80\xA9"};
+    static const char *const others[] = {"\xC2\x80", "\xC2\x9F", "\xC2\xAD", "\xE2\x80\x8B", "\xE2\x80\xAE",
+                                         "\xE2\x81\xA0", "\xEF\xBB\xBF", "\xF3\xA0\x80\x81"};
+    char text[16];
+
+    for (size_t i = 0; i < sizeof newlines / sizeof *newlines; i++) {
+        snprintf(text, sizeof text, "a%sb", newlines[i]);
+        CHECK(draws(text, "␤") && !draws(text, newlines[i]));
+    }
+
+    for (size_t i = 0; i < sizeof others / sizeof *others; i++) {
+        snprintf(text, sizeof text, "a%sb", others[i]);
+        CHECK(draws(text, "⬚") && !draws(text, others[i]));
+    }
+
+    // These have to stay what they are: a family, a Persian and a Hindi word, a flag, and two kinds of spaces.
+    static const char *const whole[] = {"👨‍👩‍👧", "ی‌", "क्‍ष", "🏴\xF3\xA0\x81\xA7\xF3\xA0\x81\xBF", "\xC2\xA0", "　"};
+
+    for (size_t i = 0; i < sizeof whole / sizeof *whole; i++) {
+        CHECK(draws(whole[i], whole[i]) && !draws(whole[i], "⬚"));
+    }
+}
+
 static void test_input_methods(void) {
     fake_file("/a.txt", "caf");
     start("/a.txt");
@@ -8330,6 +8363,7 @@ int main(int count, char **arguments) {
     }
 
     test_hidden_characters();
+    test_invisible_characters();
     test_input_methods();
     test_pairs();
     test_pairs_in_code();
