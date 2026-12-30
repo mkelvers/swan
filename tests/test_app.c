@@ -4142,7 +4142,6 @@ static void test_invisible_characters(void) {
         CHECK(draws(groups[i], "⬚"));
     }
 
-
     static const char *const ordinary[] = {
         "👨\xE2\x80\x8D👩\xE2\x80\x8D👧",
         "ی\xE2\x80\x8C",
