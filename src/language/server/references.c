@@ -147,9 +147,21 @@ static bool names(const ReferenceList *list, const char *path) {
     return false;
 }
 
+// A link to the file itself is another file to clangd.
+static char *without_folder_links(const char *path) {
+    char *folder = duplicate(path);
+    *strrchr(folder, '/') = 0;
+    char *real = platform_resolve(*folder ? folder : "/");
+    char *result = real ? path_join(strcmp(real, "/") == 0 ? "" : real, strrchr(path, '/') + 1) : NULL;
+    free(folder);
+    free(real);
+
+    return result;
+}
+
 // clangd's index knows a file that was opened through a link by its other name too, and with the text on the disk.
 static void leave_out_other_name(ReferenceList *list, const char *path) {
-    char *real = platform_resolve(path);
+    char *real = without_folder_links(path);
     size_t kept = 0;
 
     if (real && strcmp(real, path) != 0 && names(list, path)) {

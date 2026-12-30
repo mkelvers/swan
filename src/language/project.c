@@ -1,6 +1,7 @@
 #include "project.h"
 
 #include "documents/document.h"
+#include "documents/following.h"
 #include "editor/text/allocate.h"
 #include "git/ignored.h"
 #include "language/syntax/languages.h"
@@ -28,17 +29,16 @@ typedef struct {
     char *name; // NULL if only the headers matter.
     char *open; // The server has this file already, however large it is.
     char *root; // The folder without links.
-    Strings visited; // In order.
-    Strings folders; // Without links. clangd's index says nothing about a file that it was given by another name.
+    Strings visited; // Without links too, in order.
+    Strings folders;
     size_t next_folder;
     IgnoredPaths ignored; // The server never hears of these files, but the others can include them.
     Strings ignored_folders;
     Strings ignored_paths;
-    Strings ignored_links;
-    Strings links; // To folders, in the order of their names, as an #include can go through one.
+    Strings other_names; // Of folders that are visited already.
     bool later; // The headers are known already.
-    Strings files; // Of this part, without links.
-    Strings paths; // The same files by all their names, in the order of those.
+    Strings paths; // Of this part, in the order of their names, without the folders.
+    Strings files; // The same without links to folders, as clangd's index drops what it reads through one.
     Strings includes; // Each begins with its quote or <.
     Strings headers; // Options for the folders that an #include counts from.
     Strings ignored_read;
@@ -181,16 +181,13 @@ static void begin(Search *search) {
 
     if (search->root) {
         add(&search->visited, duplicate(search->root));
-        add(&search->folders, duplicate(search->root));
+        add(&search->folders, duplicate(search->folder));
         ignored_add(&search->ignored, search->root);
     }
 
-    char *open = platform_resolve(search->open);
-
-    if (open) {
-        free(search->open);
-        search->open = open;
-    }
+    char *open = real_place(search->open);
+    free(search->open);
+    search->open = open;
 }
 
 static bool has_more(const Search *search) {
@@ -207,18 +204,17 @@ static bool is_repository(const FolderEntry *entries, size_t count) {
     return false;
 }
 
-static void ask_inner_repository(Search *search, const char *folder) {
-    if (strcmp(folder, search->root) != 0) {
-        ignored_add(&search->ignored, folder);
-    }
+static bool is_inside(const Search *search, const char *target, bool folder) {
+    return holds(search->root, target) || (folder && strcmp(search->root, target) == 0);
 }
 
-static void add_entry(Search *search, const char *parent, bool ignored, const FolderEntry *entry) {
+static void add_entry(Search *search, const char *parent, const char *real_parent, bool ignored,
+                      const FolderEntry *entry) {
     char *path = path_join(parent, entry->name);
     bool wanted = *entry->name != '.' && (entry->folder ? search->deep : is_for_clang(path));
     char *target = wanted ? platform_resolve(path) : NULL;
 
-    if (!target || !holds(search->root, target)) {
+    if (!target || !is_inside(search, target, entry->folder)) {
         search->left_out = search->left_out || (wanted && !ignored && !target && !platform_is_missing(path));
         free(target);
         free(path);
@@ -228,28 +224,16 @@ static void add_entry(Search *search, const char *parent, bool ignored, const Fo
     ignored = ignored || ignored_holds(&search->ignored, target);
 
     if (!entry->folder) {
+        free(target);
         add(ignored ? &search->ignored_paths : &search->paths, path);
 
-        if (ignored) {
-            free(target);
-        } else {
-            add(&search->files, target);
+        if (!ignored) {
+            add(&search->files, path_join(real_parent, entry->name));
         }
-
-        return;
-    }
-
-    if (strcmp(path, target) != 0) {
-        add(ignored ? &search->ignored_links : &search->links, duplicate(path));
-    }
-
-    free(path);
-    path = duplicate(target);
-
-    if (first_visit(&search->visited, target)) {
+    } else if (first_visit(&search->visited, target)) {
         add(ignored ? &search->ignored_folders : &search->folders, path);
     } else {
-        free(path);
+        add(&search->other_names, path);
     }
 }
 
@@ -263,16 +247,20 @@ static void list_folder(Search *search, const char *folder, bool ignored) {
         return;
     }
 
-    if (!ignored && is_repository(entries, count)) {
-        ask_inner_repository(search, folder);
+    char *resolved = platform_resolve(folder);
+    const char *real = resolved ? resolved : folder;
+
+    if (!ignored && is_repository(entries, count) && strcmp(real, search->root) != 0) {
+        ignored_add(&search->ignored, real);
     }
 
     for (size_t i = 0; i < count; i++) {
-        add_entry(search, folder, ignored, &entries[i]);
+        add_entry(search, folder, real, ignored, &entries[i]);
         free(entries[i].name);
     }
 
     free(entries);
+    free(resolved);
 }
 
 static void list_files(Search *search) {
@@ -284,7 +272,6 @@ static void list_files(Search *search) {
 
     qsort(search->paths.items, search->paths.count, sizeof(char *), by_name);
     qsort(search->files.items, search->files.count, sizeof(char *), by_name);
-    keep_different(&search->files);
 }
 
 static void list_ignored(Search *search) {
@@ -476,6 +463,10 @@ static void read_ignored(Search *search, const char *path) {
     }
 }
 
+static bool is_named(const Strings *paths, size_t index, const char *name) {
+    return index < paths->count && strcmp(name_of(paths->items[index]), name) == 0;
+}
+
 static bool ends_with(const char *path, const char *name) {
     size_t length = strlen(path);
     size_t size = strlen(name);
@@ -483,21 +474,30 @@ static bool ends_with(const char *path, const char *name) {
     return length > size + 1 && path[length - size - 1] == '/' && strcmp(path + length - size, name) == 0;
 }
 
-// What can stand before the include, for a link that is one of the folders in it.
-static void find_through_links(const Strings *links, const char *include, Strings *found) {
+static bool is_ignored(const Search *search, const char *path) {
+    char *target = platform_resolve(path);
+    bool ignored = target && ignored_holds(&search->ignored, target);
+    free(target);
+
+    return ignored;
+}
+
+// With src/own leading to lib, <own/a.h> is lib/a.h.
+static void find_by_other_names(const Search *search, const char *include, bool ignored, Strings *found) {
+    const Strings *names = &search->other_names;
+
     for (const char *slash = strchr(include, '/'); slash; slash = strchr(slash + 1, '/')) {
         char *folder = part(include, (size_t)(slash - include));
         const char *name = name_of(folder);
 
-        for (size_t i = first_named(links, name); i < links->count && strcmp(name_of(links->items[i]), name) == 0; i++) {
-            if (ends_with(links->items[i], folder)) {
-                char *path = path_join(links->items[i], slash + 1);
+        for (size_t i = first_named(names, name); is_named(names, i, name); i++) {
+            char *path = path_join(names->items[i], slash + 1);
 
-                if (exists(platform_stamp(path))) {
-                    add(found, path);
-                } else {
-                    free(path);
-                }
+            if (ends_with(names->items[i], folder) && exists(platform_stamp(path)) &&
+                is_ignored(search, path) == ignored) {
+                add(found, path);
+            } else {
+                free(path);
             }
         }
 
@@ -505,20 +505,24 @@ static void find_through_links(const Strings *links, const char *include, String
     }
 }
 
-static void find_header(Search *search, const char *quoted, bool ignored, size_t *nearest) {
+static void find_named(const Search *search, const char *include, bool ignored, Strings *found) {
     const Strings *paths = ignored ? &search->ignored_paths : &search->paths;
-    const char *include = quoted + 1;
     const char *name = name_of(include);
-    size_t size = strlen(include);
-    size_t limit = *nearest;
-    Strings found = {0};
-    find_through_links(ignored ? &search->ignored_links : &search->links, include, &found);
 
-    for (size_t i = first_named(paths, name); i < paths->count && strcmp(name_of(paths->items[i]), name) == 0; i++) {
+    for (size_t i = first_named(paths, name); is_named(paths, i, name); i++) {
         if (ends_with(paths->items[i], include)) {
-            add(&found, duplicate(paths->items[i]));
+            add(found, duplicate(paths->items[i]));
         }
     }
+
+    find_by_other_names(search, include, ignored, found);
+}
+
+static void find_header(Search *search, const char *quoted, bool ignored, size_t *nearest) {
+    size_t size = strlen(quoted + 1);
+    size_t limit = *nearest;
+    Strings found = {0};
+    find_named(search, quoted + 1, ignored, &found);
 
     for (size_t i = 0; i < found.count; i++) {
         const char *path = found.items[i];
@@ -540,8 +544,7 @@ static void find_header(Search *search, const char *quoted, bool ignored, size_t
 }
 
 static void find_headers(Search *search) {
-    qsort(search->links.items, search->links.count, sizeof(char *), by_name);
-    qsort(search->ignored_links.items, search->ignored_links.count, sizeof(char *), by_name);
+    qsort(search->other_names.items, search->other_names.count, sizeof(char *), by_name);
 
     // An ignored header can include more of them.
     while (search->includes.count > 0) {
@@ -612,7 +615,8 @@ static void run(void *context) {
     list_files(search);
 
     // A header can be in a folder that the first part doesn't know, and clangd says nothing about what it misses.
-    size_t unknown = search->paths.count + search->ignored_paths.count + search->ignored_folders.count;
+    size_t unknown = search->paths.count + search->other_names.count + search->ignored_paths.count +
+                     search->ignored_folders.count;
     search->left_out = search->left_out || (search->later && unknown > 0);
 
     for (size_t i = 0; i < search->files.count; i++) {
@@ -628,14 +632,13 @@ static void run(void *context) {
 static void free_part(Search *search) {
     free_files(search->found, search->found_count);
     free_files(search->read, search->read_count);
-    free_strings(&search->files);
     free_strings(&search->paths);
-    free_strings(&search->links);
+    free_strings(&search->files);
+    free_strings(&search->other_names);
     free_strings(&search->includes);
     free_strings(&search->headers);
     free_strings(&search->ignored_folders);
     free_strings(&search->ignored_paths);
-    free_strings(&search->ignored_links);
     free_strings(&search->ignored_read);
     search->found = NULL;
     search->found_count = 0;
