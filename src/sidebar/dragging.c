@@ -35,7 +35,6 @@ void press_file(const char *path, float x, float y) {
     drag.start_y = y;
 }
 
-// Whether any of them would move.
 static bool would_move(const char *folder) {
     size_t count;
     char **paths = selected_paths(&count);

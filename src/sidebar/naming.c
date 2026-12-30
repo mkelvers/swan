@@ -17,7 +17,7 @@ static struct {
     bool open;
     Editor field;
     char *in;  // NULL if the name is for something that is there.
-    char *old; // Its path, or NULL.
+    char *old; // NULL if the name is for something new.
     bool folder;
     bool wrong;
 } naming;

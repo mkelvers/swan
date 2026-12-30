@@ -5,16 +5,15 @@
 #include "view/layout.h"
 #include "view/theme.h"
 
-// The field for the name of a new file or folder, or for another name for one that is there.
 void name_new(const char *in, bool folder);
 void name_again(const char *path);
 bool is_naming(void);
 Editor *name_field(void);
-// The folder that the new one goes in, or NULL.
+// NULL unless something new gets a name.
 const char *new_name_folder(void);
-// What gets another name, or NULL.
+// NULL unless something that is there gets another name.
 const char *old_name_path(void);
-// Looks again whether the name is taken.
+// Call it after files have changed, because the name may be taken now.
 void check_name(void);
 // Returns false if the command isn't for a field.
 bool run_in_name(Command command, bool extend);
