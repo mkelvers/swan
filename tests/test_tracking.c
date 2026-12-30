@@ -429,6 +429,44 @@ static void test_comparison(void) {
     comparison_free(&since);
 }
 
+// The old texts come one after another, so they contain what Git writes between them.
+static void test_old_texts(void) {
+    enum { FILES = 60, PIECES = 12 };
+    static const char *const pieces[] = {"0", "7", " ", "\n", "\r\n", "blob", " blob 3\n", " missing\n", "\xEF\xBB\xBF", "æ"};
+    static char texts[FILES][PIECES * 16];
+    char name[32];
+    uint64_t random = 7;
+    GIT(".", "init", "--quiet", in_folder("texts"));
+
+    for (size_t i = 0; i < FILES; i++) {
+        for (uint32_t left = random_number(&random) % PIECES; left > 0; left--) {
+            strcat(texts[i], pieces[random_number(&random) % (sizeof pieces / sizeof *pieces)]);
+        }
+
+        snprintf(name, sizeof name, "texts/%zu", i);
+        write_text(name, texts[i]);
+    }
+
+    GIT("texts", "config", "core.autocrlf", "false");
+    COMMIT("texts");
+
+    for (size_t i = 0; i < FILES; i++) {
+        snprintf(name, sizeof name, "texts/%zu", i);
+        write_text(name, "something else");
+    }
+
+    Comparison since;
+    CHECK(compare_files(in_folder("texts"), SINCE_COMMIT, &since) == COMPARED && since.count == FILES);
+
+    for (size_t i = 0; i < FILES; i++) {
+        snprintf(name, sizeof name, "texts/%zu", i);
+        bool marked = strncmp(texts[i], "\xEF\xBB\xBF", 3) == 0;
+        CHECK(was(compared(&since, name), texts[i] + (marked ? 3 : 0)) && !compared(&since, name)->opaque);
+    }
+
+    comparison_free(&since);
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
@@ -441,6 +479,7 @@ int main(int count, char **arguments) {
     test_no_repository();
     test_committed();
     test_comparison();
+    test_old_texts();
     test_program_of_repository();
     printf("tracking: passed\n");
 }
