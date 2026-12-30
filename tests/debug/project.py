@@ -29,7 +29,7 @@ CUT = "\udfff"
 # What belongs to a character before it is only a group of its own after one that nothing can join.
 INVISIBLE = re.compile("([%s])|(?:(?<![^\0-\x1f\x7f\u180e%s%s])[%s]|[\u3164\uffa0\ufffc]|%s)[%s]*" % (ALONE, ALONE, CUT, ATTACHED, FILLERS, ATTACHED))
 LONG = re.compile("[^\0-\x1f\x7f\u180e%s%s]?[%s]{31,}" % (ALONE, ATTACHED, ATTACHED))
-MARKS = "\u0300-\u036f\u0483-\u0489\u20d0-\u20ff"
+MARKS = "\u0300-\u036f\u0483-\u0489"
 GROUP = re.compile("[^\0-\x1f\x7f\u180e%s%s%s%s]?[%s%s]+" % (ALONE, CUT, ATTACHED, MARKS, ATTACHED, MARKS))
 LATIN = "\xa0-\xa8\xaa-\xac\xaf-\u034e\u0350-\u058f\u1e00-\u1fff"
 
