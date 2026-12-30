@@ -1,6 +1,7 @@
 #include "listing.h"
 
 #include "blinking.h"
+#include "document.h"
 #include "editor/text/allocate.h"
 #include "language/definitions.h"
 #include "opening.h"
@@ -11,13 +12,33 @@
 
 #include <string.h>
 
+#define OPEN_SECONDS 0.004
+
+// Of texts that were read again. Their colors take many times as much.
+#ifndef READ_AGAIN_LIMIT
+#define READ_AGAIN_LIMIT ((size_t)2 * 1024 * 1024)
+#endif
+
 typedef struct {
     char *path;
     Buffer *text;
-    size_t name; // The line that has its name.
+    FileStamp stamp; // Zero if the text can't be read again.
+    size_t name; // The line with its name.
     Syntax *syntax;
-    bool colored; // Whether `syntax` was opened, which only happens to files that were in sight.
+    bool colored; // Only files that were in sight are.
+    bool read_again; // Its text can go when it is out of sight.
 } Source;
+
+typedef struct {
+    Listing *list; // NULL once nobody waits for them.
+    size_t count;
+    struct {
+        size_t source;
+        char *path;
+        FileStamp stamp;
+        Buffer *text; // NULL if the file isn't the same any more.
+    } files[];
+} ReadingAgain;
 
 struct Listing {
     ListingKind kind;
@@ -39,7 +60,11 @@ struct Listing {
     char *text;
     size_t length;
     size_t capacity;
-    Buffer *shown; // The text of a finished list. NULL once the editor of the tab has it.
+    ReadingAgain *reading; // NULL if it isn't running.
+    size_t read_again_bytes;
+    size_t first_source_shown;
+    size_t last_source_shown;
+    Buffer *shown; // The text once the list is finished, until the editor of the tab takes it.
 };
 
 Listing *listing_new(ListingKind kind, const char *name, const char *folder) {
@@ -79,7 +104,11 @@ void listing_free(Listing *list) {
         return;
     }
 
-    // The syntax of these files shares their text, which only the main thread may let go of.
+    if (list->reading) {
+        list->reading->list = NULL;
+    }
+
+    // The languages share the text of their files, which only the main thread may let go of then.
     for (size_t i = 0; i < list->source_count; i++) {
         Source *source = &list->sources[i];
 
@@ -106,13 +135,13 @@ const char *listing_folder(const Listing *list) {
     return list->folder;
 }
 
-size_t listing_add_source(Listing *list, const char *path, Buffer *text) {
+size_t listing_add_source(Listing *list, const char *path, Buffer *text, FileStamp stamp) {
     if (list->source_count == list->source_capacity) {
         list->source_capacity = list->source_capacity * 2 + 16;
         list->sources = reallocate(list->sources, list->source_capacity * sizeof *list->sources);
     }
 
-    list->sources[list->source_count] = (Source){.path = duplicate(path), .text = text};
+    list->sources[list->source_count] = (Source){.path = duplicate(path), .text = text, .stamp = stamp};
 
     return list->source_count++;
 }
@@ -131,6 +160,11 @@ static char *add_space(Listing *list, size_t length) {
 
 void listing_add_line(Listing *list, ListedLine line, Target target) {
     if (list->line_count > 0) {
+        // A carriage return at the end of the last line would otherwise count as a part of its break.
+        if (list->length > 0 && list->text[list->length - 1] == '\r') {
+            *add_space(list, 1) = '\r';
+        }
+
         *add_space(list, 1) = '\n';
     }
 
@@ -206,8 +240,10 @@ void listing_add_use(Listing *list, Use use) {
 }
 
 void listing_forget_text(Listing *list, size_t source) {
-    buffer_free(list->sources[source].text);
-    list->sources[source].text = NULL;
+    if (exists(list->sources[source].stamp)) {
+        buffer_free(list->sources[source].text);
+        list->sources[source].text = NULL;
+    }
 }
 
 void listing_finish(Listing *list) {
@@ -431,7 +467,18 @@ static void keep_colors(Listing *old, Listing *list) {
         Source *before = &old->sources[next++];
         Change change;
 
-        if (!source->text || !before->text || !before->colored) {
+        if (!before->colored) {
+            continue;
+        }
+
+        if (!source->text && exists(source->stamp) && same_stamp(source->stamp, before->stamp)) {
+            source->text = before->text;
+            source->read_again = true;
+            list->read_again_bytes += buffer_length(source->text);
+            before->text = NULL;
+        }
+
+        if (!source->text) {
             continue;
         }
 
@@ -439,7 +486,7 @@ static void keep_colors(Listing *old, Listing *list) {
         source->colored = true;
         before->syntax = NULL;
 
-        if (buffer_difference(before->text, source->text, &change)) {
+        if (before->text && buffer_difference(before->text, source->text, &change)) {
             syntax_update(source->syntax, source->text);
         }
     }
@@ -577,26 +624,168 @@ bool move_in_listing(Command command) {
     return true;
 }
 
+void listing_language_installed(Listing *list) {
+    for (size_t i = 0; list && i < list->source_count; i++) {
+        Source *source = &list->sources[i];
+        source->colored = source->syntax;
+        syntax_language_installed(source->syntax);
+    }
+}
+
+static void draw_again(void *unused) {
+    (void)unused;
+    platform_redraw();
+}
+
+static void forget_out_of_sight(Listing *list) {
+    Listing *gone = listing_new(list->kind, "", NULL);
+
+    for (size_t i = 0; i < list->source_count; i++) {
+        Source *source = &list->sources[i];
+
+        if (!source->read_again || (i >= list->first_source_shown && i <= list->last_source_shown)) {
+            continue;
+        }
+
+        list->read_again_bytes -= buffer_length(source->text);
+        size_t moved = listing_add_source(gone, source->path, source->text, source->stamp);
+        gone->sources[moved].syntax = source->syntax;
+        gone->sources[moved].colored = source->colored;
+        source->text = NULL;
+        source->syntax = NULL;
+        source->colored = false;
+        source->read_again = false;
+
+        for (size_t j = source->name; j < list->line_count && (list->codes[j] == i || list->codes[j] == NOWHERE); j++) {
+            list->lines[j].syntax = NULL;
+        }
+    }
+
+    listing_free(gone);
+}
+
+static void read_texts(void *context) {
+    ReadingAgain *reading = context;
+
+    for (size_t i = 0; i < reading->count; i++) {
+        char error[ERROR_LIMIT];
+        LoadedFile file;
+
+        // A new file can be too large to read for nothing.
+        if (!same_stamp(platform_stamp(reading->files[i].path), reading->files[i].stamp) ||
+            !document_load(reading->files[i].path, &file, error)) {
+            continue;
+        }
+
+        if (same_stamp(file.stamp, reading->files[i].stamp)) {
+            reading->files[i].text = buffer_new(file.bytes, file.length);
+        } else {
+            free(file.bytes);
+        }
+    }
+}
+
+static void texts_read(void *context) {
+    ReadingAgain *reading = context;
+    Listing *list = reading->list;
+
+    for (size_t i = 0; i < reading->count; i++) {
+        Buffer *text = reading->files[i].text;
+
+        if (list) {
+            Source *source = &list->sources[reading->files[i].source];
+            source->text = text;
+            source->read_again = text;
+            source->stamp = text ? source->stamp : (FileStamp){0};
+            list->read_again_bytes += text ? buffer_length(text) : 0;
+        } else {
+            buffer_free(text);
+        }
+
+        free(reading->files[i].path);
+    }
+
+    if (list) {
+        list->reading = NULL;
+
+        if (list->read_again_bytes > READ_AGAIN_LIMIT) {
+            forget_out_of_sight(list);
+        }
+
+        platform_redraw();
+    }
+
+    free(reading);
+}
+
+static void read_again(Listing *list, size_t first, size_t last) {
+    ReadingAgain *reading = allocate(sizeof *reading + (last - first) * sizeof *reading->files);
+    *reading = (ReadingAgain){.list = list};
+
+    for (size_t i = first; i < last; i++) {
+        size_t code = list->codes[i];
+        const Source *source = code == NOWHERE ? NULL : &list->sources[code];
+        bool added = reading->count > 0 && reading->files[reading->count - 1].source == code;
+
+        if (source && !source->text && exists(source->stamp) && !added) {
+            reading->files[reading->count].source = code;
+            reading->files[reading->count].path = duplicate(source->path);
+            reading->files[reading->count].stamp = source->stamp;
+            reading->files[reading->count++].text = NULL;
+        }
+    }
+
+    if (reading->count == 0) {
+        free(reading);
+        return;
+    }
+
+    list->reading = reading;
+    platform_background(read_texts, texts_read, reading);
+}
+
 void prepare_listing(DrawOptions *options) {
     Listing *list = current_listing();
     const View *view = &app.left.view;
     size_t first = (size_t)(view->scroll_y / (double)view->font.line_height);
     size_t rows = (size_t)(view->height / view->font.line_height) + 2;
     first -= first > 0;
+    double deadline = platform_time() + OPEN_SECONDS;
+    bool late = false;
+    bool unopened = false;
+    first = first < list->line_count ? first : list->line_count;
+    size_t last = first + rows < list->line_count ? first + rows + 1 : list->line_count;
 
-    for (size_t i = first; i < list->line_count && i <= first + rows; i++) {
-        if (list->codes[i] == NOWHERE) {
+    if (!list->reading) {
+        read_again(list, first, last);
+    }
+
+    list->first_source_shown = SIZE_MAX;
+    list->last_source_shown = 0;
+
+    for (size_t i = first; i < last; i++) {
+        size_t code = list->codes[i];
+
+        if (code == NOWHERE) {
             continue;
         }
 
-        Source *source = &list->sources[list->codes[i]];
+        list->first_source_shown = code < list->first_source_shown ? code : list->first_source_shown;
+        list->last_source_shown = code > list->last_source_shown ? code : list->last_source_shown;
+        Source *source = &list->sources[code];
 
-        if (!source->colored && source->text) {
+        if (!source->colored && source->text && !late) {
             source->syntax = syntax_open(source->path, source->text);
             source->colored = true;
+            late = platform_time() >= deadline;
         }
 
+        unopened |= !source->colored && source->text;
         list->lines[i].syntax = source->syntax;
+    }
+
+    if (unopened) {
+        platform_after(0, draw_again, NULL);
     }
 
     options->lines = list->lines;

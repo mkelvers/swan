@@ -50,6 +50,14 @@ void old_lines_free(OldLines *old) {
     }
 }
 
+void old_lines_language_installed(OldLines *old, const char *path) {
+    if (old && old->shown.syntax) {
+        syntax_language_installed(old->shown.syntax);
+    } else if (old) {
+        old->shown.syntax = syntax_open(path, old->text);
+    }
+}
+
 static void close_old_lines(void) {
     if (current()) {
         old_lines_free(current());

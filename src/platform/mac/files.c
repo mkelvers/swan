@@ -52,6 +52,7 @@ static FileStamp stamp_of(const struct stat *status) {
         .file = (int64_t)status->st_ino,
         .size = status->st_size,
         .modified = status->st_mtimespec.tv_sec * 1000000000ll + status->st_mtimespec.tv_nsec,
+        .shared = S_ISREG(status->st_mode) && status->st_nlink > 1,
     };
 }
 
@@ -111,6 +112,12 @@ bool platform_is_folder(const char *path) {
     struct stat status;
 
     return stat(path, &status) == 0 && S_ISDIR(status.st_mode);
+}
+
+bool platform_is_link(const char *path) {
+    struct stat status;
+
+    return lstat(path, &status) == 0 && S_ISLNK(status.st_mode);
 }
 
 static FolderEntry entry_of(DIR *folder, const struct dirent *found) {
@@ -273,7 +280,7 @@ static bool flush_to_disk(int file) {
     return fcntl(file, F_FULLFSYNC) == 0 || fsync(file) == 0;
 }
 
-static void sync_folder(const char *path) {
+static void sync_folder(const char *path, bool to_disk) {
     char folder[PATH_MAX];
     snprintf(folder, sizeof folder, "%s", path);
     char *slash = strrchr(folder, '/');
@@ -286,9 +293,59 @@ static void sync_folder(const char *path) {
     int file = open(folder, O_RDONLY | O_CLOEXEC);
 
     if (file >= 0) {
-        fsync(file);
+        (void)(to_disk ? flush_to_disk(file) : fsync(file) == 0);
         close(file);
     }
+}
+
+// Asks for no more than the write will use, because APFS would keep the rest taken.
+static bool has_room(int file, const struct stat *status, off_t length) {
+    off_t taken = (off_t)status->st_blocks * S_BLKSIZE;
+    off_t more = length - (taken > status->st_size ? taken : status->st_size);
+    fstore_t wanted = {.fst_flags = F_ALLOCATEALL, .fst_posmode = F_PEOFPOSMODE, .fst_length = more};
+
+    return more <= 0 || fcntl(file, F_PREALLOCATE, &wanted) == 0 || (errno != ENOSPC && errno != EDQUOT);
+}
+
+static bool write_shared(const char *path, const char *prefix, size_t prefix_length, const Buffer *text,
+                         FileStamp *stamp, char error[ERROR_LIMIT]) {
+    off_t length = (off_t)(prefix_length + buffer_length(text));
+    int file = open(path, O_WRONLY | O_CLOEXEC);
+    struct stat status;
+
+    if (file < 0 || fstat(file, &status) != 0 || !has_room(file, &status, length)) {
+        describe_error(error, errno);
+
+        if (file >= 0) {
+            close(file);
+        }
+
+        return false;
+    }
+
+    // If the disk goes away while it is written, nothing can be asked about the file any more.
+    *stamp = stamp_of(&status);
+    bool succeeded = write_all(file, prefix, prefix_length) && write_text(file, text) &&
+                     ftruncate(file, length) == 0 && flush_to_disk(file);
+    int code = errno;
+
+    if (fstat(file, &status) == 0) {
+        *stamp = stamp_of(&status);
+    } else if (succeeded) {
+        succeeded = false;
+        code = errno;
+    }
+
+    if (close(file) != 0 && succeeded) {
+        succeeded = false;
+        code = errno;
+    }
+
+    if (!succeeded) {
+        describe_error(error, code);
+    }
+
+    return succeeded;
 }
 
 bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length, const Buffer *text,
@@ -308,6 +365,12 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
         return false;
     }
 
+    if (kind == WRITE_SHARED && replaces && existing.st_nlink > 1) {
+        return write_shared(target, prefix, prefix_length, text, stamp, error);
+    }
+
+    bool recovers = kind == WRITE_RECOVERY || kind == WRITE_COPY;
+
     // Write beside the target, then swap it in. A rename is all or nothing, so an
     // interruption at any point leaves either the old file or the new one.
     static atomic_uint counter;
@@ -320,7 +383,7 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
     // file with this name. It can't be known to be ours, so take the next name.
     do {
         unsigned number = atomic_fetch_add(&counter, 1);
-        int written = kind == WRITE_RECOVERY
+        int written = recovers
                           ? snprintf(temporary, sizeof temporary, "%s" UNFINISHED, target)
                           : snprintf(temporary, sizeof temporary, "%.*s.swan-save-%d-%u", folder_length, target,
                                      getpid(), number);
@@ -330,8 +393,8 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
             return false;
         }
 
-        file = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, kind == WRITE_RECOVERY ? 0600 : 0666);
-    } while (file < 0 && errno == EEXIST && kind == WRITE_DOCUMENT);
+        file = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, recovers ? 0600 : 0666);
+    } while (file < 0 && errno == EEXIST && !recovers);
 
     if (file < 0) {
         describe_error(error, errno);
@@ -342,7 +405,7 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
     // first because it would otherwise also bring back the old modification time.
     bool succeeded = true;
 
-    if (replaces && kind == WRITE_DOCUMENT) {
+    if (replaces && !recovers) {
         int source = open(target, O_RDONLY | O_CLOEXEC);
 
         if (source >= 0) {
@@ -377,8 +440,9 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
         return false;
     }
 
-    if (kind == WRITE_DOCUMENT) {
-        sync_folder(target);
+    if (kind != WRITE_RECOVERY) {
+        // A disk may do these in another order, and the write that relies on a copy comes right after it.
+        sync_folder(target, kind == WRITE_COPY);
     }
 
     *stamp = stamp_of(&status);

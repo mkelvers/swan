@@ -17,6 +17,8 @@
 #include "language/linking.h"
 #include "language/project.h"
 #include "language/suggesting.h"
+#include "language/syntax/languages.h"
+#include "language/syntax/syntax.h"
 #include "language/uses.h"
 #include "mouse.h"
 #include "notice.h"
@@ -82,6 +84,11 @@ bool app_has_start(void) {
 static void programs_found(void) {
     start_servers();
     start_installing();
+}
+
+void app_prepare(void) {
+    languages_report_to(show_failure);
+    syntax_prepare();
 }
 
 void app_start(const char *const *paths, size_t count) {

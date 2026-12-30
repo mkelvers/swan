@@ -24,6 +24,7 @@ TOLD |= {"answer." + name for name in TOLD}
 HIDDEN_STATE = {
     "editor/text/pieces.c next_random.state": "it only balances a tree, whose text is described",
     "editor/editor.c next_revision.revision": "every tab has the revision that it was given",
+    "sidebar/tree.c next_version.version": "every tree has the version that it was given",
     "language/syntax/short_code.c parse_now.parser": "it keeps nothing of the code that it has parsed",
 }
 

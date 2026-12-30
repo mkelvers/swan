@@ -20,6 +20,8 @@ static struct {
     size_t count;
     size_t current;
     uint64_t last_id;
+    bool keeps_stamps;
+    uint64_t round;
 } tabs;
 
 size_t tab_count(void) {
@@ -48,13 +50,36 @@ Tab *tab_with(uint64_t id) {
     return NULL;
 }
 
+bool keep_stamps(bool keep) {
+    bool kept = tabs.keeps_stamps;
+    tabs.keeps_stamps = keep;
+    tabs.round++;
+
+    return kept;
+}
+
+static bool may_have(Tab *tab, FileStamp stamp) {
+    if (!exists(stamp)) {
+        return false;
+    }
+
+    // A save gives the file another number, and can do that at any moment.
+    if (tab->save || tab->asked_in != tabs.round) {
+        tab->file = platform_stamp(side_of(tab)->path).file;
+        tab->asked_in = tabs.round;
+    }
+
+    return tab->file == stamp.file;
+}
+
 Tab *tab_of(const char *path) {
     FileStamp stamp = platform_stamp(path);
+    tabs.round += !tabs.keeps_stamps;
 
     for (size_t i = 0; i < tabs.count; i++) {
         const char *own = side_of(tabs.list[i])->path;
 
-        if (own && (strcmp(own, path) == 0 || (exists(stamp) && same_stamp(stamp, platform_stamp(own))))) {
+        if (own && (strcmp(own, path) == 0 || (may_have(tabs.list[i], stamp) && same_stamp(stamp, platform_stamp(own))))) {
             return tabs.list[i];
         }
     }

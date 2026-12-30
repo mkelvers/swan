@@ -23,10 +23,10 @@ void listing_free(Listing *list);
 ListingKind listing_kind(const Listing *list);
 const char *listing_name(const Listing *list);
 const char *listing_folder(const Listing *list);
-// Takes the text, which is NULL if nothing of the file is shown. Returns the number of the source. Add the sources in
-// the order of strcmp on their paths.
-size_t listing_add_source(Listing *list, const char *path, Buffer *text);
-// Add the words of the line afterwards, if it has any.
+// It takes the text, which is NULL if nothing of the file is shown. The stamp is that of the file when the text was read,
+// or zero if its text is another one. Returns the number of the source.
+size_t listing_add_source(Listing *list, const char *path, Buffer *text, FileStamp stamp);
+// Its words come after it, and can be left out.
 void listing_add_line(Listing *list, ListedLine line, Target target);
 void listing_add_words(Listing *list, const char *words);
 void listing_add_name(Listing *list, size_t source, LineState state);
@@ -34,9 +34,11 @@ void listing_add_name(Listing *list, size_t source, LineState state);
 size_t listing_add_code(Listing *list, size_t source, size_t line, ListedLine look, Target target);
 // Add them in the order of the text.
 void listing_add_use(Listing *list, Use use);
-// Frees the text of a source to save memory. Call it after its last line was added. The lines stay, but without colors.
+// Lets go of the whole text of a source if it can be read again. That happens when its lines come into sight, and they
+// have no colors if the file has changed by then.
 void listing_forget_text(Listing *list, size_t source);
-// Does nothing while the list is empty.
+void listing_language_installed(Listing *list);
+// An empty line, unless the list is still empty.
 void listing_add_gap(Listing *list);
 // Call it last, before the list goes into a tab.
 void listing_finish(Listing *list);

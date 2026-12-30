@@ -85,9 +85,7 @@ static void move_tab(Tab *tab, const char *to, const char *rest) {
         side->syntax = NULL;
     }
 
-    // The recovery file has the path in it, so it has to be written again.
-    tab->recovery_moved = tab->recovery;
-    tab->recovery_revision = 0;
+    outdate_recovery(tab);
 
     if (is_modified(tab)) {
         schedule_recovery();

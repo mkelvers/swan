@@ -4,9 +4,10 @@
 #include "editor/text/allocate.h"
 #include "platform/platform.h"
 
-#include <math.h>
-
 #define TRY_SECONDS 0.001
+// Large files take well under a second, but some broken code takes minutes.
+#define LIMIT_SECONDS 10.0
+#define LIMIT_SECONDS_PER_MEGABYTE 1.0
 #define LARGE_TREE 10000
 
 static const char *read_text(void *context, uint32_t offset, TSPoint position, uint32_t *length) {
@@ -61,10 +62,6 @@ static void parse_job(Job *job) {
     if (job->cut_short) {
         ts_tree_delete(job->result);
         job->result = NULL;
-    }
-
-    // Unfinished work can be as large as a tree, so it is freed here and not on the main thread.
-    if (job->cut_short || (!job->result && atomic_load(&job->cancelled))) {
         ts_parser_reset(job->parser);
     }
 }
@@ -105,12 +102,26 @@ static void parse_around_gap(Job *job, const Buffer *before, Change gap) {
 
 static void run_job(void *context) {
     Job *job = context;
+    // Continuing would be faster, but Tree-sitter then recovers from broken code in another way.
+    ts_parser_reset(job->parser);
 
     if (job->moves_from) {
         move_tree(job->previous, job->moves_from, job->text);
     }
 
     parse_job(job);
+}
+
+static void run_in_background(void *context) {
+    Job *job = context;
+    double megabytes = (double)buffer_length(job->text) / (1024 * 1024);
+    job->deadline = platform_time() + LIMIT_SECONDS + LIMIT_SECONDS_PER_MEGABYTE * megabytes;
+    run_job(job);
+
+    // Unfinished work can be as large as a tree, so it is freed here and not on the main thread.
+    if (!job->result) {
+        ts_parser_reset(job->parser);
+    }
 }
 
 static void delete_in_background(void *tree) {
@@ -137,6 +148,14 @@ static void free_job(Job *job) {
     free(job);
 }
 
+static void show_new_colors(Syntax *syntax) {
+    for (Syntax *file = syntax; file; file = file->around) {
+        forget_blocks(file);
+    }
+
+    platform_redraw();
+}
+
 static void job_done(void *context) {
     Job *job = context;
     Syntax *syntax = job->syntax;
@@ -148,27 +167,26 @@ static void job_done(void *context) {
     }
 
     syntax->job = NULL;
-    bool finished = job->result;
+    Change change;
+    bool again = atomic_load(&job->cancelled);
 
-    if (finished) {
+    if (!job->result) {
+        // The same text would only reach the limit again, so the old colours stay until the next edit.
+        again |= buffer_difference(job->text, newest_text(syntax), &change);
+    } else {
         delete_tree(syntax->tree);
         syntax->tree = job->result;
         job->result = NULL;
         buffer_free(syntax->parsed);
         syntax->parsed = job->text;
         job->text = NULL;
-        finished = !follow_text(syntax, syntax->parsed, newest_text(syntax));
-
-        for (Syntax *file = syntax; file; file = file->around) {
-            forget_blocks(file);
-        }
-
-        platform_redraw();
+        again = follow_text(syntax, syntax->parsed, newest_text(syntax));
+        show_new_colors(syntax);
     }
 
     free_job(job);
 
-    if (!finished) {
+    if (again) {
         start_parsing(syntax);
     }
 }
@@ -201,6 +219,7 @@ void start_parsing(Syntax *syntax) {
             delete_tree(syntax->tree);
             syntax->tree = ts_tree_copy(job->previous);
             follow_text(syntax, syntax->newest, syntax->newest);
+            show_new_colors(syntax);
         }
     }
 
@@ -213,8 +232,7 @@ void start_parsing(Syntax *syntax) {
         return;
     }
 
-    job->deadline = (double)INFINITY;
-    platform_background(run_job, job_done, job);
+    platform_background(run_in_background, job_done, job);
 }
 
 void stop_parsing(Syntax *syntax) {

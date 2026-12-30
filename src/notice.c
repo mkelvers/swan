@@ -11,23 +11,63 @@ enum { FAILURE_LIMIT = 16 };
 
 static const char mark[] = "●";
 
+typedef struct {
+    char *name;
+    char *problem;
+} Failure;
+
 static struct {
     float done;
-    char *failures[FAILURE_LIMIT];
+    Failure failures[FAILURE_LIMIT];
     size_t failure_count;
     Note note;
     bool pointed;
 } notice;
 
+static void free_failure(Failure *failure) {
+    free(failure->name);
+    free(failure->problem);
+}
+
+static void add_text(const char *text) {
+    note_add(&notice.note, text, strlen(text), 0);
+}
+
+static bool same_problem(size_t one, size_t other) {
+    return strcmp(notice.failures[one].problem, notice.failures[other].problem) == 0;
+}
+
+static bool is_told(size_t index) {
+    for (size_t i = 0; i < index; i++) {
+        if (same_problem(i, index)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// A website that refuses fails many languages for one long reason, and the popup has no room to repeat it.
 static void update(void) {
     note_free(&notice.note);
 
     for (size_t i = 0; i < notice.failure_count; i++) {
-        if (i > 0) {
-            note_add(&notice.note, "\n", 1, 0);
+        if (is_told(i)) {
+            continue;
         }
 
-        note_add(&notice.note, notice.failures[i], strlen(notice.failures[i]), 0);
+        add_text(i > 0 ? "\n" : "");
+        add_text(notice.failures[i].name);
+
+        for (size_t j = i + 1; j < notice.failure_count; j++) {
+            if (same_problem(i, j)) {
+                add_text(", ");
+                add_text(notice.failures[j].name);
+            }
+        }
+
+        add_text(": ");
+        add_text(notice.failures[i].problem);
     }
 
     platform_redraw();
@@ -39,35 +79,31 @@ void show_progress(float done) {
 }
 
 void show_failure(const char *name, const char *problem) {
-    char text[2 * ERROR_LIMIT];
-    snprintf(text, sizeof text, "%s: %s", name, problem);
-
     for (size_t i = 0; i < notice.failure_count; i++) {
-        if (strcmp(notice.failures[i], text) == 0) {
+        if (strcmp(notice.failures[i].name, name) == 0 && strcmp(notice.failures[i].problem, problem) == 0) {
             return;
         }
     }
 
     if (notice.failure_count == FAILURE_LIMIT) {
-        free(notice.failures[0]);
+        free_failure(&notice.failures[0]);
         memmove(notice.failures, notice.failures + 1, --notice.failure_count * sizeof *notice.failures);
     }
 
-    notice.failures[notice.failure_count++] = duplicate(text);
+    notice.failures[notice.failure_count++] = (Failure){duplicate(name), duplicate(problem)};
     update();
 }
 
 void hide_failures(const char *name) {
-    size_t length = strlen(name);
     size_t kept = 0;
 
     for (size_t i = 0; i < notice.failure_count; i++) {
-        char *failure = notice.failures[i];
+        Failure *failure = &notice.failures[i];
 
-        if (strncmp(failure, name, length) == 0 && failure[length] == ':') {
-            free(failure);
+        if (strcmp(failure->name, name) == 0) {
+            free_failure(failure);
         } else {
-            notice.failures[kept++] = failure;
+            notice.failures[kept++] = *failure;
         }
     }
 
@@ -119,7 +155,7 @@ void leave_notice(void) {
 
 void click_notice(void) {
     for (size_t i = 0; i < notice.failure_count; i++) {
-        free(notice.failures[i]);
+        free_failure(&notice.failures[i]);
     }
 
     notice.failure_count = 0;

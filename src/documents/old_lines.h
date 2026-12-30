@@ -4,6 +4,7 @@
 
 typedef struct OldLines OldLines;
 void old_lines_free(OldLines *old);
+void old_lines_language_installed(OldLines *old, const char *path);
 // The rest is for the current tab.
 bool over_change(float x, float y);
 void click_change(float x, float y);

@@ -8,8 +8,11 @@
 #include <stdatomic.h>
 #include <string.h>
 
+enum { LINES_AROUND = 2, FILES_AT_ONCE = 256 };
 // A common name in Linux is in 350 MB of files.
-enum { LINES_AROUND = 2, FILES_AT_ONCE = 256, TEXT_LIMIT = 64 * 1024 * 1024 };
+#ifndef KEPT_LIMIT
+#define KEPT_LIMIT ((size_t)8 * 1024 * 1024)
+#endif
 
 // It has what it works with to itself.
 typedef struct {
@@ -27,6 +30,7 @@ typedef struct {
     const Reference *places;
     size_t count;
     Buffer *text; // NULL if it can't be read.
+    FileStamp stamp; // Zero if the text isn't the one on the disk.
     char *error;
 } File;
 
@@ -121,8 +125,9 @@ static Buffer *current_text(const Job *job) {
 }
 
 // The server knows the unsaved changes of the file that it was asked from only.
-static Buffer *text_of(const Job *job, const char *path, char error[ERROR_LIMIT]) {
+static Buffer *text_of(const Job *job, const char *path, FileStamp *stamp, char error[ERROR_LIMIT]) {
     LoadedFile file;
+    *stamp = (FileStamp){0};
 
     if (strcmp(path, job->path) == 0) {
         return current_text(job);
@@ -138,6 +143,8 @@ static Buffer *text_of(const Job *job, const char *path, char error[ERROR_LIMIT]
         return current_text(job);
     }
 
+    *stamp = file.stamp;
+
     return buffer_new(file.bytes, file.length);
 }
 
@@ -150,20 +157,20 @@ static void read_file(void *context, size_t index) {
     }
 
     char error[ERROR_LIMIT];
-    file->text = text_of(reading->job, file->places->path, error);
+    file->text = text_of(reading->job, file->places->path, &file->stamp, error);
     file->error = file->text ? NULL : duplicate(error);
 }
 
 static void add_file(Job *job, const File *file) {
     Listing *list = job->list;
-    size_t source = listing_add_source(list, file->places->path, file->text);
+    size_t source = listing_add_source(list, file->places->path, file->text, file->stamp);
     listing_add_name(list, source, LINE_SAME);
 
     if (file->text) {
         add_places(list, source, file->text, file->places, file->count);
         job->text_kept += buffer_length(file->text);
 
-        if (job->text_kept > TEXT_LIMIT) {
+        if (job->text_kept > KEPT_LIMIT) {
             listing_forget_text(list, source);
         }
     } else {
