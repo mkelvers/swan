@@ -171,3 +171,55 @@ double seen_platform_time(void) {
 
     return platform_time();
 }
+
+typedef struct Watch {
+    void (*changed)(void *, const char *);
+    void *context;
+    PlatformWatch *real;
+    struct Watch *next;
+} Watch;
+
+static Watch *watches;
+
+static void changed(void *context, const char *path) {
+    Watch *watch = context;
+    Event event = event_begin("watch.changed");
+    json_text(&event.fields, "path", path);
+    uint64_t number = event_now(&event);
+    pending.last_change = now_ms();
+    Turn turn = turn_begin(number);
+    watch->changed(watch->context, path);
+    turn_end(turn, "watch.changed");
+}
+
+PlatformWatch *seen_platform_watch(const char *folder, void (*function)(void *, const char *), void *context) {
+    Watch *watch = allocate(sizeof *watch);
+    *watch = (Watch){function, context, NULL, watches};
+    watches = watch;
+    Event event = event_begin("watch.started");
+    watch->real = platform_watch(folder, changed, watch);
+    event_lost(&event, watch->real, "platform_watch");
+    json_text(&event.fields, "path", folder);
+    event_end(&event);
+
+    return watch->real;
+}
+
+void seen_platform_unwatch(PlatformWatch *real) {
+    Event event = event_begin("watch.stopped");
+
+    if (real) {
+        event_now(&event);
+    } else {
+        free(event.fields.bytes);
+    }
+
+    platform_unwatch(real);
+}
+
+void app_called(const char *file, int line, const char *caller, const char *name) {
+    seen_site = (Site){file, line, caller};
+    Event event = event_begin("app.call");
+    json_text(&event.fields, "function", name);
+    event_now(&event);
+}
