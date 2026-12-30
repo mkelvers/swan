@@ -6,6 +6,9 @@
 #include <assert.h>
 #include <string.h>
 
+// Walking that far takes no time that anyone could notice, even through a screen of lines that aren't ASCII.
+#define PLACE_GAP (PIECE_LIMIT / 16)
+
 static void add_block(Storage *storage, char *block) {
     if (storage->block_count == storage->block_capacity) {
         storage->block_capacity = storage->block_capacity ? storage->block_capacity * 2 : 4;
@@ -111,7 +114,7 @@ Buffer *buffer_copy(const Buffer *buffer) {
     copy->root = retain_pieces(buffer->root);
     copy->storage = buffer->storage;
     copy->storage->owners++;
-    copy->places = NULL;
+    copy->places = buffer->places ? places_copy(buffer->places) : NULL;
 
     return copy;
 }
@@ -134,8 +137,16 @@ void buffer_free(Buffer *buffer) {
 void buffer_restore(Buffer *buffer, const Buffer *source) {
     Change change;
 
-    if (buffer->places && buffer_difference(buffer, source, &change)) {
+    if ((buffer->places || source->places) && buffer_difference(buffer, source, &change)) {
+        if (!buffer->places) {
+            buffer->places = places_new();
+        }
+
         places_edit(buffer->places, change.start, change.old_end, change.new_end - change.start);
+
+        if (source->places) {
+            places_restore(buffer->places, source->places, change.start, change.new_end, PLACE_GAP);
+        }
     }
 
     Buffer previous = *buffer;
@@ -305,9 +316,6 @@ size_t buffer_line_end(const Buffer *buffer, size_t line) {
 
     return carriage_return ? end - 1 : end;
 }
-
-// Walking that far takes no time that anyone could notice, even through a screen of lines that aren't ASCII.
-#define PLACE_GAP (PIECE_LIMIT / 16)
 
 size_t buffer_remember(const Buffer *buffer, size_t line_start, int tab_width, Place place) {
     if (place.offset - line_start >= PLACE_GAP) {
