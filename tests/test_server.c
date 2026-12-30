@@ -368,11 +368,20 @@ static void test_told_and_pulled(void) {
     Server *server = server_open(NULL, "/a b.c", text);
     begin_server("{\"textDocumentSync\":2,\"diagnosticProvider\":{}}");
     CHECK(say_result("textDocument/diagnostic", PULLED("both")));
-    const SaidProblem told[] = {{0, 4, 5, 1, "both"}, {0, 0, 3, 1, "told"}, {0}};
+    const SaidProblem told[] = {{0, 4, 5, 2, "both"}, {0, 0, 3, 1, "told"}, {0}};
     say_problems("file:///a%20b.c", 1, told);
     CHECK(problem_count(server) == 2);
     check_problem(server, 0, 0, 3, "told");
     check_problem(server, 1, 4, 5, "both");
+    size_t count;
+    CHECK(server_problems(server, "/a b.c", &count)[1].severity == PROBLEM_ERROR);
+    server_saved(server);
+    CHECK(say_result("textDocument/diagnostic", "{\"kind\":\"full\",\"items\":[]}"));
+    say_problems("file:///a%20b.c", 1, told);
+    CHECK(server_problems(server, "/a b.c", &count)[1].severity == PROBLEM_WARNING);
+    server_saved(server);
+    CHECK(say_result("textDocument/diagnostic", PULLED("both")));
+    CHECK(server_problems(server, "/a b.c", &count)[1].severity == PROBLEM_ERROR && count == 2);
 
     // It asks to be asked again when it has read more.
     say("{\"id\":9,\"method\":\"workspace/diagnostic/refresh\"}");
@@ -382,6 +391,89 @@ static void test_told_and_pulled(void) {
     CHECK(problem_count(server) == 1);
     check_problem(server, 0, 4, 5, "pulled");
     server_close(server);
+    buffer_free(text);
+    fake_reset();
+}
+
+enum { MANY = 300 };
+
+static char *write_many(const char *before, const char *message, const char *after) {
+    char *text = malloc(200 * MANY);
+    int length = snprintf(text, 200, "%s[", before);
+
+    for (int line = MANY; line-- > 0;) {
+        length += snprintf(text + length, 200,
+                           "{\"range\":{\"start\":{\"line\":%d,\"character\":4},\"end\":{\"line\":%d,\"character\":5}},"
+                           "\"severity\":2,\"message\":\"%s\"}%s",
+                           line, line, message, line > 0 ? "," : "");
+    }
+
+    snprintf(text + length, 200, "]%s", after);
+
+    return text;
+}
+
+static void tell_many(int version, const char *message) {
+    char before[200];
+    snprintf(before, sizeof before,
+             "{\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file:///a%%20b.c\",\"version\":%d,"
+             "\"diagnostics\":", version);
+    char *said = write_many(before, message, "}}");
+    say(said);
+    free(said);
+}
+
+static void test_many_problems(void) {
+    char *lines = calloc(MANY, 8);
+
+    for (int i = 0; i < MANY; i++) {
+        strcat(lines + 7 * i, "int a;\n");
+    }
+
+    Buffer *text = text_of(lines);
+    free(lines);
+    Server *server = server_open(NULL, "/a b.c", text);
+    begin_server("{\"textDocumentSync\":2,\"diagnosticProvider\":{}}");
+    char *pulled = write_many("{\"kind\":\"full\",\"items\":", "same", "}");
+    CHECK(say_result("textDocument/diagnostic", pulled));
+    free(pulled);
+    tell_many(1, "same");
+    CHECK(problem_count(server) == 0);
+    fake_finish_work();
+    CHECK(problem_count(server) == MANY);
+    check_problem(server, 0, 4, 5, "same");
+    check_problem(server, MANY - 1, 7 * (MANY - 1) + 4, 7 * (MANY - 1) + 5, "same");
+
+    say_problems("file:///a%20b.c", 1, (const SaidProblem[]){{0}});
+    CHECK(problem_count(server) == MANY);
+
+    tell_many(1, "told");
+    change(server, text, 0, 7, "new ");
+    fake_finish_work();
+    CHECK(problem_count(server) == 2 * (MANY - 1));
+    check_problem(server, 0, 8, 9, "same");
+    check_problem(server, 1, 8, 9, "told");
+
+    tell_many(2, "told");
+    change(server, text, 0, 0, "/");
+    change(server, text, buffer_length(text), buffer_length(text), "/");
+    fake_finish_work();
+    CHECK(problem_count(server) == MANY + MANY - 1);
+
+    tell_many(4, "late");
+    say_problems("file:///a%20b.c", 4, (const SaidProblem[]){{0, 0, 3, 1, "last"}, {0}});
+    fake_finish_work();
+    CHECK(problem_count(server) == MANY);
+    check_problem(server, 0, 0, 3, "last");
+
+    tell_many(4, "gone");
+    server_rest(server);
+    fake_finish_work();
+    CHECK(problem_count(server) == 0);
+    server = server_open(server, "/a b.c", text);
+    tell_many(5, "gone");
+    server_close(server);
+    fake_finish_work();
     buffer_free(text);
     fake_reset();
 }
@@ -1559,6 +1651,7 @@ int main(int count, char **arguments) {
         test_problems();
         test_pulled_problems();
         test_told_and_pulled();
+        test_many_problems();
         test_start_settings();
         test_suggestions();
         test_filter();
