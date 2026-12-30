@@ -37,6 +37,7 @@ static const Rule libraries[] = {
     {"src/settings/settings.", {"tomlc17.h"}},
     {"src/language/syntax/", {"tree_sitter/api.h"}},
     {"src/language/server/options.", {"tomlc17.h", "yyjson.h"}},
+    {"src/language/server/paths.", {"tomlc17.h"}},
     {"src/language/server/", {"yyjson.h"}},
     {"src/view/file_icons.", {"yyjson.h"}},
 };
