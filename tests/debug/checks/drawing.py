@@ -1,0 +1,246 @@
+"""What is drawn, against the text and the pixels."""
+
+import collections, re, unicodedata
+
+from checker import place_line
+from checks.colors import kinds_by_byte
+from project import character_start, columns_of, MB, shown
+
+ASCII = re.compile(rb"[\t -~]*")  # Only of these is it known in which column each of them has to be.
+
+
+def visible_lines(checker, text):
+    editor = checker.state["editor"]
+    first = max(0, int((editor["y"] - editor["first_line_y"]) / editor["line_height"]))
+    last = first + int(editor["height"] / editor["line_height"]) + 1
+    start, line = 0, 0
+
+    while line < first:
+        start = text.index(b"\n", start) + 1
+        line += 1
+
+    while line <= last:
+        end = text.find(b"\n", start)
+        stop = len(text) if end < 0 else end
+        yield line, start, stop - 1 if end >= 0 and stop > start and text[stop - 1:stop] == b"\r" else stop
+
+        if end < 0:
+            return
+
+        start = end + 1
+        line += 1
+
+
+def whole_lines(checker, text):
+    """Those that aren't cut at the top or the bottom, with where they are."""
+    editor = checker.state["editor"]
+
+    for line, start, end in visible_lines(checker, text):
+        y = editor["first_line_y"] + line * editor["line_height"]
+
+        if y >= editor["y"] and y + editor["line_height"] <= checker.state["height"]:
+            yield line, start, end, y
+
+
+def check_drawing(checker):
+    checker.do({"do": "resize", "width": 1728, "height": 1084})  # A full screen has the most to draw.
+
+    for name in checker.files:
+        if not checker.open(name):
+            continue
+
+        text = checker.bytes_of("text")
+        colors = checker.get("colors") if len(text) <= 2 * MB else {}
+        kinds = kinds_by_byte(colors["kinds"], len(text)) if colors.get("status") == "parsed" else None
+
+        for at in dict.fromkeys([0, len(text) // 2, len(text)]):
+            at = character_start(text, at)
+            checker.do({"do": "select", "start": at})
+            screen = compare_cursor(checker, name, text, at)
+            compare_drawn(checker, screen, name, text)
+            compare_numbers(checker, screen, name, text)
+
+            if kinds:
+                compare_text_colors(checker, screen, name, text, kinds)
+
+        compare_selection(checker, name, text)
+
+
+def cells_of(items, editor):
+    """The letter and the colour in each column."""
+    cells = {}
+
+    for item in items:
+        start = round((item["x"] - editor["text_x"] + editor["scroll_x"]) / editor["cell_width"])
+        cells.update((start + i, (letter, item["color"])) for i, letter in enumerate(item["text"]) if not letter.isspace())
+
+    return cells
+
+
+def in_columns(part, items, editor, first, last):
+    """The line as it should be and as it is drawn, with spaces between."""
+    wanted = {column: (chr(byte),) for byte, column in zip(part, columns_of(part, editor["tab_width"])) if byte not in b"\t "}
+
+    return tuple("".join(cells.get(i, " ")[0] for i in range(first, last)).rstrip() for cells in (wanted, cells_of(items, editor)))
+
+
+def texts_by_line(screen, editor):
+    """Without the line numbers. The edge can cut the first character of a line that is scrolled."""
+    rows = collections.defaultdict(list)
+
+    for item in screen["texts"]:
+        if item["x"] > editor["text_x"] - 2 * editor["cell_width"]:
+            rows[round(item["y"] * 2)].append(item)
+
+    return rows
+
+
+def number_at(ends, row, right):
+    """Swan draws the digits of a number one by one, from the right."""
+    number = ""
+
+    while (row, round(right)) in ends:
+        item = ends[row, round(right)]
+        number, right = item["text"] + number, item["x"]
+
+    return number
+
+
+def compare_numbers(checker, screen, name, text):
+    editor = checker.state["editor"]
+    checker.about = ("line numbers", name)
+    right = editor["text_x"] - 2 * editor["cell_width"]
+    ends = {(round(item["y"] * 2), round(item["x"] + item["width"])): item for item in screen["texts"] if item["x"] >= editor["x"]}
+    lines = [(line + 1, y) for line, _, _, y in whole_lines(checker, text)]
+    checker.compare({line: str(line) for line, _ in lines}, {line: number_at(ends, round(y * 2), right) for line, y in lines}, against="the lines of the text")
+
+
+def compare_text_colors(checker, screen, name, text, kinds):
+    """The colour that each character has on the screen. Which one it has to have is compared by itself."""
+    editor = checker.state["editor"]
+    checker.about = ("text colours", name)
+    rows = texts_by_line(screen, editor)
+    expected, found = {}, {}
+
+    for line, start, end, y in whole_lines(checker, text):
+        if ASCII.fullmatch(text, start, end):
+            cells = cells_of(rows.get(round(y * 2), []), editor)
+            columns = columns_of(text[start:end], editor["tab_width"])
+            seen = [(columns[i], kinds[start + i]) for i in range(end - start) if text[start + i] not in b"\t " and columns[i] in cells]
+            expected[line + 1] = [screen["kinds"][kind] for _, kind in seen]
+            found[line + 1] = [cells[column][1] for column, _ in seen]
+
+    if any(expected.values()):
+        checker.compare(expected, found, against="the parse of the text", where={"line": place_line(checker)})
+
+
+def compare_cursor(checker, name, text, at):
+    """Returns the screen with it."""
+    for _ in range(5):
+        screen = checker.get("screen")
+        seen = checker.state["private"]["blinking.c"]["cursor"]["blinks"] % 2 == 0
+
+        if seen:
+            break
+
+        # It is visible again right after this. To wait would take long while another program writes files.
+        checker.do({"do": "select", "start": at, "settle": False})
+
+    editor = checker.state["editor"]
+    checker.about = ("cursor", name)
+    start = text.rfind(b"\n", 0, at) + 1
+
+    if not seen:
+        checker.result("not_tested", reason="it was in the hidden half of its blinking each time", where={"offset": at})
+
+    if not seen or not ASCII.fullmatch(text, start, at):
+        return screen
+
+    column = columns_of(text[start:at], editor["tab_width"])[-1]
+    expected = [editor["text_x"] + column * editor["cell_width"] - editor["scroll_x"] - 1, editor["first_line_y"] + text.count(b"\n", 0, at) * editor["line_height"]]
+    found = [[box["x"], box["y"]] for box in screen["boxes"] if box["color"] == "accent" and box["width"] == 2 and box["x"] >= editor["x"]]
+    near = found[0] if len(found) == 1 and all(abs(one - other) <= 1 for one, other in zip(expected, found[0])) else None
+    checker.compare([expected], [expected] if near else found, against="the text", where={"offset": at})
+
+    return screen
+
+
+def compare_selection(checker, name, text):
+    """A part from the middle on, over a few lines."""
+    first = character_start(text, len(text) // 2)
+    last = character_start(text, min(len(text), first + 300))
+
+    if first == last:
+        return
+
+    checker.do({"do": "select", "start": first, "end": last})
+    screen = checker.get("screen")
+    editor = checker.state["editor"]
+    checker.about = ("selection", name)
+    left, right = editor["text_x"], editor["x"] + editor["width"]
+    boxes = {round(box["y"] * 2): [round(box["x"]), round(box["x"] + box["width"])] for box in screen["boxes"] if box["color"] == "selection"}
+    expected, found = {}, {}
+
+    for line, start, end, y in whole_lines(checker, text):
+        if not ASCII.fullmatch(text, start, end):
+            continue
+
+        found[line + 1] = boxes.get(round(y * 2))
+        goes_on = last > end and end < len(text)  # Then the line break is selected too.
+
+        if last > start and (first < end or first == end and goes_on):
+            columns = columns_of(text[start:end], editor["tab_width"])
+            sides = columns[max(first, start) - start], columns[min(last, end) - start] + goes_on
+            sides = [round(min(max(left + column * editor["cell_width"] - editor["scroll_x"], left), right)) for column in sides]
+            expected[line + 1] = sides if sides[1] > sides[0] else None
+
+    if any(expected.values()):
+        checker.compare({line: expected.get(line) for line in found}, found, against="the text", where={"offset": first})
+
+
+def compare_drawn(checker, screen, name, text):
+    editor = checker.state["editor"]
+    checker.about = ("drawing", name)
+    rows = texts_by_line(screen, editor)
+    problems = (checker.get("problems") or {}).get("problems", []) if checker.state["server"] else []
+
+    expected, found = {}, {}
+
+    for line, start, end, y in whole_lines(checker, text):
+        columns = int((editor["x"] + editor["width"] - editor["text_x"]) / editor["cell_width"]) + 1
+        first = int(editor["scroll_x"] / editor["cell_width"])
+        part = text[start:min(end, start + first + 4 * columns)]
+        items = sorted(rows.get(round(y * 2), []), key=lambda item: item["x"])
+        note = any(problem["start"]["line"] <= line + 1 <= problem["end"]["line"] for problem in problems)
+
+        if ASCII.fullmatch(part):
+            wanted, got = in_columns(part, items, editor, first + (first > 0), first + columns - 2)
+            expected[line + 1], found[line + 1] = wanted, got[:len(wanted)] if note else got
+            continue
+
+        if first:
+            continue
+
+        wanted = "".join(shown(part).split())
+        got = "".join("".join(item["text"].split()) for item in items)
+        same = min(len(wanted), len(got))
+        # The rest of a long line doesn't fit.
+        full = bool(items) and items[-1]["x"] + items[-1]["width"] > editor["x"] + editor["width"] - 4 * editor["cell_width"]
+        whole = full or len(got) == len(wanted) or (note and len(got) > len(wanted))
+        expected[line + 1] = wanted[:same] if whole else wanted
+        found[line + 1] = got[:same] if whole else got
+
+    if any(expected.values()) or any(found.values()):
+        checker.compare(expected, found, against="the text", where={"line": place_line(checker)})
+    elif text.strip():
+        checker.result("not_tested", reason="no line there has text, except for wide characters, and in which column they are only Swan can say", where={"line": place_line(checker)})
+
+    checker.about = ("blank characters", name)
+    answer = checker.get("blank")
+    blank = [item for item in answer["blank"] if not (item["text"].isspace() or unicodedata.category(item["text"][0]) in ("Cf", "Zs", "Mn", "Cn", "Co"))]
+
+    if not answer["checked"]:
+        checker.result("not_tested", reason="nothing was drawn")
+    else:
+        checker.compare(0, answer["blank_count"] if blank else 0, against="the pixels", characters=answer["checked"], examples=[item["text"] for item in blank[:10]],
+                        where={"line": place_line(checker)})
