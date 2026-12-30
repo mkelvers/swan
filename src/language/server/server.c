@@ -9,6 +9,7 @@
 #include "questions.h"
 #include "reading.h"
 #include "references.h"
+#include "search.h"
 
 #include <string.h>
 
@@ -26,8 +27,9 @@ static void clear_document(Document *document) {
 
 static void open_document(Server *server, const Language *language, const char *path, const Buffer *text) {
     Document *document = &server->edited;
+    forget_references(server);
     // It may be left with changes that are never saved.
-    forget_read(server, path);
+    doubt_read(server, path);
     document->language = language;
     document->path = duplicate(path);
     document->uri = uri_for(path);
@@ -43,6 +45,12 @@ static void open_document(Server *server, const Language *language, const char *
 static void close_document(Server *server) {
     forget_answers(server);
     forget_pull(server);
+
+    if (rest_search(server)) {
+        return;
+    }
+
+    forget_references(server);
 
     if (server->edited.path && server->ready) {
         send_about_document(server, &server->edited, "textDocument/didClose");
@@ -210,6 +218,7 @@ void server_update(Server *server, const Buffer *text) {
 
     server->edited.version++;
     forget_answers(server);
+    forget_references(server);
 
     if (server->ready && server->sync != SYNC_NONE) {
         send_changed(server, text, around_newlines(server->edited.text, text, change));
@@ -253,6 +262,7 @@ void server_close(Server *server) {
     }
 
     forget_answers(server);
+    forget_references(server);
     clear_document(&server->edited);
     clear_suggestions(server);
     inbox_clear(&server->inbox);

@@ -7,6 +7,7 @@
 #include "problems.h"
 #include "protocol.h"
 #include "reading.h"
+#include "search.h"
 
 #include <string.h>
 
@@ -22,31 +23,8 @@ static void free_places(ReferenceList *list) {
     *list = (ReferenceList){0};
 }
 
-static void close_files(Server *server) {
-    ReferenceQuestion *question = &server->references;
-
-    for (size_t i = 0; i < question->file_count; i++) {
-        Document *file = &question->files[i];
-
-        if (server->process) {
-            send_about_document(server, file, "textDocument/didClose");
-        }
-
-        free(file->path);
-        free(file->uri);
-        buffer_free(file->text);
-    }
-
-    free(question->files);
-    free(question->stamps);
-    question->stamps = NULL;
-    question->files = NULL;
-    question->file_count = 0;
-    question->unread = 0;
-}
-
 void forget_references(Server *server) {
-    close_files(server);
+    end_search(server);
     server->references.private_request = 0;
 
     for (int i = 0; i < 2; i++) {
@@ -151,35 +129,14 @@ static bool is_private(const char *path, yyjson_val *result) {
     return count > 0;
 }
 
-static void ask_both(Server *server) {
+void ask_references(Server *server, const Document *about) {
     ReferenceQuestion *question = &server->references;
-    question->requests[WITH_DECLARATIONS] = ask(server, &server->edited, question->offset, true);
-    question->requests[WITHOUT_DECLARATIONS] = ask(server, &server->edited, question->offset, false);
+    question->requests[WITH_DECLARATIONS] = ask(server, about, question->offset, true);
+    question->requests[WITHOUT_DECLARATIONS] = ask(server, about, question->offset, false);
 }
 
-// Every file counts once, though a server can tell about it more often.
-void file_was_read(Server *server, const char *path) {
-    ReferenceQuestion *question = &server->references;
-
-    for (size_t i = 0; path && question->unread > 0 && i < question->file_count; i++) {
-        Document *file = &question->files[i];
-
-        if (file->version > 0 && strcmp(file->path, path) == 0) {
-            file->version = 0;
-            add_read(server, (ReadFile){duplicate(path), question->stamps[i], false});
-
-            if (--question->unread == 0) {
-                ask_both(server);
-            }
-        }
-    }
-}
-
-void server_stop_reading(Server *server) {
-    if (server && server->references.unread > 0) {
-        server->references.unread = 0;
-        ask_both(server);
-    }
+bool waits_for_references(const Server *server) {
+    return server->references.requests[WITH_DECLARATIONS] || server->references.requests[WITHOUT_DECLARATIONS];
 }
 
 // A file that has changed since the server read it is read again if the name is in it. If it still isn't, the name is
@@ -190,7 +147,7 @@ static void leave_out_gone(const Server *server, ReferenceList *list) {
     for (size_t i = 0, end; i < list->count; i = end) {
         const char *path = list->places[i].path;
         const ReadFile *read = find_read(server, path);
-        bool gone = read && !same_stamps(platform_stamp(path), read->stamp);
+        bool gone = read && has_stamp(read->stamp) && !same_stamps(platform_stamp(path), read->stamp);
 
         for (end = i + 1; end < list->count && strcmp(list->places[end].path, path) == 0;) {
             end++;
@@ -227,78 +184,47 @@ void read_references(Server *server, int request, yyjson_val *result) {
     question->requests[which] = 0;
     question->found[which] = read_places(result);
 
-    if (question->requests[WITH_DECLARATIONS] || question->requests[WITHOUT_DECLARATIONS]) {
+    if (waits_for_references(server)) {
         return;
     }
 
     ReferenceList list = combine(question->found[WITH_DECLARATIONS], question->found[WITHOUT_DECLARATIONS]);
     memset(question->found, 0, sizeof question->found);
     leave_out_gone(server, &list);
-    close_files(server);
-    question->answered(list.places, list.count, question->private);
+
+    if (server->search.going) {
+        answer_search(server, list.places, list.count);
+    } else {
+        question->answered(list.places, list.count, question->private);
+    }
+
     free_places(&list);
 }
 
-// Takes the text.
-static void open_file(Server *server, const char *path, char *text, size_t length, FileStamp stamp) {
-    ReferenceQuestion *question = &server->references;
-    forget_read(server, path);
-    question->files = reallocate(question->files, (question->file_count + 1) * sizeof *question->files);
-    question->stamps = reallocate(question->stamps, (question->file_count + 1) * sizeof *question->stamps);
-    question->stamps[question->file_count] = stamp;
-    Document *file = &question->files[question->file_count++];
-    *file = (Document){.language = language_for(path), .path = duplicate(path), .uri = uri_for(path),
-                       .text = buffer_new(text, length), .version = 1};
-    send_opened(server, file);
-}
-
-static bool begin_question(Server *server, const char *path, size_t offset, ReferenceAnswer answered) {
+bool begin_references(Server *server, const char *path, size_t offset) {
     if (!find_document(server, path) || !server->ready || !server->finds_references) {
         return false;
     }
 
     forget_references(server);
-    server->references.answered = answered;
     server->references.offset = offset;
     server->references.private = false;
 
     return true;
 }
 
-bool server_search_references(Server *server, const char *path, size_t offset, const ServerFile *files, size_t count,
-                              ReferenceAnswer answered) {
-    if (!begin_question(server, path, offset, answered)) {
-        return false;
-    }
-
-    for (size_t i = 0; i < count; i++) {
-        const ReadFile *read = find_read(server, files[i].path);
-
-        if (strcmp(files[i].path, path) != 0 && !(read && !read->outdated && same_stamps(read->stamp, files[i].stamp))) {
-            char *text = memcpy(allocate(files[i].length), files[i].text, files[i].length);
-            open_file(server, files[i].path, text, files[i].length, files[i].stamp);
-        }
-    }
-
-    server->references.unread = server->references.file_count;
-
-    if (server->references.unread == 0) {
-        ask_both(server);
-    }
-
-    return true;
-}
-
 bool server_find_references(Server *server, const char *path, size_t offset, ReferenceAnswer answered) {
-    if (!begin_question(server, path, offset, answered)) {
+    if (!begin_references(server, path, offset)) {
         return false;
     }
+
+    server->references.answered = answered;
 
     if (server_wants_headers(server)) {
         server->references.private_request = ask_private(server, &server->edited, offset);
     }
 
-    ask_both(server);
+    ask_references(server, &server->edited);
 
     return true;
 }

@@ -20,10 +20,18 @@ typedef struct {
 typedef void (*ReferenceAnswer)(const Reference *places, size_t count, bool private);
 typedef struct {
     const char *path;
-    const char *text;
-    size_t length;
     FileStamp stamp;
 } ServerFile;
+typedef enum {
+    SEARCH_GOES_ON, // All places come again in another answer, with those that are found until then.
+    SEARCH_GAVE_UP, // The last answer, but the server never read some of the files.
+    SEARCH_DONE,
+} SearchState;
+typedef struct {
+    // Returns the text, which the server takes, or NULL if the file can't be read.
+    char *(*load)(const char *path, size_t *length, FileStamp *stamp);
+    void (*answered)(const Reference *places, size_t count, SearchState state);
+} ReferenceSearch;
 typedef void (*DefinitionAnswer)(const char *path, Position start, Position end);
 typedef enum {
     PROBLEM_ERROR = 1,
@@ -81,11 +89,15 @@ bool server_find_uses(Server *server, const char *path, size_t offset,
 // Asks where the name at the offset is in every file that the server knows. They come in the order of their paths, and of
 // the text in each file.
 bool server_find_references(Server *server, const char *path, size_t offset, ReferenceAnswer answered);
-// The same, after the server has read these files too. It reads each only once, until the file changes.
-bool server_search_references(Server *server, const char *path, size_t offset, const ServerFile *files, size_t count,
-                              ReferenceAnswer answered);
-// Asks without the files that the server still hasn't read, as some never say that they have.
-void server_stop_reading(Server *server);
+// The same, after the server has read files that server_search_in gives it. The search goes on while the server rests,
+// but ends without another answer when a file is opened, edited or asked about.
+bool server_search_references(Server *server, const char *path, size_t offset, ReferenceSearch search);
+// The server reads each file only once, until it changes. More means that others will follow. Returns false if the search
+// has ended.
+bool server_search_in(Server *server, const ServerFile *files, size_t count, bool more);
+// Call it again and again while the search goes on. It answers with what is known by now, and gives up on files that the
+// server hasn't read for a long time, as some never say that they have. Returns false if the search has ended.
+bool server_hurry_search(Server *server);
 // Forgets the questions of server_define and of the two that find references.
 void server_forget_definition(Server *server);
 void server_saved(Server *server);

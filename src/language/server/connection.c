@@ -110,6 +110,7 @@ static void forget_program(Server *server) {
     server->process = NULL;
     server->ready = false;
     forget_answers(server);
+    forget_references(server);
     forget_pull(server);
     forget_all_read(server);
     server->reads_ahead = false;

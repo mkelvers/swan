@@ -17,7 +17,7 @@
 #include <string.h>
 
 #define VISIT_LIMIT 100
-#define READING_SECONDS 10
+#define LONGEST_WAIT 10
 
 typedef struct {
     char *path; // NULL if it was a tab with a list.
@@ -34,12 +34,22 @@ static struct {
     Position start;
     Position end;
     bool here;
-    uint64_t tab; // Where the project is searched from.
-    uint64_t revision;
-    uintptr_t searches;
     Visit visits[VISIT_LIMIT];
     size_t visit_count;
 } definition;
+
+// For a name in a project that the server doesn't know.
+static struct {
+    char *name;
+    char *path; // The file that it is searched from, with its unsaved changes.
+    Buffer *text;
+    uint64_t tab; // The one with the list. 0 until it is there.
+    bool listing; // The list is on its way into its tab.
+    bool more; // Than was found so far.
+    bool left_out; // A file is too large for the server.
+    double wait; // Until the list is renewed with what was found by then.
+    uintptr_t count;
+} search;
 
 void forget_visits(void) {
     while (definition.visit_count > 0) {
@@ -161,14 +171,18 @@ static void show_list(Listing *list) {
     remember(here);
 }
 
-static void show_uses(Match name, const Reference *places, size_t count) {
-    size_t uses = 0;
-
+static bool has_uses(const Reference *places, size_t count) {
     for (size_t i = 0; i < count; i++) {
-        uses += !places[i].declaration;
+        if (!places[i].declaration) {
+            return true;
+        }
     }
 
-    if (uses == 0) {
+    return false;
+}
+
+static void show_uses(Match name, const Reference *places, size_t count) {
+    if (!has_uses(places, count)) {
         const Buffer *text = app.left.editor.buffer;
         arrive(position_at(text, name.start), position_at(text, name.end));
         return;
@@ -192,39 +206,74 @@ static Match name_there(void) {
     return name;
 }
 
-static void all_referenced(const Reference *places, size_t count, bool private) {
-    show_uses(name_there(), places, count);
+static void show_found(Listing *list) {
+    if (search.tab) {
+        renew_listing(list);
+    } else {
+        // Going to its tab must not end the search.
+        search.listing = true;
+        show_list(list);
+        search.listing = false;
+        search.tab = current_tab()->id;
+    }
+
+    mark_listing(search.more);
 }
 
-static void waited(void *search) {
-    if ((uintptr_t)search == definition.searches) {
-        server_stop_reading(app.server);
+static void search_answered(const Reference *places, size_t count, SearchState state) {
+    search.more = state != SEARCH_DONE || search.left_out;
+
+    if (has_uses(places, count)) {
+        list_references(search.name, search.path, search.text, places, count, show_found);
+    } else if (search.tab) {
+        mark_listing(search.more);
+    } else if (state != SEARCH_GOES_ON) {
+        show_uses(name_there(), places, count);
     }
 }
 
-static void searched(const ProjectFile *found, size_t count) {
-    if (!current_tab() || current_tab()->id != definition.tab || app.left.editor.revision != definition.revision) {
-        return;
+static void hurry(void *count) {
+    if ((uintptr_t)count == search.count && server_hurry_search(app.server)) {
+        search.wait = search.wait * 2 < LONGEST_WAIT ? search.wait * 2 : LONGEST_WAIT;
+        platform_after(search.wait, hurry, count);
+    }
+}
+
+static char *load(const char *path, size_t *length, FileStamp *stamp) {
+    char error[ERROR_LIMIT];
+    LoadedFile file;
+
+    if (!document_load(path, &file, error)) {
+        return NULL;
     }
 
-    ServerFile *files = allocate(count * sizeof *files);
+    *length = file.length;
+    *stamp = file.stamp;
 
-    for (size_t i = 0; i < count; i++) {
-        files[i] = (ServerFile){found[i].path, found[i].file.bytes, found[i].file.length, found[i].file.stamp};
+    return file.bytes;
+}
+
+static void searched(FoundFiles found) {
+    search.left_out = found.left_out;
+
+    if (!server_search_in(app.server, found.files, found.count, found.more)) {
+        forget_project_search();
     }
-
-    server_search_references(app.server, app.left.path, name_offset(), files, count, all_referenced);
-    platform_after(READING_SECONDS, waited, (void *)++definition.searches);
-    free(files);
 }
 
 // The server knows only this file, so Swan looks for the name in the others.
 static void search_files(Match name) {
-    char *text = text_of(name);
-    definition.tab = current_tab()->id;
-    definition.revision = app.left.editor.revision;
-    search_project(text, searched);
-    free(text);
+    ReferenceSearch by = {load, search_answered};
+
+    if (server_search_references(app.server, app.left.path, name_offset(), by)) {
+        search.name = text_of(name);
+        search.path = duplicate(app.left.path);
+        search.text = buffer_copy(app.left.editor.buffer);
+        definition.listed_from = position_at(app.left.editor.buffer, definition.from);
+        search_project(search.name, searched);
+        search.wait = 1;
+        platform_after(search.wait, hurry, (void *)++search.count);
+    }
 }
 
 static void referenced(const Reference *places, size_t count, bool private) {
@@ -235,7 +284,7 @@ static void referenced(const Reference *places, size_t count, bool private) {
         declared = declares(&places[i], name);
     }
 
-    if (declared && !private && !server_has_project(app.server)) {
+    if (declared && !private && server_wants_headers(app.server)) {
         search_files(name);
     } else if (declared) {
         show_uses(name, places, count);
@@ -268,10 +317,28 @@ static void defined(const char *path, Position start, Position end) {
     }
 }
 
-void forget_definition(void) {
+void leave_definition(void) {
+    if (search.listing) {
+        return;
+    }
+
     server_forget_definition(app.server);
     forget_project_search();
     forget_reference_list();
+    free(search.name);
+    free(search.path);
+    buffer_free(search.text);
+    search.name = NULL;
+    search.path = NULL;
+    search.text = NULL;
+    search.tab = 0;
+    search.left_out = false;
+}
+
+void forget_definition(void) {
+    if (!search.tab) {
+        leave_definition();
+    }
 }
 
 void define_at(size_t offset, size_t from) {
@@ -319,7 +386,7 @@ void go_back(void) {
 }
 
 void stop_defining(void) {
-    forget_definition();
+    leave_definition();
     forget_visits();
     free(definition.path);
     memset(&definition, 0, sizeof definition);

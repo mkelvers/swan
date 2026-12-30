@@ -1,5 +1,6 @@
 #include "project.h"
 
+#include "documents/document.h"
 #include "editor/text/allocate.h"
 #include "language/syntax/languages.h"
 #include "sides.h"
@@ -7,7 +8,12 @@
 
 #include <string.h>
 
-enum { PATH_LIMIT = 20000, SIZE_LIMIT = 4 * 1024 * 1024, FOUND_LIMIT = 300, AHEAD_LIMIT = 2000 };
+enum { SIZE_LIMIT = 4 * 1024 * 1024, AHEAD_LIMIT = 2000 };
+// The project is searched in parts of so many files, and the headers come from the first one alone. All of Linux would
+// give clangd 3,800 folders to look for each header in.
+#ifndef SEARCH_PART
+#define SEARCH_PART 20000
+#endif
 
 typedef struct {
     char **items;
@@ -19,18 +25,24 @@ typedef struct {
     char *folder;
     bool deep; // Also what is in the folders in it.
     char *name; // NULL if only the headers matter.
-    Strings paths; // In the order of their names, without the folders.
+    char *root; // The folder without links.
+    Strings visited; // Without links too, in order.
+    Strings folders;
+    size_t next_folder;
+    bool later; // The headers are known already.
+    Strings paths; // Of this part, in the order of their names, without the folders.
     Strings includes; // Each begins with its quote or <.
     Strings headers; // Options for the folders that an #include counts from.
-    ServerFile *files; // Without their texts.
+    ServerFile *files;
     size_t file_count;
-    ProjectFile *found;
+    ServerFile *found;
     size_t found_count;
+    bool left_out;
 } Search;
 
 static struct {
     Search *latest; // The one that somebody waits for.
-    void (*found)(const ProjectFile *files, size_t count);
+    void (*found)(FoundFiles found);
     char *folder; // The one that the headers are of.
     char *sought; // The one that they are being looked for in.
     Strings headers;
@@ -155,39 +167,45 @@ static bool first_visit(Strings *visited, char *target) {
     return true;
 }
 
-static void list_files(Search *search) {
-    Strings visited = {0};
-    Strings folders = {0};
-    char error[ERROR_LIMIT];
-    char *root = platform_resolve(search->folder);
+static void begin(Search *search) {
+    search->root = platform_resolve(search->folder);
 
-    if (root) {
-        add(&visited, root);
-        add(&folders, duplicate(search->folder));
+    if (search->root) {
+        add(&search->visited, duplicate(search->root));
+        add(&search->folders, duplicate(search->folder));
     }
+}
 
-    for (size_t i = 0; i < folders.count; i++) {
+static bool has_more(const Search *search) {
+    return search->next_folder < search->folders.count;
+}
+
+static void list_files(Search *search) {
+    char error[ERROR_LIMIT];
+    size_t end = search->next_folder + SEARCH_PART;
+
+    while (has_more(search) && search->next_folder < end && search->paths.count < SEARCH_PART) {
+        const char *parent = search->folders.items[search->next_folder++];
         FolderEntry *entries;
         size_t count;
 
-        if (!platform_list(folders.items[i], &entries, &count, error)) {
+        if (!platform_list(parent, &entries, &count, error)) {
             continue;
         }
 
         for (size_t j = 0; j < count; j++) {
-            char *path = path_join(folders.items[i], entries[j].name);
+            char *path = path_join(parent, entries[j].name);
             bool wanted = *entries[j].name != '.';
             bool folder = entries[j].folder;
-            bool scan = folder ? search->deep && folders.count < PATH_LIMIT
-                               : search->paths.count < PATH_LIMIT && is_for_clang(path);
+            bool scan = folder ? search->deep : is_for_clang(path);
             char *target = wanted && scan ? platform_resolve(path) : NULL;
 
-            if (!target || !holds(root, target)) {
+            if (!target || !holds(search->root, target)) {
                 free(target);
                 free(path);
             } else if (folder) {
-                if (first_visit(&visited, target)) {
-                    add(&folders, path);
+                if (first_visit(&search->visited, target)) {
+                    add(&search->folders, path);
                 } else {
                     free(path);
                 }
@@ -202,8 +220,6 @@ static void list_files(Search *search) {
         free(entries);
     }
 
-    free_strings(&visited);
-    free_strings(&folders);
     qsort(search->paths.items, search->paths.count, sizeof(char *), by_name);
 }
 
@@ -397,45 +413,75 @@ static void find_headers(Search *search) {
     keep_different(&search->headers);
 }
 
-static void run(void *context) {
-    Search *search = context;
-    char error[ERROR_LIMIT];
-    list_files(search);
-    search->files = allocate(search->paths.count * sizeof *search->files);
-
-    for (size_t i = 0; i < search->paths.count; i++) {
-        const char *path = search->paths.items[i];
-        LoadedFile file;
-
-        if (platform_stamp(path).size > SIZE_LIMIT || !document_load(path, &file, error)) {
-            continue;
-        }
-
-        search->files[search->file_count++] = (ServerFile){.path = duplicate(path), .stamp = file.stamp};
-        read_includes(&search->includes, file.bytes, file.length);
-
-        if (search->name && search->found_count < FOUND_LIMIT && has_word(file.bytes, file.length, search->name)) {
-            search->found = reallocate(search->found, (search->found_count + 1) * sizeof *search->found);
-            search->found[search->found_count++] = (ProjectFile){duplicate(path), file};
-        } else {
-            free(file.bytes);
-        }
-    }
-
-    find_headers(search);
+static void add_file(ServerFile **files, size_t *count, const char *path, FileStamp stamp) {
+    *files = reallocate(*files, (*count + 1) * sizeof **files);
+    (*files)[(*count)++] = (ServerFile){duplicate(path), stamp};
 }
 
-static void free_search(Search *search) {
-    for (size_t i = 0; i < search->found_count; i++) {
-        free(search->found[i].path);
-        free(search->found[i].file.bytes);
+static void read_file(Search *search, const char *path) {
+    char error[ERROR_LIMIT];
+    LoadedFile file;
+    bool large = platform_stamp(path).size > SIZE_LIMIT;
+
+    if ((large && !search->name) || !document_load(path, &file, error)) {
+        return;
     }
 
-    free(search->found);
+    bool found = search->name && has_word(file.bytes, file.length, search->name);
+
+    if (large) {
+        search->left_out = search->left_out || found;
+        free(file.bytes);
+        return;
+    }
+
+    if (found) {
+        add_file(&search->found, &search->found_count, path, file.stamp);
+    }
+
+    if (!search->later) {
+        add_file(&search->files, &search->file_count, path, file.stamp);
+        read_includes(&search->includes, file.bytes, file.length);
+    }
+
+    free(file.bytes);
+}
+
+static void run(void *context) {
+    Search *search = context;
+
+    if (!search->later) {
+        begin(search);
+    }
+
+    list_files(search);
+
+    for (size_t i = 0; i < search->paths.count; i++) {
+        read_file(search, search->paths.items[i]);
+    }
+
+    if (!search->later) {
+        find_headers(search);
+    }
+}
+
+static void free_part(Search *search) {
+    free_files(search->found, search->found_count);
     free_files(search->files, search->file_count);
     free_strings(&search->paths);
     free_strings(&search->includes);
     free_strings(&search->headers);
+    search->found = NULL;
+    search->found_count = 0;
+    search->files = NULL;
+    search->file_count = 0;
+}
+
+static void free_search(Search *search) {
+    free_part(search);
+    free_strings(&search->visited);
+    free_strings(&search->folders);
+    free(search->root);
     free(search->folder);
     free(search->name);
     free(search);
@@ -489,30 +535,41 @@ static void share_headers(void) {
     }
 }
 
+static void use_headers(Search *search) {
+    free(project.folder);
+    project.folder = duplicate(search->folder);
+    free_strings(&project.headers);
+    project.headers = search->headers;
+    search->headers = (Strings){0};
+    free_files(project.files, project.file_count);
+    project.files = search->files;
+    project.file_count = search->file_count;
+    search->files = NULL;
+    search->file_count = 0;
+    share_headers();
+}
+
 static void done(void *context) {
     Search *search = context;
 
     // Swan may have stopped, or gone to another project.
-    if (project.sought && strcmp(project.sought, search->folder) == 0) {
-        free(project.folder);
-        project.folder = duplicate(search->folder);
-        free_strings(&project.headers);
-        project.headers = search->headers;
-        search->headers = (Strings){0};
-        free_files(project.files, project.file_count);
-        project.files = search->files;
-        project.file_count = search->file_count;
-        search->files = NULL;
-        search->file_count = 0;
-        share_headers();
+    if (!search->later && project.sought && strcmp(project.sought, search->folder) == 0) {
+        use_headers(search);
     }
 
     if (project.latest == search) {
-        project.latest = NULL;
-        project.found(search->found, search->found_count);
+        project.latest = has_more(search) ? search : NULL;
+        project.found((FoundFiles){search->found, search->found_count, has_more(search), search->left_out});
     }
 
-    free_search(search);
+    // The answer can have led somewhere else.
+    if (project.latest == search) {
+        free_part(search);
+        search->later = true;
+        platform_background(run, done, search);
+    } else {
+        free_search(search);
+    }
 }
 
 static Search *start(char *folder, bool deep, const char *name) {
@@ -525,7 +582,7 @@ static Search *start(char *folder, bool deep, const char *name) {
     return search;
 }
 
-void search_project(const char *name, void (*found)(const ProjectFile *files, size_t count)) {
+void search_project(const char *name, void (*found)(FoundFiles found)) {
     bool deep;
     char *folder = folder_now(&deep);
     project.found = found;

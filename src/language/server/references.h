@@ -1,11 +1,15 @@
 #pragma once
 
-#include "server.h"
+#include "connection.h"
 
 #include <yyjson.h>
 
+// Forgets the question before. Returns false if the server can't help.
+bool begin_references(Server *server, const char *path, size_t offset);
+// About the offset that the question began with. The document has to be open.
+void ask_references(Server *server, const Document *about);
+bool waits_for_references(const Server *server);
 // Does nothing if the answer is to another question.
 void read_references(Server *server, int request, yyjson_val *result);
-// The server tells what is wrong in a file once it has read it.
-void file_was_read(Server *server, const char *path);
+// Also ends the search.
 void forget_references(Server *server);

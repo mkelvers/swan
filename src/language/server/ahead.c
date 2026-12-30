@@ -3,6 +3,7 @@
 #include "editor/text/allocate.h"
 #include "protocol.h"
 #include "reading.h"
+#include "search.h"
 
 #include <string.h>
 
@@ -19,26 +20,55 @@ void send_ahead(Server *server) {
     server->ahead_request = send_request(server, message);
 }
 
-void read_progress(Server *server, yyjson_val *parameters) {
-    yyjson_val *kind = yyjson_obj_get(yyjson_obj_get(parameters, "value"), "kind");
+void add_ahead(Server *server, ReadFile file) {
+    forget_read(server, file.path);
+    server->ahead = reallocate(server->ahead, (server->ahead_count + 1) * sizeof *server->ahead);
+    server->ahead[server->ahead_count++] = file;
+}
 
-    if (!server->ahead_begun || !yyjson_equals_str(kind, "end") ||
-        !yyjson_equals_str(yyjson_obj_get(parameters, "token"), "backgroundIndexProgress")) {
-        return;
-    }
+bool reads_ahead(const Server *server) {
+    return server->ahead_request || server->ahead_begun;
+}
 
-    server->ahead_begun = false;
-
+static void finish(Server *server, bool read) {
     ReadFile *files = server->ahead;
     size_t count = server->ahead_count;
     server->ahead = NULL;
     server->ahead_count = 0;
+    server->ahead_request = 0;
+    server->ahead_begun = false;
 
     for (size_t i = 0; i < count; i++) {
-        add_read(server, files[i]);
+        if (read) {
+            add_read(server, files[i]);
+        } else {
+            doubt_read(server, files[i].path);
+            free(files[i].path);
+        }
     }
 
     free(files);
+}
+
+void stop_ahead(Server *server) {
+    finish(server, false);
+}
+
+void read_progress(Server *server, yyjson_val *parameters) {
+    yyjson_val *kind = yyjson_obj_get(yyjson_obj_get(parameters, "value"), "kind");
+
+    if (!yyjson_equals_str(yyjson_obj_get(parameters, "token"), "backgroundIndexProgress")) {
+        return;
+    }
+
+    bool finished = server->ahead_begun && yyjson_equals_str(kind, "end");
+
+    if (finished) {
+        server->index_works = true;
+        finish(server, true);
+    }
+
+    index_moved(server, finished);
 }
 
 void server_read_ahead(Server *server, const ServerFile *files, size_t count) {
@@ -53,7 +83,7 @@ void server_read_ahead(Server *server, const ServerFile *files, size_t count) {
         bool open = server->edited.path && strcmp(server->edited.path, files[i].path) == 0;
 
         if (!open && !find_read(server, files[i].path)) {
-            server->ahead[server->ahead_count++] = (ReadFile){duplicate(files[i].path), files[i].stamp, false};
+            server->ahead[server->ahead_count++] = (ReadFile){.path = duplicate(files[i].path), .stamp = files[i].stamp};
         }
     }
 

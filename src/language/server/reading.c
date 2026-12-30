@@ -4,6 +4,10 @@
 
 #include <string.h>
 
+bool has_stamp(FileStamp stamp) {
+    return stamp.file != 0;
+}
+
 bool same_stamps(FileStamp a, FileStamp b) {
     return a.file == b.file && a.size == b.size && a.modified == b.modified;
 }
@@ -72,6 +76,10 @@ static void free_files(ReadFile **files, size_t *count) {
 void forget_all_read(Server *server) {
     free_files(&server->read, &server->read_count);
     free_files(&server->ahead, &server->ahead_count);
+}
+
+void doubt_read(Server *server, const char *path) {
+    add_read(server, (ReadFile){.path = duplicate(path), .outdated = true, .opened = true});
 }
 
 void read_again(Server *server) {

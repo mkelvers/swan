@@ -35,21 +35,40 @@ typedef struct {
 } ReferenceList;
 typedef struct {
     char *path;
-    FileStamp stamp;
-    bool outdated; // Its headers may be in other places since.
+    FileStamp stamp; // Zero if nobody knows which text the server has.
+    bool outdated;   // Its headers may be in other places since.
+    bool opened;     // Only opening it again tells the server about a new text.
 } ReadFile;
 typedef struct {
     int private_request;
     bool private;
     int requests[2]; // 0 if no answer is expected.
     ReferenceList found[2];
-    Document *files; // Open only until the answer comes.
-    size_t file_count;
-    FileStamp *stamps; // Of the files.
-    size_t unread;
     size_t offset;
     ReferenceAnswer answered;
 } ReferenceQuestion;
+typedef struct {
+    Document document;
+    FileStamp stamp;
+} OpenFile;
+typedef struct {
+    bool going; // The question is asked again until every file has been read.
+    ReferenceSearch by;
+    Document about;  // The file that was asked about, once it isn't the edited one any more. Open until the end.
+    ReadFile *files; // Still to be read, from the next one on.
+    size_t file_count;
+    size_t file_capacity;
+    size_t next;
+    bool more;      // Others will follow.
+    OpenFile *open; // The server is reading these.
+    size_t open_count;
+    bool indexing; // And those that are read ahead.
+    double moved;  // When it last read something.
+    bool news;     // Since the last question.
+    bool hurried;
+    bool gave_up;  // On some of the files.
+    bool complete; // Everything was read when it was asked.
+} Search;
 
 struct Server {
     const Language *language;
@@ -101,13 +120,16 @@ struct Server {
     DefinitionQuestion define;
     DefinitionQuestion link;
     ReferenceQuestion references;
+    Search search;
     ReadFile *read; // What the server knows although it is closed, in the order of the paths.
     size_t read_count;
-    ReadFile *ahead; // What it reads before anybody asks.
+    ReadFile *ahead; // What it reads for its index, without opening it.
     size_t ahead_count;
     bool reads_ahead;
     int ahead_request; // 0 if no answer is expected.
     bool ahead_begun;
+    bool index_fails;
+    bool index_works; // It has read files.
     int uses_request;
     bool uses_waiting; // Until the server is ready.
     size_t uses_offset;

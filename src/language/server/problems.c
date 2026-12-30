@@ -3,7 +3,7 @@
 #include "editor/text/allocate.h"
 #include "paths.h"
 #include "protocol.h"
-#include "references.h"
+#include "search.h"
 
 #include <string.h>
 

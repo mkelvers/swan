@@ -125,10 +125,10 @@ void server_forget_definition(Server *server) {
 
 void forget_answers(Server *server) {
     server->describe_request = 0;
+    server->define.request = 0;
     server->link.request = 0;
     server->uses_request = 0;
     server->uses_waiting = false;
-    server_forget_definition(server);
 }
 
 static int ask_about(Server *server, const Document *about, const char *method, size_t offset) {
