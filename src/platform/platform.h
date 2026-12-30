@@ -105,6 +105,8 @@ bool platform_rename(const char *from, const char *to, char error[ERROR_LIMIT]);
 // Copies a folder with everything in it, and a link as a link. It can take long, so call it in the background. A copy
 // that fails leaves nothing behind.
 bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT]);
+// Copies only what is in a file, and its time. On most disks it takes no time or space.
+bool platform_clone(const char *from, const char *to);
 // Where it went is an owned path, from which platform_rename can bring it back.
 bool platform_trash(const char *path, char **where, char error[ERROR_LIMIT]);
 // Deletes a file for good, a folder with everything in it, and a link but not what it leads to. It can take long, so

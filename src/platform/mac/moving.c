@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/clonefile.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -97,6 +98,21 @@ bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT
     describe_error(error, code);
 
     return false;
+}
+
+bool platform_clone(const char *from, const char *to) {
+    struct stat status;
+
+    // If the file is replaced meanwhile, the copy has an earlier time and never a later one.
+    if (stat(from, &status) != 0) {
+        return false;
+    }
+
+    // A clone would also be locked, but not every disk can make one.
+    bool copied = clonefile(from, to, 0) == 0 ? chflags(to, 0) == 0 : copyfile(from, to, NULL, COPYFILE_DATA) == 0;
+    const struct timespec times[] = {status.st_atimespec, status.st_mtimespec};
+
+    return copied && utimensat(AT_FDCWD, to, times, 0) == 0;
 }
 
 bool platform_erase(const char *path, char error[ERROR_LIMIT]) {

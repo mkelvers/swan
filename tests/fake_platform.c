@@ -396,8 +396,7 @@ char *platform_resolve(const char *path) {
 bool platform_is_folder(const char *path) {
     char folder[256];
     follow_folders(path, folder);
-    // Temporary folders are real.
-    bool found = (fake.folder && strcmp(fake.folder, folder) == 0) || (strstr(path, "/swan-") && access(path, F_OK) == 0);
+    bool found = fake.folder && strcmp(fake.folder, folder) == 0;
 
     for (size_t i = 0; !found && i < FILE_LIMIT; i++) {
         found = files[i].bytes && inside_folder(folder, files[i].path);
@@ -621,6 +620,11 @@ bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT
     return put(real, to, true, error);
 }
 
+// Only Git reads the copy.
+bool platform_clone(const char *from, const char *to) {
+    return !fake.changes_fail;
+}
+
 bool platform_trash(const char *path, char **where, char error[ERROR_LIMIT]) {
     char place[256];
     fake_file("/trash/", "");
@@ -791,13 +795,8 @@ static int print_attributes(const char *paths, size_t length, char **output, siz
 
 int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
                     size_t *output_length) {
-    static const char index[] = "GIT_INDEX_FILE=";
-
-    if (strcmp(arguments[0], "env") == 0 && strncmp(arguments[1], index, strlen(index)) == 0) {
-        snprintf(fake.index, sizeof fake.index, "%s", arguments[1] + strlen(index));
-        arguments += 2;
-    }
-
+    // It is told which index to use.
+    arguments += strcmp(arguments[0], "env") == 0 ? 2 : 0;
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
     fake.filters++;
 
