@@ -70,6 +70,10 @@ def digits_in_emoji_font(folder):
     write(folder, "digits.txt", "first\n1\u200d2 3\ufe0f4 #\ufe0f *\ufe0f 5\ufe0f\u20e3\nflag \U0001f1e9 and sign \u2640\ufe0f\n")
 
 
+def rare_neighbours(folder):
+    write(folder, "rare.txt", "first\n\u1160\U0001f3fbx \u3164\U0001f3fbx \u200d\U0001f3fbx\n\ud55c\u1160x \uac00\u1160x \u1160\ud7b0x\n\u3164\u0e33x \u3164\uff9ex\n\u200b\U0001fae0x \u0600\u3164x\n\u3164\u1acfx\n")
+
+
 def many_changes(folder):
     for i in range(2_000):
         write(folder, "%02d/%d.txt" % (i % 100, i), prose(30_000, i % 50))
@@ -146,6 +150,7 @@ CASES = {
     "a screen full of different characters": (many_characters, "c", "drawing"),
     "an accent after a space, and characters without a picture": (hidden_characters, "c", "drawing"),
     "digits and signs that the emoji font has without a colour": (digits_in_emoji_font, "c", "drawing"),
+    "invisible characters beside skin tones, syllables and unknown ones": (rare_neighbours, "c", "drawing", "Python doesn't know whether a character"),
     "copying text that isn't UTF-8": (damaged_text, "c", "editing"),
     "thousands of changed files": (many_changes, "c", "speed"),
     "restoring a line with another line ending": (mixed_line_endings, "c", "line marks"),
