@@ -24,7 +24,7 @@ A tab can also show a list instead of a file: the uses of a name, or what change
 
 ### Changes by other programs
 
-An open file shows what another program writes to it right away, if you have no unsaved changes in it. Swan makes that an edit of its text instead of opening the file again. So the colours don't flicker, undo can bring the old text back, and what you were looking at stays in place. Only the current tab does this. The others look at their files when they come back.
+An open file shows what another program writes to it right away, if you have no unsaved changes in it. Swan makes that an edit of its text instead of opening the file again. So the colours don't flicker, undo can bring the old text back, and what you were looking at stays in place. New lines follow the indentation and line endings that the text has now, and undo brings the old ones back with it. Only the current tab does this. The others look at their files when they come back.
 
 This follows the watcher of the workspace. A file outside it is only looked at when Swan becomes active.
 

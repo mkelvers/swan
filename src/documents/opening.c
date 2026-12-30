@@ -327,6 +327,7 @@ void show_newer(LoadedFile file) {
         scroll_by(view, editor, 0, 0);
     }
 
+    editor_detect_style(editor);
     buffer_free(newer);
     tab->saved = editor->revision;
     refresh(before);

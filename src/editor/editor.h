@@ -44,6 +44,8 @@ typedef struct {
     bool read_only; // For the user.
 } Editor;
 void editor_open(Editor *editor, char *bytes, size_t length);
+// Finds the line endings and the indentation that the text has.
+void editor_detect_style(Editor *editor);
 void editor_close(Editor *editor);
 size_t selection_start(const Selection *selection);
 size_t selection_end(const Selection *selection);
