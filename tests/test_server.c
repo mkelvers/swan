@@ -86,6 +86,14 @@ static void test_positions(void) {
     CHECK(length == 6 && memcmp(repaired, "\xC3\xA6\xEF\xBF\xBD!", 6) == 0);
     free(repaired);
     buffer_free(text);
+    text = text_of("a\rb\r\r\nc\r");
+    repaired = position_text(text, 0, buffer_length(text), &length);
+    CHECK(length == 8 && memcmp(repaired, "a b \r\nc ", 8) == 0);
+    free(repaired);
+    repaired = position_text(text, 3, 5, &length);
+    CHECK(length == 2 && memcmp(repaired, " \r", 2) == 0);
+    free(repaired);
+    buffer_free(text);
 }
 
 static size_t plain_units(const Buffer *text, size_t start, size_t end, size_t unit_limit, size_t *reached) {
@@ -1599,7 +1607,7 @@ static void follow(Buffer *copy, yyjson_val *call) {
 
 static void test_edits(uint64_t seed) {
     static const char *const pieces[] = {"a", "\n", "\r\n", "\xF0\x9F\x98\x80", "\xC3\xA6", "\"\\", "", "word word word",
-                                         "\xFF", "\xC3", "\xA6", "e\xCC\x81"};
+                                         "\r", "\xFF", "\xC3", "\xA6", "e\xCC\x81"};
     uint64_t random = seed * 7919 + 1;
     Buffer *text = text_of("one\ntwo\n");
     Buffer *copy = text_of("one\ntwo\n");
@@ -1628,6 +1636,11 @@ static void test_edits(uint64_t seed) {
         char *got = malloc(size + 1);
         CHECK(buffer_length(copy) == size && buffer_read(copy, 0, size, got) == size);
         CHECK(memcmp(got, wanted, size) == 0);
+
+        for (size_t j = 0; j < size; j++) {
+            CHECK(got[j] != '\r' || (j + 1 < size && got[j + 1] == '\n'));
+        }
+
         free(wanted);
         free(got);
     }
