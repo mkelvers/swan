@@ -31,6 +31,7 @@ typedef struct {
 
 typedef struct ReadingJob ReadingJob; // A message that is too large to read on the main thread.
 typedef struct PlacesJob PlacesJob;
+typedef struct CheckJob CheckJob;
 typedef struct LoadJob LoadJob;
 typedef struct {
     char *path;
@@ -135,6 +136,7 @@ struct Server {
     bool reads_ahead;
     int ahead_request; // 0 if no answer is expected.
     bool ahead_begun;
+    CheckJob *checking; // Whether it could read them. NULL if it isn't running.
     IndexState index;
     bool index_fails;
     int uses_request;

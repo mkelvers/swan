@@ -992,6 +992,7 @@ static void index_says(const char *kind) {
     snprintf(message, sizeof message, "{\"method\":\"$/progress\",\"params\":{\"token\":\"backgroundIndexProgress\","
              "\"value\":{\"kind\":\"%s\"}}}", kind);
     say(message);
+    fake_finish_work();
 }
 
 static void answer_fence(int fence) {
@@ -1167,7 +1168,23 @@ static void test_searching(void) {
     fake_file("/f050.c", "a;");
     CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, unreadable, 1, false));
     CHECK(answer_with(SEARCH_GAVE_UP));
+
+    // The index says nothing about one that it can't read. It is tried again as soon as somebody looks for it.
+    ServerFile locked[] = {{"/open.c", new}, {"/locked.c", new}};
+    fake_file("/open.c", "a;");
+    fake_file("/locked.c", "a;");
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, locked, 2, false));
+    fake.unreadable = "/locked.c";
+    CHECK(hear().indexed == 2);
+    index_says("end");
+    CHECK(answer_with(SEARCH_GAVE_UP));
+    fake.unreadable = NULL;
     loading_fails = false;
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, locked, 2, false));
+    told = hear();
+    CHECK(told.opened == 1 && told.indexed == 0 && strcmp(told.last, "file:///locked.c") == 0);
+    has_read(told.last);
+    CHECK(answer_with(SEARCH_DONE));
 
     // It goes on while another file is open, or none, but not after an edit.
     ServerFile next[] = {{"/f040.c", new}};
@@ -1277,7 +1294,14 @@ static void test_searching(void) {
     CHECK(server_search_references(server, "/other/a.c", 0, by) && server_search_in(server, files + 150, 9, false));
     server_forget_definition(server);
     CHECK(hear().opened == 0);
+    CHECK(server_search_references(server, "/other/a.c", 0, by) && server_search_in(server, files + 100, 9, false));
+    CHECK(hear().indexed == 9);
+    fake.busy = true;
+    index_says("end");
+    CHECK(server_search_in(server, files + 160, 9, false));
     server_close(server);
+    fake.busy = false;
+    fake_finish_work();
     free_files(files, FILES);
     free_files(changed, FILES);
     buffer_free(text);

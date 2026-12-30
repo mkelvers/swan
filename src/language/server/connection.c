@@ -134,8 +134,7 @@ static void forget_program(Server *server) {
     forget_pull(server);
     forget_all_read(server);
     server->reads_ahead = false;
-    server->ahead_begun = false;
-    server->ahead_request = 0;
+    forget_ahead(server);
     server->index = INDEX_SILENT;
     forget_inbox(server);
 }

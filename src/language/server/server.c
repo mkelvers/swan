@@ -1,5 +1,6 @@
 #include "server.h"
 
+#include "ahead.h"
 #include "completion.h"
 #include "editor/text/allocate.h"
 #include "options.h"
@@ -275,6 +276,7 @@ void server_close(Server *server) {
     }
 
     free(server->led);
+    forget_ahead(server);
     forget_all_read(server);
 
     if (server->receiving) {

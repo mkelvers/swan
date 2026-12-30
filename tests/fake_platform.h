@@ -51,7 +51,7 @@ typedef struct {
     const char *orphans[4]; // The next ones that an earlier run left behind.
     int recoveries;
     const char *folder; // One that is empty, unless files are in it.
-    const char *unreadable; // A folder that can't be listed.
+    const char *unreadable; // A folder that can't be listed, or a file that can't be read.
     char watched[256]; // Empty while nothing is watched, apart from the home folder.
     int lists; // How many folders were read.
     const char *ignored; // What Git ignores in the workspace, such as ./out.

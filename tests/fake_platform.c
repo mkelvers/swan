@@ -497,8 +497,8 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         return true;
     }
 
-    if (!file) {
-        snprintf(error, ERROR_LIMIT, "No such file.");
+    if (!file || (fake.unreadable && strcmp(fake.unreadable, path) == 0)) {
+        snprintf(error, ERROR_LIMIT, file ? "You aren't allowed to." : "No such file.");
         return false;
     }
 

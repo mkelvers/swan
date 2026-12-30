@@ -7,10 +7,28 @@
 
 #include <string.h>
 
+struct CheckJob {
+    Server *server; // NULL once it doesn't wait for the job any more.
+    ReadFile *files;
+    size_t count;
+};
+
+void forget_ahead(Server *server) {
+    server->ahead_request = 0;
+    server->ahead_begun = false;
+
+    if (server->checking) {
+        server->checking->server = NULL;
+        server->checking = NULL;
+    }
+}
+
 void send_ahead(Server *server) {
     if (server->ahead_count == 0) {
         return;
     }
+
+    forget_ahead(server);
 
     send_commands(server, server->ahead, server->ahead_count);
     yyjson_mut_val *parameters;
@@ -18,7 +36,6 @@ void send_ahead(Server *server) {
     yyjson_mut_obj_add_str(message, parameters, "query", "");
     // The server can still tell about earlier work. What it told last before this answer is about these files too.
     server->ahead_request = send_request(server, message);
-    server->ahead_begun = false;
 }
 
 void add_ahead(Server *server, ReadFile file) {
@@ -28,7 +45,7 @@ void add_ahead(Server *server, ReadFile file) {
 }
 
 bool reads_ahead(const Server *server) {
-    return server->ahead_request || server->ahead_begun;
+    return server->ahead_request || server->ahead_begun || server->checking;
 }
 
 static void finish(Server *server, bool read) {
@@ -36,8 +53,7 @@ static void finish(Server *server, bool read) {
     size_t count = server->ahead_count;
     server->ahead = NULL;
     server->ahead_count = 0;
-    server->ahead_request = 0;
-    server->ahead_begun = false;
+    forget_ahead(server);
 
     for (size_t i = 0; i < count; i++) {
         if (read) {
@@ -55,12 +71,80 @@ void stop_ahead(Server *server) {
     finish(server, false);
 }
 
+// Keeps only those that are there and can't be read.
+static void check_files(void *context) {
+    CheckJob *job = context;
+    size_t kept = 0;
+
+    for (size_t i = 0; i < job->count; i++) {
+        ReadFile file = job->files[i];
+        char error[ERROR_LIMIT];
+        char *bytes;
+        size_t length;
+        bool read = platform_read(file.path, &bytes, &length, &file.stamp, error);
+
+        if (read) {
+            free(bytes);
+        } else {
+            file.stamp = platform_stamp(file.path);
+        }
+
+        if (read || !has_stamp(file.stamp)) {
+            free(file.path);
+        } else {
+            job->files[kept++] = file;
+        }
+    }
+
+    job->count = kept;
+}
+
+static void files_checked(void *context) {
+    CheckJob *job = context;
+    Server *server = job->server;
+
+    if (server) {
+        finish(server, true);
+    }
+
+    for (size_t i = 0; i < job->count; i++) {
+        // It can have been opened since.
+        if (server && find_read(server, job->files[i].path)) {
+            read_changed(server, job->files[i].path, job->files[i].stamp);
+            doubt_read(server, job->files[i].path);
+        }
+
+        free(job->files[i].path);
+    }
+
+    free(job->files);
+    free(job);
+
+    if (server) {
+        index_moved(server, true);
+    }
+}
+
+// clangd doesn't tell about files that it couldn't read.
+static void check_ahead(Server *server) {
+    CheckJob *job = allocate(sizeof *job);
+    *job = (CheckJob){server, allocate(server->ahead_count * sizeof *job->files), server->ahead_count};
+
+    for (size_t i = 0; i < job->count; i++) {
+        job->files[i] = server->ahead[i];
+        job->files[i].path = duplicate(server->ahead[i].path);
+    }
+
+    forget_ahead(server);
+    server->checking = job;
+    platform_background(check_files, files_checked, job);
+}
+
 void begin_ahead(Server *server) {
     server->ahead_request = 0;
 
     if (server->index == INDEX_IDLE) {
-        finish(server, true);
-        index_moved(server, true);
+        check_ahead(server);
     } else {
         server->ahead_begun = true;
     }
@@ -74,13 +158,12 @@ void read_progress(Server *server, yyjson_val *parameters) {
     }
 
     server->index = yyjson_equals_str(kind, "end") ? INDEX_IDLE : INDEX_BUSY;
-    bool finished = server->ahead_begun && server->index == INDEX_IDLE;
 
-    if (finished) {
-        finish(server, true);
+    if (server->ahead_begun && server->index == INDEX_IDLE) {
+        check_ahead(server);
     }
 
-    index_moved(server, finished);
+    index_moved(server, false);
 }
 
 void server_read_ahead(Server *server, const ServerFile *files, size_t count) {
