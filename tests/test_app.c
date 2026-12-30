@@ -7448,6 +7448,7 @@ int main(int count, char **arguments) {
     test_languages_at_start();
     test_missing_language();
     use_languages("build/home");
+    app_prepare();
     test_missing_server();
     test_waits_for_programs();
     test_servers_there();
