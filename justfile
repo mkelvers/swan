@@ -120,6 +120,11 @@ run-tests: compile-tests
     wait $waiting
     echo "all tests passed"
 
+# Test Swan without opening it, with JSON as the answer (see docs/internals/debugging.md)
+[no-cd, positional-arguments]
+debug *arguments:
+    @PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 "{{justfile_directory()}}/tests/debug/debug.py" "$@"
+
 [private]
 compile-debug code out flags: guard compile-libraries install-languages file-icons data
     @tests/debug/build.sh '{{code}}' '{{out}}' '{{cflags}}' '{{flags}}' '{{libraries}}' '{{frameworks}}' {{jobs}}

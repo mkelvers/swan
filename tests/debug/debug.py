@@ -1,0 +1,166 @@
+"""swan-debug: tests Swan without opening it. See docs/internals/debugging.md."""
+
+import argparse, json, os, signal, sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+from session import Failed, forget_old, languages_of, REPOSITORY, say, Session, stop, UNWATCHED
+
+
+class BadScript(Exception):
+    pass
+
+
+def lines_of(source):
+    for number, line in enumerate(source, 1):
+        line = line.strip()
+
+        if line and not line.startswith("#"):
+            try:
+                message = json.loads(line)
+            except ValueError:
+                message = None
+
+            if not isinstance(message, dict):
+                raise BadScript("line %d isn't a JSON object: %s" % (number, line[:200]))
+
+            yield message
+
+
+def at_once(session, act, *arguments):
+    return act(*arguments)
+
+
+def follow(session, inputs, run=at_once):
+    """Runs a script. An answer belongs to the input before it, so that one waits for the line after it."""
+    inputs = iter(inputs)
+    waiting = next(inputs, None)
+    ok = True
+    first = {"do": "start"}
+
+    if waiting and waiting.get("do") == "start":
+        first, waiting = waiting, next(inputs, None)
+
+    started = [first]
+
+    while started or waiting is not None:
+        message = started.pop() if started else waiting
+        answers = []
+
+        if message is waiting:
+            waiting = next(inputs, None)
+
+        while waiting and waiting.get("do") == "answer":
+            answers.append(waiting.get("text", ""))
+            waiting = next(inputs, None)
+
+        if message.get("do") == "start":
+            try:
+                ok &= run(session, session.start, message.get("paths", ["."]), message.get("environment"), answers)["ok"]
+            except (AttributeError, OSError, TypeError, ValueError) as error:
+                raise BadScript("Swan can't be started like this: %s" % error)
+        else:
+            ok &= run(session, session.do, message, answers)["ok"]
+
+    return ok
+
+
+def options_of(arguments):
+    return dict(source=arguments.source, languages=arguments.languages.split(","), seconds=arguments.seconds,
+                memory=arguments.memory, hang=arguments.hang, keep=arguments.keep)
+
+
+def report_left_out(log):
+    if log.left_out:
+        say({"kind": "run.left_out", "counts": dict(log.left_out), "failed": dict(log.failed), "log": log.file.name})
+
+
+def run(arguments):
+    try:
+        script = open(arguments.script).readlines() if arguments.script != "-" else sys.stdin
+    except (OSError, UnicodeDecodeError) as error:
+        sys.exit("the script can't be read: %s" % error)
+
+    session = Session(arguments.folder, show="all" if arguments.all else "events", timing=arguments.timing, **options_of(arguments))
+    failure = None
+    code = 1
+
+    try:
+        ok = follow(session, lines_of(script))
+        session.log.add("run.result", None if ok else {"code": "input_failed", "message": "an input could not be done"})
+        code = 0 if ok else 1
+    except BadScript as error:
+        session.log.add("run.result", {"code": "failed", "message": str(error)})
+    except Failed as failed:
+        failure = failed.failure
+        session.log.add("run.result", failure["error"])
+        code = 3 if failure["error"]["code"] == "unanswered" else 2
+    finally:
+        session.close()
+
+    report_left_out(session.log)
+
+    return code
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="just debug", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def add(name, help, function):
+        command = commands.add_parser(name, help=help)
+        command.set_defaults(function=function)
+        command.add_argument("--source", default=REPOSITORY, help="another checkout of Swan, whose src/ is built")
+        command.add_argument("--languages", default="c", help="installed ones, separated by commas")
+        command.add_argument("--seconds", type=int, default=600)
+        command.add_argument("--memory", type=int, default=3072, help="in MB, with the servers")
+        command.add_argument("--hang", type=float, default=15, help="seconds without a turn of the main thread")
+        command.add_argument("--keep", action="store_true", help="don't remove the copy of the project afterwards")
+
+        return command
+
+    one = add("run", "does what a script says and writes what happens", run)
+    one.add_argument("folder")
+    one.add_argument("script", nargs="?", default="-")
+    one.add_argument("--timing", action="store_true", help="an optimized program that only records how long each input takes")
+    one.add_argument("--all", action="store_true", help="also show what only the log has otherwise")
+
+    signal.signal(number, stop)
+
+    arguments = parser.parse_args()
+
+    for name, path in vars(arguments).items():
+        if name in ("folder", "script", "run", "source") and path != "-" and not os.path.exists(path):
+            parser.error("%s doesn't exist" % path)
+        elif name in ("folder", "run", "source") and not os.path.isdir(path):
+            parser.error("%s isn't a folder" % path)
+        elif name == "run" and not os.path.exists(path + "/run.json"):
+            parser.error("%s isn't the folder of a run" % path)
+        elif name == "run":
+            os.utime(path)  # Old ones are removed below.
+
+    unknown = set(arguments.languages.split(",")) - set(languages_of(arguments.source)) - {"auto"} if "languages" in arguments else ()
+
+    if unknown:
+        parser.error("there is no language called %s" % ", ".join(sorted(unknown)))
+
+    # A hook of Git has these, and then every question about a copy would go to the repository of the hook.
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        del os.environ[name]
+
+    # The user's own settings could sign the commits of a project that is made here.
+    os.environ.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", **UNWATCHED)
+
+    sys.stdout.reconfigure(errors="backslashreplace")
+
+    for folder in ("programs", "runs", "projects", "compiling"):
+        forget_old(REPOSITORY + "/build/debug/" + folder)
+
+    # Below everything that isn't a check, as docs/internals/checks.md explains.
+    os.nice(max(0, 10 - os.nice(0)))
+
+    sys.exit(arguments.function(arguments))
+
+
+if __name__ == "__main__":
+    main()
