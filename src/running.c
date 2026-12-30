@@ -1,5 +1,6 @@
 #include "actions/commanding.h"
 #include "app.h"
+#include "documents/closing.h"
 #include "documents/opening.h"
 #include "documents/saving.h"
 #include "documents/starting.h"
@@ -72,7 +73,9 @@ static bool run_app_command(Command command) {
         new_document();
         return true;
     case COMMAND_OPEN: {
+        hold_closing();
         char *path = platform_choose_open(workspace_folder());
+        release_closing();
 
         if (path) {
             app_open(path);
