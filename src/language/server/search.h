@@ -4,6 +4,8 @@
 
 // Lets go of the edited file, which stays open for as long as the search from it goes on. Returns false without a search.
 bool rest_search(Server *server);
+// The file of the question, which may not be the edited one anymore.
+const Document *asked_about(const Server *server);
 void end_search(Server *server);
 // The server tells what is wrong in a file once it has read it.
 void file_was_read(Server *server, const char *path);
