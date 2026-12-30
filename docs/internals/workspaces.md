@@ -90,7 +90,7 @@ Delete can't be undone. Git has what was committed, and anything else is gone. I
 
 Each change is a path before and a path after, where a file that was made has nothing before it. Undo goes from after to before, and redo the other way, so neither needs code for each kind of change. Undoing a new file or a copy moves it to the Trash, where redo gets it back. Undo is only for the open workspace, and drops a change that it can't take back, so that the ones before it can still be undone.
 
-The open tabs follow a file that moves, with their unsaved changes. A save writes to the path that the tab had when it began, so a change waits until its files have been saved. Copying can take long and runs in the background. A copy only gets its name once it is complete, so two copies at once never take the same one.
+The open tabs follow a file that moves, with their unsaved changes. A save writes to the path that the tab had when it began, so a change waits until its files have been saved. A save to a file that is being deleted waits as well, and then brings the file back, because the last thing that you asked for has to win. Copying can take long and runs in the background. A copy only gets its name once it is complete, so two copies at once never take the same one.
 
 Swan only quits once everything that it copies or deletes is done, because a part of it would be worse than either. Closing a tab in the meantime doesn't take back the quit, but opening or closing a workspace does. Closing the workspace doesn't stop that work, but waits for a change that itself waits for a save. Undo does nothing in the meantime, because it would take back an older change than the one you see.
 
@@ -104,7 +104,9 @@ The icons are SVG files from [Material Icon Theme](https://github.com/material-e
 
 ## Unsaved changes
 
-Closing a tab, the workspace or the window all goes through `src/documents/closing.c`. It asks once about every file that would lose changes. If a file can't be saved, or you cancel, everything stays open.
+Closing a tab, the workspace or the window all goes through `src/documents/closing.c`, and waits by one rule: no question may be open, and nothing that it is about may still be on its way to the disk. For a tab that is its save, for the workspace every save and a move that waits for one, and for quitting also every copy and deletion.
+
+Only then does it ask once about every file that would lose changes. “Don’t Save” throws the text away in the same step in which it closes. If Swan asked earlier, something could still stop the closing, and the tab would stay open with a text that already counts as given up. If a file can't be saved, or you cancel, everything stays open.
 
 Swan also writes each tab with unsaved changes to its own recovery file, and offers them all after a crash.
 
