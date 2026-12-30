@@ -124,7 +124,7 @@ def git_is_lost(source, target):
     if identity(link):
         elsewhere = subprocess.run([GIT, "config", "--file", link + "/config", "core.worktree"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
 
-        if elsewhere or any(os.path.islink(link + "/" + name) for name in ("HEAD", "config", "index", "objects", "packed-refs", "refs")):
+        if elsewhere or any(os.path.islink(link + "/" + name) for name in ("HEAD", "config", "index", "logs", "objects", "packed-refs", "refs", "refs/heads")):
             return True
         elif not os.path.exists(source + "/.gitmodules"):
             return False
