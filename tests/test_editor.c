@@ -6,6 +6,9 @@
 #include "editor/text/unicode.h"
 #include "fake_platform.h"
 
+#include <libproc.h>
+#include <unistd.h>
+
 static void set(Editor *editor, const char *state) {
     char *bytes = malloc(strlen(state) + 1);
     size_t length = 0;
@@ -497,7 +500,7 @@ static void fuzz_find(uint64_t seed) {
     if (repeats) {
         length = random_text(&random, 1 + random_number(&random) % 2, text);
 
-        for (size_t size; length < 500; length += size) {
+        for (size_t size; length < 1500; length += size) {
             size = 1 + random_number(&random) % length;
             memcpy(text + length, text, size);
         }
@@ -561,19 +564,74 @@ static void fuzz_find(uint64_t seed) {
 
 // The first bytes that look like the query begin inside a character, and overlap a real match.
 static void test_find_in_damaged_text(void) {
-    char text[2 + 5 * 11];
+    enum { BEFORE = 20 };
+    char text[BEFORE + 5 * 11];
     memset(text, '\xFF', sizeof text);
-    text[2] = '\x80';
+    text[BEFORE] = '\x80';
 
-    for (size_t end = 12; end < sizeof text; end += 11) {
+    for (size_t end = BEFORE + 10; end < sizeof text; end += 11) {
         text[end] = 'b';
     }
 
     Buffer *buffer = buffer_of(text, sizeof text);
     Match match;
-    CHECK(find_first(buffer, text + 13, 44, 0, sizeof text, &match));
-    CHECK(match.start == 13 && match.end == 57);
+    CHECK(find_first(buffer, text + BEFORE + 11, 44, 0, sizeof text, &match));
+    CHECK(match.start == BEFORE + 11 && match.end == sizeof text);
     buffer_free(buffer);
+}
+
+// Unlike time, this doesn't depend on what else the computer does.
+static uint64_t instructions(void) {
+    struct rusage_info_v4 usage;
+    CHECK(proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&usage) == 0);
+
+    return usage.ri_instructions;
+}
+
+// However often a query nearly matches, a search reads the text only a few times.
+static void test_work_in_repeating_text(void) {
+    enum { LENGTH = 60000, RUN = 5000, MOST = 5 };
+    static const struct {
+        const char *part;
+        size_t before;
+        const char *middle;
+        size_t after;
+    } searches[] = {{"a", 40, "b", 0}, {"a", 16, "b", 16}, {"a", 300, "b", 0}, {"0,", 12, "1,", 3}, {"\u4E00", 20, "b", 0}};
+    char query[400];
+
+    for (size_t i = 0; i < sizeof searches / sizeof *searches; i++) {
+        size_t size = strlen(searches[i].part);
+        char *text = malloc(LENGTH);
+        size_t length = 0;
+
+        for (size_t j = 0; j < LENGTH; j += size) {
+            memcpy(text + j, searches[i].part, size);
+        }
+
+        for (size_t j = 0; j <= searches[i].before + searches[i].after; j++) {
+            const char *part = j == searches[i].before ? searches[i].middle : searches[i].part;
+            memcpy(query + length, part, strlen(part));
+            length += strlen(part);
+        }
+
+        Buffer *buffer = buffer_new(text, LENGTH);
+        Match match;
+        uint64_t begin = instructions();
+
+        for (size_t offset = 0; offset < LENGTH; offset += size) {
+            char bytes[4];
+            buffer_read(buffer, offset, size, bytes);
+        }
+
+        uint64_t once = instructions() - begin;
+        begin = instructions();
+        CHECK(!find_first(buffer, query, length, 0, LENGTH, &match));
+        CHECK(instructions() - begin < once * MOST);
+        begin = instructions();
+        CHECK(find_last(buffer, text, RUN * size, 0, LENGTH, &match) && match.start == LENGTH - RUN * size);
+        CHECK(instructions() - begin < once * MOST * 5);
+        buffer_free(buffer);
+    }
 }
 
 static void test_keymap(void) {
@@ -691,6 +749,7 @@ int main(int count, char **arguments) {
     test_find_other_forms();
     test_find_across_blocks();
     test_find_in_damaged_text();
+    test_work_in_repeating_text();
     test_keymap();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
