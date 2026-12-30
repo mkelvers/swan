@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <fts.h>
 #include <limits.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/xattr.h>
@@ -933,6 +934,10 @@ static void test_quiet_looks_at_other_indexes(void) {
     write_at(LATER, "sparse", "left out/a.c", "new");
     check_quiet("sparse", "sparse/.git", SINCE_COMMIT,
                 "*changed.c *folder/changed.c -gone.c *left out/a.c +new.c *staged.c");
+    // Swan then asks what was added too.
+    GIT("sparse", "config", "core.autocrlf", "true");
+    check_quiet("sparse", "sparse/.git", SINCE_COMMIT,
+                "*changed.c *folder/changed.c -gone.c *left out/a.c +new.c *staged.c");
 
     // Git would add the folders of a whole index as objects, to make it a sparse one.
     make_repository("narrow");
@@ -941,6 +946,8 @@ static void test_quiet_looks_at_other_indexes(void) {
     make_changes("narrow");
     GIT("narrow", "add", "folder/changed.c");
     GIT("narrow", "config", "index.sparse", "true");
+    check_quiet("narrow", "narrow/.git", SINCE_COMMIT, CHANGES);
+    GIT("narrow", "config", "core.autocrlf", "true");
     check_quiet("narrow", "narrow/.git", SINCE_COMMIT, CHANGES);
 
     make_repository("conflict");
@@ -1075,6 +1082,12 @@ static void test_hooks_of_repository(void) {
     }
 }
 
+static void check_no_repository(const char *name) {
+    Comparison comparison;
+    CHECK(compare_files(in_folder(name), SINCE_COMMIT, &comparison) == NO_REPOSITORY && comparison.count == 0);
+    comparison_free(&comparison);
+}
+
 static void test_locked_index(void) {
     make_repository("locked");
     COMMIT("locked");
@@ -1109,9 +1122,20 @@ static void test_locked_index(void) {
 
     // The fault is not that there is no room for a copy.
     CHECK(chmod(index, 0) == 0);
-    Comparison comparison;
-    CHECK(compare_files(in_folder("locked"), SINCE_COMMIT, &comparison) == NO_REPOSITORY && comparison.count == 0);
-    comparison_free(&comparison);
+    check_no_repository("locked");
+}
+
+// It would fill the disk.
+static void test_endless_index(void) {
+    make_repository("endless");
+    COMMIT("endless");
+    CHECK(unlink(in_folder("endless/.git/index")) == 0);
+    CHECK(symlink("/dev/zero", in_folder("endless/.git/index")) == 0);
+    struct rlimit before;
+    CHECK(getrlimit(RLIMIT_FSIZE, &before) == 0);
+    CHECK(setrlimit(RLIMIT_FSIZE, &(struct rlimit){1 << 20, before.rlim_max}) == 0);
+    check_no_repository("endless");
+    CHECK(setrlimit(RLIMIT_FSIZE, &before) == 0);
 }
 
 static void lose_object(const char *name, const char *object) {
@@ -1192,9 +1216,7 @@ static void test_lost_texts(void) {
 
     // Without its folders, a commit can't be compared with anything.
     lose_object("lost", "HEAD^{tree}");
-    Comparison comparison;
-    CHECK(compare_files(in_folder("lost"), SINCE_COMMIT, &comparison) == NO_REPOSITORY && comparison.count == 0);
-    comparison_free(&comparison);
+    check_no_repository("lost");
 }
 
 int main(int count, char **arguments) {
@@ -1223,6 +1245,7 @@ int main(int count, char **arguments) {
     test_compressed_index();
     test_hooks_of_repository();
     test_locked_index();
+    test_endless_index();
     test_partial_clone();
     test_lost_texts();
     printf("tracking: passed\n");

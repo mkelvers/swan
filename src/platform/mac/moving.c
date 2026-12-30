@@ -130,7 +130,8 @@ static bool copy_bytes(int from, int to) {
 static bool clone_open(int file, const char *to) {
     struct stat status;
 
-    if (fstat(file, &status) != 0) {
+    // A device can go on forever.
+    if (fstat(file, &status) != 0 || !S_ISREG(status.st_mode)) {
         return false;
     }
 
