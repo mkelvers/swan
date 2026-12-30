@@ -27,7 +27,7 @@ Downloads are checked against their checksum before they are unpacked. That catc
 
 ## The settings file
 
-Nobody should have to look up which settings exist. [`src/settings.schema.json`](../../src/settings.schema.json) describes them as a JSON Schema, and the TOML server, [Tombi](https://tombi-toml.github.io/tombi/), uses it to suggest settings and their values, explain them and mark mistakes. It needs `toml` in your list, and this line at the top of `~/.swan/settings.toml`:
+Nobody should have to look up which settings exist. The build makes a JSON Schema from [their descriptions](settings.md#descriptions), and the TOML server, [Tombi](https://tombi-toml.github.io/tombi/), uses it to suggest settings and their values, explain them and mark mistakes. It needs `toml` in your list, and this line at the top of `~/.swan/settings.toml`:
 
 ```toml
 #:schema ./settings.schema.json
