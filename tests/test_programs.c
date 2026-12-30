@@ -732,17 +732,52 @@ static void test_downloads(const char *folder) {
     CHECK(waitpid(child, &result, 0) == child && result == 0);
 }
 
+static void test_programs_found(void) {
+    test_path(getenv("HOME"));
+}
+
+// Most of the time goes to waiting for programs, so each test has a process and a home folder of its own.
 int main(int count, char **arguments) {
+    static const struct {
+        const char *name;
+        void (*run)(void);
+    } tests[] = {
+        {"found", test_programs_found},     {"programs", test_programs},   {"clangd", test_clangd},
+        {"project", test_clangd_project},   {"alone", test_clangd_alone},  {"objc", test_clangd_objc},
+        {"headers", test_clangd_headers},
+    };
+    enum { TESTS = sizeof tests / sizeof *tests };
     CHECK(count > 1);
     test_releases();
+    pid_t children[TESTS];
+
+    for (int i = 0; i < TESTS; i++) {
+        char home[PATH_MAX];
+        snprintf(home, sizeof home, "%s/%s", arguments[1], tests[i].name);
+        children[i] = fork();
+        CHECK(children[i] >= 0);
+
+        if (children[i] == 0) {
+            CHECK(mkdir(home, 0700) == 0);
+            use_languages(home);
+            tests[i].run();
+            _exit(0);
+        }
+    }
+
     test_downloads(arguments[1]);
-    test_path(arguments[1]);
-    use_languages(arguments[1]);
-    test_programs();
-    test_clangd();
-    test_clangd_project();
-    test_clangd_alone();
-    test_clangd_objc();
-    test_clangd_headers();
+    bool passed = true;
+
+    for (int i = 0; i < TESTS; i++) {
+        int result;
+        CHECK(waitpid(children[i], &result, 0) == children[i]);
+
+        if (result != 0) {
+            fprintf(stderr, "%s failed\n", tests[i].name);
+            passed = false;
+        }
+    }
+
+    CHECK(passed);
     printf("programs: passed\n");
 }
