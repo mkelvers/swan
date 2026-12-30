@@ -1,10 +1,10 @@
-; The names after @ are the kinds in syntax.c. When two rules match the same text, the later one wins.
+; The names after @ are the kinds in rules.c. When two rules match, the later one wins.
 
 (call_expression function: (identifier) @function)
 (call_expression function: (member_expression property: [(property_identifier) (private_property_identifier)] @function))
 (decorator (identifier) @function)
 
-; String(x) looks like a call.
+; String(x) looks like a call, so these come after @function.
 (identifier) @type_if_capitalized
 (identifier) @constant_if_uppercase
 
