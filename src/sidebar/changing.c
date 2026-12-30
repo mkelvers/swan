@@ -162,7 +162,6 @@ static bool apply(FileChange *change, const char *from, const char *to, char err
         move_in_sidebar(from, to);
     } else if (applied) {
         close_followers(&followers);
-        remove_from_sidebar(&from, 1);
     }
 
     free_followers(&followers);
@@ -264,11 +263,26 @@ static void apply_all(Batch *batch, Failures *failures) {
         }
     }
 
+    const char **gone = allocate(count * sizeof *gone);
+    size_t gone_count = 0;
+
     for (size_t i = 0; i < count; i++) {
-        if (batch->changes[i].before || batch->changes[i].after) {
-            batch->changes[batch->count++] = batch->changes[i];
+        FileChange *change = &batch->changes[i];
+
+        if (change->before || change->after) {
+            if (!target_of(batch, change)) {
+                gone[gone_count++] = source_of(batch, change);
+            }
+
+            batch->changes[batch->count++] = *change;
         }
     }
+
+    if (gone_count > 0) {
+        remove_from_sidebar(gone, gone_count);
+    }
+
+    free(gone);
 }
 
 // What was just done can't be followed by what was undone before it.
