@@ -965,7 +965,7 @@ class Session:
             "(deny appleevent-send)(deny lsopen)(deny job-creation)(deny distributed-notification-post)(deny user-preference-write)",
             "(deny signal)(allow signal (target same-sandbox))",
             network,
-            # Swan puts its unfinished downloads, and what goes through a filter, into the folder of the system.
+            # The Swan of another checkout can ignore TMPDIR.
             '(deny file-write*)(allow file-write* %s (regex #"^/private/var/folders/[^/]+/[^/]+/T/swan-[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9](/|$)"))' % name("literal", "/dev/null", "/dev/zero", "/dev/dtracehelper", "/dev/stdout", "/dev/stderr"),
             "(allow file-write* %s)" % name("subpath", "/dev/fd", self.run, *([] if self.in_place else [self.project])),
         ]

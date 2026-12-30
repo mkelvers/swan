@@ -95,6 +95,9 @@ char *platform_recovery_orphan(void);
 char *platform_config_folder(void);
 char *platform_data_folder(void);
 char *platform_temporary_folder(void);
+// Deletes everything in the folder that has a name from platform_temporary_folder and was made by a Swan that is gone.
+// NULL is the place where those folders are. It can take long, so call it in the background.
+void platform_delete_leftovers(const char *folder);
 // It stays empty, because nobody can write to it.
 const char *platform_empty_folder(void);
 // The path of a file that is part of Swan.

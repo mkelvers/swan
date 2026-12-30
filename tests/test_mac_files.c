@@ -284,6 +284,82 @@ static void test_folders(void) {
     CHECK(unsetenv("HOME") == 0 && !platform_config_folder() && !platform_data_folder());
 }
 
+static bool is_there(const char *path) {
+    struct stat status;
+
+    return lstat(path, &status) == 0;
+}
+
+static void test_leftovers(void) {
+    char place[PATH_MAX];
+    snprintf(place, sizeof place, "%s", in_folder("temporary"));
+    CHECK(platform_make_folder(place) && setenv("TMPDIR", place, 1) == 0);
+    int ready[2];
+    int done[2];
+    CHECK(pipe(ready) == 0 && pipe(done) == 0);
+    char running[PATH_MAX] = {0};
+    char killed[PATH_MAX] = {0};
+    pid_t other = fork();
+    CHECK(other >= 0);
+
+    if (other == 0) {
+        char *made = platform_temporary_folder();
+        CHECK(made && write(ready[1], made, strlen(made) + 1) > 0);
+        pause();
+    }
+
+    CHECK(read(ready[0], running, sizeof running) > 0 && strncmp(running, place, strlen(place)) == 0);
+    pid_t gone = fork();
+    CHECK(gone >= 0);
+
+    if (gone == 0) {
+        char *made = platform_temporary_folder();
+        char inside[PATH_MAX];
+        snprintf(inside, sizeof inside, "%s/deep/er", made);
+        CHECK(platform_make_folder(inside) && write(ready[1], made, strlen(made) + 1) > 0);
+        raise(SIGKILL);
+    }
+
+    CHECK(read(ready[0], killed, sizeof killed) > 0 && waitpid(gone, NULL, 0) == gone && is_there(killed));
+    char *own = platform_temporary_folder();
+
+    // No process has a number this high.
+    static const char *const kept[] = {
+        "temporary/swan-abcdef",           "temporary/swan-editor-999999-abcde",  "temporary/swan-editor-999999-abcdefg",
+        "temporary/swan-editor--1-abcdef", "temporary/swan-editor-0-abcdef",      "temporary/swan-editor-abcdef",
+        "temporary/other-999999-abcdef",   "temporary/my-swan-editor-999999-abcdef",
+    };
+
+    for (size_t i = 0; i < sizeof kept / sizeof *kept; i++) {
+        CHECK(platform_make_folder(in_folder(kept[i])));
+    }
+
+    char target[PATH_MAX];
+    snprintf(target, sizeof target, "%s", in_folder("temporary/precious"));
+    CHECK(platform_make_folder(target) && symlink(target, in_folder("temporary/swan-editor-999999-linked")) == 0);
+    CHECK(save(in_folder("temporary/swan-editor-999999-ABC123"), filled('a', 1), (char[ERROR_LIMIT]){0}));
+    platform_delete_leftovers(NULL);
+    CHECK(!is_there(killed) && is_there(running) && is_there(own) && is_there(target));
+    CHECK(!is_there(in_folder("temporary/swan-editor-999999-ABC123")));
+    CHECK(is_there(in_folder("temporary/swan-editor-999999-linked")));
+
+    for (size_t i = 0; i < sizeof kept / sizeof *kept; i++) {
+        CHECK(is_there(in_folder(kept[i])));
+    }
+
+    CHECK(kill(other, SIGKILL) == 0 && waitpid(other, NULL, 0) == other);
+    platform_delete_leftovers(place);
+    CHECK(!is_there(running) && is_there(own));
+    platform_delete_leftovers(in_folder("nowhere"));
+    free(own);
+
+    CHECK(setenv("TMPDIR", in_folder("nowhere"), 1) == 0);
+    char *fallback = platform_temporary_folder();
+    CHECK(fallback && is_there(fallback));
+    platform_delete_folder(fallback);
+    free(fallback);
+}
+
 static const FolderEntry *entry_named(const FolderEntry *entries, size_t count, const char *name) {
     for (size_t i = 0; i < count; i++) {
         if (strcmp(entries[i].name, name) == 0) {
@@ -467,5 +543,6 @@ int main(int count, char **arguments) {
     in_own_process(test_recovery);
     in_own_process(test_killed_while_recovering);
     in_own_process(test_folders);
+    in_own_process(test_leftovers);
     printf("mac files: passed\n");
 }
