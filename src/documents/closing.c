@@ -145,6 +145,7 @@ static bool may_close(Closing what, uint64_t only, const char *folder) {
     }
 
     wait_for(CLOSE_NOTHING, 0, NULL);
+    closing.quits_after_changes &= what != CLOSE_WINDOW;
     bool saves = false;
     closing.asking = true;
     bool settled = settle(only, &saves);
