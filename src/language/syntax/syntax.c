@@ -55,6 +55,7 @@ void syntax_close(Syntax *syntax) {
     stop_parsing(syntax);
     delete_tree(syntax->tree);
     buffer_free(syntax->text);
+    buffer_free(syntax->newest);
     buffer_free(syntax->parsed);
     ts_parser_delete(syntax->code_parser);
     forget_blocks(syntax);
@@ -86,12 +87,13 @@ static bool comes_back(const Syntax *syntax) {
         return false;
     }
 
+    const Buffer *newest = newest_text(syntax);
     const Buffer *parsing = syntax->job->text;
-    int now = distance(syntax->parsed, syntax->text);
+    int now = distance(syntax->parsed, newest);
     int before = distance(syntax->parsed, parsing);
 
     // Of several edits that aren't parsed yet, an undo can take back only the last.
-    return now < before || (now == before && now > OLDER && buffer_version(syntax->text) < buffer_version(parsing));
+    return now < before || (now == before && now > OLDER && buffer_version(newest) < buffer_version(parsing));
 }
 
 void syntax_update(Syntax *syntax, const Buffer *text) {
@@ -99,13 +101,10 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
         return;
     }
 
-    if (syntax->tree) {
-        move_tree(syntax->tree, syntax->text, text);
+    if (!edit_beside_gap(syntax, text)) {
+        follow_text(syntax, syntax->text, text);
     }
 
-    move_parts(syntax, text);
-    buffer_free(syntax->text);
-    syntax->text = buffer_copy(text);
     forget_blocks(syntax);
 
     if (!syntax->job) {
@@ -122,7 +121,7 @@ static bool begins_line_comment(const Syntax *syntax, const Language *language, 
         char text[16];
         size_t length = strlen(opening);
 
-        if (length > 0 && length <= sizeof text && buffer_read(syntax->text, offset, length, text) == length &&
+        if (length > 0 && length <= sizeof text && buffer_read(newest_text(syntax), offset, length, text) == length &&
             memcmp(text, opening, length) == 0) {
             return true;
         }
@@ -135,13 +134,13 @@ static bool begins_line_comment(const Syntax *syntax, const Language *language, 
 static bool in_string_or_comment(Syntax *syntax, size_t offset, const Language **language) {
     *language = syntax->language;
 
-    if (!syntax->tree || offset == 0 || offset > buffer_length(syntax->text)) {
+    if (!syntax->tree || offset == 0 || offset > buffer_length(newest_text(syntax))) {
         return false;
     }
 
     size_t count = find_matches(syntax, offset - 1, offset);
     char around[3] = {0};
-    buffer_read(syntax->text, offset - 1, 2, around);
+    buffer_read(newest_text(syntax), offset - 1, 2, around);
     bool inside = false;
 
     // The innermost one comes last and decides, because a string can have code in it, and code strings.
@@ -175,7 +174,7 @@ static bool in_string_or_comment(Syntax *syntax, size_t offset, const Language *
 static bool opens_code(const Syntax *syntax, const Language *language, size_t offset, char open) {
     char text[] = {0, open, 0};
 
-    return offset > 0 && buffer_read(syntax->text, offset - 1, 1, text) == 1 &&
+    return offset > 0 && buffer_read(newest_text(syntax), offset - 1, 1, text) == 1 &&
            language_has(language, "code_in_strings", text);
 }
 

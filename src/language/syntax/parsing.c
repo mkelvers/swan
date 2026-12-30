@@ -48,6 +48,11 @@ static bool should_stop(TSParseState *state) {
 
 static void run_job(void *context) {
     Job *job = context;
+
+    if (job->moves_from) {
+        move_tree(job->previous, job->moves_from, job->text);
+    }
+
     job->cut_short = false;
     job->result = ts_parser_parse_with_options(job->parser, job->previous,
                                                (TSInput){job, read_text, TSInputEncodingUTF8, NULL},
@@ -83,6 +88,7 @@ void delete_tree(TSTree *tree) {
 static void free_job(Job *job) {
     delete_tree(job->previous);
     delete_tree(job->result);
+    buffer_free(job->moves_from);
     buffer_free(job->text);
     free(job);
 }
@@ -107,7 +113,7 @@ static void job_done(void *context) {
         buffer_free(syntax->parsed);
         syntax->parsed = job->text;
         job->text = NULL;
-        finished = !move_tree(syntax->tree, syntax->parsed, syntax->text);
+        finished = !follow_text(syntax, syntax->parsed, newest_text(syntax));
 
         for (Syntax *file = syntax; file; file = file->around) {
             forget_blocks(file);
@@ -124,9 +130,10 @@ static void job_done(void *context) {
 }
 
 void start_parsing(Syntax *syntax) {
-    if (buffer_length(syntax->text) > SYNTAX_LIMIT) {
+    if (buffer_length(newest_text(syntax)) > SYNTAX_LIMIT) {
         delete_tree(syntax->tree);
         syntax->tree = NULL;
+        follow_text(syntax, syntax->text, newest_text(syntax));
         buffer_free(syntax->parsed);
         syntax->parsed = NULL;
         forget_blocks(syntax);
@@ -138,11 +145,15 @@ void start_parsing(Syntax *syntax) {
         .syntax = syntax,
         .parser = syntax->parser,
         .previous = syntax->tree ? ts_tree_copy(syntax->tree) : NULL,
-        .text = buffer_copy(syntax->text),
+        .moves_from = syntax->newest ? buffer_copy(syntax->text) : NULL,
+        .text = buffer_copy(newest_text(syntax)),
         .deadline = platform_time() + TRY_SECONDS,
     };
     syntax->job = job;
-    run_job(job);
+
+    if (!job->moves_from) {
+        run_job(job);
+    }
 
     if (job->result) {
         job_done(job);
