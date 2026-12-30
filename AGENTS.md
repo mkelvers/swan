@@ -15,6 +15,8 @@ Each folder in `src/` is one subject, such as `documents`. The files directly in
 Put a new file with the subject it is about. It goes directly in `src/` only if it works across the subjects, as `typing` and `mouse` do. `searching` is there too, because `editor` has to work without the rest of Swan. The files directly in `src/` each have one job and keep their data to themselves. Only `sides.h` has data that they share.
 
 - `src/actions/` has everything Swan can do on request, such as from the command panel. Each section is a folder and each action is a file in it. Their names are what the command panel shows.
+- `resources/` has data, such as the descriptions of the settings in `resources/settings/`. Keep data out of the C files, and don't put it among them.
+- `build/generated/` has the C files that the build makes from data. Change the data, never those.
 - `src/platform/platform.h` has what Swan needs from the system. Each system has a folder beside it.
 - `tests/test_includes.c` says what each folder may use. Add a new folder there and to the `justfile`. Do the same for a file in `documents` that has to work without the rest of Swan, as `document` and `recovery` do.
 
