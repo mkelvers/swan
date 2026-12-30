@@ -908,6 +908,9 @@ static void check_old_text(const char *name, const char *file, Since since, cons
 // Such a clone only has the texts of the branch that is checked out.
 static void test_partial_clone(void) {
     make_repository("complete");
+    write_text("complete/changed.c", "first");
+    write_text("complete/gone.c", "first");
+    write_text("complete/staged.c", "first");
     COMMIT("complete");
     GIT("complete", "config", "uploadpack.allowFilter", "true");
     GIT("complete", "checkout", "--quiet", "-b", "work");
@@ -926,7 +929,7 @@ static void test_partial_clone(void) {
     // The two that didn't change on the branch have their old text.
     write_text("partial/left out/a.c", "new");
     check_quiet("partial", "partial/.git", SINCE_BRANCH,
-                "*changed.c? *folder/changed.c *left out/a.c -gone.c? +new.c *staged.c?");
+                "*changed.c? *folder/changed.c -gone.c? *left out/a.c +new.c *staged.c?");
     check_old_text("partial", "partial/folder/changed.c", SINCE_BRANCH, "old");
 }
 
