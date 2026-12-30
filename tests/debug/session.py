@@ -770,7 +770,9 @@ class Session:
         what = message.get("do")
 
         try:
-            if what in ("kill", "restart"):
+            if not isinstance(message.get("paths", []), list):
+                raise TypeError("paths has to be a list")
+            elif what in ("kill", "restart"):
                 return self.restart(message, answers)
             elif not self.child:
                 return self.not_done("Swan has quit")
