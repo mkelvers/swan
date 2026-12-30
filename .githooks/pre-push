@@ -3,6 +3,10 @@ set -eu
 
 # Git sets GIT_DIR and friends for hooks, which would point the tests' own repositories at Swan.
 unset $(git rev-parse --local-env-vars)
+# Git also puts its own programs first in the path, and the one of macOS sets where compilers look. Without these the tests
+# run as they did before the push, and are skipped if they passed. How this push connects doesn't matter to them either.
+PATH=${PATH#"$(git --exec-path):"}
+unset GIT_SSH_COMMAND GIT_EXEC_PATH SDKROOT CPATH LIBRARY_PATH MANPATH
 
 nothing=true
 
