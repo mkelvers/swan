@@ -118,6 +118,7 @@ void app_start(const char *const *paths, size_t count) {
 void app_stop(void) {
     close_suggestions();
     server_close(app.server);
+    app.server = NULL;
     stop_servers();
     stop_starting();
     stop_workspace();
