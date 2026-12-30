@@ -179,8 +179,10 @@ static size_t draw_text(const Row *row, size_t line, const Shown *shown, float y
     const Buffer *buffer = row->editor->buffer;
     size_t head = row->editor->selections[0].head;
     bool composing = row->editor->composition.length > 0 && head >= shown->start && head <= shown->end;
-    size_t first = composing ? 0 : column_at(row, row->start);
-    Place place = composing ? (Place){shown->start, 0} : shown->left;
+    size_t first = column_at(row, row->start);
+    // What is composed moves the text after it, so what is at the edge can be from before it.
+    bool before = composing && head < shown->left.offset;
+    Place place = before ? walk_to_offset(buffer, line, head, row->editor->tab_width) : shown->left;
 
     while (place.offset <= shown->end && column_x(row, place.column) < row->end) {
         if (composing && place.offset == head) {
