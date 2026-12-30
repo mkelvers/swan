@@ -157,6 +157,7 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
     }
 
     *total += length + file->old.length;
+    length = converts_endings(file->endings, text, length) ? unify_endings(text, length) : length;
     size_t count;
     LineChange *changes = lines_compare(file->old.text ? file->old.text : "", file->old.length, text ? text : "",
                                         length, &count);
