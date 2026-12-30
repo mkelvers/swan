@@ -53,7 +53,7 @@ run: app
 
 # Run every test
 test: guard
-    build/guard 600 3072 taskpolicy -c utility just test-all
+    build/guard 600 3072 nice -n 10 just test-all
 
 [private]
 guard:
@@ -69,9 +69,15 @@ guard:
 test-all: compile-libraries compile-tests install-languages file-icons recipes
     #!/bin/sh
     set -eu
-    build/app 0 1600
     {
-        for seed in $(seq 0 5 195); do echo "build/text $seed 5"; done
+        # The slowest come first, so that none of them is left to run alone at the end.
+        echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
+        echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
+        # The ones that need much memory are mixed with small ones.
+        for seed in $(seq 0 200 1400); do
+            echo "build/app $seed 200"
+            for small in $(seq $((seed / 8)) 5 $((seed / 8 + 20))); do echo "build/text $small 5"; done
+        done
         for seed in 0 25 50 75 100 125 150 175; do
             echo "build/text_small $seed 25"
             echo "build/editor $((seed * 8)) 200"
@@ -84,15 +90,13 @@ test-all: compile-libraries compile-tests install-languages file-icons recipes
         echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
         echo build/settings
         echo build/lines 0 5000
-        echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
         echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
         echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
-        echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
-    } | xargs -P 3 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
+    } | xargs -P 5 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
 
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
 check-servers: guard
-    build/guard 600 3072 taskpolicy -c utility just test-servers
+    build/guard 600 3072 nice -n 10 just test-servers
 
 [private]
 test-servers: install-languages (compile "check_servers" memory_checks server mac_files "tests/check_servers.c" libraries "-framework CoreFoundation")
