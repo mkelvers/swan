@@ -128,8 +128,7 @@ void open_language(void) {
 
 void language_installed(void) {
     if (app.left.syntax) {
-        // It can have code in the new language.
-        syntax_update(app.left.syntax, app.left.editor.buffer);
+        syntax_language_installed(app.left.syntax);
     } else {
         open_syntax();
     }
