@@ -5,5 +5,4 @@
 
 bool is_blank(const char *cluster, size_t size);
 size_t count_columns(const char *text, size_t limit);
-// Returns how many columns it filled.
 size_t draw_words(Frame *frame, const View *view, float x, float y, const char *text, size_t limit, uint32_t color);

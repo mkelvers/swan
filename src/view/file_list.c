@@ -72,7 +72,6 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
     float height = file_row_height(view);
     float room = columns_across(view, width);
 
-    // Only the current file covers the line beside the list, so that it and its text are one surface.
     if (row.selected) {
         frame_rectangle(frame, 0, y, width - 1, height, theme->selection);
     } else if (row.current) {

@@ -6,8 +6,8 @@ typedef enum {
     LOOK_BOLD = 1,
     LOOK_MUTED = 2,
     LOOK_BOX = 4,
-    LOOK_BLOCK = 8,  // Whole lines of code, with their line breaks.
-    LOOK_RULE = 16,  // An empty line that is drawn as a rule.
+    LOOK_BLOCK = 8,
+    LOOK_RULE = 16,
 } Look;
 typedef struct {
     size_t start;

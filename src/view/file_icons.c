@@ -50,7 +50,6 @@ static int compare_entries(const void *left, const void *right) {
     return order != 0 ? order : a->order < b->order ? -1 : 1;
 }
 
-// If several entries have the name, the first one that was added counts.
 static const char *find(const Table *table, const char *name, size_t length) {
     size_t first = 0;
     size_t last = table->count;
@@ -153,7 +152,6 @@ const char *file_icon(const char *name) {
             return file;
         }
 
-        // Dockerfile.dev is a Dockerfile, and LICENSE-MIT a license.
         do {
             length--;
         } while (length > 0 && name[length] != '.' && name[length] != '-');

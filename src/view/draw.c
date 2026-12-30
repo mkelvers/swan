@@ -13,7 +13,7 @@
 typedef struct {
     size_t start;
     size_t end;
-    Place left;     // A little before the edge.
+    Place left;
     Place composed; // Where the text goes on after what is composed. On other lines, the offset is SIZE_MAX.
 } Shown;
 
@@ -28,7 +28,7 @@ typedef struct {
     float left;
     float start;
     float end;
-    const Shown *shown; // One for each line from `first` to `last`.
+    const Shown *shown;
     size_t first;
     size_t last;
 } Row;
@@ -101,7 +101,6 @@ static const Shown *shown_line(const Row *row, size_t line) {
     return &row->shown[line - row->first];
 }
 
-// Returns the nearest line on screen if the offset isn't on it.
 static size_t line_of(const Row *row, size_t offset) {
     size_t low = row->first;
     size_t high = row->last;
@@ -138,7 +137,6 @@ static Place walk_to_start(const Row *row, const Shown *shown, Place place, size
     return offset < shown->composed.offset ? place : past_composition(shown, place);
 }
 
-// A part of a character can't be marked, so that is all of it.
 static Place walk_to_end(const Row *row, const Shown *shown, Place place, size_t offset) {
     size_t end = offset < shown->end ? offset : shown->end;
 
@@ -321,7 +319,6 @@ static Place draw_wave(const Row *row, size_t line, Place last, const Problem *p
     Place from = walk_from(row, shown, last, problem->start);
     Place to = walk_to_end(row, shown, from, problem->end);
 
-    // What goes on over several lines isn't underlined where a line has no text.
     if (to.column == from.column && problem->start < shown->start) {
         return last;
     }

@@ -14,7 +14,7 @@ typedef enum {
     LINE_REMOVED,
 } LineState;
 typedef struct {
-    Syntax *syntax; // NULL if its file has none.
+    Syntax *syntax;
     size_t start;   // In its file.
     size_t number;  // 0 if none is shown.
     size_t muted;   // So many bytes at its start are muted.
@@ -22,10 +22,9 @@ typedef struct {
     bool name;
     LineState state;
 } ListedLine;
-// The view needs a gap for its old lines.
 typedef struct {
     LineChange change;
-    const Buffer *text; // The old text.
+    const Buffer *text;
     Syntax *syntax;
     bool pointed;
 } OpenChange;
@@ -40,10 +39,10 @@ typedef struct {
     bool message_visible;
     const Use *uses;
     size_t use_count;
-    const Match *link; // NULL if there is none.
+    const Match *link;
     const LineChange *changes; // Sorted by line.
     size_t change_count;
-    const OpenChange *open_change; // NULL if there is none.
+    const OpenChange *open_change;
     bool more;
 } DrawOptions;
 Box restore_button(const View *view, const LineChange *change);

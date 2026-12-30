@@ -31,6 +31,5 @@ typedef struct {
 } Theme;
 // Ends Swan if one of its own themes is missing or has a mistake.
 void start_themes(void);
-// Returns false and leaves the theme alone if there is a problem.
 bool theme_read(const char *text, size_t length, Theme *theme, char problem[ERROR_LIMIT]);
 const Theme *theme_for(bool dark);
