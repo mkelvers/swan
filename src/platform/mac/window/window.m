@@ -5,6 +5,8 @@
 #include "app.h"
 #include "editor/text/allocate.h"
 
+#include <stdatomic.h>
+
 @interface WindowDelegate : NSObject <NSWindowDelegate>
 @end
 
@@ -117,7 +119,15 @@ void platform_background(void (*work)(void *), void (*done)(void *), void *conte
 }
 
 void platform_each(void (*work)(void *context, size_t index), void *context, size_t count) {
-    dispatch_apply_f(count, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), context, work);
+    // With more threads, the system takes longer to open files.
+    enum { THREADS = 4 };
+    __block atomic_size_t next = 0;
+
+    dispatch_apply(THREADS, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t thread) {
+        for (size_t i = atomic_fetch_add(&next, 1); i < count; i = atomic_fetch_add(&next, 1)) {
+            work(context, i);
+        }
+    });
 }
 
 void platform_after(double seconds, void (*callback)(void *), void *context) {
