@@ -621,7 +621,7 @@ bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT
 }
 
 // Only Git reads the copy.
-bool platform_clone(const char *from, const char *to) {
+bool platform_copy_file(const char *from, const char *to) {
     return !fake.changes_fail;
 }
 
