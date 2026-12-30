@@ -21,8 +21,9 @@ static int ask(const char *folder, const char *index, const char *const *argumen
                char **output, size_t *output_length) {
     char *setting = index ? setting_of("GIT_INDEX_FILE", index) : NULL;
     // Without the locks, it can't get in the way of a Git that someone else runs at the same time.
-    const char *const whole[] = {"env", setting, "git", "-c", "core.fsmonitor=false", "--no-optional-locks",
-                                 "-C", folder};
+    // To make the index sparse, it would add objects to the repository even when it only reads.
+    const char *const whole[] = {"env", setting, "git", "-c", "core.fsmonitor=false", "-c", "index.sparse=false",
+                                 "--no-optional-locks", "-C", folder};
     const char *const *start = index ? whole : whole + 2;
     size_t used = sizeof whole / sizeof *whole - (size_t)(start - whole);
     size_t count = 0;
