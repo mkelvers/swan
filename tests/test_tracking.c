@@ -879,6 +879,38 @@ static void test_locked_index(void) {
     comparison_free(&comparison);
 }
 
+static void check_old_text(const char *name, const char *file, Since since, const char *expected) {
+    Comparison comparison;
+    CHECK(compare_files(in_folder(name), since, &comparison) == COMPARED);
+    CHECK(was(compared(&comparison, file), expected));
+    comparison_free(&comparison);
+}
+
+// Such a clone only has the texts of the branch that is checked out.
+static void test_partial_clone(void) {
+    make_repository("complete");
+    COMMIT("complete");
+    GIT("complete", "config", "uploadpack.allowFilter", "true");
+    GIT("complete", "checkout", "--quiet", "-b", "work");
+    write_text("complete/changed.c", "second");
+    write_text("complete/gone.c", "second");
+    write_text("complete/staged.c", "second");
+    COMMIT("complete");
+    GIT("complete", "checkout", "--quiet", "main");
+    char address[PATH_MAX + 8];
+    snprintf(address, sizeof address, "file://%s", in_folder("complete"));
+    const char *const clone[] = {"env", "GIT_NO_LAZY_FETCH=0", "git", "clone", "--quiet", "--filter=blob:none",
+                                 "--branch=work", address, in_folder("partial"), NULL};
+    CHECK(platform_run(clone));
+    make_changes("partial");
+    check_quiet("partial", "partial/.git", SINCE_COMMIT, CHANGES);
+    // The two that didn't change on the branch have their old text.
+    write_text("partial/left out/a.c", "new");
+    check_quiet("partial", "partial/.git", SINCE_BRANCH,
+                "*changed.c? *folder/changed.c *left out/a.c -gone.c? +new.c *staged.c?");
+    check_old_text("partial", "partial/folder/changed.c", SINCE_BRANCH, "old");
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
@@ -901,5 +933,6 @@ int main(int count, char **arguments) {
     test_quiet_looks_at_other_indexes();
     test_hooks_of_repository();
     test_locked_index();
+    test_partial_clone();
     printf("tracking: passed\n");
 }
