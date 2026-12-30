@@ -11,7 +11,7 @@
 
 #include <string.h>
 
-#define OPEN_SECONDS 0.002
+#define OPEN_SECONDS 0.004
 
 typedef struct {
     char *path;
