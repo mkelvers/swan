@@ -14,7 +14,7 @@
 
 // Of texts that were read again. Their colors take many times as much.
 #ifndef READ_AGAIN_LIMIT
-#define READ_AGAIN_LIMIT ((size_t)8 * 1024 * 1024)
+#define READ_AGAIN_LIMIT ((size_t)2 * 1024 * 1024)
 #endif
 
 typedef struct {

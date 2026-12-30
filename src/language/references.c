@@ -11,7 +11,7 @@
 enum { LINES_AROUND = 2, FILES_AT_ONCE = 256 };
 // A common name in Linux is in 350 MB of files.
 #ifndef KEPT_LIMIT
-#define KEPT_LIMIT ((size_t)16 * 1024 * 1024)
+#define KEPT_LIMIT ((size_t)8 * 1024 * 1024)
 #endif
 
 // It has what it works with to itself.
