@@ -1,5 +1,6 @@
 #include "examples.h"
 
+#include "actions/action.h"
 #include "app.h"
 #include "documents/tabs.h"
 #include "editor/text/walk.h"
@@ -47,7 +48,7 @@ static const char *current_path(void) {
 static void test_missing_language(void) {
     char home[] = "build/empty-home-XXXXXX";
     CHECK(mkdtemp(home));
-    link_folder("languages", home, ".swan");
+    link_folder("resources/languages", home, ".swan");
     // Swan looks for languages once, so this needs a Swan of its own.
     pid_t child = fork();
     CHECK(child >= 0);
@@ -311,6 +312,13 @@ static void test_workspace(void) {
     // The start view comes back once nothing is open.
     CHECK(!fake.start_shown && app_close_tab() && fake.start_shown && !app_close_tab());
     stop();
+}
+
+// People write both in the same list of keys.
+static void test_action_names(void) {
+    for (const Action *action = first_action(); action; action = action->next) {
+        CHECK(command_named(action->name) == COMMAND_NONE);
+    }
 }
 
 static void run_action(const char *name) {
@@ -3823,20 +3831,27 @@ static void test_settings(void) {
     change_settings("theme = \"light\"\n");
     CHECK(app.font_size == 13 && fake.appearance == APPEARANCE_LIGHT && complains(NULL));
 
-    // Whatever is wrong, the last ones that worked stay.
-    static const Example wrong[] = {
-        {"font_size = 20\ntheme =\n", "settings.toml: (line 2)"},
-        {"font_size = 20\ntheme = 1\n", "theme has to be \"system\", \"light\" or \"dark\""},
-        {"font_size = 20\ntheme = \"blue\"\n", "theme has to be \"system\", \"light\" or \"dark\""},
-        {"font_size = 41\ntheme = \"dark\"\n", "font_size has to be a number from 8 to 40"},
-        {"font_size = \"20\"\ntheme = \"dark\"\n", "font_size has to be a number from 8 to 40"},
-        {"font_size = 20\nfont = \"Menlo\"\n", "there is no setting called “font”"},
+    // What is wrong keeps the last value that worked. The rest applies, unless the file isn't TOML.
+    static const struct {
+        const char *text;
+        const char *problem;
+        float font_size;
+        Appearance appearance;
+    } wrong[] = {
+        {"font_size = 20\ntheme =\n", "settings.toml: line 2: ", 13, APPEARANCE_LIGHT},
+        {"font_size = 20\ntheme = 1\n", "settings.toml: line 2: theme has to be \"system\", \"light\" or \"dark\"", 20,
+         APPEARANCE_LIGHT},
+        {"font_size = 41\ntheme = \"dark\"\n", "settings.toml: line 1: font_size has to be a number from 8 to 40", 13,
+         APPEARANCE_DARK},
+        {"font_size = 20\nfont = \"Menlo\"\n", "settings.toml: line 2: there is no setting called “font”", 20,
+         APPEARANCE_SYSTEM},
     };
 
     for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
-        change_settings(wrong[i].first);
-        CHECK(complains(wrong[i].second));
-        CHECK(app.font_size == 13 && fake.appearance == APPEARANCE_LIGHT);
+        change_settings("theme = \"light\"\n");
+        change_settings(wrong[i].text);
+        CHECK(complains(wrong[i].problem));
+        CHECK(app.font_size == wrong[i].font_size && fake.appearance == wrong[i].appearance);
     }
 
     CHECK(!complains("theme has to be"));
@@ -3926,6 +3941,29 @@ static void test_saving_zoom(void) {
     change_settings("font_size = 30\n");
     fake_wait(1);
     CHECK(saved_as("font_size = 31\n") && app.font_size == 31 && complains(NULL));
+
+    // So it is if only the size is wrong, while the rest applies.
+    change_settings("font_size = \"20\"\ntheme = \"light\"\n");
+    CHECK(app.font_size == 31 && fake.appearance == APPEARANCE_LIGHT);
+    app_command(COMMAND_ZOOM_IN);
+    change_settings("font_size = \"20\"\ntheme = \"dark\"\n");
+    fake_wait(1);
+    CHECK(app.font_size == 32 && fake.appearance == APPEARANCE_DARK);
+    CHECK(saved_as("font_size = \"20\"\ntheme = \"dark\"\n"));
+    change_settings("font_size = 31\n");
+    fake_wait(1);
+    CHECK(saved_as("font_size = 32\n") && app.font_size == 32 && complains(NULL));
+
+    // A mistake elsewhere holds back neither somebody else's size nor the one from zooming.
+    app_command(COMMAND_ZOOM_IN);
+    change_settings("font_size = 25\ntheme = 1\n");
+    fake_wait(1);
+    CHECK(app.font_size == 25 && saved_as("font_size = 25\ntheme = 1\n"));
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    CHECK(app.font_size == 26 && saved_as("font_size = 26\ntheme = 1\n") && complains("line 2: theme has to be"));
+    change_settings("font_size = 31\n");
+    CHECK(app.font_size == 31 && complains(NULL));
 
     fake.writes_fail = true;
     app_command(COMMAND_ZOOM_IN);
@@ -6778,6 +6816,7 @@ static void fuzz_sideways(uint64_t seed) {
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
+    test_action_names();
     test_missing_language();
     use_languages("build/home");
     test_missing_server();

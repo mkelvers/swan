@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 typedef struct Buffer Buffer;
 typedef struct {
@@ -18,6 +19,8 @@ void buffer_free(Buffer *buffer);
 // Takes the text of another one and what it remembers, and keeps the places that are still right.
 void buffer_restore(Buffer *buffer, const Buffer *source);
 void buffer_replace(Buffer *buffer, size_t start, size_t end, const char *text, size_t length);
+// Grows with every edit and comes back with the text that is restored, so of two copies it tells which text is older.
+uint64_t buffer_version(const Buffer *buffer);
 bool buffer_difference(const Buffer *before, const Buffer *after, Change *change);
 size_t buffer_length(const Buffer *buffer);
 size_t buffer_read(const Buffer *buffer, size_t offset, size_t length, char *out);

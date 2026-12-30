@@ -489,6 +489,131 @@ static void test_deep_code(void) {
     buffer_free(text);
 }
 
+static void change_all(Syntax *syntax, Buffer *text, const char *with) {
+    replace_all(text, with, strlen(with));
+    syntax_update(syntax, text);
+    CHECK(syntax->job);
+}
+
+// A typo can keep Tree-sitter busy for minutes. That must end once the typo is gone, but not because of typing on.
+static void test_edits_during_a_parse(void) {
+    static const struct {
+        const char *opened;
+        const char *parsed;
+        const char *parsing;
+        const char *after; // Or NULL to undo everything at once.
+        bool stops;
+    } cases[] = {
+        {"int a;", "int a;", "int a;(", "int a;", true},
+        {"int a;", "int a;", "int a", "int a;", true},
+        {"int a;", "int ab;", "int ab;(", "int ab;", true},
+        {"int a;", "int abc;", "int abc(;", "int a;", true},
+        {"int a; /*b", "int a; /*", "int a; /", NULL, true},
+        {"int abc;", "int x;", "int x(;", NULL, true},
+        {"int a;", "int a;", "int ab;", "int abc;", false},
+        {"int a;", "int a;", "int a", "int ", false},
+        {"int a;", "int a;", "int k;", "int か;", false},
+        {"int a;", "int a;", "int ab;", "int k;", false},
+        {"int a;", "int abc;", "int abcd;", "int k;", false},
+    };
+
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        Buffer *text = buffer_new(NULL, 0);
+        replace_all(text, cases[i].opened, strlen(cases[i].opened));
+        Buffer *opened = buffer_copy(text);
+        Syntax *syntax = syntax_open("a.c", text);
+        replace_all(text, cases[i].parsed, strlen(cases[i].parsed));
+        syntax_update(syntax, text);
+        CHECK(!syntax->job);
+        seconds_per_look = 1;
+        change_all(syntax, text, cases[i].parsing);
+
+        if (cases[i].after) {
+            change_all(syntax, text, cases[i].after);
+        } else {
+            buffer_restore(text, opened);
+            syntax_update(syntax, text);
+        }
+
+        redraws = 0;
+        finish_one();
+        CHECK((redraws == 0) == cases[i].stops);
+
+        // Making the same change again doesn't stop the next parse too.
+        change_all(syntax, text, cases[i].parsing);
+        finish_one();
+        CHECK(redraws > 0);
+        finish_work();
+        check_tree(syntax, text);
+        syntax_close(syntax);
+        buffer_free(opened);
+        buffer_free(text);
+        finish_work();
+        seconds_per_look = 0;
+    }
+}
+
+static void test_undo_of_one_unparsed_edit(void) {
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, "int a;", 6);
+    Syntax *syntax = syntax_open("a.c", text);
+    seconds_per_look = 1;
+    change_all(syntax, text, "int ab;");
+    change_all(syntax, text, "int abc;");
+    Buffer *before = buffer_copy(text);
+    change_all(syntax, text, "int abc(;");
+    finish_one();
+    buffer_restore(text, before);
+    syntax_update(syntax, text);
+    redraws = 0;
+    finish_one();
+    CHECK(redraws == 0);
+    finish_work();
+    check_tree(syntax, text);
+    syntax_close(syntax);
+    buffer_free(before);
+    buffer_free(text);
+    finish_work();
+    seconds_per_look = 0;
+}
+
+// Each step back is an older text, but only the first of them undoes what is being parsed.
+static void test_undo_held_down(void) {
+    static const char *const texts[] = {"int a;", "int b;", "int c;"};
+    Buffer *steps[3];
+    Buffer *text = buffer_new(NULL, 0);
+
+    for (size_t i = 0; i < 3; i++) {
+        replace_all(text, texts[i], strlen(texts[i]));
+        steps[i] = buffer_copy(text);
+    }
+
+    Syntax *syntax = syntax_open("a.c", text);
+    seconds_per_look = 1;
+    change_all(syntax, text, "int c;(");
+    redraws = 0;
+
+    for (size_t i = 2; i-- > 0;) {
+        CHECK(redraws == 0);
+        buffer_restore(text, steps[i]);
+        syntax_update(syntax, text);
+        finish_one();
+    }
+
+    CHECK(redraws > 0);
+    finish_work();
+    check_tree(syntax, text);
+    syntax_close(syntax);
+
+    for (size_t i = 0; i < 3; i++) {
+        buffer_free(steps[i]);
+    }
+
+    buffer_free(text);
+    finish_work();
+    seconds_per_look = 0;
+}
+
 static void test_split_characters(void) {
     // Written backwards, one byte at a time, so that every byte is a piece of its own.
     static const char code[] = "int 漢字é = 1;";
@@ -663,6 +788,9 @@ int main(int count, char **arguments) {
     for_each_language("colours", test_kinds);
     for_each_language("inside a string or comment", test_strings_and_comments);
     test_long_lines();
+    test_edits_during_a_parse();
+    test_undo_of_one_unparsed_edit();
+    test_undo_held_down();
 
     for (int i = 0; i < 2; i++) {
         threaded = i;

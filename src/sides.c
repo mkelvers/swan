@@ -4,8 +4,10 @@
 #include "app.h"
 #include "documents/choosing.h"
 #include "editor/text/allocate.h"
+#include "language/information.h"
+#include "language/linking.h"
+#include "language/suggesting.h"
 #include "searching.h"
-#include "settings/settings.h"
 #include "sidebar/naming.h"
 #include "sidebar/sidebar.h"
 #include "view/scroll.h"
@@ -86,14 +88,40 @@ void place_sides(void) {
 }
 
 void set_font_size(float size) {
-    const Setting *setting = setting_at(SETTING_FONT_SIZE);
-    size = fminf(fmaxf(size, (float)setting->least), (float)setting->most);
+    size = fminf(fmaxf(size, FONT_SIZE_LEAST), FONT_SIZE_MOST);
     app.font_size = size;
     View *view = &app.left.view;
     double line = view->scroll_y / (double)view->font.line_height;
     view->font = platform_font(size, view->scale);
     view->scroll_y = line * (double)view->font.line_height;
     place_sides();
+}
+
+static Appearance appearance_for(ThemeSetting theme) {
+    switch (theme) {
+    case THEME_LIGHT:
+        return APPEARANCE_LIGHT;
+    case THEME_DARK:
+        return APPEARANCE_DARK;
+    case THEME_SYSTEM:
+        break;
+    }
+
+    return APPEARANCE_SYSTEM;
+}
+
+void change_view(const ViewSettings *before, const ViewSettings *now) {
+    if (now->font_size != before->font_size) {
+        close_suggestions();
+        close_popup();
+        leave_link();
+        set_font_size(now->font_size);
+        platform_redraw();
+    }
+
+    if (now->theme != before->theme) {
+        platform_appearance(appearance_for(now->theme));
+    }
 }
 
 bool app_close_panel(void) {

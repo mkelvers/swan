@@ -98,6 +98,7 @@ static Node *write_pieces(Storage *storage, const char *text, size_t length) {
 Buffer *buffer_new(char *bytes, size_t length) {
     Buffer *buffer = allocate(sizeof *buffer);
     buffer->places = NULL;
+    buffer->version = 0;
     buffer->storage = allocate(sizeof *buffer->storage);
     *buffer->storage = (Storage){.owners = 1};
     buffer->root = build_pieces(bytes, length);
@@ -115,6 +116,7 @@ Buffer *buffer_copy(const Buffer *buffer) {
     copy->storage = buffer->storage;
     copy->storage->owners++;
     copy->places = buffer->places ? places_copy(buffer->places) : NULL;
+    copy->version = buffer->version;
 
     return copy;
 }
@@ -135,6 +137,7 @@ void buffer_free(Buffer *buffer) {
 }
 
 void buffer_restore(Buffer *buffer, const Buffer *source) {
+    assert(buffer->storage == source->storage);
     Change change;
 
     if ((buffer->places || source->places) && buffer_difference(buffer, source, &change)) {
@@ -149,16 +152,15 @@ void buffer_restore(Buffer *buffer, const Buffer *source) {
         }
     }
 
-    Buffer previous = *buffer;
-    source->storage->owners++;
+    Node *previous = buffer->root;
     buffer->root = retain_pieces(source->root);
-    buffer->storage = source->storage;
-    release_pieces(previous.root);
-    release_storage(previous.storage);
+    buffer->version = source->version;
+    release_pieces(previous);
 }
 
 void buffer_replace(Buffer *buffer, size_t start, size_t end, const char *text, size_t length) {
     assert(start <= end && end <= buffer_length(buffer));
+    buffer->version = ++buffer->storage->versions;
 
     if (buffer->places) {
         places_edit(buffer->places, start, end, length);
@@ -177,6 +179,10 @@ void buffer_replace(Buffer *buffer, size_t start, size_t end, const char *text, 
 
     Node *added = write_pieces(buffer->storage, text, length);
     buffer->root = merge_pieces(merge_pieces(left, added), right);
+}
+
+uint64_t buffer_version(const Buffer *buffer) {
+    return buffer->version;
 }
 
 size_t buffer_length(const Buffer *buffer) {

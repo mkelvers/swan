@@ -156,6 +156,7 @@ static void fuzz_buffer(uint64_t seed) {
             copied[slot] = model_copy(&model);
         } else if (action == 1 && copies[slot]) {
             buffer_restore(buffer, copies[slot]);
+            CHECK(buffer_version(buffer) == buffer_version(copies[slot]));
             free(model.bytes);
             model = model_copy(&copied[slot]);
         } else {
@@ -178,6 +179,10 @@ static void fuzz_buffer(uint64_t seed) {
             buffer_replace(buffer, start, end, text, length);
             model_replace(&model, start, end, text, length);
             typing = start + length;
+
+            for (size_t i = 0; i < COPIES; i++) {
+                CHECK(!copies[i] || buffer_version(copies[i]) < buffer_version(buffer));
+            }
         }
 
         if (step % 40 == 0 || model.length < 2000) {
