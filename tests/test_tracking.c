@@ -874,6 +874,9 @@ static void test_quiet_looks(void) {
     GIT("quiet", "commit", "--quiet", "--message=test");
     save_same(LATEST, "quiet");
     check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
+    // Git would list those that are only saved again too.
+    GIT("quiet", "config", "diff.autoRefreshIndex", "false");
+    check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
     write_text("quiet/.git/index.lock", "");
     check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
     CHECK(unlink(in_folder("quiet/.git/index.lock")) == 0);

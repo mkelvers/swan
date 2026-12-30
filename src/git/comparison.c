@@ -388,18 +388,18 @@ static bool leave_out_same(const GitPlace *place, const char *copy, const char *
 }
 
 static bool find_changed(const GitPlace *place, const char *copy, const char *commit, Entries *entries) {
-    const char *const question[] = {"-c", "diff.autoRefreshIndex=false", "diff", "--raw", "-z", "--no-abbrev",
-                                    "--no-renames", "--no-ext-diff", "--relative", "--ignore-submodules=dirty", commit,
-                                    "--", ".", NULL};
+    const char *question[] = {"-c", "diff.autoRefreshIndex=true", "diff", "--raw", "-z", "--no-abbrev", "--no-renames",
+                              "--no-ext-diff", "--relative", "--ignore-submodules=dirty", commit, "--", ".", NULL};
     char *output;
     size_t length;
-    bool complete = git_ask_unfiltered(place, copy, question + 2, &output, &length) == 0;
+    bool complete = git_ask_unfiltered(place, copy, question, &output, &length) == 0;
     bool found = complete;
 
     // To leave out a file that only has a new time, Git reads its old text, and gives up when it doesn't have it. With
-    // the setting it lists them all.
+    // the setting off it lists them all.
     if (!complete) {
         free(output);
+        question[1] = "diff.autoRefreshIndex=false";
         found = git_ask_unfiltered(place, copy, question, &output, &length) == 0;
     }
 
