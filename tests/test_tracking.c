@@ -918,12 +918,17 @@ static void test_locked_index(void) {
 
     // It can still be read, so it isn't missing.
     CHECK(chflags(index, 0) == 0);
+    FileStamp stamp = platform_stamp(index);
     CHECK(platform_run((const char *const[]){"chmod", "+a", "everyone deny readsecurity", index, NULL}));
     check_changes("locked", SINCE_COMMIT, CHANGES);
+    // There can't be a clone of it, as on some disks.
+    char *copy = index_copy(index);
+    CHECK(copy && platform_stamp(copy).modified == stamp.modified && platform_stamp(copy).size == stamp.size);
+    index_copy_delete(copy);
     CHECK(platform_run((const char *const[]){"chmod", "-N", index, NULL}) && chflags(index, UF_IMMUTABLE) == 0);
 
     // The copy isn't locked, so it can go away again.
-    char *copy = index_copy(index);
+    copy = index_copy(index);
     CHECK(copy && platform_stamp(copy).modified == platform_stamp(index).modified);
     char path[PATH_MAX];
     snprintf(path, sizeof path, "%s", copy);
