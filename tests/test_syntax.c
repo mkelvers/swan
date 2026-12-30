@@ -1363,6 +1363,26 @@ static void test_after_gap(void) {
     seconds_per_look = 0;
 }
 
+static void test_broken_code_after_a_pause(void) {
+    static const char code[] = "n n\n2\n2\na\na\n3a";
+    const Language *language = language_for("a.js");
+    TSParser *parser = ts_parser_new();
+    CHECK(ts_parser_set_language(parser, language->grammar));
+    TSTree *whole = ts_parser_parse_string(parser, NULL, code, sizeof code - 1);
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, code, sizeof code - 1);
+    Job job = {.parser = parser, .text = text, .deadline = platform_time()};
+    run_job(&job);
+    CHECK(!job.result && !job.cut_short);
+    job.deadline = (double)INFINITY;
+    run_job(&job);
+    CHECK(job.result && same_nodes(ts_tree_root_node(job.result), ts_tree_root_node(whole)));
+    ts_tree_delete(job.result);
+    ts_tree_delete(whole);
+    ts_parser_delete(parser);
+    buffer_free(text);
+}
+
 // The parser counts the bytes of the hole, but never gets any of them, nor what comes after it in their place.
 static void test_text_with_hole(void) {
     enum { LENGTH = 300, START = 100, HOLE = 20 };
@@ -1920,6 +1940,7 @@ int main(int count, char **arguments) {
     test_typing_over_much();
     test_after_gap();
     test_text_with_hole();
+    test_broken_code_after_a_pause();
     test_counted_nodes();
     test_whole_file_replaced();
     test_cut_colours();
