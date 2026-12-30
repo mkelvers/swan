@@ -14,6 +14,9 @@ static void detect_style(Editor *editor) {
     const Buffer *buffer = editor->buffer;
     size_t lines = buffer_line_count(buffer);
     size_t smallest = 0;
+    editor->newline = "\n";
+    editor->tab_width = 4;
+    editor->indent_with_tabs = false;
 
     if (lines > 1 && buffer_line_start(buffer, 1) - buffer_line_end(buffer, 0) == 2) {
         editor->newline = "\r\n";
@@ -52,8 +55,6 @@ void editor_open(Editor *editor, char *bytes, size_t length) {
         .selections = {{0, 0, NO_GOAL}},
         .selection_count = 1,
         .revision = next_revision(),
-        .newline = "\n",
-        .tab_width = 4,
     };
     detect_style(editor);
 }
