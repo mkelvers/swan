@@ -361,6 +361,66 @@ static const char *run_action(const char *name) {
     return "there is no such action";
 }
 
+static const char *drag(yyjson_val *input) {
+    float from_x;
+    float from_y;
+    float to_x;
+    float to_y;
+    const char *problem = NULL;
+
+    // Each one scrolls to its place if it has to, which moves the other one.
+    for (int i = 0; i < 2 && !problem; i++) {
+        scrolled = false;
+        problem = place_of(yyjson_obj_get(input, "from"), &from_x, &from_y);
+        problem = problem ? problem : place_of(yyjson_obj_get(input, "to"), &to_x, &to_y);
+    }
+
+    if (problem || scrolled) {
+        return problem ? problem : "the two places don't fit on the screen together";
+    }
+
+    [window_view() mouseDown:mouse(NSEventTypeLeftMouseDown, from_x, from_y, 0, 1)];
+
+    for (int i = 1; i <= 8; i++) {
+        float part = (float)i / 8;
+        [window_view() mouseDragged:mouse(NSEventTypeLeftMouseDragged, from_x + (to_x - from_x) * part,
+                                          from_y + (to_y - from_y) * part, 0, 1)];
+        draw_now();
+    }
+
+    // An open list or a scrolling edge takes a moment.
+    pump(number_of(input, "hold", 0));
+    [window_view() mouseUp:mouse(NSEventTypeLeftMouseUp, to_x, to_y, 0, 1)];
+
+    return NULL;
+}
+
+static const char *use_mouse(const char *name, yyjson_val *input) {
+    float x;
+    float y;
+    const char *problem = place_of(input, &x, &y);
+
+    if (problem) {
+        return problem;
+    }
+
+    NSEventModifierFlags flags = flags_in(text_of(input, "modifiers"));
+    int clicks = (int)number_of(input, "clicks", 1);
+
+    if (strcmp(name, "right_click") == 0) {
+        [window_view() rightMouseDown:mouse(NSEventTypeRightMouseDown, x, y, flags, 1)];
+    } else if (strcmp(name, "move") == 0) {
+        [window_view() mouseMoved:mouse(NSEventTypeMouseMoved, x, y, flags, 0)];
+    } else {
+        for (int i = 1; i <= clicks; i++) {
+            [window_view() mouseDown:mouse(NSEventTypeLeftMouseDown, x, y, flags, i)];
+            [window_view() mouseUp:mouse(NSEventTypeLeftMouseUp, x, y, flags, i)];
+        }
+    }
+
+    return NULL;
+}
+
 bool has_turns(yyjson_val *input) {
     const char *name = text_of(input, "do");
 
@@ -393,6 +453,14 @@ const char *run_input(yyjson_val *input) {
         return run_action(text_of(input, "name"));
     } else if (strcmp(name, "menu") == 0) {
         return run_menu(text_of(input, "name"));
+    } else if (strcmp(name, "click") == 0 || strcmp(name, "right_click") == 0 || strcmp(name, "move") == 0) {
+        return use_mouse(name, input);
+    } else if (strcmp(name, "drag") == 0) {
+        return drag(input);
+    } else if (strcmp(name, "leave") == 0) {
+        [window_view() mouseExited:mouse(NSEventTypeMouseMoved, -1, -1, 0, 0)];
+    } else if (strcmp(name, "scroll") == 0) {
+        scroll((float)number_of(input, "x", 0), (float)number_of(input, "y", 0));
     } else if (strcmp(name, "settle") == 0) {
         pump(number_of(input, "least", 0));
     } else {
