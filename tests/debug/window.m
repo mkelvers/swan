@@ -62,3 +62,72 @@ _Noreturn void seen_platform_broken(const char *path, const char *problem) {
     event_now(&event);
     platform_broken(path, problem);
 }
+
+// The real clipboard code, with a clipboard that main.m made for this run.
+char *seen_platform_paste(size_t *length) {
+    Event event = event_begin("clipboard.paste");
+    char *text = platform_paste(length);
+    json_number(&event.fields, "bytes", text ? (double)*length : 0);
+
+    if (text && records_text) {
+        json_bytes(&event.fields, "text", text, *length);
+    }
+
+    event_end(&event);
+
+    return text;
+}
+
+void seen_platform_copy(const char *text, size_t length) {
+    Event event = event_begin("clipboard.copy");
+    platform_copy(text, length);
+    NSData *stored = [[NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString]
+        dataUsingEncoding:NSUTF8StringEncoding];
+    json_number(&event.fields, "bytes", (double)length);
+    json_number(&event.fields, "stored_bytes", (double)stored.length);
+
+    if (records_text) {
+        json_bytes(&event.fields, "text", text, length);
+    }
+
+    event_end(&event);
+}
+
+void seen_platform_copy_files(const char *const *paths, size_t count, bool cut) {
+    Event event = event_begin("clipboard.copy_files");
+    platform_copy_files(paths, count, cut);
+    json_open(&event.fields, "paths", '[');
+
+    for (size_t i = 0; i < count; i++) {
+        json_text(&event.fields, NULL, paths[i]);
+    }
+
+    json_close(&event.fields, ']');
+    json_flag(&event.fields, "cut", cut);
+    event_end(&event);
+}
+
+bool seen_platform_has_files(void) {
+    Event event = event_begin("clipboard.has_files");
+    bool has = platform_has_files();
+    json_flag(&event.fields, "files", has);
+    event_end(&event);
+
+    return has;
+}
+
+char **seen_platform_paste_files(size_t *count, bool *cut) {
+    Event event = event_begin("clipboard.paste_files");
+    char **paths = platform_paste_files(count, cut);
+    json_open(&event.fields, "paths", '[');
+
+    for (size_t i = 0; i < *count; i++) {
+        json_text(&event.fields, NULL, paths[i]);
+    }
+
+    json_close(&event.fields, ']');
+    json_flag(&event.fields, "cut", *cut);
+    event_end(&event);
+
+    return paths;
+}
