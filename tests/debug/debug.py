@@ -211,11 +211,14 @@ def run_checkers(checkers, arguments, log, **about):
 
     of = lambda status: [result for result in results if result["kind"] == "check." + status]
     silent = {name: tuple(more) for name, (_, _, _, *more) in CASES.items()}
-    could_not = [result for result in of("not_tested") if not result.get("needs_the_app") and not result["reason"].startswith(silent.get(result["case"], ()))]
+    here = [result for result in of("not_tested") if not result.get("needs_the_app")]
+    could_not = [result for result in here if not result["reason"].startswith(silent.get(result["case"], ()))]
+    known = collections.Counter((result["case"], result["check"], result["reason"]) for result in here if result not in could_not)
     pick = lambda result, names: {name: result[name] for name in names if result.get(name) is not None}
     summary = {"kind": "check.summary", "ok": not of("failed"), "failed": len(of("failed")), "passed": len(of("passed")), "not_tested": len(of("not_tested")),
                "failures": [pick(result, ("case", "check", "target", "expected", "found", "where", "reason", "log", "at_seq")) for result in of("failed")],
                "not_tested_here": [pick(result, ("case", "check", "target", "reason", "trace")) for result in could_not],
+               "known_not_tested": [{"case": case, "check": check, "reason": reason, "results": count} for (case, check, reason), count in known.items()],
                "needs_the_real_app": {result["check"]: result["reason"] for result in of("not_tested") if result.get("needs_the_app")},
                "passed_checks": dict(collections.Counter(result["check"] for result in of("passed"))), **about, **limits,
                "seconds": round(time.time() - started, 1), "log": log.file.name}
