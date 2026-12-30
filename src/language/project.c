@@ -25,6 +25,7 @@ typedef struct {
     char *folder;
     bool deep; // Also what is in the folders in it.
     char *name; // NULL if only the headers matter.
+    char *open; // The server has this file already, however large it is.
     char *root; // The folder without links.
     Strings visited; // Without links too, in order.
     Strings folders;
@@ -430,7 +431,7 @@ static void read_file(Search *search, const char *path) {
     bool found = search->name && has_word(file.bytes, file.length, search->name);
 
     if (large) {
-        search->left_out = search->left_out || found;
+        search->left_out = search->left_out || (found && strcmp(path, search->open) != 0);
         free(file.bytes);
         return;
     }
@@ -484,6 +485,7 @@ static void free_search(Search *search) {
     free(search->root);
     free(search->folder);
     free(search->name);
+    free(search->open);
     free(search);
 }
 
@@ -574,7 +576,12 @@ static void done(void *context) {
 
 static Search *start(char *folder, bool deep, const char *name) {
     Search *search = allocate(sizeof *search);
-    *search = (Search){.folder = folder, .deep = deep, .name = name ? duplicate(name) : NULL};
+    *search = (Search){
+        .folder = folder,
+        .deep = deep,
+        .name = name ? duplicate(name) : NULL,
+        .open = duplicate(app.left.path),
+    };
     free(project.sought);
     project.sought = duplicate(folder);
     platform_background(run, done, search);
