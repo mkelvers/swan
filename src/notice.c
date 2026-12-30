@@ -39,11 +39,13 @@ void show_progress(float done) {
 }
 
 void show_failure(const char *name, const char *problem) {
-    char text[2 * ERROR_LIMIT];
-    snprintf(text, sizeof text, "%s: %s", name, problem);
+    size_t size = strlen(name) + strlen(problem) + sizeof ": ";
+    char *text = allocate(size);
+    snprintf(text, size, "%s: %s", name, problem);
 
     for (size_t i = 0; i < notice.failure_count; i++) {
         if (strcmp(notice.failures[i], text) == 0) {
+            free(text);
             return;
         }
     }
@@ -53,7 +55,7 @@ void show_failure(const char *name, const char *problem) {
         memmove(notice.failures, notice.failures + 1, --notice.failure_count * sizeof *notice.failures);
     }
 
-    notice.failures[notice.failure_count++] = duplicate(text);
+    notice.failures[notice.failure_count++] = text;
     update();
 }
 
