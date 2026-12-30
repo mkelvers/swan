@@ -140,7 +140,11 @@ void language_installed(void) {
     }
 
     for (size_t i = 0; i < tab_count(); i++) {
-        syntax_language_installed(side_of(tab_at(i))->syntax);
+        Tab *tab = tab_at(i);
+        const Side *side = side_of(tab);
+        syntax_language_installed(side->syntax);
+        listing_language_installed(tab->listing);
+        old_lines_language_installed(tab->old_lines, side->path);
     }
 
     platform_redraw();

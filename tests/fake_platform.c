@@ -436,6 +436,17 @@ bool platform_is_folder(const char *path) {
     return found;
 }
 
+bool platform_is_link(const char *path) {
+    const FakeFile *file = file_at(path);
+    bool link = file && *file->target;
+
+    for (size_t i = 0; !link && i < folder_link_count; i++) {
+        link = strcmp(folder_links[i].path, path) == 0;
+    }
+
+    return link;
+}
+
 static void add_entry(FolderEntry *entries, size_t *count, const char *name, size_t length, bool folder, int64_t file) {
     for (size_t i = 0; i < *count; i++) {
         if (strlen(entries[i].name) == length && memcmp(entries[i].name, name, length) == 0) {
