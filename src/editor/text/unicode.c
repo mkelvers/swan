@@ -1,5 +1,6 @@
 #include "unicode.h"
 
+#include "allocate.h"
 #include "unicode_tables.h"
 
 #include <stdbool.h>
@@ -41,6 +42,33 @@ uint32_t unicode_decode(const char *text, size_t length, size_t *size) {
     *size = needed;
 
     return point;
+}
+
+char *unicode_repair(const char *text, size_t length, size_t *repaired_length) {
+    static const char replacement[] = "\xEF\xBF\xBD";
+    size_t damaged = 0;
+    size_t step;
+
+    for (size_t i = 0; i < length; i += step) {
+        damaged += unicode_decode(text + i, length - i, &step) == REPLACEMENT_CHARACTER && step == 1;
+    }
+
+    if (damaged == 0) {
+        return NULL;
+    }
+
+    *repaired_length = length + damaged * 2;
+    char *repaired = allocate(*repaired_length);
+    size_t written = 0;
+
+    for (size_t i = 0; i < length; i += step) {
+        bool valid = unicode_decode(text + i, length - i, &step) != REPLACEMENT_CHARACTER || step > 1;
+        size_t count = valid ? step : sizeof replacement - 1;
+        memcpy(repaired + written, valid ? text + i : replacement, count);
+        written += count;
+    }
+
+    return repaired;
 }
 
 static uint32_t properties_of(uint32_t point) {
