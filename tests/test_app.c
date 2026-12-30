@@ -6277,7 +6277,10 @@ static void fuzz_sideways(uint64_t seed) {
         qsort(problems, PROBLEMS, sizeof *problems, by_start);
         size_t head = near_edge(&editor, random_number(&random) % LINES, column, &random);
         size_t anchor = near_edge(&editor, random_number(&random) % LINES, right, &random);
-        editor_select(&editor, random_number(&random) % 3 ? anchor : head, head);
+        static const char *const compositions[] = {"", "", "\xE3\x81\xAB\xE3\x81\xBB", "a longer one, with a\ttab"};
+        const char *composition = compositions[random_number(&random) % 4];
+        editor_select(&editor, *composition || random_number(&random) % 3 == 0 ? head : anchor, head);
+        editor_compose(&editor, "", 0, 0);
         Match link = {uses[0].start, uses[0].end};
         DrawOptions options = {
             .query = "ab",
@@ -6292,6 +6295,13 @@ static void fuzz_sideways(uint64_t seed) {
         view.width = text_left + 30000;
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
+
+        // What is composed is there as well as the text around it.
+        size_t text_alone = frame.count;
+        editor_compose(&editor, composition, strlen(composition), strlen(composition));
+        frame_begin(&frame, 0);
+        draw_editor(&frame, &view, &editor, theme, options);
+        CHECK(frame.count >= text_alone);
         static Marked marked;
         memset(&marked, 0, sizeof marked);
 
