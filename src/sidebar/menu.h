@@ -11,6 +11,5 @@ bool has_menu(void);
 bool run_in_menu(Command command);
 void select_in_menu(float x, float y);
 void choose_in_menu(void);
-// Does what is there, or closes the menu if the place is beside it.
 void click_menu(float x, float y);
 void draw_open_menu(Frame *frame, const Theme *theme);

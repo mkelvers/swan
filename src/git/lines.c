@@ -16,7 +16,7 @@ typedef struct {
 } Line;
 typedef struct {
     uint32_t *lines; // Equal lines have the same number.
-    bool *kept;      // Whether the line is in the other text too.
+    bool *kept;      // Paired with an equal line of the other text. The pairs are in the same order in both.
     size_t count;
 } Side;
 typedef struct {

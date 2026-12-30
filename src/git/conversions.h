@@ -4,7 +4,7 @@
 #include "git.h"
 
 typedef struct {
-    bool opaque; // In more than the line endings. Git LFS, for example, only gives it a pointer to the file.
+    bool opaque; // Git converts more than the line endings, or didn't answer. Git LFS, for example, only gives it a pointer to the file.
     Endings endings;
 } Conversion;
 // Each path is relative to the folder of the place and ends with a zero. The caller frees the answers. It only reads
