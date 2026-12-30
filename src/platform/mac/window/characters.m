@@ -284,7 +284,9 @@ static NSString *without_joiners(NSString *text) {
                               : (CGBitmapInfo)kCGImageAlphaOnly;
     CGContextRef context = pixels ? CGBitmapContextCreate(pixels, width, _cellHeight, 8, stride, space, info) : NULL;
 
-    if (context) {
+    bool drawn = context;
+
+    if (drawn) {
         CGContextSetShouldSmoothFonts(context, false);
         CGContextSetGrayFillColor(context, 1, 1);
         double x = _margin + (length == 1 ? 0 : round((room - advance) / 2));
@@ -296,7 +298,7 @@ static NSString *without_joiners(NSString *text) {
     CGColorSpaceRelease(space);
     CFRelease(line);
 
-    if (color && context && keep_only_mask(pixels, (size_t)width * _cellHeight)) {
+    if (color && drawn && keep_only_mask(pixels, (size_t)width * _cellHeight)) {
         NSString *plain = without_joiners(text);
 
         // These chose the font with colors for nothing, and its digits are tiny.
@@ -320,7 +322,7 @@ static NSString *without_joiners(NSString *text) {
         return NO;
     }
 
-    if (context) {
+    if (drawn) {
         [atlas->texture replaceRegion:MTLRegionMake2D(slot->x, slot->y, width, _cellHeight)
                           mipmapLevel:0
                             withBytes:pixels
