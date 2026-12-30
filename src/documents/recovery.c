@@ -8,6 +8,8 @@
 #define HEADER_FORMAT "swan-recovery 1 %" PRId64 " %" PRId64 " %" PRId64 " %d %zu\n"
 #define HEADER_SCAN "swan-recovery 1 %" SCNd64 " %" SCNd64 " %" SCNd64 " %d %zu"
 
+enum { MARKED = 1, HALF_WRITTEN = 2 };
+
 bool recovery_load(const char *recovery_path, Recovered *recovered) {
     char *bytes;
     size_t length;
@@ -22,14 +24,14 @@ bool recovery_load(const char *recovery_path, Recovered *recovered) {
     char line[160] = {0};
     const char *end = length > 0 ? memchr(bytes, '\n', length) : NULL;
     size_t line_length = end ? (size_t)(end - bytes) : sizeof line;
-    int mark = 0;
+    int flags = 0;
     size_t path_length = 0;
     bool valid = line_length < sizeof line;
 
     if (valid) {
         memcpy(line, bytes, line_length);
         valid = sscanf(line, HEADER_SCAN, &recovered->stamp.file, &recovered->stamp.size, &recovered->stamp.modified,
-                       &mark, &path_length) == 5;
+                       &flags, &path_length) == 5;
     }
 
     if (!valid || path_length > length - line_length - 1) {
@@ -47,7 +49,8 @@ bool recovery_load(const char *recovery_path, Recovered *recovered) {
     }
 
     start += path_length;
-    recovered->byte_order_mark = mark != 0;
+    recovered->byte_order_mark = flags & MARKED;
+    recovered->half_written = flags & HALF_WRITTEN;
     recovered->length = length - start;
     memmove(bytes, bytes + start, recovered->length);
     recovered->bytes = bytes;
@@ -56,7 +59,8 @@ bool recovery_load(const char *recovery_path, Recovered *recovered) {
 }
 
 RecoveryJob *recovery_job_new(const char *recovery_path, const char *path, FileStamp stamp, bool byte_order_mark,
-                              const Buffer *text, uint64_t revision) {
+                              const Buffer *text, uint64_t revision, bool half_written) {
+    int flags = (byte_order_mark ? MARKED : 0) | (half_written ? HALF_WRITTEN : 0);
     size_t path_length = path ? strlen(path) : 0;
     size_t recovery_size = strlen(recovery_path) + 1;
     RecoveryJob *job = allocate(sizeof *job);
@@ -65,10 +69,10 @@ RecoveryJob *recovery_job_new(const char *recovery_path, const char *path, FileS
         .header = allocate(160 + path_length),
         .text = buffer_copy(text),
         .revision = revision,
+        .half_written = half_written,
     };
     memcpy(job->recovery_path, recovery_path, recovery_size);
-    int written = snprintf(job->header, 160, HEADER_FORMAT, stamp.file, stamp.size, stamp.modified, byte_order_mark,
-                           path_length);
+    int written = snprintf(job->header, 160, HEADER_FORMAT, stamp.file, stamp.size, stamp.modified, flags, path_length);
     job->header_length = (size_t)written + path_length;
 
     if (path) {
@@ -90,7 +94,8 @@ void recovery_job_run(void *context) {
     FileStamp stamp;
     char error[ERROR_LIMIT];
     double start = platform_time();
-    job->succeeded = platform_write(job->recovery_path, WRITE_RECOVERY, job->header, job->header_length, job->text,
-                                    &stamp, error);
+    WriteKind kind = job->half_written ? WRITE_COPY : WRITE_RECOVERY;
+    job->succeeded =
+        platform_write(job->recovery_path, kind, job->header, job->header_length, job->text, &stamp, error);
     job->seconds = platform_time() - start;
 }

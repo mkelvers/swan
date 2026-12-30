@@ -157,10 +157,15 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
     }
 
     *total += length + file->old.length;
-    length = converts_endings(file->endings, text, length) ? unify_endings(text, length) : length;
+    bool converts = text && converts_endings(file->endings, text, length);
+    // Only for comparing, because the editor shows what is on the disk.
+    char *unified = converts ? memcpy(allocate(length), text, length) : NULL;
+    size_t unified_length = converts ? unify_endings(unified, length) : length;
+    const char *now_text = unified ? unified : text ? text : "";
     size_t count;
-    LineChange *changes = lines_compare(file->old.text ? file->old.text : "", file->old.length, text ? text : "",
-                                        length, &count);
+    LineChange *changes = lines_compare(file->old.text ? file->old.text : "", file->old.length, now_text,
+                                        unified_length, &count);
+    free(unified);
     Buffer *now = buffer_new(text, length);
     Sources sources = {.line_count = count_lines(now)};
     sources.new_source = listing_add_source(list, file->path, now);

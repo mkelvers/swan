@@ -58,7 +58,8 @@ int main(int count, char **paths) {
 
     for (int i = 1; i < count; i++) {
         const Language *language = language_for(paths[i]);
-        CHECK(language && ts_parser_set_language(parser, language_load_grammar(language)));
+        char problem[ERROR_LIMIT];
+        CHECK(language && ts_parser_set_language(parser, language_load_grammar(language, problem)));
         errors += count_file_errors(parser, paths[i]);
     }
 

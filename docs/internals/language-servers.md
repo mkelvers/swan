@@ -27,6 +27,8 @@ The authors of gopls offer no program to download, so Swan has your Go build it.
 
 Downloads are checked against their checksum before they are unpacked. That catches a broken download, but not a malicious release.
 
+Swan can quit or be killed in the middle of a download, which would leave 50 MB or more behind each time. So everything unfinished has the process that made it in its name. When Swan starts, it deletes those whose process is gone, and never one that another copy is still working on. If something else has got the same process number since, the folder stays until a later start. A process number only means something on one Mac, so two of them that share a home folder could disturb each other.
+
 ## The settings file
 
 Nobody should have to look up which settings exist. The build makes a JSON Schema from [their descriptions](settings.md#descriptions), and the TOML server, [Tombi](https://tombi-toml.github.io/tombi/), uses it to suggest settings and their values, explain them and mark mistakes. It needs `toml` in your list, and this line at the top of `~/.swan/settings.toml`:
