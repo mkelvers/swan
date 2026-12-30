@@ -183,6 +183,126 @@ static const char *drop(yyjson_val *input) {
     return taken ? NULL : "the window didn't take it";
 }
 
+// Where the keys are, from code 0 on. The keyboard of the user must not change what a run does.
+static const char plain_keys[] = "asdfhgzxcv\0bqweryt123465=97-80]ou[ip\rlj'k;\\,/nm.\t ";
+static const char shifted[] = "1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?";
+
+static NSString *with_shift(NSString *text) {
+    const char *key = text.length == 1 ? strchr(shifted, (int)[text characterAtIndex:0]) : NULL;
+
+    return key && key[0] && (key - shifted) % 2 == 0 ? [NSString stringWithFormat:@"%c", key[1]] : text.uppercaseString;
+}
+
+static NSString *characters_applying(NSEvent *event, SEL selector, NSEventModifierFlags flags) {
+    NSString *plain = event.charactersIgnoringModifiers;
+
+    return flags & NSEventModifierFlagShift ? with_shift(plain) : plain;
+}
+
+void use_plain_keyboard(void) {
+    Method method = class_getInstanceMethod(NSEvent.class, @selector(charactersByApplyingModifiers:));
+    method_setImplementation(method, (IMP)characters_applying);
+}
+
+static const char *press(const char *name) {
+    static const struct {
+        const char *name;
+        unsigned short code;
+        unichar character;
+    } special[] = {
+        {"left", 123, NSLeftArrowFunctionKey},   {"right", 124, NSRightArrowFunctionKey},
+        {"down", 125, NSDownArrowFunctionKey},   {"up", 126, NSUpArrowFunctionKey},
+        {"home", 115, NSHomeFunctionKey},        {"end", 119, NSEndFunctionKey},
+        {"page_up", 116, NSPageUpFunctionKey},   {"page_down", 121, NSPageDownFunctionKey},
+        {"backspace", 51, 0x7F},                 {"delete", 117, NSDeleteFunctionKey},
+        {"enter", 36, '\r'},                     {"tab", 48, '\t'},
+        {"escape", 53, 0x1B},                    {"f8", 100, NSF8FunctionKey},
+        {"f12", 111, NSF12FunctionKey},          {"space", 49, ' '},
+    };
+    const char *plus = strrchr(name, '+');
+    const char *last = plus && plus > name && plus[1] ? plus + 1 : name;
+    NSEventModifierFlags flags = last > name ? flags_in(name) : 0;
+    unsigned short code = 0;
+    NSString *characters = nil;
+
+    for (size_t i = 0; i < sizeof special / sizeof *special; i++) {
+        if (strcmp(special[i].name, last) == 0) {
+            code = special[i].code;
+            characters = [NSString stringWithFormat:@"%C", special[i].character];
+        }
+    }
+
+    const char *found = strlen(last) == 1 ? memchr(plain_keys, last[0], sizeof plain_keys - 1) : NULL;
+
+    if (!characters && !found) {
+        return "there is no such key";
+    }
+
+    if (!characters) {
+        code = (unsigned short)(found - plain_keys);
+        characters = @(last);
+    }
+
+    // The menu sees a key before the window does.
+    for (NSMenuItem *menu in NSApp.mainMenu.itemArray) {
+        for (NSMenuItem *item in menu.submenu.itemArray) {
+            NSEventModifierFlags wanted = item.keyEquivalentModifierMask;
+
+            if ([item.keyEquivalent isEqualToString:characters] && wanted == flags &&
+                [window_view() respondsToSelector:item.action]) {
+                if (![(id)window_view() validateMenuItem:item]) {
+                    return "its menu item is disabled";
+                }
+
+                [window_view() tryToPerform:item.action with:item];
+                return NULL;
+            }
+        }
+    }
+
+    NSString *typed = flags & NSEventModifierFlagShift ? with_shift(characters) : characters;
+    [window_view() keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown
+                                            location:NSZeroPoint
+                                       modifierFlags:flags
+                                           timestamp:0
+                                        windowNumber:0
+                                             context:nil
+                                          characters:typed
+                         charactersIgnoringModifiers:characters
+                                           isARepeat:NO
+                                             keyCode:code]];
+
+    return NULL;
+}
+
+static const char *type(yyjson_val *input) {
+    const char *text = text_of(input, "text");
+    size_t length = text ? yyjson_get_len(yyjson_obj_get(input, "text")) : 0;
+    bool whole = yyjson_get_bool(yyjson_obj_get(input, "at_once"));
+
+    if (!text) {
+        return "it has no text";
+    }
+
+    for (size_t i = 0; i < length;) {
+        size_t size = whole ? length : unicode_cluster(text + i, length - i);
+        Turn turn = turn_begin(cause);
+
+        if (!whole && (text[i] == '\n' || text[i] == '\t')) {
+            press(text[i] == '\n' ? "enter" : "tab");
+        } else {
+            NSString *part = [[NSString alloc] initWithBytes:text + i length:size encoding:NSUTF8StringEncoding];
+            [window_view() insertText:part replacementRange:NSMakeRange(NSNotFound, 0)];
+        }
+
+        turn_end(turn, "key");
+        pump(0);
+        i += size;
+    }
+
+    return NULL;
+}
+
 bool has_turns(yyjson_val *input) {
     const char *name = text_of(input, "do");
 
@@ -198,6 +318,17 @@ const char *run_input(yyjson_val *input) {
         return open_paths(input);
     } else if (strcmp(name, "drop") == 0) {
         return drop(input);
+    } else if (strcmp(name, "type") == 0) {
+        return type(input);
+    } else if (strcmp(name, "compose") == 0) {
+        NSString *marked = @(text ? text : "");
+        [window_view() setMarkedText:marked
+                       selectedRange:NSMakeRange(marked.length, 0)
+                    replacementRange:NSMakeRange(NSNotFound, 0)];
+        // An input method shows its list of words there.
+        [window_view() firstRectForCharacterRange:NSMakeRange(0, marked.length) actualRange:NULL];
+    } else if (strcmp(name, "key") == 0) {
+        return press(text_of(input, "key") ? text_of(input, "key") : "");
     } else if (strcmp(name, "settle") == 0) {
         pump(number_of(input, "least", 0));
     } else {
