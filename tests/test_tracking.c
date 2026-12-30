@@ -326,7 +326,8 @@ static void test_program_of_repository(void) {
 static void check_committed(const char *name, const char *expected) {
     char *text;
     size_t length;
-    CHECK(committed_text(in_folder(name), &text, &length) == (expected != NULL));
+    Endings endings;
+    CHECK(committed_text(in_folder(name), &text, &length, &endings) == (expected != NULL));
     CHECK(expected ? length == strlen(expected) && memcmp(text, expected, length) == 0 : !text && length == 0);
     free(text);
 }

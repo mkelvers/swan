@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/text/buffer.h"
+#include "git/endings.h"
 #include "git/lines.h"
 
 #include <stdbool.h>
@@ -10,6 +11,7 @@ typedef struct {
     const LineChange *list;
     size_t count;
     const Buffer *old; // The text from the last commit. NULL if there is none, or if it isn't known yet.
+    Endings endings;   // What Git does with those of the text that is there now.
     uint64_t version;  // Another one for each list.
     bool ready;        // False until the first list for the file is there.
 } Marks;

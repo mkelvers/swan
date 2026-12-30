@@ -11,7 +11,8 @@
 
 typedef struct {
     Buffer *text; // NULL if there is none.
-    bool known;   // Whether it is what Git says now.
+    Endings endings;
+    bool known; // Whether it is what Git says now.
 } Committed;
 
 static struct {
@@ -48,11 +49,11 @@ static void forget_committed(Committed *committed) {
     *committed = (Committed){0};
 }
 
-static Buffer *read_committed(const char *path) {
+static Buffer *read_committed(const char *path, Endings *endings) {
     char *text;
     size_t length;
 
-    if (!committed_text(path, &text, &length)) {
+    if (!committed_text(path, &text, &length, endings)) {
         return NULL;
     }
 
@@ -89,7 +90,8 @@ static void find_marks(void *context) {
     }
 
     if (!job.committed.known) {
-        job.committed = (Committed){read_committed(job.path), true};
+        job.committed = (Committed){.known = true};
+        job.committed.text = read_committed(job.path, &job.committed.endings);
     }
 
     if (job.committed.text) {
@@ -138,8 +140,8 @@ static void start(void) {
     job.path = duplicate(marks.path);
     job.revision = marks.revision;
     job.text = buffer_copy(app.left.editor.buffer);
-    bool known = marks.committed.known;
-    job.committed = (Committed){known && marks.committed.text ? buffer_copy(marks.committed.text) : NULL, known};
+    job.committed = marks.committed.known ? marks.committed : (Committed){0};
+    job.committed.text = job.committed.text ? buffer_copy(job.committed.text) : NULL;
     job.list = NULL;
     job.count = 0;
     marks.outdated = false;
@@ -182,7 +184,12 @@ void refresh_marks(void) {
 Marks visible_marks(void) {
     follow_text();
 
-    return (Marks){marks.list, marks.count, marks.committed.text, marks.version, marks.ready};
+    return (Marks){.list = marks.list,
+                   .count = marks.count,
+                   .old = marks.committed.text,
+                   .endings = marks.committed.endings,
+                   .version = marks.version,
+                   .ready = marks.ready};
 }
 
 LineChange *compare_with(const Buffer *old, size_t *count) {
