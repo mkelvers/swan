@@ -4,7 +4,6 @@
 #include <fts.h>
 #include <libproc.h>
 #include <signal.h>
-#include <spawn.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,8 +14,6 @@
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
-extern char **environ;
 
 static volatile sig_atomic_t interrupted;
 
@@ -193,24 +190,24 @@ static size_t memory_used(pid_t group) {
     return total;
 }
 
-static pid_t start(char **command) {
-    posix_spawnattr_t attributes;
-    int error = posix_spawnattr_init(&attributes);
-    if (!error) {
-        error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+// The check tells the keeper about itself, so there is no moment when it runs and the keeper doesn't know it.
+static pid_t start(char **command, int line) {
+    pid_t child = fork();
+    if (child < 0) {
+        err(1, "fork");
     }
-    if (!error) {
-        error = posix_spawnattr_setpgroup(&attributes, 0);
+    if (child > 0) {
+        setpgid(child, child);
+        return child;
     }
-    pid_t child;
-    if (!error) {
-        error = posix_spawnp(&child, command[0], NULL, &attributes, command, environ);
+
+    setpgid(0, 0);
+    child = getpid();
+    if (write(line, &child, sizeof child) == sizeof child) {
+        execvp(command[0], command);
     }
-    if (error) {
-        errx(1, "%s: %s", command[0], strerror(error));
-    }
-    posix_spawnattr_destroy(&attributes);
-    return child;
+    warn("%s", command[0]);
+    _exit(1);
 }
 
 // The one that hangs or takes too much is among these. The time is how long each has run, and the memory is in KiB.
@@ -330,9 +327,7 @@ int main(int count, char **args) {
     signal(SIGHUP, stop);
     signal(SIGALRM, stop);
     alarm(seconds);
-    pid_t child = start(args + 3);
-    signal(SIGPIPE, SIG_IGN);
-    write(line, &child, sizeof child);
+    pid_t child = start(args + 3, line);
     int result = watch(child, parent, limit);
     close(line);
 
