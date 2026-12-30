@@ -27,7 +27,7 @@ fi
 tests/debug/seams.sh tests/generated
 # An older checkout doesn't have every function that the recorder knows.
 grep -vxFf tests/generated/platform tests/generated/recorded | while read -r name; do
-    sed -i '' "/^[^ ].*seen_$name(/,/^}/d" tests/debug/*.[cm]
+    perl -0777 -i -pe "s/^(\w[^\n;{}()]*\n)?([^\s\/][^\n]*\b)?seen_$name *\(.*?^}\n//ms" tests/debug/*.[cm]
 done
 cp tests/generated/commands.h tests/generated/not_recorded tests/generated/app "$out"
 
