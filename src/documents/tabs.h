@@ -31,7 +31,9 @@ Tab *tab_at(size_t index);
 Tab *current_tab(void);
 // NULL if the current tab is a file, or if there is no tab.
 Listing *current_listing(void);
+// NULL if it was closed.
 Tab *tab_with(uint64_t id);
+// NULL if no tab has the file.
 Tab *tab_of(const char *path);
 // While it is on, tab_of asks the disk only once which file each tab has, so nothing else may run on the main thread.
 // Returns whether it was on.

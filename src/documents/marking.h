@@ -11,12 +11,12 @@ typedef struct {
     const LineChange *list;
     size_t count;
     const Buffer *old; // The text from the last commit. NULL if it has none, or if it isn't known yet.
-    Endings endings;   // What Git does with the line endings of the current text.
+    Endings endings;
     uint64_t version;
     bool ready;
 } Marks;
 // Works in the background, and redraws the window when it is done. Until then it returns the last marks, or none after
-// a change of tab. The next call can free the list and the old text.
+// a change of tab. The list and the old text are only valid until the next call or the next event.
 Marks visible_marks(void);
 // Compares with the text as it is now, while the visible marks can be from before the last keys. The caller frees the
 // list. `converted` means that old lines need the line endings of the document again.

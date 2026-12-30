@@ -6,7 +6,7 @@ typedef struct {
     char *path;
     FileStamp stamp;
     bool byte_order_mark;
-    bool half_written; // The file may be, because this was a copy for a save.
+    bool half_written; // The file may be, because a save of it didn't finish.
     char *bytes;
     size_t length;
 } Recovered;

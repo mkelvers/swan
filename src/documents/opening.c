@@ -384,6 +384,7 @@ void show_newer(LoadedFile file) {
             editor_select(editor, kept ? start + anchor : start, kept ? start + head : start);
         }
 
+        // Without this, lines that are added at the very top would stay out of sight.
         if (view->scroll_y > 0) {
             view->scroll_y = fmax(0, view->scroll_y + ((double)top - (double)old_top) * line_height);
         }

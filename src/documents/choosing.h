@@ -6,6 +6,7 @@
 // 0 while no tab is open.
 float tab_bar_space(void);
 bool over_tab_bar(float x, float y);
+// Returns whether a drag can begin there, and not whether it did something.
 bool click_tab_bar(float x);
 void drag_tab(float x, float y);
 // Call it again for as long as it returns true, which means that there is more to scroll.

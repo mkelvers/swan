@@ -259,6 +259,7 @@ void remove_tab(Tab *tab) {
 
 void remove_all_tabs(void) {
     while (tabs.count > 0) {
+        // The current tab goes last, so that no other one has to come back first.
         remove_tab(tabs.list[tabs.count > 1 && tabs.current == 0 ? 1 : 0]);
     }
 

@@ -129,6 +129,7 @@ static bool choose_path_for(uint64_t id) {
     free(app.left.path);
     app.left.path = path;
     open_language();
+    // The dialog has already asked about replacing the file.
     app.left.stamp = platform_stamp(path);
     outdate_recovery(tab);
 

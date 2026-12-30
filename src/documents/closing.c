@@ -196,6 +196,7 @@ void after_saving(bool succeeded) {
     char *folder = closing.folder;
     closing.folder = NULL;
 
+    // More may have been typed while the file was being saved.
     if (may_close(what, only, folder)) {
         close_now(what, only, folder);
     }
