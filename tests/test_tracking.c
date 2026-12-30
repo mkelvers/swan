@@ -933,6 +933,10 @@ static void test_quiet_looks_at_other_indexes(void) {
     write_at(LATER, "sparse", "left out/a.c", "new");
     check_quiet("sparse", "sparse/.git", SINCE_COMMIT,
                 "*changed.c *folder/changed.c -gone.c *left out/a.c +new.c *staged.c");
+    // Swan then asks what was added too.
+    GIT("sparse", "config", "core.autocrlf", "true");
+    check_quiet("sparse", "sparse/.git", SINCE_COMMIT,
+                "*changed.c *folder/changed.c -gone.c *left out/a.c +new.c *staged.c");
 
     // Git would add the folders of a whole index as objects, to make it a sparse one.
     make_repository("narrow");
@@ -941,6 +945,8 @@ static void test_quiet_looks_at_other_indexes(void) {
     make_changes("narrow");
     GIT("narrow", "add", "folder/changed.c");
     GIT("narrow", "config", "index.sparse", "true");
+    check_quiet("narrow", "narrow/.git", SINCE_COMMIT, CHANGES);
+    GIT("narrow", "config", "core.autocrlf", "true");
     check_quiet("narrow", "narrow/.git", SINCE_COMMIT, CHANGES);
 
     make_repository("conflict");
