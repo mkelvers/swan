@@ -79,7 +79,7 @@ static void save_done(void *context) {
             tab->half_written = true;
             side_of(tab)->stamp = job->stamp;
             snprintf(detail, sizeof detail, "%s Only a part of the file was written.", job->error);
-            keep_copy(tab, job->copy);
+            recover_from_copy(tab, job->copy);
             update_title();
         }
 

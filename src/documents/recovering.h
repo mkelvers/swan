@@ -11,8 +11,7 @@ void outdate_recovery(Tab *tab);
 // Returns NULL if there is no place for it.
 RecoveryJob *copy_for_save(Tab *tab);
 void drop_copy(const RecoveryJob *copy);
-// The copy becomes the recovery file of the tab.
-void keep_copy(Tab *tab, const RecoveryJob *copy);
+void recover_from_copy(Tab *tab, const RecoveryJob *copy);
 // Before the tab goes away.
 void forget_recovery(Tab *tab);
 // Offers what earlier crashes left behind, each in a tab.

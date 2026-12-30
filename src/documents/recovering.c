@@ -74,7 +74,7 @@ void forget_recovery(Tab *tab) {
     tab->recovery_path = NULL;
 }
 
-void keep_copy(Tab *tab, const RecoveryJob *copy) {
+void recover_from_copy(Tab *tab, const RecoveryJob *copy) {
     forget_recovery(tab);
     tab->recovery = NULL;
     tab->recovery_path = duplicate(copy->recovery_path);
