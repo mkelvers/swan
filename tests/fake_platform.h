@@ -76,6 +76,7 @@ typedef struct {
     int filters; // How often platform_filter was used.
     Appearance appearance;
     bool start_shown;
+    int redraws;
     char chosen_in[256];
     bool programs_missing;
     bool programs_unknown; // Until found_programs is called.
