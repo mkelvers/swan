@@ -16,7 +16,9 @@ yyjson_flags := "-DYYJSON_DISABLE_UTILS=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJS
 mac := "-mmacosx-version-min=14.0"
 mac_libraries := "-liconv"
 frameworks := "-framework AppKit -framework CoreServices -framework Metal -framework QuartzCore -framework CoreText"
-cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Isrc " + mac + " " + library_headers
+# What the build writes is in build/generated/.
+own_headers := "-Isrc -Ibuild"
+cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter " + own_headers + " " + mac + " " + library_headers
 memory_checks := "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 thread_checks := "-g -O1 -fsanitize=thread"
 # Tiny pieces put a boundary almost everywhere.
@@ -41,16 +43,16 @@ jobs := "5"
 # This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
 low_priority := "nice -n 10"
 # What Swan reads while it runs. The tests find them in build/ too.
-resources := "build/icons build/recipes build/shaders build/themes build/icon.svg"
+resources := "build/icons build/recipes build/shaders build/themes build/icon.svg build/keys"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes shaders themes drawing
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes shaders themes drawing keys
     rm -rf {{app}}/Contents/Resources
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
-    cp -R {{resources}} src/settings.schema.json {{app}}/Contents/Resources/
+    cp -R {{resources}} build/generated/settings.schema.json {{app}}/Contents/Resources/
     codesign --force --sign - {{app}}
 
 # Build Swan and open it
@@ -72,7 +74,7 @@ guard:
     mv "$target" build/guard
 
 [private]
-test-all: compile-libraries install-languages file-icons recipes shaders themes drawing
+test-all: compile-libraries install-languages file-icons recipes shaders themes drawing keys make-settings
     tests/unless_passed.sh just run-tests
 
 [private]
@@ -108,13 +110,14 @@ run-tests: compile-tests
         echo build/grammars $(find src -name '*.[ch]') tests/*.[ch] tests/languages/*/sample.*
         echo build/settings
         echo build/theme
+        echo "build/make_settings_test $(mktemp -d "$TMPDIR/make_settings.XXXXXX")"
         echo build/lines 0 5000
     } | run 4
     wait $waiting
     echo "all tests passed"
 
 [private]
-compile-debug code out flags: guard compile-libraries install-languages file-icons
+compile-debug code out flags: guard compile-libraries install-languages file-icons shaders themes drawing keys
     @tests/debug/build.sh '{{code}}' '{{out}}' '{{cflags}}' '{{flags}}' '{{libraries}}' '{{frameworks}}' {{jobs}}
 
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
@@ -135,13 +138,13 @@ measure: app install-languages (compile "bench" "-O2 -fobjc-arc" core mac_view "
     build/bench {{app}}/Contents/MacOS/Swan $(mktemp -d "$TMPDIR/bench.XXXXXX")
 
 # Check that the shared code still compiles for Windows, which needs zig
-check-windows: compile-libraries
+check-windows: make-settings
     #!/bin/sh
     set -eu
     mkdir -p build/windows
     zig="zig cc -target x86_64-windows-gnu -std=c17"
     printf '%s\n' {{core}} | xargs -P {{num_cpus()}} -I{} sh -c \
-        "$zig -Wall -Wextra -Wno-unused-parameter -Isrc {{library_headers}} -c \$1 -o build/windows/\$(echo \$1 | tr / _).o" _ {}
+        "$zig -Wall -Wextra -Wno-unused-parameter {{own_headers}} {{library_headers}} -c \$1 -o build/windows/\$(echo \$1 | tr / _).o" _ {}
     $zig -w {{tree_sitter_flags}} -c {{tree_sitter}}/lib/src/lib.c -o build/windows/tree-sitter.o
     $zig -w -c {{tomlc17}}/src/tomlc17.c -o build/windows/tomlc17.o
     $zig -w {{yyjson_flags}} -c {{yyjson}}/src/yyjson.c -o build/windows/yyjson.o
@@ -158,16 +161,16 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
     mv unicode_tables.h ../../src/editor/text/
 
 [private]
-compile name flags +files:
+compile name flags +files: make-settings
     @echo '{{name}} | {{flags}} | {{files}}' | tests/compile.sh '{{cflags}}' '{{mac_libraries}}' {{jobs}}
 
 [private]
-compile-tests: compile-libraries
+compile-tests: compile-libraries make-settings
     #!/bin/sh
     tests/compile.sh '{{cflags}}' '{{mac_libraries}}' {{jobs}} <<'END'
     text | -O2 | {{text}} tests/test_text.c
     text_small | {{memory_checks}} {{small}} | {{text}} tests/test_text.c
-    editor | {{memory_checks}} {{small}} | {{editor}} {{fake_platform}} tests/test_editor.c
+    editor | {{memory_checks}} {{small}} | {{editor}} {{fake_platform}} tests/test_editor.c {{libraries}}
     app | {{memory_checks}} {{small}} | {{core}} {{fake_platform}} tests/test_app.c {{libraries}}
     includes | {{memory_checks}} | tests/test_includes.c
     grammars | {{memory_checks}} | {{text}} {{mac_files}} src/language/syntax/languages.c tests/test_grammars.c {{libraries}}
@@ -175,6 +178,7 @@ compile-tests: compile-libraries
     syntax_threads | {{thread_checks}} {{small_syntax}} | {{syntax_test}} {{libraries}}
     languages_test | {{memory_checks}} | {{syntax}} {{mac_files}} tests/test_languages.c {{libraries}}
     settings | {{memory_checks}} | {{text}} src/settings/settings.c tests/test_settings.c {{libraries}}
+    make_settings_test | {{memory_checks}} | tests/test_make_settings.c {{libraries}}
     theme | {{memory_checks}} | {{text}} {{mac_files}} src/view/theme.c tests/test_theme.c {{libraries}}
     server | {{memory_checks}} {{small}} | {{server}} {{fake_platform}} tests/test_server.c {{libraries}}
     programs | {{memory_checks}} | {{server}} {{mac_files}} tests/test_programs.c {{libraries}} -framework CoreFoundation
@@ -229,6 +233,21 @@ library url rev file flags="":
         clang -std=gnu17 -O2 -w {{mac}} {{flags}} -c $source/{{file}} -o $source.o
     fi
 
+# Writes what the files in resources/settings/ describe. Another run may be reading it, so every file is replaced at once.
+[private]
+make-settings: compile-libraries
+    #!/bin/sh
+    set -eu
+    mkdir -p build/generated
+    made=$(mktemp -d build/settings-XXXXXX)
+    trap 'rm -rf "$made"' EXIT
+    echo 'make_settings | {{memory_checks}} | src/settings/building/make_settings.c {{tomlc17}}.o' | tests/compile.sh '{{cflags}}' '' {{jobs}}
+    build/make_settings "$made" resources/settings/*.toml
+    for old in build/generated/*; do
+        [ -e "$made/${old##*/}" ] || rm -f "$old"
+    done
+    mv "$made/"* build/generated/
+
 # Puts the languages that Swan knows where the app and the tests find them.
 [private]
 recipes:
@@ -255,6 +274,13 @@ themes:
 drawing:
     mkdir -p build
     cp src/platform/mac/icon.svg build/icon.svg
+
+# Puts the keys where the app and the tests find them.
+[private]
+keys:
+    rm -rf build/keys
+    mkdir -p build/keys
+    cp -R resources/keys/ build/keys/
 
 # Puts the icons for files where the app and the tests find them.
 [private]

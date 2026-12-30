@@ -13,7 +13,6 @@
 #include "mouse.h"
 #include "searching.h"
 #include "settings/applying.h"
-#include "settings/settings.h"
 #include "sidebar/acting.h"
 #include "sidebar/menu.h"
 #include "sidebar/naming.h"
@@ -112,7 +111,7 @@ static bool run_app_command(Command command) {
         zoom_to(app.font_size - 1);
         return true;
     case COMMAND_ZOOM_RESET:
-        zoom_to((float)setting_at(SETTING_FONT_SIZE)->initial);
+        zoom_to(FONT_SIZE_DEFAULT);
         return true;
     default:
         return false;

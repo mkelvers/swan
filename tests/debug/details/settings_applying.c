@@ -1,15 +1,21 @@
+#include "generated/settings_table.h"
+
 static void module_details(Json *json) {
     json_open(json, "settings", '{');
     json_text(json, "path", own.path);
 
     for (SettingId id = 0; id < SETTING_COUNT; id++) {
-        const Setting *setting = setting_at(id);
-        double value = own.working.values[id];
+        const Setting *setting = &settings_table[id];
+        const char *place = (const char *)&own.working + setting->place;
 
         if (setting->kind == SETTING_CHOICE) {
-            json_text(json, setting->name, setting->choices[(int)value]);
+            int choice;
+            memcpy(&choice, place, sizeof choice);
+            json_text(json, setting->name, setting->choices[choice]);
         } else {
-            json_number(json, setting->name, value);
+            float number;
+            memcpy(&number, place, sizeof number);
+            json_number(json, setting->name, number);
         }
     }
 

@@ -449,6 +449,19 @@ bool platform_list(const char *path, FolderEntry **entries, size_t *count, char 
     return true;
 }
 
+// Swan can't start without these.
+static bool is_real(const char *path) {
+    static const char *const folders[] = {"/swan/recipes/", "/swan/themes/", "/swan/keys/"};
+
+    for (size_t i = 0; i < sizeof folders / sizeof *folders; i++) {
+        if (strncmp(path, folders[i], strlen(folders[i])) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {
     FakeFile *file = file_at(path);
 
@@ -465,7 +478,7 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         return true;
     }
 
-    if (!file && (strncmp(path, "/swan/recipes/", 14) == 0 || strncmp(path, "/swan/themes/", 13) == 0)) {
+    if (!file && is_real(path)) {
         char real[256];
         snprintf(real, sizeof real, "build/%s", path + strlen("/swan/"));
         *bytes = access(real, F_OK) == 0 ? read_file(real, length) : NULL;

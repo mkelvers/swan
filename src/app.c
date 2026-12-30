@@ -23,7 +23,6 @@
 #include "schema.h"
 #include "searching.h"
 #include "settings/applying.h"
-#include "settings/settings.h"
 #include "sidebar/dragging.h"
 #include "sidebar/menu.h"
 #include "sidebar/sidebar.h"
@@ -88,7 +87,7 @@ static void programs_found(void) {
 void app_start(const char *const *paths, size_t count) {
     start_themes();
     set_active(true);
-    app.font_size = (float)setting_at(SETTING_FONT_SIZE)->initial;
+    app.font_size = FONT_SIZE_DEFAULT;
     app.width = 800;
     app.height = 600;
     app.left.view = (View){.scale = 2, .font = platform_font(app.font_size, 2)};

@@ -20,7 +20,7 @@ static const Rule folders[] = {
     {"src/editor/", {"editor/", "platform/platform.h"}},
     {"src/view/",
      {"editor/", "git/", "language/syntax/", "language/server/server.h", "language/server/suggestions.h", "view/",
-      "platform/platform.h"}},
+      "generated/view_settings.h", "platform/platform.h"}},
     {"src/documents/document.", {"editor/text/", "documents/document.", "platform/platform.h"}},
     {"src/documents/recovery.", {"editor/text/", "documents/recovery.", "platform/platform.h"}},
     {"src/documents/", {""}},
@@ -28,13 +28,18 @@ static const Rule folders[] = {
     {"src/sidebar/tree.", {"editor/text/", "git/", "sidebar/tree.", "platform/platform.h"}},
     {"src/sidebar/tracking.", {"editor/text/", "git/", "sidebar/tracking.", "sidebar/tree.", "platform/platform.h"}},
     {"src/sidebar/", {""}},
-    {"src/settings/settings.", {"editor/text/", "settings/settings.", "platform/platform.h"}},
+    // It runs during the build, before Swan is there.
+    {"src/settings/building/", {NULL}},
+    {"src/settings/settings.",
+     {"editor/text/", "generated/settings.", "generated/settings_table.h", "settings/settings.", "platform/platform.h"}},
     {"src/settings/", {""}},
     {"src/platform/", {"editor/text/"}},
 };
 static const Rule libraries[] = {
     {"src/language/syntax/languages.c", {"tomlc17.h"}},
+    {"src/settings/building/", {"ctype.h", "stdarg.h", "tomlc17.h"}},
     {"src/settings/settings.", {"tomlc17.h"}},
+    {"src/editor/keymap.", {"tomlc17.h"}},
     {"src/language/syntax/", {"tree_sitter/api.h"}},
     {"src/language/server/options.", {"tomlc17.h", "yyjson.h"}},
     {"src/language/server/paths.", {"tomlc17.h"}},
@@ -78,6 +83,24 @@ static bool exists(const char *path) {
     return file;
 }
 
+// Only src/settings knows all settings. Any other folder gets no more than its own.
+static bool is_for_others(const char *path, const char *name) {
+    char part[NAME_LIMIT];
+    size_t folder = strcspn(path + strlen("src/"), "/");
+
+    if (strncmp(path, "src/settings/", strlen("src/settings/")) == 0) {
+        return false;
+    }
+
+    if (strcmp(name, "settings/settings.h") == 0 || strcmp(name, "generated/settings.h") == 0 ||
+        strcmp(name, "generated/settings_table.h") == 0) {
+        return true;
+    }
+
+    return path[strlen("src/") + folder] && sscanf(name, "generated/%127[a-z]_settings.h", part) == 1 &&
+           (strlen(part) != folder || strncmp(path + strlen("src/"), part, folder) != 0);
+}
+
 static bool may_include(const char *path, const char *line) {
     char name[NAME_LIMIT];
     bool in_folder = strchr(path + strlen("src/"), '/');
@@ -86,7 +109,15 @@ static bool may_include(const char *path, const char *line) {
         return allows(&standard, name) || allows(find_rule(libraries, sizeof libraries / sizeof *libraries, path), name);
     }
 
-    if (!in_folder || sscanf(line, "#include \"%127[^\"]", name) != 1) {
+    if (sscanf(line, "#include \"%127[^\"]", name) != 1) {
+        return true;
+    }
+
+    if (is_for_others(path, name)) {
+        return false;
+    }
+
+    if (!in_folder) {
         return true;
     }
 
@@ -132,6 +163,15 @@ int main(int count, char **paths) {
     CHECK(!may_include("src/sidebar/tree.c", "#include \"sides.h\""));
     CHECK(!may_include("src/settings/settings.c", "#include \"sides.h\""));
     CHECK(may_include("src/settings/applying.c", "#include \"sides.h\""));
+    CHECK(may_include("src/settings/settings.c", "#include \"generated/settings_table.h\""));
+    CHECK(!may_include("src/settings/building/a.c", "#include \"editor/text/allocate.h\""));
+    CHECK(may_include("src/view/a.c", "#include \"generated/view_settings.h\""));
+    CHECK(!may_include("src/view/a.c", "#include \"generated/editor_settings.h\""));
+    CHECK(!may_include("src/language/a.c", "#include \"generated/view_settings.h\""));
+    CHECK(!may_include("src/language/a.c", "#include \"settings/settings.h\""));
+    CHECK(may_include("src/language/a.c", "#include \"settings/applying.h\""));
+    CHECK(may_include("src/sides.c", "#include \"generated/view_settings.h\""));
+    CHECK(!may_include("src/sides.c", "#include \"generated/settings.h\""));
     CHECK(!may_include("src/language/server/a.c", "#include \"language/suggesting.h\""));
     CHECK(may_include("src/language/suggesting.c", "#include \"language/server/server.h\""));
     CHECK(!may_include("src/unknown/a.c", "#include \"editor/text/buffer.h\""));
@@ -139,6 +179,7 @@ int main(int count, char **paths) {
     CHECK(!may_include("src/app.c", "#include <yyjson.h>"));
     CHECK(may_include("src/language/server/server.c", "#include <yyjson.h>"));
     CHECK(!may_include("src/view/draw.c", "#include <yyjson.h>"));
+    CHECK(!may_include("src/editor/editor.c", "#include <tomlc17.h>"));
     int wrong = 0;
 
     for (int i = 1; i < count; i++) {
