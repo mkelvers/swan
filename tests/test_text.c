@@ -465,8 +465,39 @@ static void fuzz_places(uint64_t seed) {
     buffer_free(buffer);
 }
 
-static void test_places_stay_near(void) {
-    enum { GAP = 100, LENGTH = 5000 * GAP };
+// The cursor and the view can be far apart on one line, and neither may have to walk far on the next frame.
+static void test_places_everywhere(void) {
+    enum { LENGTH = 400000, FAR = 4096 };
+    char *bytes = malloc(LENGTH);
+
+    for (size_t i = 0; i < LENGTH; i += 2) {
+        memcpy(bytes + i, "é", 2);
+    }
+
+    Buffer *buffer = buffer_new(bytes, LENGTH);
+
+    for (int frame = 0; frame < 3; frame++) {
+        walk_to_offset(buffer, 0, LENGTH, 4);
+        walk_to_column(buffer, 0, LENGTH / 8, 4);
+    }
+
+    for (size_t offset = 0; offset <= LENGTH; offset += 100) {
+        CHECK(offset - buffer_recall(buffer, 0, 4, offset, SIZE_MAX).offset < FAR);
+    }
+
+    // An edit only forgets what is after it, also in what undo brings back, and a copy needs no room for places.
+    Buffer *copy = buffer_copy(buffer);
+    CHECK(buffer_recall(copy, 0, 4, LENGTH, SIZE_MAX).offset == 0);
+    buffer_replace(buffer, LENGTH / 2, LENGTH / 2, "x", 1);
+    CHECK(LENGTH / 2 - buffer_recall(buffer, 0, 4, LENGTH, SIZE_MAX).offset < FAR);
+    buffer_restore(buffer, copy);
+    CHECK(LENGTH / 2 - buffer_recall(buffer, 0, 4, LENGTH, SIZE_MAX).offset < FAR);
+    buffer_free(copy);
+    buffer_free(buffer);
+}
+
+static void test_places_of_lines(void) {
+    enum { GAP = 100, LENGTH = 50 * GAP };
     Places *places = places_new();
     size_t starts[] = {0, LENGTH + 1};
 
@@ -476,20 +507,12 @@ static void test_places_stay_near(void) {
         }
     }
 
-    CHECK(places_find(places, starts[0], 4, LENGTH - 1, SIZE_MAX).offset >= LENGTH - 2 * GAP);
-    CHECK(places_find(places, starts[1], 4, starts[1] + LENGTH - 1, SIZE_MAX).offset >= starts[1] + LENGTH - 2 * GAP);
-    CHECK(places_find(places, starts[0], 4, LENGTH / 2, SIZE_MAX).offset >= LENGTH / 4);
-
-    // Typing at the end of the first line moves the second one, but not in the copy.
-    Places *copy = places_copy(places);
+    // Typing at the end of the first line moves the second one.
     places_edit(places, LENGTH, LENGTH, 7);
-    CHECK(places_find(places, starts[0], 4, LENGTH, SIZE_MAX).offset >= LENGTH - 2 * GAP);
+    CHECK(places_find(places, starts[0], 4, LENGTH, SIZE_MAX).offset == LENGTH - GAP);
     CHECK(places_find(places, starts[1] + 7, 4, SIZE_MAX, SIZE_MAX).offset == starts[1] + 7 + LENGTH);
     CHECK(places_find(places, starts[1], 4, SIZE_MAX, SIZE_MAX).column == 0);
-    CHECK(places_find(copy, starts[1], 4, SIZE_MAX, SIZE_MAX).offset == starts[1] + LENGTH);
-    CHECK(places_find(copy, starts[0], 4, SIZE_MAX, SIZE_MAX).offset == LENGTH);
     places_free(places);
-    places_free(copy);
 }
 
 int main(int count, char **arguments) {
@@ -500,7 +523,8 @@ int main(int count, char **arguments) {
     test_width_and_case();
     test_walk();
     test_place_before_split_accent();
-    test_places_stay_near();
+    test_places_everywhere();
+    test_places_of_lines();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz_buffer(seed);
