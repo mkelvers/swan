@@ -248,6 +248,10 @@ bool unicode_breaks(uint32_t before, uint32_t after) {
     return !flag && !emoji_sequence && !conjunct && !always_joins(previous, next);
 }
 
+bool unicode_is_control(uint32_t point) {
+    return is_control(properties_of(point) & BREAK_MASK);
+}
+
 int unicode_width(const char *cluster, size_t length) {
     size_t size;
     uint32_t properties = properties_of(unicode_decode(cluster, length, &size));
