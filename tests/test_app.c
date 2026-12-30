@@ -142,9 +142,11 @@ static void test_missing_server(void) {
     float y = app.height - 18;
     CHECK(shows("●") && !shows("Couldn’t"));
     app_mouse_move(x, y);
-    CHECK(shows("c: Couldn’t install its language server.") && shows("bash: Couldn’t install Node."));
+    CHECK(shows("bash: Couldn’t install Node."));
+    // Those that failed for the same reason share it.
+    CHECK(shows("c, go, ") && shows("toml: Couldn’t install its language server."));
     // Without Node there is no point in trying the others that need it.
-    CHECK(!shows("json:") && !shows("svelte:"));
+    CHECK(!shows("json") && !shows("svelte"));
     app_mouse_move(x - 200, y - 200);
     CHECK(shows("●") && !shows("Couldn’t"));
     app_mouse_move(x, y);
@@ -196,9 +198,9 @@ static void test_servers_there(void) {
     fake_finish_work();
     CHECK(fake.runs > 0 && progress() == 0 && shows("●") && fake.questions == 0);
     app_mouse_move(app.width - 25, app.height - 18);
-    CHECK(shows("svelte: Couldn’t update its language server."));
+    CHECK(shows("svelte, ") && shows(": Couldn’t update its language server."));
     // The one for C comes with the developer tools.
-    CHECK(!shows("c: Couldn’t") && server_runs());
+    CHECK(!shows("c: Couldn’t") && !shows("c, go, ") && server_runs());
     stop();
 }
 

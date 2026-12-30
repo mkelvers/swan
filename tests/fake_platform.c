@@ -906,6 +906,13 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
         arguments++;
     }
 
+    if (strcmp(arguments[0], "curl") == 0) {
+        fake.runs++;
+        *output = NULL;
+        *output_length = 0;
+        return -1;
+    }
+
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
     fake.filters++;
     now += fake.filter_seconds;
