@@ -20,39 +20,51 @@
 
 static Renderer *renderer;
 
-static void write_picture(NSString *path, float width, float height, bool dark) {
-    app_resize(width, height, 2);
-    app_set_dark(dark);
+static NSMutableData *pixels_of(Renderer *drawing, const Frame *frame, size_t width, size_t height) {
     MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-                                                                                         width:(NSUInteger)width * 2
-                                                                                        height:(NSUInteger)height * 2
+                                                                                         width:width
+                                                                                        height:height
                                                                                      mipmapped:NO];
     descriptor.usage = MTLTextureUsageRenderTarget;
     descriptor.storageMode = MTLStorageModeShared;
-    id<MTLTexture> target = [renderer.device newTextureWithDescriptor:descriptor];
-    id<MTLCommandBuffer> commands = [renderer.queue commandBuffer];
-    [renderer draw:app_draw() into:target with:commands];
+    id<MTLTexture> target = [drawing.device newTextureWithDescriptor:descriptor];
+    id<MTLCommandBuffer> commands = [drawing.queue commandBuffer];
+    [drawing draw:frame into:target with:commands];
     [commands commit];
     [commands waitUntilCompleted];
     CHECK(commands.status == MTLCommandBufferStatusCompleted);
 
-    size_t stride = target.width * 4;
-    NSMutableData *pixels = [NSMutableData dataWithLength:stride * target.height];
+    size_t stride = width * 4;
+    NSMutableData *pixels = [NSMutableData dataWithLength:stride * height];
     [target getBytes:pixels.mutableBytes
          bytesPerRow:stride
-          fromRegion:MTLRegionMake2D(0, 0, target.width, target.height)
+          fromRegion:MTLRegionMake2D(0, 0, width, height)
          mipmapLevel:0];
-    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef context =
-        CGBitmapContextCreate(pixels.mutableBytes, target.width, target.height, 8, stride, space,
-                              (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-    CGImageRef image = CGBitmapContextCreateImage(context);
-    NSData *png = [[[NSBitmapImageRep alloc] initWithCGImage:image] representationUsingType:NSBitmapImageFileTypePNG
-                                                                                  properties:@{}];
-    CHECK([png writeToFile:path atomically:YES]);
-    CGImageRelease(image);
-    CGContextRelease(context);
-    CGColorSpaceRelease(space);
+
+    return pixels;
+}
+
+static void write_picture(NSString *path, float width, float height, bool dark) {
+    // One takes many megabytes, which would stay until the program ends.
+    @autoreleasepool {
+        app_resize(width, height, 2);
+        app_set_dark(dark);
+        size_t columns = (size_t)width * 2;
+        size_t rows = (size_t)height * 2;
+        size_t stride = columns * 4;
+        NSMutableData *pixels = pixels_of(renderer, app_draw(), columns, rows);
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef context =
+            CGBitmapContextCreate(pixels.mutableBytes, columns, rows, 8, stride, space,
+                                  (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+        CGImageRef image = CGBitmapContextCreateImage(context);
+        NSData *png = [[[NSBitmapImageRep alloc] initWithCGImage:image] representationUsingType:NSBitmapImageFileTypePNG
+                                                                                      properties:@{}];
+        CHECK([png writeToFile:path atomically:YES]);
+        CGImageRelease(image);
+        CGContextRelease(context);
+        CGColorSpaceRelease(space);
+    }
 }
 
 static NSString *line_before_cursor(void) {
@@ -284,6 +296,14 @@ static void wait_for(double seconds) {
     [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
 }
 
+static bool soon(bool (^condition)(void)) {
+    for (int i = 0; i < 1000 && !condition(); i++) {
+        wait_for(0.01);
+    }
+
+    return condition();
+}
+
 static void test_window_draws(void) {
     static int draws;
     Method method = class_getInstanceMethod(Renderer.class, @selector(draw:into:with:));
@@ -295,12 +315,10 @@ static void test_window_draws(void) {
     });
     method_setImplementation(method, counting);
     [window_view().window orderBack:nil];
-    wait_for(0.3);
-    CHECK(draws > 0);
+    CHECK(soon(^bool { return draws > 0; }));
     draws = 0;
     platform_redraw();
-    wait_for(0.3);
-    CHECK(draws > 0);
+    CHECK(soon(^bool { return draws > 0; }));
     [window_view().window orderOut:nil];
     method_setImplementation(method, (IMP)original);
 }
@@ -346,11 +364,13 @@ static void test_start_view(NSString *folder) {
     [window orderBack:nil];
     [start mouseEntered:[NSEvent new]];
     CHECK(still || [[start valueForKey:@"lift"] doubleValue] < 1);
-    wait_for(1);
-    CHECK([[start valueForKey:@"lift"] doubleValue] == 1 && ![start valueForKey:@"animation"]);
+    CHECK(soon(^bool {
+        return [[start valueForKey:@"lift"] doubleValue] == 1 && ![start valueForKey:@"animation"];
+    }));
     [start mouseExited:[NSEvent new]];
-    wait_for(1);
-    CHECK([[start valueForKey:@"lift"] doubleValue] == 0 && ![start valueForKey:@"animation"]);
+    CHECK(soon(^bool {
+        return [[start valueForKey:@"lift"] doubleValue] == 0 && ![start valueForKey:@"animation"];
+    }));
     [window orderOut:nil];
 
     platform_after(0.5, close_panel, NULL);
@@ -386,6 +406,14 @@ static bool becomes_dark(bool dark) {
            [window_view().window.backgroundColor isEqual:color_from(color)];
 }
 
+static bool becomes(NSString *path, NSString *text) {
+    return soon(^bool {
+        NSString *saved = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+
+        return [saved isEqualToString:text];
+    });
+}
+
 // The file changes as if another program saved it.
 static void test_settings(NSString *folder) {
     bool dark = view_is_dark(window_view());
@@ -394,10 +422,8 @@ static void test_settings(NSString *folder) {
     write_settings(folder, @"theme = \"light\"\nfont_size = 20\n");
     CHECK(becomes_dark(false) && app.font_size == 20);
     app_command(COMMAND_ZOOM_RESET);
-    wait_for(1);
     NSString *path = [folder stringByAppendingPathComponent:@".swan/settings.toml"];
-    NSString *saved = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
-    CHECK([saved isEqualToString:@"theme = \"light\"\nfont_size = 13\n"]);
+    CHECK(becomes(path, @"theme = \"light\"\nfont_size = 13\n"));
 
     // The file can also be a link to one that is somewhere else.
     NSString *elsewhere = [folder stringByAppendingPathComponent:@"elsewhere"];
@@ -408,12 +434,10 @@ static void test_settings(NSString *folder) {
     CHECK([@"theme = \"dark\"\n" writeToFile:mine atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
     CHECK(becomes_dark(true));
     app_command(COMMAND_ZOOM_IN);
-    wait_for(1);
-    saved = [NSString stringWithContentsOfFile:mine encoding:NSUTF8StringEncoding error:NULL];
-    CHECK([saved isEqualToString:@"theme = \"dark\"\nfont_size = 14\n"]);
+    CHECK(becomes(mine, @"theme = \"dark\"\nfont_size = 14\n"));
     CHECK([NSFileManager.defaultManager destinationOfSymbolicLinkAtPath:path error:NULL]);
     app_command(COMMAND_ZOOM_RESET);
-    wait_for(1);
+    CHECK(becomes(mine, @"theme = \"dark\"\nfont_size = 13\n"));
     CHECK([NSFileManager.defaultManager removeItemAtPath:path error:NULL]);
 
     for (int i = 0; i < 100 && NSApp.appearance; i++) {
@@ -648,8 +672,7 @@ static void test_line_marks(NSString *folder) {
     write_picture([folder stringByAppendingPathComponent:@"old lines dark.png"], 700, 420, true);
     change(project, "cd \"$1\" && printf 'int main(void) {\\n    return 0; // new\\n}\\n' > new.c");
     show_changes(SINCE_COMMIT);
-    wait_for(1);
-    CHECK(current_listing());
+    CHECK(soon(^bool { return current_listing(); }));
     app_mouse_leave();
     write_picture([folder stringByAppendingPathComponent:@"changes light.png"], 700, 520, false);
     write_picture([folder stringByAppendingPathComponent:@"changes dark.png"], 700, 520, true);
@@ -663,11 +686,23 @@ static NSPasteboard *give_own_clipboard(id self, SEL selector) {
     return own_clipboard;
 }
 
+static void test_text_clipboard(void) {
+    static const char damaged[] = "caf\xE9 é漢😀 \xE2\x82 end";
+    platform_copy(damaged, sizeof damaged - 1);
+    NSString *copied = [own_clipboard stringForType:NSPasteboardTypeString];
+    CHECK([copied isEqualToString:@"caf\uFFFD é漢😀 \uFFFD\uFFFD end"]);
+    size_t length;
+    char *pasted = platform_paste(&length);
+    CHECK(length == sizeof damaged - 1 && memcmp(pasted, damaged, length) == 0);
+    free(pasted);
+
+    platform_copy("é", 2);
+    pasted = platform_paste(&length);
+    CHECK(length == 2 && memcmp(pasted, "é", 2) == 0);
+    free(pasted);
+}
+
 static void test_file_clipboard(NSString *folder) {
-    // What the user has copied stays as it is.
-    own_clipboard = [NSPasteboard pasteboardWithUniqueName];
-    Method general = class_getClassMethod(NSPasteboard.class, @selector(generalPasteboard));
-    IMP before = method_setImplementation(general, (IMP)give_own_clipboard);
     NSString *file = [folder stringByAppendingPathComponent:@"ærø 漢字 #1?.txt"];
     CHECK([@"text" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
     size_t count;
@@ -693,8 +728,6 @@ static void test_file_clipboard(NSString *folder) {
     CHECK(!platform_has_files());
     platform_copy_files(NULL, 0, false);
     CHECK(!platform_has_files() && !platform_paste_files(&count, &cut));
-    method_setImplementation(general, before);
-    [own_clipboard releaseGlobally];
 
     // It comes back out of the trash, so that nothing is left there.
     char *where;
@@ -710,6 +743,17 @@ static void test_file_clipboard(NSString *folder) {
     CHECK(platform_rename(where, file.fileSystemRepresentation, error));
     free(where);
     CHECK([NSFileManager.defaultManager fileExistsAtPath:[file stringByAppendingPathComponent:@"inside"]]);
+}
+
+static void test_clipboard(NSString *folder) {
+    // What the user has copied stays as it is.
+    own_clipboard = [NSPasteboard pasteboardWithUniqueName];
+    Method general = class_getClassMethod(NSPasteboard.class, @selector(generalPasteboard));
+    IMP before = method_setImplementation(general, (IMP)give_own_clipboard);
+    test_file_clipboard(folder);
+    test_text_clipboard();
+    method_setImplementation(general, before);
+    [own_clipboard releaseGlobally];
 }
 
 static void right_click(float x, float y) {
@@ -843,15 +887,17 @@ static void check_icons(Characters *characters, NSString *project, NSString *lis
         CHECK([lists[key] count] > 0);
 
         for (NSString *name in lists[key]) {
-            NSString *file = [key isEqual:@"fileNames"] ? name : [@"a." stringByAppendingString:name];
-            NSString *icon = @(file_icon(file.UTF8String));
-            CHECK(!is_empty(characters, icon.UTF8String));
-            // Some also need a folder, which Swan doesn't look at.
-            CHECK([name containsString:@"/"] || [lists[key][name] isEqual:@"file"] || ![icon isEqual:@"file.svg"]);
+            @autoreleasepool {
+                NSString *file = [key isEqual:@"fileNames"] ? name : [@"a." stringByAppendingString:name];
+                NSString *icon = @(file_icon(file.UTF8String));
+                CHECK(!is_empty(characters, icon.UTF8String));
+                // Some also need a folder, which Swan doesn't look at.
+                CHECK([name containsString:@"/"] || [lists[key][name] isEqual:@"file"] || ![icon isEqual:@"file.svg"]);
 
-            if (![name containsString:@"/"] && ![drawn containsObject:icon]) {
-                [drawn addObject:icon];
-                CHECK([NSData.data writeToFile:[project stringByAppendingPathComponent:file] atomically:NO]);
+                if (![name containsString:@"/"] && ![drawn containsObject:icon]) {
+                    [drawn addObject:icon];
+                    CHECK([NSData.data writeToFile:[project stringByAppendingPathComponent:file] atomically:NO]);
+                }
             }
         }
     }
@@ -874,6 +920,104 @@ static void test_file_icons(NSString *folder) {
     write_picture([folder stringByAppendingPathComponent:@"icons.png"], 300, 7000, true);
 }
 
+enum { COLUMNS = 80 };
+
+// Puts different characters next to each other, from the first one on.
+static void fill_frame(Frame *frame, FontSize font, const uint32_t *characters, size_t first, size_t count) {
+    frame_begin(frame, 0x000000FF);
+
+    for (size_t i = first; i < first + count; i++) {
+        NSString *text = [[NSString alloc] initWithBytes:&characters[i] length:4 encoding:NSUTF32LittleEndianStringEncoding];
+        const char *bytes = text.UTF8String;
+        float width = font.cell_width * 2;
+        frame_character(frame, (float)(i % COLUMNS) * width, (float)(i / COLUMNS) * font.line_height, width,
+                        font.line_height, 0xFFFFFFFF, bytes, strlen(bytes));
+    }
+}
+
+static id<MTLTexture> texture_of(Renderer *drawing, NSString *name) {
+    return [(Characters *)[drawing valueForKey:@"characters"] valueForKey:name];
+}
+
+// All of them at once look the same as a few at a time.
+static void check_screen(const uint32_t *characters, size_t count, NSString *texture) {
+    enum { FEW = COLUMNS * 5 };
+    Renderer *whole = [Renderer new];
+    FontSize font = [whole loadFont:13 scale:2];
+    size_t width = (size_t)(font.cell_width * 2 * 2 * COLUMNS);
+    size_t line = (size_t)(font.line_height * 2) * width * 4;
+    size_t height = (count + COLUMNS - 1) / COLUMNS * (size_t)(font.line_height * 2);
+    Frame frame = {0};
+    fill_frame(&frame, font, characters, 0, count);
+    NSData *pixels = pixels_of(whole, &frame, width, height);
+    id<MTLTexture> before = texture_of(whole, texture);
+    CHECK([pixels_of(whole, &frame, width, height) isEqualToData:pixels] && texture_of(whole, texture) == before);
+
+    for (size_t i = 0; i < count; i += FEW) {
+        @autoreleasepool {
+            Renderer *part = [Renderer new];
+            [part loadFont:13 scale:2];
+            size_t some = MIN(count - i, (size_t)FEW);
+            fill_frame(&frame, font, characters, i, some);
+            NSRange rows = NSMakeRange(i / COLUMNS * line, (some + COLUMNS - 1) / COLUMNS * line);
+            NSData *expected = [pixels_of(part, &frame, width, height) subdataWithRange:rows];
+            CHECK([[pixels subdataWithRange:rows] isEqualToData:expected]);
+        }
+    }
+
+    frame_free(&frame);
+}
+
+static void test_many_characters(void) {
+    enum { CHINESE = 5000, EMOJI = 0x1F650 - 0x1F300 };
+    uint32_t characters[CHINESE];
+
+    for (uint32_t i = 0; i < CHINESE; i++) {
+        characters[i] = 0x4E00 + i;
+    }
+
+    check_screen(characters, CHINESE, @"masks");
+
+    for (uint32_t i = 0; i < EMOJI; i++) {
+        characters[i] = 0x1F300 + i;
+    }
+
+    check_screen(characters, EMOJI, @"colors");
+}
+
+// The letters are so big that the largest texture can't hold them all.
+static void test_too_many_characters(void) {
+    enum { COUNT = 400 };
+    uint32_t characters[COUNT];
+
+    for (uint32_t i = 0; i < COUNT; i++) {
+        characters[i] = 0x4E00 + i;
+    }
+
+    Renderer *drawing = [Renderer new];
+    FontSize font = [drawing loadFont:200 scale:2];
+    Frame frame = {0};
+    fill_frame(&frame, font, characters, 0, COUNT);
+    pixels_of(drawing, &frame, 64, 64);
+    id<MTLTexture> before = texture_of(drawing, @"masks");
+    pixels_of(drawing, &frame, 64, 64);
+    CHECK(texture_of(drawing, @"masks") == before);
+
+    // The next screen needs little, so all of it is there.
+    fill_frame(&frame, font, characters, COUNT - 4, 4);
+    pixels_of(drawing, &frame, 64, 64);
+    Characters *kept = [drawing valueForKey:@"characters"];
+    Slot slot;
+    CHECK(texture_of(drawing, @"masks") != before);
+
+    for (uint32_t i = COUNT - 4; i < COUNT; i++) {
+        const char *text = [NSString stringWithFormat:@"%C", (unichar)characters[i]].UTF8String;
+        CHECK([kept find:text length:strlen(text) cells:2 bold:NO slot:&slot]);
+    }
+
+    frame_free(&frame);
+}
+
 static void test_language_loads(void) {
     app_resize(760, 460, 2);
     app_set_dark(true);
@@ -888,8 +1032,7 @@ static void test_language_loads(void) {
 }
 
 static void test_saving(NSString *folder, NSString *path) {
-    wait_for(1.5);
-    CHECK(recovery_files(folder).count == 1);
+    CHECK(soon(^bool { return recovery_files(folder).count == 1; }));
     app_command(COMMAND_SAVE);
     wait_for(0.5);
     NSString *saved = [NSString stringWithContentsOfFile:path encoding:NSISOLatin1StringEncoding error:NULL];
@@ -959,6 +1102,12 @@ int main(int count, char **arguments) {
         app_open(path.fileSystemRepresentation);
         CHECK(!start_view());
         test_window_draws();
+        @autoreleasepool {
+            test_many_characters();
+        }
+        @autoreleasepool {
+            test_too_many_characters();
+        }
         test_language_loads();
         test_tab_clicks(folder);
         test_undo_during_drag();
@@ -966,7 +1115,7 @@ int main(int count, char **arguments) {
         test_sidebar(folder);
         test_line_marks(folder);
         test_watching(folder);
-        test_file_clipboard(folder);
+        test_clipboard(folder);
         test_changing_files(folder);
         app_open(path.fileSystemRepresentation);
         write_picture([folder stringByAppendingPathComponent:@"dark.png"], 760, 460, true);

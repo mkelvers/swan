@@ -16,7 +16,7 @@ yyjson_flags := "-DYYJSON_DISABLE_UTILS=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJS
 mac := "-mmacosx-version-min=14.0"
 mac_libraries := "-liconv"
 frameworks := "-framework AppKit -framework CoreServices -framework Metal -framework QuartzCore -framework CoreText"
-cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Isrc " + mac + " " + mac_libraries + " " + library_headers
+cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Isrc " + mac + " " + library_headers
 memory_checks := "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 thread_checks := "-g -O1 -fsanitize=thread"
 # Tiny pieces put a boundary almost everywhere.
@@ -36,6 +36,11 @@ fake_platform := "src/platform/mac/system.c tests/fake_platform.c"
 syntax_test := text + " src/language/syntax/languages.c src/language/syntax/parsing.c src/language/syntax/rules.c src/language/syntax/coloring.c src/platform/mac/system.c tests/test_syntax.c"
 
 app := "build/Swan.app"
+# How many processes a check or a build may have at once. Many more compilers make other apps stutter, and many more tests
+# need too much memory.
+jobs := "5"
+# This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
+low_priority := "nice -n 10"
 
 # Build Swan.app
 app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes
@@ -53,7 +58,7 @@ run: app
 
 # Run every test
 test: guard
-    build/guard 600 3072 just test-all
+    tests/unless_passed.sh || exec build/guard 600 3072 {{low_priority}} just test-all
 
 [private]
 guard:
@@ -66,12 +71,22 @@ guard:
     mv "$target" build/guard
 
 [private]
-test-all: compile-libraries compile-tests install-languages file-icons recipes
+test-all: compile-libraries install-languages file-icons recipes
+    tests/unless_passed.sh just run-tests
+
+[private]
+run-tests: compile-tests
     #!/bin/sh
     set -eu
-    build/app 0 1600
     {
-        for seed in $(seq 0 5 195); do echo "build/text $seed 5"; done
+        # The slowest come first, so that none of them is left to run alone at the end.
+        echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
+        echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
+        # The ones that need much memory are mixed with small ones.
+        for seed in $(seq 0 200 1400); do
+            echo "build/app $seed 200"
+            for small in $(seq $((seed / 8)) 5 $((seed / 8 + 20))); do echo "build/text $small 5"; done
+        done
         for seed in 0 25 50 75 100 125 150 175; do
             echo "build/text_small $seed 25"
             echo "build/editor $((seed * 8)) 200"
@@ -81,23 +96,21 @@ test-all: compile-libraries compile-tests install-languages file-icons recipes
         done
         echo build/includes $(find src -name '*.[ch]' -not -path 'src/platform/mac/*')
         echo build/grammars $(find src -name '*.[ch]') tests/*.[ch] tests/languages/*/sample.*
-        echo "build/languages_test $(mktemp -d -t swan-languages)"
+        echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
         echo build/settings
         echo build/lines 0 5000
-        echo "build/programs $(mktemp -d -t swan-programs)"
-        echo "build/tracking $(mktemp -d -t swan-tracking)"
-        echo "build/mac_files $(mktemp -d -t swan-files)"
-        echo "build/mac_view tests/data/sample.c $(mktemp -d -t swan-view)"
-    } | xargs -P 3 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
+        echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
+        echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
+    } | xargs -P {{jobs}} -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
 
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
 check-servers: guard
-    build/guard 600 3072 just test-servers
+    build/guard 600 3072 {{low_priority}} just test-servers
 
 [private]
 test-servers: install-languages (compile "check_servers" memory_checks server mac_files "tests/check_servers.c" libraries "-framework CoreFoundation")
     printf '%s\n' a.c a.css a.fish a.go a.html a.js a.json a.jsx a.md a.py a.rs a.sh a.svelte a.svg a.toml a.ts a.tsx a.yaml lone.rs | xargs -P 6 -I{} sh -c \
-        'build/check_servers $(mktemp -d -t swan-servers) {} || { echo "FAILED: {}"; exit 255; }'
+        'build/check_servers $(mktemp -d "$TMPDIR/servers.XXXXXX") {} || { echo "FAILED: {}"; exit 255; }'
 
 # Measure speed and memory, which opens real windows for a moment
 bench: guard
@@ -105,7 +118,7 @@ bench: guard
 
 [private]
 measure: app install-languages (compile "bench" "-O2 -fobjc-arc" core mac_view "tests/bench_mac.m" libraries frameworks)
-    build/bench {{app}}/Contents/MacOS/Swan $(mktemp -d -t swan-bench)
+    build/bench {{app}}/Contents/MacOS/Swan $(mktemp -d "$TMPDIR/bench.XXXXXX")
 
 # Check that the shared code still compiles for Windows, which needs zig
 check-windows: compile-libraries
@@ -132,32 +145,46 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
 
 [private]
 compile name flags +files:
-    @mkdir -p build
-    clang {{cflags}} {{flags}} {{files}} -o build/{{name}}
+    @echo '{{name}} | {{flags}} | {{files}}' | tests/compile.sh '{{cflags}}' '{{mac_libraries}}' {{jobs}}
 
-[private, parallel]
-compile-tests: \
-    (compile "text" "-O2" text "tests/test_text.c") \
-    (compile "text_small" memory_checks small text "tests/test_text.c") \
-    (compile "editor" memory_checks small editor fake_platform "tests/test_editor.c") \
-    (compile "app" memory_checks small core fake_platform "tests/test_app.c" libraries) \
-    (compile "includes" memory_checks "tests/test_includes.c") \
-    (compile "grammars" memory_checks text mac_files "src/language/syntax/languages.c tests/test_grammars.c" libraries) \
-    (compile "syntax" memory_checks small_syntax syntax_test libraries) \
-    (compile "syntax_threads" thread_checks small_syntax syntax_test libraries) \
-    (compile "languages_test" memory_checks syntax mac_files "tests/test_languages.c" libraries) \
-    (compile "settings" memory_checks text "src/settings/settings.c tests/test_settings.c" libraries) \
-    (compile "server" memory_checks small server fake_platform "tests/test_server.c" libraries) \
-    (compile "programs" memory_checks server mac_files "tests/test_programs.c" libraries "-framework CoreFoundation") \
-    (compile "mac_files" memory_checks text mac_files "tests/test_mac_files.c") \
-    (compile "lines" memory_checks "src/git/lines.c tests/test_lines.c") \
-    (compile "tracking" memory_checks text mac_files "src/git/*.c src/sidebar/tree.c src/sidebar/tracking.c tests/test_tracking.c") \
-    (compile "mac_view" memory_checks "-fobjc-arc" core mac_view "tests/test_mac_view.m" libraries frameworks "-framework Carbon")
+[private]
+compile-tests: compile-libraries
+    #!/bin/sh
+    tests/compile.sh '{{cflags}}' '{{mac_libraries}}' {{jobs}} <<'END'
+    text | -O2 | {{text}} tests/test_text.c
+    text_small | {{memory_checks}} {{small}} | {{text}} tests/test_text.c
+    editor | {{memory_checks}} {{small}} | {{editor}} {{fake_platform}} tests/test_editor.c
+    app | {{memory_checks}} {{small}} | {{core}} {{fake_platform}} tests/test_app.c {{libraries}}
+    includes | {{memory_checks}} | tests/test_includes.c
+    grammars | {{memory_checks}} | {{text}} {{mac_files}} src/language/syntax/languages.c tests/test_grammars.c {{libraries}}
+    syntax | {{memory_checks}} {{small_syntax}} | {{syntax_test}} {{libraries}}
+    syntax_threads | {{thread_checks}} {{small_syntax}} | {{syntax_test}} {{libraries}}
+    languages_test | {{memory_checks}} | {{syntax}} {{mac_files}} tests/test_languages.c {{libraries}}
+    settings | {{memory_checks}} | {{text}} src/settings/settings.c tests/test_settings.c {{libraries}}
+    server | {{memory_checks}} {{small}} | {{server}} {{fake_platform}} tests/test_server.c {{libraries}}
+    programs | {{memory_checks}} | {{server}} {{mac_files}} tests/test_programs.c {{libraries}} -framework CoreFoundation
+    mac_files | {{memory_checks}} | {{text}} {{mac_files}} tests/test_mac_files.c
+    lines | {{memory_checks}} | src/git/lines.c tests/test_lines.c
+    tracking | {{memory_checks}} | {{text}} {{mac_files}} src/git/*.c src/sidebar/tree.c src/sidebar/tracking.c tests/test_tracking.c
+    mac_view | {{memory_checks}} -fobjc-arc | {{core}} {{mac_view}} tests/test_mac_view.m {{libraries}} {{frameworks}} -framework Carbon
+    END
 
 # The tests use the languages that Swan itself installs from languages/languages.toml.
 [private]
 install-languages: recipes compile-libraries (compile "install_languages" memory_checks syntax mac_files "tests/install_languages.c" libraries)
+    #!/bin/sh
+    set -eu
+    # Making them takes much longer than all tests, so a new worktree takes those of another one.
+    made_from=$({ cat languages/languages.toml src/language/syntax/install.c; clang --version; } | md5)
+    shared="$(getconf DARWIN_USER_TEMP_DIR)swan-languages-$made_from.tar"
+    if [ ! -d build/languages ] && [ -f "$shared" ]; then
+        tar -xf "$shared" -C "$TMPDIR" && mv "$TMPDIR/languages" build/languages
+    fi
     build/install_languages build/home
+    if [ ! -f "$shared" ]; then
+        tar -cf "$TMPDIR/languages.tar" -C build languages
+        mv "$TMPDIR/languages.tar" "$shared"
+    fi
 
 [private, parallel]
 compile-libraries: \

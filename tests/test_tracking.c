@@ -2,6 +2,7 @@
 
 #include "git/committed.h"
 #include "git/comparison.h"
+#include "git/git.h"
 #include "sidebar/tracking.h"
 
 #include <limits.h>
@@ -429,6 +430,149 @@ static void test_comparison(void) {
     comparison_free(&since);
 }
 
+// The old texts come one after another, so they contain what Git writes between them.
+static void test_old_texts(void) {
+    enum { FILES = 60, PIECES = 12 };
+    static const char *const pieces[] = {"0", "7", " ", "\n", "\r\n", "blob", " blob 3\n", " missing\n", "\xEF\xBB\xBF", "æ"};
+    static char texts[FILES][PIECES * 16];
+    char name[32];
+    uint64_t random = 7;
+    GIT(".", "init", "--quiet", in_folder("texts"));
+
+    for (size_t i = 0; i < FILES; i++) {
+        for (uint32_t left = random_number(&random) % PIECES; left > 0; left--) {
+            strcat(texts[i], pieces[random_number(&random) % (sizeof pieces / sizeof *pieces)]);
+        }
+
+        snprintf(name, sizeof name, "texts/%zu", i);
+        write_text(name, texts[i]);
+    }
+
+    GIT("texts", "config", "core.autocrlf", "false");
+    COMMIT("texts");
+
+    for (size_t i = 0; i < FILES; i++) {
+        snprintf(name, sizeof name, "texts/%zu", i);
+        write_text(name, "something else");
+    }
+
+    Comparison since;
+    CHECK(compare_files(in_folder("texts"), SINCE_COMMIT, &since) == COMPARED && since.count == FILES);
+
+    for (size_t i = 0; i < FILES; i++) {
+        snprintf(name, sizeof name, "texts/%zu", i);
+        bool marked = strncmp(texts[i], "\xEF\xBB\xBF", 3) == 0;
+        CHECK(was(compared(&since, name), texts[i] + (marked ? 3 : 0)) && !compared(&since, name)->opaque);
+    }
+
+    comparison_free(&since);
+}
+
+// These have longer names for the texts.
+static void test_long_hashes(void) {
+    GIT(".", "init", "--quiet", "--object-format=sha256", in_folder("hashes"));
+    write_text("hashes/a", "one\n");
+    write_text("hashes/b", "two\n");
+    COMMIT("hashes");
+    write_text("hashes/a", "changed\n");
+    CHECK(unlink(in_folder("hashes/b")) == 0);
+    Comparison since;
+    CHECK(compare_files(in_folder("hashes"), SINCE_COMMIT, &since) == COMPARED && since.count == 2);
+    CHECK(was(compared(&since, "hashes/a"), "one\n") && was(compared(&since, "hashes/b"), "two\n"));
+    comparison_free(&since);
+    check_committed("hashes/a", "one\n");
+}
+
+// Git has only a pointer to such a file, or another form of it.
+static void test_conversions(void) {
+    static const char *const names[] = {"large.bin", "gone.bin", "id.c", "encoded.c", "folder/a.c", "blåbær\n.bin"};
+    enum { NAMES = sizeof names / sizeof *names };
+    char paths[NAMES][64];
+    write_text("converted/.gitattributes", "*.bin filter=lfs -text\nsmall.bin -filter\nid.c ident\n"
+                                           "encoded.c working-tree-encoding=ISO-8859-1\nends.c text eol=crlf\n");
+    write_text("converted/folder/.gitattributes", "a.c filter=lfs\n");
+    write_text("converted/program", "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\necho pointer\n");
+    CHECK(chmod(in_folder("converted/program"), 0700) == 0);
+    write_text("converted/small.bin", "small");
+    write_text("converted/ends.c", "a\r\nb\r\n");
+
+    for (size_t i = 0; i < NAMES; i++) {
+        snprintf(paths[i], sizeof paths[i], "converted/%s", names[i]);
+        write_text(paths[i], "one");
+    }
+
+    GIT("converted", "init", "--quiet");
+    GIT("converted", "config", "--global", "filter.lfs.clean", in_folder("converted/program"));
+    GIT("converted", "config", "--global", "filter.lfs.smudge", in_folder("converted/program"));
+    COMMIT("converted");
+    CHECK(unlink(in_folder("converted/ran")) == 0);
+    check_committed("converted/small.bin", "small");
+    check_committed("converted/ends.c", "a\nb\n");
+
+    for (size_t i = 0; i < NAMES; i++) {
+        check_committed(paths[i], NULL);
+    }
+
+    // Reading the last commit runs no program, not even the user's own.
+    CHECK(platform_stamp(in_folder("converted/ran")).file == 0);
+    write_text("converted/program", "#!/bin/sh\necho other pointer\n");
+    write_text("converted/small.bin", "tiny");
+    write_text("converted/ends.c", "a\r\nc\r\n");
+    write_text("converted/new.bin", "new");
+
+    for (size_t i = 0; i < NAMES; i++) {
+        write_text(paths[i], "changed");
+    }
+
+    CHECK(unlink(in_folder("converted/gone.bin")) == 0);
+    Comparison since;
+    CHECK(compare_files(in_folder("converted"), SINCE_COMMIT, &since) == COMPARED);
+
+    for (size_t i = 0; i < NAMES; i++) {
+        const ComparedFile *file = compared(&since, paths[i]);
+        CHECK(file && file->opaque && file->old.there && !file->old.text);
+    }
+
+    CHECK(compared(&since, "converted/gone.bin")->gone && !compared(&since, "converted/new.bin")->opaque);
+    CHECK(was(compared(&since, "converted/small.bin"), "small") && was(compared(&since, "converted/ends.c"), "a\nb\n"));
+    comparison_free(&since);
+    CHECK(compare_files(in_folder("converted/folder"), SINCE_COMMIT, &since) == COMPARED && since.count == 1);
+    CHECK(compared(&since, "converted/folder/a.c")->opaque);
+    comparison_free(&since);
+    GIT("converted", "config", "--global", "--remove-section", "filter.lfs");
+}
+
+// Git fetches a text that it doesn't have, with a program that the repository can choose.
+static void test_missing_text(void) {
+    write_text("missing/a", "old\n");
+    write_text("missing/program", "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\nexit 1\n");
+    CHECK(chmod(in_folder("missing/program"), 0700) == 0);
+    GIT("missing", "init", "--quiet");
+    COMMIT("missing");
+    char *hash = git_line(in_folder("missing"), (const char *const[]){"rev-parse", "HEAD:a", NULL});
+    char object[PATH_MAX];
+    snprintf(object, sizeof object, "missing/.git/objects/%.2s/%s", hash, hash + 2);
+    CHECK(unlink(in_folder(object)) == 0);
+    free(hash);
+    GIT("missing", "config", "core.repositoryformatversion", "1");
+    GIT("missing", "config", "extensions.partialClone", "origin");
+    GIT("missing", "config", "remote.origin.promisor", "true");
+    GIT("missing", "config", "remote.origin.url", "ssh://nowhere.invalid/a");
+    GIT("missing", "config", "core.sshCommand", in_folder("missing/program"));
+    write_text("missing/a", "new\n");
+
+    check_committed("missing/a", NULL);
+    Comparison comparison;
+    compare_files(in_folder("missing"), SINCE_COMMIT, &comparison);
+    comparison_free(&comparison);
+    CHECK(platform_stamp(in_folder("missing/ran")).file == 0);
+
+    // The program does run when nothing stops it.
+    const char *const unsafe[] = {"env", "GIT_NO_LAZY_FETCH=0", "git", "-C", in_folder("missing"), "cat-file", "blob",
+                                  "HEAD:a", NULL};
+    CHECK(!platform_run(unsafe) && platform_stamp(in_folder("missing/ran")).file != 0);
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
@@ -441,6 +585,10 @@ int main(int count, char **arguments) {
     test_no_repository();
     test_committed();
     test_comparison();
+    test_old_texts();
+    test_long_hashes();
+    test_conversions();
     test_program_of_repository();
+    test_missing_text();
     printf("tracking: passed\n");
 }

@@ -1,5 +1,6 @@
 #include "old_lines.h"
 
+#include "editor/lines.h"
 #include "editor/text/allocate.h"
 #include "marking.h"
 #include "tabs.h"
@@ -170,54 +171,63 @@ void click_change(float x, float y) {
     refresh(app.left.editor.revision);
 }
 
-static char *copy_lines(const Buffer *text, const LineChange *change, bool to_end, const char *newline,
-                        size_t *length) {
-    size_t break_length = strlen(newline);
-    size_t start = change->old_count > 0 ? buffer_line_start(text, change->old_start) : 0;
-    size_t end = change->old_count > 0 ? buffer_line_end(text, change->old_start + change->old_count - 1) : 0;
-    char *lines = allocate(end - start + (change->old_count + 1) * break_length);
-    *length = 0;
+// Counts a line that both texts have, unless it is the last of one of them and has no break.
+static void count_ending(const Buffer *text, size_t old_line, size_t line, size_t *same, size_t *other) {
+    const Buffer *now = app.left.editor.buffer;
 
-    for (size_t i = 0; i < change->old_count; i++) {
-        size_t line = change->old_start + i;
-        size_t from = buffer_line_start(text, line);
-        size_t size = buffer_line_end(text, line) - from;
-        buffer_read(text, from, size, lines + *length);
-        *length += size;
+    if (old_line + 1 >= buffer_line_count(text) || line + 1 >= buffer_line_count(now)) {
+        return;
+    }
 
-        // The last line of the old text may not have had one.
-        if (!to_end || line + 1 < buffer_line_count(text)) {
-            memcpy(lines + *length, newline, break_length);
-            *length += break_length;
+    size_t old_length = buffer_line_start(text, old_line + 1) - buffer_line_end(text, old_line);
+    size_t length = buffer_line_start(now, line + 1) - buffer_line_end(now, line);
+    *(old_length == length ? same : other) += 1;
+}
+
+// Git or another program can have converted the line endings of the whole file. The lines around the changes tell, and
+// looking at all of them would take seconds in a long file.
+static bool has_other_endings(const Buffer *text, const LineChange *list, size_t count) {
+    size_t same = 0;
+    size_t other = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        const LineChange *change = &list[i];
+        count_ending(text, change->old_start + change->old_count, change->start + change->count, &same, &other);
+
+        if (change->start > 0) {
+            count_ending(text, change->old_start - 1, change->start - 1, &same, &other);
         }
     }
 
-    return lines;
+    // Without any such lines, it can still have been Git, which only makes "\r\n" out of "\n".
+    return same + other > 0 ? other > same : strcmp(app.left.editor.newline, "\r\n") == 0;
 }
 
-static void restore(const Buffer *text, const LineChange *change) {
-    Editor *editor = &app.left.editor;
-    const Buffer *now = editor->buffer;
-    size_t count = buffer_line_count(now);
-    size_t last = change->start + change->count;
-    size_t start = change->start < count ? buffer_line_start(now, change->start) : buffer_length(now);
-    size_t end = last < count ? buffer_line_start(now, last) : buffer_length(now);
-    bool to_end = end == buffer_length(now);
-    bool ends_with_break = buffer_line_start(text, buffer_line_count(text) - 1) == buffer_length(text);
+static size_t line_start_or_end(const Buffer *text, size_t line) {
+    return line < buffer_line_count(text) ? buffer_line_start(text, line) : buffer_length(text);
+}
 
-    // The break before lines at the end came with them.
-    if (to_end && change->old_count == 0 && change->start > 0 && change->start < count && !ends_with_break) {
-        start = buffer_line_end(now, change->start - 1);
+static void restore(const Buffer *text, LineChange change, bool converts) {
+    Editor *editor = &app.left.editor;
+    size_t end = line_start_or_end(editor->buffer, change.start + change.count);
+
+    // The line before the last ones can have got or lost its break with them.
+    if (end == buffer_length(editor->buffer) && change.start > 0) {
+        change.start--;
+        change.old_start--;
+        change.old_count++;
     }
 
-    size_t length;
-    char *lines = copy_lines(text, change, to_end, editor->newline, &length);
-    bool after_break = change->start < count;
+    size_t start = line_start_or_end(editor->buffer, change.start);
+    size_t old_start = line_start_or_end(text, change.old_start);
+    size_t length = line_start_or_end(text, change.old_start + change.old_count) - old_start;
+    char *lines = allocate(length);
+    buffer_read(text, old_start, length, lines);
 
-    // Without a break at its end, the last line needs one before another can come after it.
-    if (!after_break && length > 0) {
-        editor_change(editor, start, start, editor->newline, strlen(editor->newline));
-        start = end = buffer_length(editor->buffer);
+    if (converts) {
+        char *converted = match_newlines(editor, lines, length, &length);
+        free(lines);
+        lines = converted;
     }
 
     editor_change(editor, start, end, lines, length);
@@ -225,7 +235,7 @@ static void restore(const Buffer *text, const LineChange *change) {
 }
 
 // As one edit. Those that aren't wanted have been left out of the list.
-static void restore_all(const Buffer *text, const LineChange *list, size_t count) {
+static void restore_all(const Buffer *text, const LineChange *list, size_t count, bool converts) {
     Editor *editor = &app.left.editor;
 
     if (count == 0) {
@@ -238,7 +248,7 @@ static void restore_all(const Buffer *text, const LineChange *list, size_t count
 
     // From the end, so that the others keep their places.
     for (size_t i = count; i-- > 0;) {
-        restore(text, &list[i]);
+        restore(text, list[i], converts);
     }
 
     close_old_lines();
@@ -259,6 +269,7 @@ void restore_changes(void) {
 
     size_t count;
     LineChange *list = compare_with(text, &count);
+    bool converts = has_other_endings(text, list, count);
     size_t start = selection_start(&editor->selections[0]);
     size_t end = selection_end(&editor->selections[0]);
     size_t first = buffer_line_at(editor->buffer, start);
@@ -276,7 +287,7 @@ void restore_changes(void) {
         }
     }
 
-    restore_all(text, list, kept);
+    restore_all(text, list, kept, converts);
     free(list);
 }
 
@@ -299,6 +310,7 @@ void click_restore(void) {
     const LineChange *was = &old->shown.change;
     size_t count;
     LineChange *list = compare_with(old->text, &count);
+    bool converts = has_other_endings(old->text, list, count);
     size_t kept = 0;
 
     for (size_t i = 0; i < count; i++) {
@@ -309,7 +321,7 @@ void click_restore(void) {
 
     // Closing the change frees its text.
     Buffer *text = buffer_copy(old->text);
-    restore_all(text, list, kept);
+    restore_all(text, list, kept, converts);
     buffer_free(text);
     free(list);
 }

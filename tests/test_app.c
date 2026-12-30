@@ -2929,15 +2929,43 @@ static void test_old_lines(void) {
 
 // The breaks at the ends of both texts are what they were, too.
 static void test_restoring_ends(void) {
-    static const char *const texts[][2] = {
-        {"a", "a\nb"}, {"a", "a\nb\n"}, {"a\n", "a\nb"}, {"a\nb", "a"},       {"a\nb\n", "a"},
-        {"a\nb", "a\n"}, {"", "a\n"},     {"a\n", ""},    {"a\nb\nc", "a\nc"}, {"a\nb", "c\n"},
-        {"a\r\nb\r\n", "a\r\nc\r\n"},
+    static const struct {
+        const char *committed;
+        const char *now;
+        const char *restored; // NULL if it is the committed text.
+    } texts[] = {
+        {"a", "a\nb", NULL},
+        {"a", "a\nb\n", NULL},
+        {"a\n", "a\nb", NULL},
+        {"a\nb", "a", NULL},
+        {"a\nb\n", "a", NULL},
+        {"a\nb", "a\n", NULL},
+        {"", "a\n", NULL},
+        {"a\n", "", NULL},
+        {"a\nb\nc", "a\nc", NULL},
+        {"a\nb", "c\n", NULL},
+        {"a\r\nb\r\n", "a\r\nc\r\n", NULL},
+        // Each line has the break that it had.
+        {"a\r\nb\r\nc\nd\r\ne\r\n", "a\r\nb\r\nC\nd\r\ne\r\n", NULL},
+        {"a\nb\r\nc\nd\n", "a\nc\nd\n", NULL},
+        {"a\nb\nc\r\nd\r\n", "a\nb\n", NULL},
+        {"a\nb\r\nc", "a\nb", NULL},
+        {"a\r\nb\nc", "a\r\nb\nd\n", NULL},
+        {"a\r\nb\nc\r\n", "A\nb\nc\r\n", NULL},
+        {"a\r\nb\r\nc\r\n", "A\nb\r\nc\r\n", NULL},
+        {"a\r\nb\r\n", "x\ny\n", NULL},
+        {"a\r\nb\r\n", "a\r", NULL},
+        // In a file where they were converted, they are like those around them.
+        {"a\nb\nc\n", "a\r\nB\r\nc\r\n", "a\r\nb\r\nc\r\n"},
+        {"a\nb\nc\n", "a\r\nb", "a\r\nb\r\nc\r\n"},
+        {"a\r\nb\r\nc\r\n", "a\nc\n", "a\nb\nc\n"},
+        {"a\nb\nc", "a\r\nb\r\nd\r\n", "a\r\nb\r\nc"},
+        {"a\nb\n", "x\r\ny\r\n", "a\r\nb\r\n"},
     };
 
     for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
-        fake.committed = texts[i][0];
-        fake_file("/project/a.txt", texts[i][1]);
+        fake.committed = texts[i].committed;
+        fake_file("/project/a.txt", texts[i].now);
         start("/project/a.txt");
         app_draw();
         fake_finish_work();
@@ -2945,7 +2973,7 @@ static void test_restoring_ends(void) {
         run_action("git: restore");
 
         // Without a line that differs, a break at the end isn't a change.
-        if (!has_text(texts[i][0])) {
+        if (!has_text(texts[i].restored ? texts[i].restored : texts[i].committed)) {
             fprintf(stderr, "case %zu\n", i);
             CHECK(false);
         }
@@ -2953,6 +2981,17 @@ static void test_restoring_ends(void) {
         fake_answer(DONT_SAVE);
         stop();
     }
+
+    // The changes that stay don't count for how the others end.
+    fake.committed = "a\nb\nc\r\nd\r\ne\r\n";
+    fake_file("/project/a.txt", "A\r\nB\r\nc\r\nD\r\ne\r\n");
+    start("/project/a.txt");
+    app_draw();
+    fake_finish_work();
+    run_action("git: restore");
+    CHECK(has_text("a\nb\nc\r\nD\r\ne\r\n"));
+    fake_answer(DONT_SAVE);
+    stop();
 }
 
 static LineState state_of(size_t line) {
@@ -3210,6 +3249,121 @@ static void test_find(void) {
     app_command(COMMAND_SELECT_ALL);
     app_command(COMMAND_COPY);
     CHECK(strcmp(fake.clipboard, "new") == 0);
+    stop();
+}
+
+static const struct {
+    const char *bytes;
+    size_t width; // 0 for a tab.
+    char letter;  // The same in both cases.
+} symbols[] = {{"a", 1, 'a'},  {"A", 1, 'a'},  {"b", 1, 'b'},           {"k", 1, 'k'},
+               {"\t", 0, '\t'}, {"中", 2, 'z'}, {"\xE2\x84\xAA", 1, 'k'}};
+
+static size_t write_symbols(const unsigned char *text, size_t length, char *out) {
+    size_t size = 0;
+
+    for (size_t i = 0; i < length; i++) {
+        size_t added = strlen(symbols[text[i]].bytes);
+        memcpy(out + size, symbols[text[i]].bytes, added);
+        size += added;
+    }
+
+    return size;
+}
+
+// Searches through the whole line, and sets which columns are in a match.
+static void match_columns(const unsigned char *text, size_t length, const unsigned char *query, size_t query_length,
+                          bool *columns) {
+    size_t tab_width = (size_t)app.left.editor.tab_width;
+    size_t column = 0;
+    size_t match_end = 0;
+
+    for (size_t i = 0; i < length; i++) {
+        size_t same = 0;
+
+        while (i >= match_end && same < query_length && i + same < length &&
+               symbols[text[i + same]].letter == symbols[query[same]].letter) {
+            same++;
+        }
+
+        match_end = same == query_length ? i + query_length : match_end;
+        size_t width = symbols[text[i]].width;
+        width = width > 0 ? width : tab_width - column % tab_width;
+        memset(columns + column, i < match_end, width);
+        column += width;
+    }
+}
+
+static void check_matches(size_t line, const bool *columns, size_t count) {
+    const Frame *frame = app_draw();
+    const View *view = &app.left.view;
+    double cell = (double)view->font.cell_width;
+    double left = (double)(app.left.x + view_text_left(view, &app.left.editor)) - view->scroll_x;
+    double right = (double)(app.left.x + view->width);
+    float y = app.left.y + view_line_top(view, line);
+
+    // Only the middle of each column, because the first and last ones can be cut off.
+    for (size_t i = (size_t)ceil(view->scroll_x / cell); i < count && left + ((double)i + 0.5) * cell < right; i++) {
+        float x = (float)(left + ((double)i + 0.5) * cell);
+        bool drawn = false;
+
+        for (size_t j = 0; j < frame->count && !drawn; j++) {
+            const DrawItem *item = &frame->items[j];
+            drawn = item->text_length == 0 && item->color == theme_for(false)->match && item->y == y && x > item->x &&
+                    x < item->x + item->width;
+        }
+
+        CHECK(drawn == columns[i]);
+    }
+}
+
+static void fuzz_matches(uint64_t seed) {
+    enum { LINES = 4, LONGEST = 40000, LONG_LINE = 1, LONGEST_QUERY = 300, WIDEST = LONGEST * 8 };
+    static const size_t lengths[LINES] = {30, LONGEST, 200, 3000};
+    // The last one is wider than the window.
+    static const size_t query_lengths[] = {1, 2, 3, LONGEST_QUERY};
+    static unsigned char text[LINES][LONGEST];
+    static bool columns[LINES][WIDEST];
+    static char bytes[LINES * (LONGEST * 3 + 1)];
+    uint64_t state = seed * 2654435761u + 88172645463325252ull;
+    size_t size = 0;
+
+    for (size_t line = 0; line < LINES; line++) {
+        for (size_t i = 0; i < lengths[line]; i++) {
+            text[line][i] = (unsigned char)(random_number(&state) % (sizeof symbols / sizeof *symbols));
+        }
+
+        size += write_symbols(text[line], lengths[line], bytes + size);
+        bytes[size++] = '\n';
+    }
+
+    fake_file_bytes("/a.txt", bytes, size);
+    start("/a.txt");
+    CHECK(app.left.editor.tab_width <= 8);
+
+    for (size_t i = 0; i < sizeof query_lengths / sizeof *query_lengths; i++) {
+        const unsigned char *query = text[LONG_LINE] + random_number(&state) % (LONGEST - LONGEST_QUERY);
+        char typed[LONGEST_QUERY * 3];
+        app_command(COMMAND_FIND);
+        app_command(COMMAND_SELECT_ALL);
+        app_text(typed, write_symbols(query, query_lengths[i], typed), NO_REPLACEMENT, NO_REPLACEMENT);
+        memset(columns, 0, sizeof columns);
+
+        for (size_t line = 0; line < LINES; line++) {
+            match_columns(text[line], lengths[line], query, query_lengths[i], columns[line]);
+        }
+
+        for (int step = 0; step < 30; step++) {
+            for (size_t line = 0; line < LINES; line++) {
+                check_matches(line, columns[line], WIDEST);
+            }
+
+            // First around the match that it went to, then far away.
+            float range = step < 15 ? 1000 : 400000;
+            app_scroll(range * ((float)(random_number(&state) % 1000) / 500 - 1), 0);
+        }
+    }
+
     stop();
 }
 
@@ -5983,6 +6137,11 @@ int main(int count, char **arguments) {
     test_recovering_tabs();
     test_encodings();
     test_find();
+
+    for (uint64_t seed = 0; seed < 5; seed++) {
+        fuzz_matches(seed);
+    }
+
     test_input_methods();
     test_pairs();
     test_pairs_in_code();
