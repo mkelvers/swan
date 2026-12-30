@@ -48,3 +48,5 @@ Command-clicking a definition lists its uses in all files. LSP doesn't say wheth
 If clangd hasn't finished indexing, Swan searches the project for files that contain the name and opens those in clangd first. clangd then decides which matches really are the same symbol.
 
 The results are a read-only tab made of lines from the files. It shows them as they were when it opened.
+
+A name can be used in thousands of files, and reading those takes seconds. So Swan puts the list together in the background, with a copy of the text of the current file, as nothing else has its unsaved changes. The list never leaves anything out. It opens only if you are still where you asked for it. Asking about another name, typing, going back, or moving to another tab or field drops it.
