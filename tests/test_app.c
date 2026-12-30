@@ -4135,7 +4135,13 @@ static void test_invisible_characters(void) {
         CHECK(draws(text, "⬚") && !draws(text, others[i]));
     }
 
-    CHECK(draws("\xE2\x80\x8D", "⬚"));
+    static const char *const groups[] = {"\xE2\x80\x8D", "\t\xE2\x80\x8C\xE2\x80\x8C", "\xEF\xBF\xBC\xEF\xB8\x8F",
+                                         "\t\xF3\xA0\x81\x81\xF3\xA0\x81\x82", "\xE1\x85\x9F\xE1\x85\xA0"};
+
+    for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
+        CHECK(draws(groups[i], "⬚"));
+    }
+
 
     static const char *const ordinary[] = {
         "👨\xE2\x80\x8D👩\xE2\x80\x8D👧",
@@ -4143,6 +4149,7 @@ static void test_invisible_characters(void) {
         "क\xE0\xA5\x8D\xE2\x80\x8Dष",
         "🏴\xF3\xA0\x81\xA7\xF3\xA0\x81\xBF",
         "\xE1\x84\x80\xE1\x85\xA0\xE1\x86\xA8",
+        "\xE1\xA0\x8E",
         "\xC2\xA0",
         "\xE3\x80\x80",
     };
