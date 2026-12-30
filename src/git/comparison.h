@@ -1,5 +1,7 @@
 #pragma once
 
+#include "endings.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -12,6 +14,7 @@ typedef struct {
 typedef struct {
     char *path;
     OldText old;
+    Endings endings; // Of the text on the disk.
     bool gone;   // It isn't there any more.
     bool opaque; // A link, a repository, or something large or converted. Only its name is of use.
 } ComparedFile;
