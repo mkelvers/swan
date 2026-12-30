@@ -236,7 +236,8 @@ shaders:
 [private]
 themes:
     rm -rf build/themes
-    cp -R resources/themes build/themes
+    mkdir -p build/themes
+    cp -R resources/themes/ build/themes/
 
 # Puts the icons for files where the app and the tests find them.
 [private]
