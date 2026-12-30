@@ -59,9 +59,9 @@ struct Listing {
     size_t length;
     size_t capacity;
     ReadingAgain *reading; // NULL if it isn't running.
-    size_t read_again; // Bytes.
-    size_t first_shown; // The sources that are in sight.
-    size_t last_shown;
+    size_t read_again_bytes;
+    size_t first_source_shown;
+    size_t last_source_shown;
     Buffer *shown; // The text once the list is finished, until the editor of the tab takes it.
 };
 
@@ -468,7 +468,7 @@ static void keep_colors(Listing *old, Listing *list) {
         if (!source->text && exists(source->stamp) && same_stamp(source->stamp, before->stamp)) {
             source->text = before->text;
             source->read_again = true;
-            list->read_again += buffer_length(source->text);
+            list->read_again_bytes += buffer_length(source->text);
             before->text = NULL;
         }
 
@@ -625,11 +625,11 @@ static void forget_out_of_sight(Listing *list) {
     for (size_t i = 0; i < list->source_count; i++) {
         Source *source = &list->sources[i];
 
-        if (!source->read_again || (i >= list->first_shown && i <= list->last_shown)) {
+        if (!source->read_again || (i >= list->first_source_shown && i <= list->last_source_shown)) {
             continue;
         }
 
-        list->read_again -= buffer_length(source->text);
+        list->read_again_bytes -= buffer_length(source->text);
         size_t moved = listing_add_source(gone, source->path, source->text, source->stamp);
         gone->sources[moved].syntax = source->syntax;
         gone->sources[moved].colored = source->colored;
@@ -679,7 +679,7 @@ static void texts_read(void *context) {
             source->text = text;
             source->read_again = text;
             source->stamp = text ? source->stamp : (FileStamp){0};
-            list->read_again += text ? buffer_length(text) : 0;
+            list->read_again_bytes += text ? buffer_length(text) : 0;
         } else {
             buffer_free(text);
         }
@@ -690,7 +690,7 @@ static void texts_read(void *context) {
     if (list) {
         list->reading = NULL;
 
-        if (list->read_again > READ_AGAIN_LIMIT) {
+        if (list->read_again_bytes > READ_AGAIN_LIMIT) {
             forget_out_of_sight(list);
         }
 
@@ -739,17 +739,19 @@ void prepare_listing(DrawOptions *options) {
         read_again(list, first, last);
     }
 
-    list->first_shown = SIZE_MAX;
-    list->last_shown = 0;
+    list->first_source_shown = SIZE_MAX;
+    list->last_source_shown = 0;
 
     for (size_t i = first; i < last; i++) {
-        if (list->codes[i] == NOWHERE) {
+        size_t code = list->codes[i];
+
+        if (code == NOWHERE) {
             continue;
         }
 
-        list->first_shown = list->codes[i] < list->first_shown ? list->codes[i] : list->first_shown;
-        list->last_shown = list->codes[i] > list->last_shown ? list->codes[i] : list->last_shown;
-        Source *source = &list->sources[list->codes[i]];
+        list->first_source_shown = code < list->first_source_shown ? code : list->first_source_shown;
+        list->last_source_shown = code > list->last_source_shown ? code : list->last_source_shown;
+        Source *source = &list->sources[code];
 
         if (!source->colored && source->text) {
             source->syntax = syntax_open(source->path, source->text);
