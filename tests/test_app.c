@@ -2647,9 +2647,17 @@ static void test_own_changes_without_reading(void) {
     CHECK(is_above("c.txt", "d.txt") && is_selected("d.txt"));
     CHECK(fake.lists == lists);
 
+    // Another program has deleted a folder that still shows, and a file takes its name.
+    platform_delete("/project/a/one.txt");
+    app_key(KEY_ESCAPE, 0);
+    CHECK(is_listed("one.txt"));
+    right_click("b.txt");
+    choose("New File");
+    type("a");
+    app_key(KEY_ENTER, 0);
+    CHECK(!is_listed("one.txt") && is_above("a", "b.txt") && fake.lists == lists);
     fake_wait(5);
-    CHECK(fake.lists > lists && is_above("a", "one.txt") && is_above("one.txt", "b.txt") && is_above("c.txt", "d.txt"));
-    CHECK(is_selected("d.txt"));
+    CHECK(fake.lists > lists && is_above("a", "b.txt") && is_above("c.txt", "d.txt"));
     stop();
 }
 

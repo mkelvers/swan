@@ -307,7 +307,6 @@ void tree_take(Tree *tree, Tree *refreshed) {
     *refreshed = (Tree){0};
 }
 
-// Where the row belongs among those of its folder, which begin at the start and end before the end.
 static size_t place_among(const Tree *tree, size_t start, size_t end, const TreeRow *row) {
     FolderEntry added = entry_of(row);
 
@@ -330,9 +329,17 @@ static size_t place_among(const Tree *tree, size_t start, size_t end, const Tree
     return start;
 }
 
-// Takes the rows, which are one with everything in it. They only show if the folder that they are in is open.
+// Takes the rows.
 static void put_in_place(Tree *tree, const char *folder, Tree *added) {
     TreeRow *row = &added->rows[0];
+    size_t outdated = index_of(tree, row->path);
+
+    // Another program can have deleted what was there.
+    if (outdated != SIZE_MAX) {
+        Tree old = take_out(tree, outdated, end_of(tree, outdated));
+        tree_free(&old);
+    }
+
     const char *name = entry_of(row).name;
     char *parent = duplicate(row->path);
     parent[name - row->path - 1] = 0;
@@ -360,10 +367,6 @@ static void put_in_place(Tree *tree, const char *folder, Tree *added) {
 }
 
 void tree_add(Tree *tree, const char *folder, const char *path) {
-    if (index_of(tree, path) != SIZE_MAX) {
-        return;
-    }
-
     Tree added = {0};
     make_room(&added, 1);
     added.rows[added.count++] = (TreeRow){.path = duplicate(path),
@@ -426,14 +429,6 @@ void tree_move(Tree *tree, const char *folder, const char *from, const char *to)
         free(row->path);
         row->path = path;
         row->path_hash = hash_of(path);
-    }
-
-    // Another program can have deleted what was there.
-    index = index_of(tree, to);
-
-    if (index != SIZE_MAX) {
-        Tree old = take_out(tree, index, end_of(tree, index));
-        tree_free(&old);
     }
 
     put_in_place(tree, folder, &moved);
