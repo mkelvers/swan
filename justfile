@@ -71,8 +71,11 @@ guard:
 test-all: compile-libraries compile-tests install-languages file-icons recipes
     #!/bin/sh
     set -eu
-    build/app 0 1600
     {
+        # The slowest come first, so that none of them is left to run alone at the end.
+        echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
+        echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
+        for seed in $(seq 0 200 1400); do echo "build/app $seed 200"; done
         for seed in $(seq 0 5 195); do echo "build/text $seed 5"; done
         for seed in 0 25 50 75 100 125 150 175; do
             echo "build/text_small $seed 25"
@@ -86,11 +89,9 @@ test-all: compile-libraries compile-tests install-languages file-icons recipes
         echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
         echo build/settings
         echo build/lines 0 5000
-        echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
         echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
         echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
-        echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
-    } | xargs -P 3 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
+    } | xargs -P {{jobs}} -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
 
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
 check-servers: guard
