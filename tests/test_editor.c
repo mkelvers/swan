@@ -388,6 +388,39 @@ static Buffer *buffer_of(const char *text, size_t length) {
     return buffer_new(bytes, length);
 }
 
+static void test_find_other_forms(void) {
+    static const char text[] = "a \u212Aelvin \u017Fkin";
+    Buffer *buffer = buffer_of(text, sizeof text - 1);
+    size_t end = buffer_length(buffer);
+    Match match;
+    CHECK(find_first(buffer, "kelvin", 6, 0, end, &match) && match.start == 2 && match.end == 10);
+    CHECK(find_first(buffer, "SKIN", 4, 0, end, &match) && match.start == 11 && match.end == end);
+    CHECK(find_last(buffer, "k", 1, 0, 11, &match) && match.start == 2);
+    buffer_free(buffer);
+
+    // Every letter outside ASCII that has an ASCII form.
+    for (uint32_t point = 0x80; point < 0x10000; point++) {
+        char letter = (char)unicode_fold(point);
+
+        if (unicode_fold(point) >= 0x80) {
+            continue;
+        }
+
+        char bytes[] = {(char)(0xE0 | point >> 12), (char)(0x80 | (point >> 6 & 0x3F)), (char)(0x80 | (point & 0x3F))};
+        size_t size = 3;
+
+        if (point < 0x800) {
+            bytes[0] = (char)(0xC0 | point >> 6);
+            bytes[1] = bytes[2];
+            size = 2;
+        }
+
+        buffer = buffer_of(bytes, size);
+        CHECK(find_first(buffer, &letter, 1, 0, size, &match) && match.start == 0 && match.end == size);
+        buffer_free(buffer);
+    }
+}
+
 static bool model_match(const char *text, size_t length, size_t start, const char *query, size_t query_length, Match *match) {
     size_t offset = start;
 
@@ -414,7 +447,7 @@ static bool model_match(const char *text, size_t length, size_t start, const cha
 }
 
 static size_t random_text(uint64_t *random, size_t parts, char *out) {
-    static const char *const ascii[] = {"a", "A", "b", "C", " ", "  ", "\n", "@", "`", "return", "0"};
+    static const char *const ascii[] = {"a", "A", "k", "S", " ", "  ", "\n", "@", "`", "return", "0"};
     static const char *const others[] = {"\u212A", "\u017F", "\u00E9", "\u00C9", "\u4E2D", "\U0001F44D", "\xFF", "\xC3", "\x80", "\uFFFD"};
     // Long runs of ASCII and text without it take different ways through the search.
     uint32_t rarity = (uint32_t[]){1, 4, 100, UINT32_MAX}[random_number(random) % 4];
@@ -597,6 +630,7 @@ int main(int count, char **arguments) {
     test_goal_column();
     test_clipboard();
     test_find();
+    test_find_other_forms();
     test_keymap();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {

@@ -54,9 +54,10 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
     }
 
     // Letters outside ASCII can differ in their first byte between cases, so those
-    // are tried at every character. The rest jump between likely places.
-    bool plain = (unsigned char)query[0] < 0x80;
+    // are tried at every character. So are k and s, which the Kelvin sign and the
+    // long s match. The rest jump between likely places.
     char lower = (char)unicode_fold((unsigned char)query[0]);
+    bool plain = (unsigned char)query[0] < 0x80 && lower != 'k' && lower != 's';
     char upper = lower >= 'a' && lower <= 'z' ? (char)(lower - 32) : lower;
 
     while (from < limit) {
