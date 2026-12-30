@@ -2109,30 +2109,56 @@ static void test_line_marks(void) {
 static void test_waiting_for_git(void) {
     fake_file("/project/out.o", "");
     start("/project");
-    CHECK(!is_grey("out.o"));
 
-    // Swan was busy, and not Git, so the next question doesn't wait for long.
-    fake.busy = true;
-    fake_wait(10);
-    fake.busy = false;
+    // Git was done at once, but Swan was too busy to show it. The next question doesn't wait for long.
+    fake.show_seconds = 10;
     fake_finish_work();
+    fake.show_seconds = 0;
+    CHECK(!is_grey("out.o"));
     fake.ignored = "./out.o";
     fake_change("/project/.git");
     fake_wait(1.1);
     CHECK(is_grey("out.o"));
 
-    // A slow Git gets some rest.
+    // A Git that is slow itself gets twice as much rest.
+    int filters = fake.filters;
     fake.filter_seconds = 1;
     app_set_active(true);
     fake_finish_work();
     fake.filter_seconds = 0;
-    int filters = fake.filters;
+    double took = fake.filters - filters;
+    filters = fake.filters;
     fake.ignored = NULL;
     fake_change("/project/.git");
-    fake_wait(4);
-    CHECK(fake.filters == filters && is_grey("out.o"));
-    fake_wait(20);
+    fake_wait(2 * took - 0.1);
+    CHECK(took > 1 && fake.filters == filters && is_grey("out.o"));
+    fake_wait(0.2);
     CHECK(fake.filters > filters && !is_grey("out.o"));
+
+    // The same goes for a list of changes.
+    fake_file("/project/new.txt", "a new line\n");
+    run_action("git: show changes");
+    fake.show_seconds = 10;
+    fake_finish_work();
+    fake.show_seconds = 0;
+    CHECK(current_listing() && !shows("a new line"));
+    fake.fresh = "new.txt\n";
+    fake_change("/project/.git");
+    fake_wait(1.1);
+    CHECK(shows("a new line"));
+
+    filters = fake.filters;
+    fake.filter_seconds = 1;
+    run_action("git: show changes");
+    fake_finish_work();
+    fake.filter_seconds = 0;
+    took = fake.filters - filters;
+    fake.fresh = NULL;
+    fake_change("/project/.git");
+    fake_wait(2 * took - 0.1);
+    CHECK(took > 1 && shows("a new line"));
+    fake_wait(0.2);
+    CHECK(!shows("a new line"));
     stop();
 }
 
