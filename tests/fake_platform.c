@@ -804,6 +804,7 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
                     size_t *output_length) {
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
     fake.filters++;
+    now += fake.filter_seconds;
 
     if (has_argument(arguments, "--absolute-git-dir")) {
         print(fake.git_folder ? fake.git_folder : "", '\n', output, output_length);

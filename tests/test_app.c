@@ -2106,6 +2106,36 @@ static void test_line_marks(void) {
     stop();
 }
 
+static void test_waiting_for_git(void) {
+    fake_file("/project/out.o", "");
+    start("/project");
+    CHECK(!is_grey("out.o"));
+
+    // Swan was busy, and not Git, so the next question doesn't wait for long.
+    fake.busy = true;
+    fake_wait(10);
+    fake.busy = false;
+    fake_finish_work();
+    fake.ignored = "./out.o";
+    fake_change("/project/.git");
+    fake_wait(1.1);
+    CHECK(is_grey("out.o"));
+
+    // A slow Git gets some rest.
+    fake.filter_seconds = 1;
+    app_set_active(true);
+    fake_finish_work();
+    fake.filter_seconds = 0;
+    int filters = fake.filters;
+    fake.ignored = NULL;
+    fake_change("/project/.git");
+    fake_wait(4);
+    CHECK(fake.filters == filters && is_grey("out.o"));
+    fake_wait(20);
+    CHECK(fake.filters > filters && !is_grey("out.o"));
+    stop();
+}
+
 static void test_saving_ignore_rules(void) {
     fake_file("/project/out.o", "");
     fake_file("/project/.gitignore", "");
@@ -6171,6 +6201,7 @@ int main(int count, char **arguments) {
     test_ignored();
     test_git_states();
     test_line_marks();
+    test_waiting_for_git();
     test_saving_ignore_rules();
     test_watching();
     test_long_sidebar();

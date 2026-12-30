@@ -37,6 +37,7 @@ typedef struct {
     bool changes_fail; // Nothing can be made, moved or deleted.
     int trashed;
     bool writes_fail;
+    double filter_seconds; // What each program takes.
     bool busy; // Work in the background doesn’t get done.
     bool quit;
     int questions;
