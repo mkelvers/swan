@@ -433,12 +433,30 @@ static void draw_line_number(const Row *row, size_t number, float y, float text_
     }
 }
 
+// Finds the next match, with all that overlap it. So what is marked doesn't depend on where the search begins, which
+// changes while scrolling sideways.
+static bool find_overlapping(const Buffer *buffer, DrawOptions options, size_t from, size_t limit, Match *match) {
+    if (!find_first(buffer, options.query, options.query_length, from, limit, match)) {
+        return false;
+    }
+
+    Match last = *match;
+    size_t end = last.end;
+
+    while (find_last(buffer, options.query, options.query_length, last.start + 1, end < limit ? end : limit, &last)) {
+        end = last.end;
+    }
+
+    match->end = end;
+
+    return true;
+}
+
 static void draw_matches(const Row *row, DrawOptions options) {
+    enum { LONG_LINE = 1024 };
     const Buffer *buffer = row->editor->buffer;
-    // Where matches could overlap, the ones to show depend on where the search begins. Beginning well before what is
-    // visible, at multiples of a step, keeps them from changing at each move sideways. A match can have three times as
-    // many bytes as the query.
-    size_t step = 1024 + 3 * options.query_length;
+    // Other cases of its letters can have three times as many bytes.
+    size_t longest_match = 3 * options.query_length;
 
     for (size_t line = row->first; options.query_length > 0 && line <= row->last; line++) {
         const Shown *shown = shown_line(row, line);
@@ -446,16 +464,15 @@ static void draw_matches(const Row *row, DrawOptions options) {
         size_t end = shown->end;
         Place place = shown->left;
 
-        if (end - offset > step) {
-            size_t steps = (place.offset - offset) / step;
-            offset += steps > 1 ? (steps - 1) * step : 0;
+        if (end - offset > LONG_LINE) {
+            offset = place.offset - offset > longest_match ? place.offset - longest_match : offset;
             end = walk_next(buffer, walk_to_start(row, shown, place, end).offset);
         }
 
         float y = view_line_top(row->view, line);
         Match match;
 
-        while (find_first(buffer, options.query, options.query_length, offset, end, &match)) {
+        while (find_overlapping(buffer, options, offset, end, &match)) {
             place = walk_to_start(row, shown, place, match.start);
             size_t from = place.column;
             place = walk_to_end(row, shown, place, match.end);
