@@ -16,26 +16,28 @@ typedef struct {
     size_t offset;
 } Color;
 
+#define COLOR(section, name) {section, #name, offsetof(Theme, name)}
+
 static const Color colors[] = {
-    {"window", "background", offsetof(Theme, background)},
-    {"window", "panel", offsetof(Theme, panel)},
-    {"window", "title_bar", offsetof(Theme, title_bar)},
-    {"window", "border", offsetof(Theme, border)},
-    {"window", "accent", offsetof(Theme, accent)},
-    {"window", "scrollbar", offsetof(Theme, scrollbar)},
+    COLOR("window", background),
+    COLOR("window", panel),
+    COLOR("window", title_bar),
+    COLOR("window", border),
+    COLOR("window", accent),
+    COLOR("window", scrollbar),
     {"text", "normal", offsetof(Theme, text)},
-    {"text", "muted", offsetof(Theme, muted)},
-    {"text", "file_name", offsetof(Theme, file_name)},
-    {"text", "link", offsetof(Theme, link)},
-    {"editor", "current_line", offsetof(Theme, current_line)},
-    {"editor", "selection", offsetof(Theme, selection)},
-    {"editor", "same_name", offsetof(Theme, same_name)},
-    {"editor", "search_result", offsetof(Theme, search_result)},
-    {"problems", "error", offsetof(Theme, error)},
-    {"problems", "warning", offsetof(Theme, warning)},
-    {"changes", "added", offsetof(Theme, added)},
-    {"changes", "changed", offsetof(Theme, changed)},
-    {"changes", "deleted", offsetof(Theme, deleted)},
+    COLOR("text", muted),
+    COLOR("text", file_name),
+    COLOR("text", link),
+    COLOR("editor", current_line),
+    COLOR("editor", selection),
+    COLOR("editor", same_name),
+    COLOR("editor", search_result),
+    COLOR("problems", error),
+    COLOR("problems", warning),
+    COLOR("changes", added),
+    COLOR("changes", changed),
+    COLOR("changes", deleted),
     {"code", "text", OFFSET_IN(kinds, KIND_TEXT)},
     {"code", "keyword", OFFSET_IN(kinds, KIND_KEYWORD)},
     {"code", "string", OFFSET_IN(kinds, KIND_STRING)},
@@ -84,8 +86,12 @@ static bool check_names(toml_datum_t sections, char problem[ERROR_LIMIT]) {
         const char *section = sections.u.tab.key[i];
         toml_datum_t values = sections.u.tab.value[i];
 
-        if (values.type != TOML_TABLE || !is_known(section, NULL)) {
+        if (!is_known(section, NULL)) {
             return complain(problem, values.lineno, section, "", "isn't a section of a theme");
+        }
+
+        if (values.type != TOML_TABLE) {
+            return complain(problem, values.lineno, section, "", "has to be a section");
         }
 
         for (int j = 0; j < values.u.tab.size; j++) {
@@ -163,8 +169,7 @@ static void load(const char *name, Theme *theme) {
     char problem[ERROR_LIMIT];
 
     if (!platform_read(path, &text, &length, &stamp, problem) || !theme_read(text, length, theme, problem)) {
-        fprintf(stderr, "swan: can't draw: %s: %s\n", path, problem);
-        abort();
+        platform_broken(path, problem);
     }
 
     free(text);

@@ -123,7 +123,8 @@ static void test_names(void) {
     CHECK(complains_with(text, 2, "backgruond = '#0B0B0E'", "line 2: “window.backgruond” isn't the name of a colour"));
     CHECK(complains_with(text, 2, "muted = '#0B0B0E'", "line 2: “window.muted” isn't the name of a colour"));
     CHECK(complains_with(text, 1, "[windows]", "line 1: “windows” isn't a section of a theme"));
-    CHECK(complains_with(text, 1, "text = '#0B0B0E'\n[window]", "line 1: “text” isn't a section of a theme"));
+    CHECK(complains_with(text, 1, "muted = '#0B0B0E'\n[window]", "line 1: “muted” isn't a section of a theme"));
+    CHECK(complains("window = '#0B0B0E'\n", "line 1: “window” has to be a section"));
     CHECK(complains("", "“window.background” is missing"));
     CHECK(complains("background =\n", "(line 1) missing value"));
     free(text);
@@ -131,7 +132,7 @@ static void test_names(void) {
 
 int main(void) {
     start_themes();
-    CHECK(theme_for(true)->background != theme_for(false)->background);
+    CHECK(theme_for(true)->background < theme_for(false)->background);
     test_shipped("build/themes/dark.toml");
     test_shipped("build/themes/light.toml");
     test_colors();
