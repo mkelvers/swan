@@ -14,12 +14,17 @@
 // The protocol doesn't say which places declare the name. Asking with and without them tells.
 enum { WITH_DECLARATIONS, WITHOUT_DECLARATIONS };
 
+typedef struct {
+    FileStamp stamp;
+    bool missing;
+} FileNow;
+
 struct PlacesJob {
     Server *server; // NULL once nobody waits for them.
     yyjson_doc *answers[2];
     bool reads_files; // Whether it matters that a file has changed.
     ReferenceList list;
-    FileStamp *stamps; // One for each path.
+    FileNow *files; // One for each path.
 };
 
 void free_references(ReferenceList *list) {
@@ -141,10 +146,11 @@ static void find_places(void *context) {
     }
 
     job->list = put_in_order(said);
-    job->stamps = allocate(job->list.path_count * sizeof *job->stamps);
+    job->files = allocate(job->list.path_count * sizeof *job->files);
 
     for (size_t i = 0; i < job->list.path_count && job->reads_files; i++) {
-        job->stamps[i] = platform_stamp(job->list.paths[i]);
+        FileStamp stamp = platform_stamp(job->list.paths[i]);
+        job->files[i] = (FileNow){stamp, !has_stamp(stamp) && platform_is_missing(job->list.paths[i])};
     }
 }
 
@@ -199,30 +205,40 @@ bool waits_for_references(const Server *server) {
     return question->requests[WITH_DECLARATIONS] || question->requests[WITHOUT_DECLARATIONS] || question->job;
 }
 
+static bool is_open(Server *server, const char *path) {
+    const char *about = server->search.about.path;
+
+    return find_document(server, path) || (about && strcmp(about, path) == 0);
+}
+
 // A search reads a file again that has changed since the server read it. For other questions, the name can be gone, and
 // maybe the file too.
-static void leave_out_gone(Server *server, ReferenceList *list, const FileStamp *stamps) {
-    bool gone = false;
+static void leave_out_gone(Server *server, ReferenceList *list, const FileNow *files) {
+    bool any = false;
     size_t kept = 0;
 
     for (size_t i = 0; i < list->path_count; i++) {
         char *path = list->paths[i];
         const ReadFile *read = find_read(server, path);
+        FileStamp now = files[i].stamp;
+        bool changed = read && has_stamp(now) && has_stamp(read->stamp) && !same_stamps(now, read->stamp);
+        // The server has the text of an open file from Swan.
+        bool gone = read && files[i].missing && !is_open(server, path);
 
-        if (read && has_stamp(read->stamp) && !same_stamps(stamps[i], read->stamp)) {
-            read_changed(server, path, stamps[i]);
+        if (changed || gone) {
+            read_changed(server, path, now);
             *path = 0;
-            gone = true;
+            any = true;
         }
     }
 
-    for (size_t i = 0; i < list->count && gone; i++) {
+    for (size_t i = 0; i < list->count && any; i++) {
         if (*list->places[i].path) {
             list->places[kept++] = list->places[i];
         }
     }
 
-    list->count = gone ? kept : list->count;
+    list->count = any ? kept : list->count;
 }
 
 static void places_found(void *context) {
@@ -233,7 +249,7 @@ static void places_found(void *context) {
         server->references.job = NULL;
 
         if (job->reads_files) {
-            leave_out_gone(server, &job->list, job->stamps);
+            leave_out_gone(server, &job->list, job->files);
         }
 
         if (server->search.going) {
@@ -245,7 +261,7 @@ static void places_found(void *context) {
         free_references(&job->list);
     }
 
-    free(job->stamps);
+    free(job->files);
     free(job);
 }
 
