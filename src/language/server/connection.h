@@ -14,6 +14,7 @@ typedef enum {
     SYNC_CHANGES,
 } Sync;
 
+typedef struct ProblemsJob ProblemsJob; // Problems that are too many to place on the main thread.
 typedef struct {
     const Language *language;
     char *path; // NULL if none is open.
@@ -22,6 +23,7 @@ typedef struct {
     int version;
     Problem *problems;
     size_t problem_count;
+    ProblemsJob *problem_jobs[2]; // For what it told and what it was asked. NULL if none is running.
 } Document;
 
 typedef struct {

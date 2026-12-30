@@ -7,17 +7,48 @@
 
 #include <string.h>
 
-void clear_problems(Document *document) {
-    for (size_t i = 0; i < document->problem_count; i++) {
-        free(document->problems[i].message);
+enum { PLACED_AT_ONCE = 200 };
+
+struct ProblemsJob {
+    Document *document; // NULL once it doesn't wait for them any more.
+    yyjson_doc *message;
+    yyjson_val *list;
+    Buffer *text;
+    unsigned source;
+    Problem *problems;
+    size_t count;
+};
+
+static void free_problems(Problem *problems, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        free(problems[i].message);
     }
 
-    free(document->problems);
+    free(problems);
+}
+
+static ProblemsJob **job_of(Document *document, unsigned source) {
+    return &document->problem_jobs[source == PROBLEM_ASKED];
+}
+
+static void forget_job(Document *document, unsigned source) {
+    ProblemsJob **job = job_of(document, source);
+
+    if (*job) {
+        (*job)->document = NULL;
+        *job = NULL;
+    }
+}
+
+void clear_problems(Document *document) {
+    forget_job(document, PROBLEM_TOLD);
+    forget_job(document, PROBLEM_ASKED);
+    free_problems(document->problems, document->problem_count);
     document->problems = NULL;
     document->problem_count = 0;
 }
 
-static int by_start(const void *a, const void *b) {
+static int by_place(const void *a, const void *b) {
     const Problem *x = a;
     const Problem *y = b;
 
@@ -25,7 +56,15 @@ static int by_start(const void *a, const void *b) {
         return x->start < y->start ? -1 : 1;
     }
 
-    return (int)x->severity - (int)y->severity;
+    if (x->severity != y->severity) {
+        return x->severity < y->severity ? -1 : 1;
+    }
+
+    if (x->end != y->end) {
+        return x->end < y->end ? -1 : 1;
+    }
+
+    return strcmp(x->message, y->message);
 }
 
 Document *find_document(Server *server, const char *path) {
@@ -51,29 +90,22 @@ static void forget_from(Document *document, unsigned source) {
     document->problem_count = kept;
 }
 
-// The same problem can come from both, and stays for as long as one of them has it.
-static bool add_source(Document *document, Problem problem) {
-    for (size_t i = 0; i < document->problem_count; i++) {
-        Problem *other = &document->problems[i];
-
-        if (!(other->sources & problem.sources) && other->start == problem.start && other->end == problem.end &&
-            strcmp(other->message, problem.message) == 0) {
-            other->sources |= problem.sources;
-            return true;
+static void put_in_order(Problem *problems, size_t count) {
+    for (size_t i = 1; i < count; i++) {
+        if (by_place(&problems[i - 1], &problems[i]) > 0) {
+            qsort(problems, count, sizeof *problems, by_place);
+            return;
         }
     }
-
-    return false;
 }
 
-static void use_problems(Document *document, yyjson_val *list, unsigned source) {
-    forget_from(document, source);
-    size_t count;
-    RangedItem *ranges = read_ranges(list, &count);
-    size_t most = document->problem_count + count;
-    document->problems = reallocate(document->problems, most * sizeof *document->problems);
+static Problem *place_problems(const Buffer *text, yyjson_val *list, unsigned source, size_t *count) {
+    size_t range_count;
+    RangedItem *ranges = read_ranges(list, &range_count);
+    Problem *problems = allocate(range_count * sizeof *problems);
+    *count = 0;
 
-    for (size_t i = 0; i < count; i++) {
+    for (size_t i = 0; i < range_count; i++) {
         const char *message = yyjson_get_str(yyjson_obj_get(ranges[i].item, "message"));
         int severity = yyjson_get_int(yyjson_obj_get(ranges[i].item, "severity"));
 
@@ -81,27 +113,135 @@ static void use_problems(Document *document, yyjson_val *list, unsigned source) 
             continue;
         }
 
-        Problem problem = {.start = position_offset(document->text, ranges[i].start),
-                           .end = position_offset(document->text, ranges[i].end),
+        Problem problem = {.start = position_offset(text, ranges[i].start),
+                           .end = position_offset(text, ranges[i].end),
                            .severity = PROBLEM_ERROR,
                            .message = duplicate(message),
                            .sources = source};
         problem.severity = severity >= PROBLEM_ERROR && severity <= PROBLEM_HINT ? (Severity)severity : PROBLEM_ERROR;
         problem.end = problem.end < problem.start ? problem.start : problem.end;
-
-        if (add_source(document, problem)) {
-            free(problem.message);
-        } else {
-            document->problems[document->problem_count++] = problem;
-        }
+        problems[(*count)++] = problem;
     }
 
     free(ranges);
-    qsort(document->problems, document->problem_count, sizeof *document->problems, by_start);
+    put_in_order(problems, *count);
+
+    return problems;
+}
+
+// Takes them. The same problem can come from both sources, and stays for as long as one of them has it.
+static void use_problems(Document *document, Problem *found, size_t found_count, unsigned source) {
+    forget_from(document, source);
+    // An edit can bring them to the same place in another order.
+    put_in_order(document->problems, document->problem_count);
+    Problem *others = document->problems;
+    size_t other_count = document->problem_count;
+    Problem *all = allocate((other_count + found_count) * sizeof *all);
+    size_t count = 0;
+
+    for (size_t i = 0, j = 0; i < other_count || j < found_count;) {
+        int order = i == other_count ? 1 : j == found_count ? -1 : by_place(&others[i], &found[j]);
+        all[count] = order <= 0 ? others[i++] : found[j++];
+
+        if (order == 0) {
+            all[count].sources |= source;
+            free(found[j++].message);
+        }
+
+        count++;
+    }
+
+    free(others);
+    free(found);
+    document->problems = all;
+    document->problem_count = count;
     platform_redraw();
 }
 
-void read_problems(Server *server, yyjson_val *parameters) {
+static size_t move_all(Problem *problems, size_t count, Change change) {
+    size_t kept = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        Problem problem = problems[i];
+        bool visible = problem.end > problem.start;
+
+        if (problem.start >= change.old_end) {
+            problem.start = problem.start - change.old_end + change.new_end;
+        } else if (problem.start > change.start) {
+            problem.start = change.new_end;
+        }
+
+        if (problem.end >= change.old_end && problem.end > change.start) {
+            problem.end = problem.end - change.old_end + change.new_end;
+        } else if (problem.end > change.start) {
+            problem.end = change.start;
+        }
+
+        problem.end = problem.end < problem.start ? problem.start : problem.end;
+
+        if (visible && problem.end == problem.start) {
+            free(problem.message);
+        } else {
+            problems[kept++] = problem;
+        }
+    }
+
+    return kept;
+}
+
+void move_problems(Document *document, Change change) {
+    document->problem_count = move_all(document->problems, document->problem_count, change);
+}
+
+static void read_many(void *context) {
+    ProblemsJob *job = context;
+    job->problems = place_problems(job->text, job->list, job->source, &job->count);
+    yyjson_doc_free(job->message);
+}
+
+static void many_read(void *context) {
+    ProblemsJob *job = context;
+    Document *document = job->document;
+    Change change;
+
+    if (document) {
+        *job_of(document, job->source) = NULL;
+
+        if (buffer_difference(job->text, document->text, &change)) {
+            job->count = move_all(job->problems, job->count, change);
+        }
+
+        use_problems(document, job->problems, job->count, job->source);
+    } else {
+        free_problems(job->problems, job->count);
+    }
+
+    buffer_free(job->text);
+    free(job);
+}
+
+// Returns true if it keeps the message.
+static bool read_list(Document *document, yyjson_doc *message, yyjson_val *list, unsigned source) {
+    forget_job(document, source);
+
+    if (yyjson_arr_size(list) <= PLACED_AT_ONCE) {
+        size_t count;
+        Problem *problems = place_problems(document->text, list, source, &count);
+        use_problems(document, problems, count, source);
+        return false;
+    }
+
+    ProblemsJob *job = allocate(sizeof *job);
+    *job = (ProblemsJob){.document = document, .message = message, .list = list, .source = source};
+    job->text = buffer_copy(document->text);
+    *job_of(document, source) = job;
+    platform_background(read_many, many_read, job);
+
+    return true;
+}
+
+bool read_problems(Server *server, yyjson_doc *message) {
+    yyjson_val *parameters = yyjson_obj_get(yyjson_doc_get_root(message), "params");
     char *path = path_in(yyjson_get_str(yyjson_obj_get(parameters, "uri")));
     Document *document = find_document(server, path);
     yyjson_val *version = yyjson_obj_get(parameters, "version");
@@ -110,10 +250,10 @@ void read_problems(Server *server, yyjson_val *parameters) {
 
     // The places are those of an older text, and newer ones are on their way.
     if (!document || (yyjson_is_int(version) && yyjson_get_sint(version) != document->version)) {
-        return;
+        return false;
     }
 
-    use_problems(document, yyjson_obj_get(parameters, "diagnostics"), PROBLEM_TOLD);
+    return read_list(document, message, yyjson_obj_get(parameters, "diagnostics"), PROBLEM_TOLD);
 }
 
 void ask_problems(Server *server) {
@@ -134,16 +274,18 @@ void ask_problems(Server *server) {
     server->pull_request = send_request(server, message);
 }
 
-void read_pulled(Server *server, yyjson_val *message) {
+bool read_pulled(Server *server, yyjson_doc *answer) {
     enum { TRY_LIMIT = 3 };
+    yyjson_val *message = yyjson_doc_get_root(answer);
     yyjson_val *result = yyjson_obj_get(message, "result");
+    bool kept = false;
     server->pull_request = 0;
 
     if (yyjson_equals_str(yyjson_obj_get(result, "kind"), "full")) {
         server->pull_tries = 0;
 
         if (server->pulled_version == server->edited.version) {
-            use_problems(&server->edited, yyjson_obj_get(result, "items"), PROBLEM_ASKED);
+            kept = read_list(&server->edited, answer, yyjson_obj_get(result, "items"), PROBLEM_ASKED);
         }
     } else if (yyjson_obj_get(message, "error") && server->pull_tries < TRY_LIMIT) {
         // A server that is still reading the project may give up on the question.
@@ -154,43 +296,14 @@ void read_pulled(Server *server, yyjson_val *message) {
     if (server->pull_again) {
         ask_problems(server);
     }
+
+    return kept;
 }
 
 void forget_pull(Server *server) {
     server->pull_request = 0;
     server->pull_tries = 0;
     server->pull_again = false;
-}
-
-void move_problems(Document *document, Change change) {
-    size_t kept = 0;
-
-    for (size_t i = 0; i < document->problem_count; i++) {
-        Problem problem = document->problems[i];
-        bool visible = problem.end > problem.start;
-
-        if (problem.start >= change.old_end) {
-            problem.start = problem.start - change.old_end + change.new_end;
-        } else if (problem.start > change.start) {
-            problem.start = change.new_end;
-        }
-
-        if (problem.end >= change.old_end && problem.end > change.start) {
-            problem.end = problem.end - change.old_end + change.new_end;
-        } else if (problem.end > change.start) {
-            problem.end = change.start;
-        }
-
-        problem.end = problem.end < problem.start ? problem.start : problem.end;
-
-        if (visible && problem.end == problem.start) {
-            free(problem.message);
-        } else {
-            document->problems[kept++] = problem;
-        }
-    }
-
-    document->problem_count = kept;
 }
 
 const Problem *server_problems(Server *server, const char *path, size_t *count) {
