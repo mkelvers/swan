@@ -96,6 +96,7 @@ void close_unneeded_server(void) {
 }
 
 static bool servers_started;
+// A count, because the system can ask for more files while an error is shown.
 static size_t openings;
 
 void show_language(void) {
