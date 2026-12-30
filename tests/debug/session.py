@@ -960,6 +960,23 @@ class Session:
         text = self.answers.pop(0)
         self.send({"do": "answer", "text": self.resolve(text) if event["title"] in ("open", "save") and text else text})
 
+    def read_server_errors(self, ended=None):
+        for name in sorted(os.listdir(self.home)) if os.path.isdir(self.home) else ():
+            if re.fullmatch(r"server-\d+\.errors", name):
+                with open(self.home + "/" + name, "rb") as file:
+                    file.seek(self.errors_read.get(name, 0))
+                    data = file.read(1 << 16)
+                    self.errors_read[name] = file.tell()
+
+                number = int(re.sub(r"\D", "", name))
+
+                if data:
+                    self.last_words[number] = (self.last_words.get(number, b"") + data)[-1500:]
+                    self.log.add("server.printed", process=number, text=data.decode("utf-8", "replace"))
+
+        if ended in self.last_words:
+            self.log.add("server.last_words", process=ended, text=self.last_words[ended].decode("utf-8", "replace"))
+
     def watch_limits(self):
         if not self.child:
             return
