@@ -44,18 +44,21 @@ static size_t last_line(const Buffer *text) {
     return empty ? last - 1 : last;
 }
 
-static size_t line_of(const Buffer *text, const Reference *place) {
-    size_t last = last_line(text);
-
+static size_t line_of(const Reference *place, size_t last) {
     return place->start.line < last ? place->start.line : last;
 }
 
 static void add_code(Listing *list, size_t source, const Buffer *text, size_t line, const Reference *places,
                      size_t count) {
-    size_t start = buffer_line_start(text, line);
-    size_t length = buffer_line_end(text, line) - start;
     size_t shown = listing_add_code(list, source, line, (ListedLine){.number = line + 1, .strong = count > 0},
                                     (Target){source, line, count > 0});
+
+    if (count == 0) {
+        return;
+    }
+
+    size_t start = buffer_line_start(text, line);
+    size_t length = buffer_line_end(text, line) - start;
 
     for (size_t i = 0; i < count; i++) {
         size_t from = position_offset(text, places[i].start);
@@ -75,7 +78,7 @@ static void add_places(Listing *list, size_t source, const Buffer *text, const R
     bool first = true;
 
     for (size_t i = 0; i < count;) {
-        size_t line = line_of(text, &places[i]);
+        size_t line = line_of(&places[i], last);
         size_t from = line > LINES_AROUND ? line - LINES_AROUND : 0;
 
         if (!first && from > next) {
@@ -88,7 +91,7 @@ static void add_places(Listing *list, size_t source, const Buffer *text, const R
         for (size_t end = line + LINES_AROUND; next <= end && next <= last; next++) {
             size_t here = 0;
 
-            while (i + here < count && line_of(text, &places[i + here]) == next) {
+            while (i + here < count && line_of(&places[i + here], last) == next) {
                 here++;
             }
 
