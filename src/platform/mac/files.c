@@ -274,7 +274,7 @@ static bool flush_to_disk(int file) {
     return fcntl(file, F_FULLFSYNC) == 0 || fsync(file) == 0;
 }
 
-static void sync_folder(const char *path) {
+static void sync_folder(const char *path, bool to_disk) {
     char folder[PATH_MAX];
     snprintf(folder, sizeof folder, "%s", path);
     char *slash = strrchr(folder, '/');
@@ -287,7 +287,7 @@ static void sync_folder(const char *path) {
     int file = open(folder, O_RDONLY | O_CLOEXEC);
 
     if (file >= 0) {
-        fsync(file);
+        (void)(to_disk ? flush_to_disk(file) : fsync(file) == 0);
         close(file);
     }
 }
@@ -435,7 +435,8 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
     }
 
     if (kind != WRITE_RECOVERY) {
-        sync_folder(target);
+        // A disk may do these in another order, and the write that relies on a copy comes right after it.
+        sync_folder(target, kind == WRITE_COPY);
     }
 
     *stamp = stamp_of(&status);
