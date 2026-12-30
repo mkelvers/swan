@@ -100,6 +100,33 @@ bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT
     return false;
 }
 
+// Not with fcopyfile, which fails if it can't read who may use the file.
+static bool copy_bytes(int from, int to) {
+    char bytes[1 << 16];
+
+    for (;;) {
+        ssize_t count = read(from, bytes, sizeof bytes);
+
+        if (count < 0 && errno == EINTR) {
+            continue;
+        }
+
+        if (count <= 0) {
+            return count == 0;
+        }
+
+        for (ssize_t done = 0; done < count;) {
+            ssize_t written = write(to, bytes + done, (size_t)(count - done));
+
+            if (written < 0 && errno != EINTR) {
+                return false;
+            }
+
+            done += written > 0 ? written : 0;
+        }
+    }
+}
+
 static bool clone_open(int file, const char *to) {
     struct stat status;
 
@@ -107,23 +134,21 @@ static bool clone_open(int file, const char *to) {
         return false;
     }
 
-    // Not every disk can make a clone, but one would be locked like the file. The other flags say how to read it.
-    if (fclonefileat(file, AT_FDCWD, to, 0) == 0) {
-        if (chflags(to, status.st_flags & UF_SETTABLE & ~(unsigned)(UF_IMMUTABLE | UF_APPEND)) != 0) {
-            return false;
-        }
-    } else {
-        int copy = open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-        bool copied = copy >= 0 && fcopyfile(file, copy, NULL, COPYFILE_DATA) == 0;
+    bool copied;
 
-        if (copy < 0 || close(copy) != 0 || !copied) {
-            return false;
-        }
+    if (fclonefileat(file, AT_FDCWD, to, 0) == 0) {
+        // It would be locked like the file. The other flags say how to read it.
+        copied = chflags(to, status.st_flags & UF_SETTABLE & ~(unsigned)(UF_IMMUTABLE | UF_APPEND)) == 0;
+    } else {
+        // Not every disk can make a clone.
+        int copy = open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        copied = copy >= 0 && copy_bytes(file, copy);
+        copied = copy >= 0 && close(copy) == 0 && copied;
     }
 
     const struct timespec times[] = {status.st_atimespec, status.st_mtimespec};
 
-    return utimensat(AT_FDCWD, to, times, 0) == 0;
+    return copied && utimensat(AT_FDCWD, to, times, 0) == 0;
 }
 
 bool platform_clone(const char *from, const char *to) {
