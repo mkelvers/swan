@@ -3,7 +3,7 @@ import collections, json, os, re, unicodedata
 from checker import place_line
 from checks.colors import kinds_by_byte
 from checks.sidebar import tell_git, watch_rows
-from project import character_start, columns_of, MB, shown
+from project import character_start, columns_of, has_doubtful_sign, MB, shown
 
 ASCII = re.compile(rb"[\t -~]*")  # Only Swan can say in which column other characters are.
 
@@ -208,6 +208,7 @@ def compare_drawn(checker, screen, name, text):
     problems = (checker.get("problems") or {}).get("problems", []) if checker.state["server"] else []
 
     expected, found = {}, {}
+    doubtful = []
 
     for line, start, end, y in whole_lines(checker, text):
         columns = int((editor["x"] + editor["width"] - editor["text_x"]) / editor["cell_width"]) + 1
@@ -225,6 +226,11 @@ def compare_drawn(checker, screen, name, text):
             continue
 
         wanted = "".join(shown(part).split())
+
+        if has_doubtful_sign(wanted):
+            doubtful.append(line + 1)
+            continue
+
         got = "".join("".join(item["text"].split()) for item in items)
         same = min(len(wanted), len(got))
         # The rest of a long line doesn't fit.
@@ -233,9 +239,12 @@ def compare_drawn(checker, screen, name, text):
         expected[line + 1] = wanted[:same] if whole else wanted
         found[line + 1] = got[:same] if whole else got
 
+    if doubtful:
+        checker.result("not_tested", reason="Python doesn't know a character in a line with an invisible one", where={"lines": doubtful})
+
     if any(expected.values()) or any(found.values()):
         checker.compare(expected, found, against="the text", where={"line": place_line(checker)})
-    elif text.strip():
+    elif text.strip() and not doubtful:
         checker.result("not_tested", reason="no line there has text, except for wide characters, and in which column they are only Swan can say", where={"line": place_line(checker)})
 
     checker.about = ("blank characters", name)

@@ -84,6 +84,11 @@ def shown(data):
     return with_pictures(text)
 
 
+def has_doubtful_sign(text):
+    """Python doesn't know the newest characters, so it can't say whether an invisible one joins them."""
+    return any(letter == "\u2b1a" and unicodedata.category(after) == "Cn" for letter, after in zip(text, text[1:]))
+
+
 def first_difference(one, other):
     length = min(len(one), len(other))
     at = next((i for i in range(length) if one[i] != other[i]), length)
