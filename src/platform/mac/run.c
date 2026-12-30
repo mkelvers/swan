@@ -1,4 +1,5 @@
 #include "editor/text/allocate.h"
+#include "files.h"
 #include "platform/platform.h"
 
 #include <errno.h>
@@ -145,9 +146,7 @@ static char *read_all(FILE *file, size_t *length) {
 // Not with tmpfile, which blocks signals for a moment. If two threads do that at once, they can stay blocked.
 static FILE *open_temporary(void) {
     char path[PATH_MAX];
-    size_t length = confstr(_CS_DARWIN_USER_TEMP_DIR, path, sizeof path);
-    bool fits = length > 0 && length <= sizeof path && strlcat(path, "swan-XXXXXX", sizeof path) < sizeof path;
-    int file = fits ? mkostemp(path, O_CLOEXEC) : -1;
+    int file = temporary_path(path, "swan-XXXXXX") ? mkostemp(path, O_CLOEXEC) : -1;
 
     if (file < 0) {
         return NULL;

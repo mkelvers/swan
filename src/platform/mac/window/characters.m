@@ -20,9 +20,9 @@ typedef struct {
 enum {
     MASK_WIDTH = 4096,
     MASK_HEIGHT = 1024,
-    COLOR_WIDTH = 2048,
-    COLOR_HEIGHT = 512,
-    MAX_HEIGHT = 16384, // Every Mac that Swan supports can have a texture of this height.
+    COLOR_WIDTH = 4096,
+    COLOR_HEIGHT = 256,
+    MAX_HEIGHT = 16384, // Every Mac that Swan supports can have this.
 };
 
 static NSImage *load_icon(const char *name, size_t length) {

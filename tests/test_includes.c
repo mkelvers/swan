@@ -21,7 +21,7 @@ static const Rule folders[] = {
     {"src/view/",
      {"editor/", "git/", "language/syntax/", "language/server/server.h", "language/server/suggestions.h", "view/",
       "generated/view_settings.h", "platform/platform.h"}},
-    {"src/documents/document.", {"editor/text/", "documents/document.", "platform/platform.h"}},
+    {"src/documents/document.", {"editor/text/", "documents/document.", "documents/recovery.", "platform/platform.h"}},
     {"src/documents/recovery.", {"editor/text/", "documents/recovery.", "platform/platform.h"}},
     {"src/documents/", {""}},
     {"src/git/", {"editor/text/", "git/", "platform/platform.h"}},
