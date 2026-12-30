@@ -36,16 +36,15 @@ fake_platform := "src/platform/mac/system.c tests/fake_platform.c"
 syntax_test := text + " src/language/syntax/languages.c src/language/syntax/parsing.c src/language/syntax/rules.c src/language/syntax/coloring.c src/platform/mac/system.c tests/test_syntax.c"
 
 app := "build/Swan.app"
-# How many processes a check or a build may have at once. Many more compilers make other apps stutter, and many more tests
-# need too much memory.
+# How many files are compiled at once. Many more make other apps stutter.
 jobs := "5"
 # This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
 low_priority := "nice -n 10"
 # What Swan reads while it runs. The tests find them in build/ too.
-resources := "build/icons build/recipes build/shaders build/themes"
+resources := "build/icons build/recipes build/shaders build/themes build/icon.svg"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes shaders themes
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes shaders themes drawing
     rm -rf {{app}}/Contents/Resources
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
@@ -73,17 +72,26 @@ guard:
     mv "$target" build/guard
 
 [private]
-test-all: compile-libraries install-languages file-icons recipes shaders themes
+test-all: compile-libraries install-languages file-icons recipes shaders themes drawing
     tests/unless_passed.sh just run-tests
 
 [private]
 run-tests: compile-tests
     #!/bin/sh
     set -eu
+    run() { xargs -P $1 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _; }
+    # These mostly wait for the system, so they run beside the ones that keep a processor busy. More of either need too
+    # much memory at once.
     {
-        # The slowest come first, so that none of them is left to run alone at the end.
         echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
         echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
+        echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
+        echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
+    } | run 2 &
+    waiting=$!
+    {
+        echo "build/mac_view characters"
+        echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
         # The ones that need much memory are mixed with small ones.
         for seed in $(seq 0 200 1400); do
             echo "build/app $seed 200"
@@ -98,13 +106,12 @@ run-tests: compile-tests
         done
         echo build/includes $(find src -name '*.[ch]' -not -path 'src/platform/mac/*')
         echo build/grammars $(find src -name '*.[ch]') tests/*.[ch] tests/languages/*/sample.*
-        echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
         echo build/settings
         echo build/theme
         echo build/lines 0 5000
-        echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
-        echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
-    } | xargs -P {{jobs}} -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
+    } | run 4
+    wait $waiting
+    echo "all tests passed"
 
 [private]
 compile-debug code out flags: guard compile-libraries install-languages file-icons
@@ -242,6 +249,12 @@ themes:
     rm -rf build/themes
     mkdir -p build/themes
     cp -R resources/themes/ build/themes/
+
+# The start view draws the swan from the icon.
+[private]
+drawing:
+    mkdir -p build
+    cp src/platform/mac/icon.svg build/icon.svg
 
 # Puts the icons for files where the app and the tests find them.
 [private]

@@ -620,6 +620,11 @@ bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT
     return put(real, to, true, error);
 }
 
+// Only Git reads the copy.
+bool platform_copy_file(const char *from, const char *to) {
+    return !fake.changes_fail;
+}
+
 bool platform_trash(const char *path, char **where, char error[ERROR_LIMIT]) {
     char place[256];
     fake_file("/trash/", "");
@@ -665,6 +670,12 @@ char *platform_recovery_orphan(void) {
 void platform_background(void (*work)(void *), void (*done)(void *), void *context) {
     CHECK(job_count < JOB_LIMIT);
     jobs[job_count++] = (Job){work, done, context};
+}
+
+void platform_each(void (*work)(void *context, size_t index), void *context, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        work(context, i);
+    }
 }
 
 void platform_after(double seconds, void (*callback)(void *), void *context) {
@@ -772,16 +783,28 @@ static int print_objects(bool texts, const char *input, size_t length, char **ou
     return 0;
 }
 
-// No file has any.
-static int print_attributes(const char *paths, size_t length, char **output, size_t *output_length) {
-    static const char none[] = "path\0attribute\0unspecified";
-    *output = calloc(length * 3 + 1, sizeof none);
+// No file has any, apart from the one that converts line endings.
+static int print_attributes(const char *const *arguments, const char *paths, size_t length, char **output,
+                            size_t *output_length) {
+    enum { SIZE = 64 };
+    const char *const *names = arguments;
+    size_t count = 0;
+
+    while (strcmp(*names++, "--stdin") != 0) {
+    }
+
+    while (names[count]) {
+        count++;
+    }
+
+    *output = calloc(length * count + 1, SIZE);
     *output_length = 0;
 
     for (const char *path = paths; path < paths + length; path += strlen(path) + 1) {
-        for (int i = 0; i < 3; i++) {
-            memcpy(*output + *output_length, none, sizeof none);
-            *output_length += sizeof none;
+        for (size_t i = 0; i < count; i++) {
+            bool set = fake.endings_converted && strcmp(names[i], "text") == 0;
+            *output_length += (size_t)snprintf(*output + *output_length, SIZE, "path%c%s%c%s", 0, names[i], 0,
+                                               set ? "set" : "unspecified") + 1;
         }
     }
 
@@ -790,6 +813,10 @@ static int print_attributes(const char *paths, size_t length, char **output, siz
 
 int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
                     size_t *output_length) {
+    while (strchr(arguments[0], '=')) {
+        arguments++;
+    }
+
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
     fake.filters++;
 
@@ -821,7 +848,7 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
     }
 
     if (has_argument(arguments, "check-attr")) {
-        return print_attributes(length > 0 ? input : "", length, output, output_length);
+        return print_attributes(arguments, length > 0 ? input : "", length, output, output_length);
     }
 
     if (has_argument(arguments, "cat-file")) {
@@ -829,8 +856,8 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
         return fake.committed ? 0 : 128;
     }
 
-    if (has_argument(arguments, "--show-prefix")) {
-        return print("\n", '\n', output, output_length);
+    if (has_argument(arguments, "--git-path")) {
+        return print(".git/objects\n--//\n.git/index\n--//\n\n", '\n', output, output_length);
     }
 
     if (has_argument(arguments, "status")) {

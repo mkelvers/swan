@@ -2,11 +2,18 @@
 
 #include "git/committed.h"
 #include "git/comparison.h"
+#include "git/index.h"
 #include "git/git.h"
+#include "git/lines.h"
 #include "sidebar/tracking.h"
 
+#include <fcntl.h>
+#include <fts.h>
 #include <limits.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 static char folder[PATH_MAX];
@@ -326,7 +333,8 @@ static void test_program_of_repository(void) {
 static void check_committed(const char *name, const char *expected) {
     char *text;
     size_t length;
-    CHECK(committed_text(in_folder(name), &text, &length) == (expected != NULL));
+    Endings endings;
+    CHECK(committed_text(in_folder(name), &text, &length, &endings) == (expected != NULL));
     CHECK(expected ? length == strlen(expected) && memcmp(text, expected, length) == 0 : !text && length == 0);
     free(text);
 }
@@ -416,7 +424,8 @@ static void test_comparison(void) {
     GIT("compared", "checkout", "--quiet", "other");
     CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &since) == COMPARED && since.count == 0);
     comparison_free(&since);
-    CHECK(compare_files(in_folder("compared"), SINCE_BRANCH, &since) == COMPARED && strcmp(since.branch, "main") == 0);
+    CHECK(compare_files(in_folder("compared"), SINCE_BRANCH, &since) == COMPARED);
+    CHECK(strcmp(since.branch, "main") == 0);
     CHECK(was(compared(&since, "compared/src/a b.c"), "one\n") && !compared(&since, "compared/later.c"));
     comparison_free(&since);
     GIT("compared", "update-ref", "refs/remotes/origin/trunk", "other");
@@ -536,10 +545,178 @@ static void test_conversions(void) {
     CHECK(compared(&since, "converted/gone.bin")->gone && !compared(&since, "converted/new.bin")->opaque);
     CHECK(was(compared(&since, "converted/small.bin"), "small") && was(compared(&since, "converted/ends.c"), "a\nb\n"));
     comparison_free(&since);
-    CHECK(compare_files(in_folder("converted/folder"), SINCE_COMMIT, &since) == COMPARED && since.count == 1);
+    CHECK(compare_files(in_folder("converted/folder"), SINCE_COMMIT, &since) == COMPARED);
+    CHECK(since.count == 1);
     CHECK(compared(&since, "converted/folder/a.c")->opaque);
     comparison_free(&since);
     GIT("converted", "config", "--global", "--remove-section", "filter.lfs");
+}
+
+// Some lines whose endings are the same or not, and sometimes with a byte that makes Git leave the file alone.
+static void random_lines(uint64_t *random, const char *model, char *text) {
+    static const char *const breaks[] = {"\n", "\r\n"};
+    static const char *const odd[] = {"\r", "\x01", "\x1A", "x\ry", "\t\x1B"};
+    uint64_t style = random_number(random) % 5;
+    size_t end = 0;
+    *text = 0;
+
+    for (; *model; model++) {
+        strncat(text, model, 1);
+        end = strlen(text);
+        strcat(text, breaks[style < 4 ? style % 2 : random_number(random) % 2]);
+    }
+
+    if (random_number(random) % 6 == 0) {
+        strcat(text, odd[random_number(random) % 5]);
+    } else if (random_number(random) % 4 == 0) {
+        text[end] = 0;
+    }
+}
+
+// What Git compares, taken from the whole of what it prints about a file. Returns false if it finds no difference.
+static bool git_texts(const char *name, const char *output, char *old, char *text) {
+    char start[64];
+    snprintf(start, sizeof start, "+++ b/%s\n", name);
+    const char *line = strstr(output, start);
+    *old = *text = 0;
+
+    if (!line) {
+        return false;
+    }
+
+    line = strchr(line + strlen(start), '\n') + 1;
+    char last = ' ';
+
+    while (*line && strncmp(line, "diff ", 5) != 0) {
+        size_t length = strcspn(line, "\n") + 1;
+
+        if (*line == '\\') {
+            old[strlen(old) - (last != '+')] = 0;
+            text[strlen(text) - (last != '-')] = 0;
+        } else {
+            strncat(old, line + 1, *line == '+' ? 0 : length - 1);
+            strncat(text, line + 1, *line == '-' ? 0 : length - 1);
+            last = *line;
+        }
+
+        line += length;
+    }
+
+    return true;
+}
+
+// Whether Swan marks something, and only if it compares the same as Git.
+static bool finds_changes(Endings endings, const char *old, const char *disk) {
+    char *text = strdup(disk);
+    size_t length = strlen(disk);
+    length = converts_endings(endings, text, length) ? unify_endings(text, length) : length;
+    size_t count;
+    free(lines_compare(old, strlen(old), text, length, &count));
+    free(text);
+
+    return count > 0;
+}
+
+// Git itself is asked what it compares, for files whose line endings it converts and for others.
+static void test_endings(uint64_t rounds) {
+    static const char *const kinds[] = {"none", "text", "off", "auto", "lf", "crlf", "autocrlf", "autolf", "offcrlf",
+                                        "old", "oldoff", "oldinput", "odd"};
+    static const char attributes[] = "*.text text\n*.off -text\n*.auto text=auto\n*.lf eol=lf\n*.crlf eol=crlf\n"
+                                     "*.autocrlf text=auto eol=crlf\n*.autolf text=auto eol=lf\n*.offcrlf -text eol=crlf\n"
+                                     "*.old crlf\n*.oldoff -crlf\n*.oldinput crlf=input\n*.odd text=odd\n";
+    static const char *const settings[] = {NULL, "false", "input", "true"};
+    enum { KINDS = sizeof kinds / sizeof *kinds, EACH = 6, FILES = KINDS * EACH, LIMIT = 64 };
+    static char names[FILES][32];
+    static char committed[FILES][LIMIT];
+    static char disk[FILES][LIMIT];
+    uint64_t random = 11;
+
+    for (uint64_t round = 0; round < rounds; round++) {
+        char place[32];
+        char path[64];
+        snprintf(place, sizeof place, "endings%llu", (unsigned long long)round);
+        GIT(".", "init", "--quiet", in_folder(place));
+        // The endings are committed as they are here.
+        GIT(place, "config", "core.autocrlf", "false");
+
+        for (size_t i = 0; i < FILES; i++) {
+            static const char *const models[] = {"", "a", "abc", "abcd", "aab"};
+            snprintf(names[i], sizeof names[i], "%zu.%s", i, kinds[i % KINDS]);
+            snprintf(path, sizeof path, "%s/%s", place, names[i]);
+            const char *model = models[random_number(&random) % 5];
+            random_lines(&random, model, committed[i]);
+            random_lines(&random, random_number(&random) % 3 ? model : "aXc", disk[i]);
+            write_text(path, committed[i]);
+        }
+
+        COMMIT(place);
+
+        // What was added for the next commit decides whether Git guesses.
+        for (size_t i = 0; i < FILES; i += 1 + random_number(&random) % 3) {
+            char added[LIMIT];
+            random_lines(&random, "abc", added);
+            snprintf(path, sizeof path, "%s/%s", place, names[i]);
+            write_text(path, added);
+        }
+
+        GIT(place, "add", "--all");
+        const char *setting = settings[round % 4];
+
+        if (setting) {
+            GIT(place, "config", "core.autocrlf", setting);
+        } else {
+            GIT(place, "config", "--unset", "core.autocrlf");
+        }
+
+        snprintf(path, sizeof path, "%s/.git/info/attributes", place);
+        write_text(path, attributes);
+
+        for (size_t i = 0; i < FILES; i++) {
+            snprintf(path, sizeof path, "%s/%s", place, names[i]);
+            write_text(path, disk[i]);
+            // Git would trust that a file of the same age is the same.
+            CHECK(utimes(in_folder(path), (struct timeval[2]){{1000000000, 0}, {1000000000, 0}}) == 0);
+        }
+
+        char *output;
+        size_t length;
+        CHECK(git_ask(in_folder(place), (const char *const[]){"diff", "-U100", "--no-prefix", "--dst-prefix=b/", "HEAD", NULL}, "", 0,
+                      &output, &length) == 0);
+        Comparison since;
+        CHECK(compare_files(in_folder(place), SINCE_COMMIT, &since) == COMPARED);
+
+        for (size_t i = 0; i < FILES; i++) {
+            char old[LIMIT * 2];
+            char text[LIMIT * 2];
+            snprintf(path, sizeof path, "%s/%s", place, names[i]);
+            const ComparedFile *file = compared(&since, path);
+            bool differs = git_texts(names[i], output, old, text);
+            CHECK(differs == (file != NULL));
+
+            if (file) {
+                CHECK(!file->opaque && was(file, committed[i]) && finds_changes(file->endings, old, disk[i]));
+                CHECK(strcmp(old, committed[i]) == 0);
+                char *shown = strdup(disk[i]);
+                size_t shown_length = strlen(shown);
+                bool converted = converts_endings(file->endings, shown, shown_length);
+                shown_length = converted ? unify_endings(shown, shown_length) : shown_length;
+                CHECK(shown_length == strlen(text) && memcmp(shown, text, shown_length) == 0);
+                free(shown);
+            }
+
+            // The bars ask about each file alone, which takes long.
+            if (i % 5 == round % 5) {
+                char *own;
+                Endings endings;
+                CHECK(committed_text(in_folder(path), &own, &length, &endings) && strcmp(own, committed[i]) == 0);
+                CHECK(finds_changes(endings, committed[i], disk[i]) == differs && (!file || endings == file->endings));
+                free(own);
+            }
+        }
+
+        comparison_free(&since);
+        free(output);
+    }
 }
 
 // Git fetches a text that it doesn't have, with a program that the repository can choose.
@@ -573,6 +750,393 @@ static void test_missing_text(void) {
     CHECK(!platform_run(unsafe) && platform_stamp(in_folder("missing/ran")).file != 0);
 }
 
+// Everything that Git keeps in a folder. Even a lock that is gone again leaves the folder with another time.
+static void read_kept(const char *name, char *kept, size_t size) {
+    char *const roots[] = {(char *)in_folder(name), NULL};
+    FTS *files = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR, NULL);
+    CHECK(files);
+    size_t length = 0;
+
+    for (FTSENT *file; (file = fts_read(files));) {
+        // Git gives an object that it needs again a new time, and the shared part of a split index when it reads it.
+        const struct timespec none = {0};
+        bool renewed = file->fts_info == FTS_F &&
+                       (strstr(file->fts_path, "/objects/") || strstr(file->fts_path, "/sharedindex."));
+        const struct stat *status = file->fts_statp;
+        struct timespec modified = renewed ? none : status->st_mtimespec;
+        length += (size_t)snprintf(kept + length, size - length, "%s %llu %lld %ld.%09ld\n", file->fts_path,
+                                   status->st_ino, status->st_size, modified.tv_sec, modified.tv_nsec);
+        CHECK(length < size);
+    }
+
+    CHECK(fts_close(files) == 0);
+}
+
+static void write_at(time_t seconds, const char *name, const char *file, const char *text) {
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/%s", name, file);
+    write_text(path, text);
+    CHECK(utimensat(AT_FDCWD, in_folder(path), (const struct timespec[]){{seconds, 0}, {seconds, 0}}, 0) == 0);
+}
+
+enum { EARLIER = 1000000000, LATER = 1100000000, LATEST = 1200000000 };
+
+static void make_repository(const char *name) {
+    static const char *const files[] = {"changed.c", "folder/changed.c", "gone.c", "staged.c"};
+    GIT(".", "init", "--quiet", "--initial-branch=main", in_folder(name));
+
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+        write_at(EARLIER, name, files[i], "old");
+    }
+
+    write_at(EARLIER, name, "same.c", "same");
+    write_at(EARLIER, name, "folder/same.c", "same");
+    write_at(EARLIER, name, "left out/a.c", "old");
+}
+
+// Git has another time for the files that are the same, and would like to write down the new one.
+static void save_same(time_t seconds, const char *name) {
+    write_at(seconds, name, "same.c", "same");
+    write_at(seconds, name, "folder/same.c", "same");
+}
+
+#define CHANGES "*changed.c *folder/changed.c -gone.c +new.c *staged.c"
+
+static void make_changes(const char *name) {
+    char gone[PATH_MAX];
+    snprintf(gone, sizeof gone, "%s/gone.c", name);
+    CHECK(unlink(in_folder(gone)) == 0);
+    write_at(LATER, name, "staged.c", "new");
+    GIT(name, "add", "staged.c");
+    write_at(LATER, name, "changed.c", "new");
+    write_at(LATER, name, "folder/changed.c", "new");
+    write_at(LATER, name, "new.c", "new");
+    save_same(LATER, name);
+}
+
+// Each has a sign for what happened to it, and a question mark if only its name is of use.
+static void check_changes(const char *name, Since since, const char *expected) {
+    Comparison comparison;
+    char found[1024] = "";
+    CHECK(compare_files(in_folder(name), since, &comparison) == COMPARED);
+
+    for (size_t i = 0; i < comparison.count; i++) {
+        const ComparedFile *file = &comparison.files[i];
+        size_t length = strlen(found);
+        snprintf(found + length, sizeof found - length, "%s%c%s%s", i > 0 ? " " : "",
+                 file->gone ? '-' : file->old.there ? '*' : '+', file->path + strlen(in_folder(name)) + 1,
+                 file->opaque ? "?" : "");
+    }
+
+    comparison_free(&comparison);
+
+    if (strcmp(found, expected) != 0) {
+        fprintf(stderr, "%s: found %s instead of %s\n", name, found, expected);
+        CHECK(!"the same");
+    }
+}
+
+// Asks everything that Swan can want to know, twice.
+static void check_quiet(const char *name, const char *git_folder, Since since, const char *expected) {
+    static char before[1 << 16];
+    static char after[1 << 16];
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/changed.c", name);
+    read_kept(git_folder, before, sizeof before);
+
+    for (int i = 0; i < 2; i++) {
+        check_changes(name, since, expected);
+        Tree tree = OPEN(name, NULL);
+        tree_free(&tree);
+        char *text;
+        size_t length;
+        Endings endings;
+        committed_text(in_folder(path), &text, &length, &endings);
+        free(text);
+    }
+
+    read_kept(git_folder, after, sizeof after);
+
+    if (strcmp(before, after) != 0) {
+        fprintf(stderr, "%s: found\n%sinstead of\n%s", name, after, before);
+        CHECK(!"the same");
+    }
+}
+
+// Another Git may need the index at any time, so looking for changes neither writes to it nor locks it.
+static void test_quiet_looks(void) {
+    make_repository("quiet");
+    COMMIT("quiet");
+    make_changes("quiet");
+    check_quiet("quiet", "quiet/.git", SINCE_COMMIT, CHANGES);
+    check_quiet("quiet/folder", "quiet/.git", SINCE_COMMIT, "*changed.c");
+    GIT("quiet", "checkout", "--quiet", "-b", "other");
+    GIT("quiet", "commit", "--quiet", "--message=test");
+    save_same(LATEST, "quiet");
+    check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
+    write_text("quiet/.git/index.lock", "");
+    check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
+    CHECK(unlink(in_folder("quiet/.git/index.lock")) == 0);
+
+    // Without an index, all files are new to Git, but it has their old texts.
+    CHECK(unlink(in_folder("quiet/.git/index")) == 0);
+    check_quiet("quiet", "quiet/.git", SINCE_COMMIT,
+                "*changed.c *folder/changed.c *folder/same.c -gone.c *left out/a.c +new.c *same.c *staged.c");
+
+    make_repository("no commits");
+    check_quiet("no commits", "no commits/.git", SINCE_COMMIT,
+                "+changed.c +folder/changed.c +folder/same.c +gone.c +left out/a.c +same.c +staged.c");
+    GIT("no commits", "add", "same.c", "changed.c");
+    save_same(LATER, "no commits");
+    check_quiet("no commits", "no commits/.git", SINCE_COMMIT,
+                "+changed.c +folder/changed.c +folder/same.c +gone.c +left out/a.c +same.c +staged.c");
+}
+
+static void test_quiet_looks_elsewhere(void) {
+    make_repository("whole");
+    COMMIT("whole");
+    GIT("whole", "worktree", "add", "--quiet", "--detach", in_folder("linked"));
+    make_changes("linked");
+    check_quiet("linked", "whole/.git", SINCE_COMMIT, CHANGES);
+
+    GIT(".", "init", "--quiet", in_folder("outer"));
+    GIT("outer", "submodule", "--quiet", "add", in_folder("whole"), "inner");
+    COMMIT("outer");
+    make_changes("outer/inner");
+    check_quiet("outer/inner", "outer/.git", SINCE_COMMIT, CHANGES);
+    check_quiet("outer", "outer/.git", SINCE_COMMIT, "");
+}
+
+static void test_quiet_looks_at_other_indexes(void) {
+    make_repository("split");
+    COMMIT("split");
+    GIT("split", "config", "core.splitIndex", "true");
+    // Each write would then add another part.
+    GIT("split", "config", "splitIndex.maxPercentChange", "0");
+    make_changes("split");
+    char *shared = git_line(in_folder("split"), (const char *const[]){"rev-parse", "--shared-index-path", NULL});
+    CHECK(shared && *shared);
+    free(shared);
+    check_quiet("split", "split/.git", SINCE_COMMIT, CHANGES);
+
+    make_repository("sparse");
+    COMMIT("sparse");
+    GIT("sparse", "sparse-checkout", "set", "--cone", "--sparse-index", "folder");
+    char *sparse;
+    size_t length;
+    // Swan itself never sees it like this.
+    const char *const listed[] = {"git", "-C", in_folder("sparse"), "ls-files", "--sparse", "left out", NULL};
+    CHECK(platform_filter(listed, "", 0, &sparse, &length) == 0 && strcmp(sparse, "left out/\n") == 0);
+    free(sparse);
+    make_changes("sparse");
+    check_quiet("sparse", "sparse/.git", SINCE_COMMIT, CHANGES);
+    // Git needs the whole index again for this one.
+    write_at(LATER, "sparse", "left out/a.c", "new");
+    check_quiet("sparse", "sparse/.git", SINCE_COMMIT,
+                "*changed.c *folder/changed.c -gone.c *left out/a.c +new.c *staged.c");
+    // Swan then asks what was added too.
+    GIT("sparse", "config", "core.autocrlf", "true");
+    check_quiet("sparse", "sparse/.git", SINCE_COMMIT,
+                "*changed.c *folder/changed.c -gone.c *left out/a.c +new.c *staged.c");
+
+    // Git would add the folders of a whole index as objects, to make it a sparse one.
+    make_repository("narrow");
+    COMMIT("narrow");
+    GIT("narrow", "sparse-checkout", "set", "--cone", "folder");
+    make_changes("narrow");
+    GIT("narrow", "add", "folder/changed.c");
+    GIT("narrow", "config", "index.sparse", "true");
+    check_quiet("narrow", "narrow/.git", SINCE_COMMIT, CHANGES);
+    GIT("narrow", "config", "core.autocrlf", "true");
+    check_quiet("narrow", "narrow/.git", SINCE_COMMIT, CHANGES);
+
+    make_repository("conflict");
+    COMMIT("conflict");
+    GIT("conflict", "checkout", "--quiet", "-b", "other");
+    write_text("conflict/changed.c", "one");
+    COMMIT("conflict");
+    GIT("conflict", "checkout", "--quiet", "main");
+    write_text("conflict/changed.c", "another");
+    COMMIT("conflict");
+    const char *const merge[] = {"git", "-C", in_folder("conflict"), "-c", "user.name=test", "-c",
+                                 "user.email=test@example.com", "merge", "--quiet", "other", NULL};
+    CHECK(!platform_run(merge));
+    const char *const conflicts[] = {"diff", "--name-only", "--diff-filter=U", NULL};
+    char *unmerged = git_line(in_folder("conflict"), conflicts);
+    CHECK(unmerged && strcmp(unmerged, "changed.c") == 0);
+    free(unmerged);
+    save_same(LATER, "conflict");
+    check_quiet("conflict", "conflict/.git", SINCE_COMMIT, "*changed.c");
+
+    make_repository("a \"b\":\\c");
+    COMMIT("a \"b\":\\c");
+    make_changes("a \"b\":\\c");
+    check_quiet("a \"b\":\\c", "a \"b\":\\c/.git", SINCE_COMMIT, CHANGES);
+
+    make_repository("led");
+    COMMIT("led");
+    make_changes("led");
+    CHECK(rename(in_folder("led/.git/index"), in_folder("led/.git/elsewhere")) == 0);
+    CHECK(symlink("elsewhere", in_folder("led/.git/index")) == 0);
+    check_quiet("led", "led/.git", SINCE_COMMIT, CHANGES);
+
+    // A file with the time of the index can have changed since, without looking any different.
+    make_repository("same time");
+    GIT("same time", "config", "core.trustctime", "false");
+    COMMIT("same time");
+    CHECK(utimensat(AT_FDCWD, in_folder("same time/.git/index"),
+                    (const struct timespec[]){{EARLIER, 0}, {EARLIER, 0}}, 0) == 0);
+    write_at(EARLIER, "same time", "changed.c", "new");
+    check_quiet("same time", "same time/.git", SINCE_COMMIT, "*changed.c");
+}
+
+static void test_paths_through_link(void) {
+    make_repository("led to");
+    CHECK(symlink("led to/folder", in_folder("leads")) == 0);
+    GitPlace place;
+    CHECK(git_open(in_folder("leads"), &place) && strcmp(place.prefix, "folder/") == 0);
+    CHECK(strcmp(place.objects, in_folder("led to/folder/../.git/objects")) == 0);
+    CHECK(strcmp(place.index, in_folder("led to/folder/../.git/index")) == 0);
+    git_close(&place);
+    COMMIT("led to");
+    make_changes("led to");
+    check_quiet("leads", "led to/.git", SINCE_COMMIT, "*changed.c");
+}
+
+static void test_path_with_line_break(void) {
+    CHECK(mkdir(in_folder("objects\nindex\n"), 0700) == 0);
+    make_repository("objects\nindex\n/whole");
+    COMMIT("objects\nindex\n/whole");
+    GIT("objects\nindex\n/whole", "worktree", "add", "--quiet", "--detach", in_folder("broken"));
+    make_changes("broken");
+    check_quiet("broken", "objects\nindex\n/whole/.git", SINCE_COMMIT, CHANGES);
+}
+
+// As a program does that compresses folders. What is in the file is then beside it.
+static void compress(const char *path) {
+    struct {
+        uint32_t magic;
+        uint32_t kind;
+        uint64_t size;
+        char bytes[3000];
+    } packed = {.magic = 0x636d7066, .kind = 3, .bytes = {(char)0xff}};
+    char *bytes;
+    size_t length;
+    FileStamp stamp;
+    char error[ERROR_LIMIT];
+    CHECK(platform_read(path, &bytes, &length, &stamp, error) && length < sizeof packed.bytes);
+    packed.size = length;
+    memcpy(packed.bytes + 1, bytes, length);
+    free(bytes);
+    CHECK(truncate(path, 0) == 0);
+    CHECK(setxattr(path, "com.apple.decmpfs", &packed, offsetof(typeof(packed), bytes) + 1 + length, 0,
+                   XATTR_SHOWCOMPRESSION) == 0);
+    CHECK(chflags(path, UF_COMPRESSED) == 0 && platform_stamp(path).size == (int64_t)length);
+}
+
+static void test_compressed_index(void) {
+    make_repository("compressed");
+    COMMIT("compressed");
+    make_changes("compressed");
+    compress(in_folder("compressed/.git/index"));
+    check_quiet("compressed", "compressed/.git", SINCE_COMMIT, CHANGES);
+}
+
+// Git runs these when it writes to the index. The repository can choose them in three ways.
+static void test_hooks_of_repository(void) {
+    make_repository("hooks");
+    COMMIT("hooks");
+    make_changes("hooks");
+    char program[2 * PATH_MAX];
+    snprintf(program, sizeof program, "#!/bin/sh\ntouch '%s'\n", in_folder("hooks/ran"));
+
+    for (int i = 0; i < 3; i++) {
+        static const char *const places[] = {"hooks/.git/hooks/post-index-change", "hooks/.git/other/post-index-change",
+                                             "hooks/.git/program"};
+        write_text(places[i], program);
+        CHECK(chmod(in_folder(places[i]), 0700) == 0);
+
+        if (i == 1) {
+            GIT("hooks", "config", "core.hooksPath", in_folder("hooks/.git/other"));
+        } else if (i == 2) {
+            GIT("hooks", "config", "core.hooksPath", "/dev/null");
+            GIT("hooks", "config", "hook.own.event", "post-index-change");
+            GIT("hooks", "config", "hook.own.command", in_folder(places[i]));
+        }
+
+        save_same(LATEST + i, "hooks");
+        check_quiet("hooks", "hooks/.git", SINCE_COMMIT, CHANGES);
+        CHECK(platform_stamp(in_folder("hooks/ran")).file == 0);
+
+        // It does run when nothing stops it.
+        char *output;
+        size_t length;
+        const char *const unsafe[] = {"git", "-C", in_folder("hooks"), "diff", "--raw", NULL};
+        CHECK(platform_filter(unsafe, "", 0, &output, &length) == 0);
+        free(output);
+
+        // Older ones don't know the last way.
+        const char *const known[] = {"git", "-C", in_folder("hooks"), "hook", "list", "post-index-change", NULL};
+        CHECK(platform_stamp(in_folder("hooks/ran")).file != 0 || (i == 2 && !platform_run(known)));
+        unlink(in_folder("hooks/ran"));
+    }
+}
+
+static void check_no_repository(const char *name) {
+    Comparison comparison;
+    CHECK(compare_files(in_folder(name), SINCE_COMMIT, &comparison) == NO_REPOSITORY && comparison.count == 0);
+    comparison_free(&comparison);
+}
+
+static void test_locked_index(void) {
+    make_repository("locked");
+    COMMIT("locked");
+    make_changes("locked");
+    char index[PATH_MAX];
+    snprintf(index, sizeof index, "%s", in_folder("locked/.git/index"));
+    CHECK(platform_run((const char *const[]){"chmod", "+a", "everyone deny delete", index, NULL}));
+    CHECK(chflags(index, UF_IMMUTABLE) == 0);
+    check_quiet("locked", "locked/.git", SINCE_COMMIT, CHANGES);
+    CHECK(chflags(index, 0) == 0 && platform_run((const char *const[]){"chmod", "-N", index, NULL}));
+    CHECK(chflags(index, UF_IMMUTABLE) == 0);
+
+    // It can still be read, so it isn't missing.
+    CHECK(chflags(index, 0) == 0);
+    FileStamp stamp = platform_stamp(index);
+    CHECK(platform_run((const char *const[]){"chmod", "+a", "everyone deny readsecurity", index, NULL}));
+    check_changes("locked", SINCE_COMMIT, CHANGES);
+    char *copy = index_copy(index);
+    CHECK(copy && platform_stamp(copy).modified == stamp.modified && platform_stamp(copy).size == stamp.size);
+    index_copy_delete(copy);
+    CHECK(platform_run((const char *const[]){"chmod", "-N", index, NULL}) && chflags(index, UF_IMMUTABLE) == 0);
+
+    // The copy isn't locked, so it can go away again.
+    copy = index_copy(index);
+    CHECK(copy && platform_stamp(copy).modified == platform_stamp(index).modified);
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s", copy);
+    index_copy_delete(copy);
+    *strrchr(path, '/') = 0;
+    CHECK(platform_stamp(path).file == 0 && chflags(index, 0) == 0);
+
+    // The fault is not that there is no room for a copy.
+    CHECK(chmod(index, 0) == 0);
+    check_no_repository("locked");
+}
+
+// It would fill the disk.
+static void test_endless_index(void) {
+    make_repository("endless");
+    COMMIT("endless");
+    CHECK(unlink(in_folder("endless/.git/index")) == 0);
+    CHECK(symlink("/dev/zero", in_folder("endless/.git/index")) == 0);
+    struct rlimit before;
+    CHECK(getrlimit(RLIMIT_FSIZE, &before) == 0);
+    CHECK(setrlimit(RLIMIT_FSIZE, &(struct rlimit){1 << 20, before.rlim_max}) == 0);
+    check_no_repository("endless");
+    CHECK(setrlimit(RLIMIT_FSIZE, &before) == 0);
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
@@ -588,7 +1152,17 @@ int main(int count, char **arguments) {
     test_old_texts();
     test_long_hashes();
     test_conversions();
+    test_endings(count > 2 ? strtoull(arguments[2], NULL, 10) : 4);
     test_program_of_repository();
     test_missing_text();
+    test_quiet_looks();
+    test_quiet_looks_elsewhere();
+    test_quiet_looks_at_other_indexes();
+    test_paths_through_link();
+    test_path_with_line_break();
+    test_compressed_index();
+    test_hooks_of_repository();
+    test_locked_index();
+    test_endless_index();
     printf("tracking: passed\n");
 }

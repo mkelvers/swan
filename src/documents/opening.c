@@ -4,7 +4,9 @@
 #include "blinking.h"
 #include "closing.h"
 #include "editor/text/allocate.h"
+#include "git/endings.h"
 #include "git/lines.h"
+#include "language/definitions.h"
 #include "language/information.h"
 #include "language/linking.h"
 #include "language/project.h"
@@ -23,6 +25,7 @@
 
 void tell(const char *title, const char *detail) {
     static const char *const buttons[] = {"OK"};
+    forget_definition();
     platform_ask(title, detail, buttons, 1);
 }
 
@@ -54,6 +57,8 @@ int ask_about(const char *title, const char *const *names, size_t count, const c
     }
 
     snprintf(text + length, size - length, "%s%s", listed > 0 ? "\n" : "", detail);
+    // Work in the background can end while the question is open.
+    forget_definition();
     int answer = platform_ask(title, text, buttons, button_count);
     free(text);
 
@@ -177,6 +182,8 @@ bool open_file(const char *path, char error[ERROR_LIMIT]) {
 }
 
 void app_open(const char *path) {
+    forget_definition();
+
     if (platform_is_folder(path)) {
         change_workspace(path);
         return;
@@ -277,19 +284,30 @@ static bool same_line(const Buffer *old, size_t old_line, const Buffer *now, siz
     return same;
 }
 
+// How a line ends doesn't matter for where it went.
+static char *text_to_follow(const Buffer *buffer, size_t *length) {
+    char *text = allocate(buffer_length(buffer) + 1);
+    *length = unify_endings(text, buffer_read(buffer, 0, buffer_length(buffer), text));
+
+    if (*length > 0 && text[*length - 1] != '\n') {
+        text[(*length)++] = '\n';
+    }
+
+    return text;
+}
+
 // Where the lines went that were at the top of the window and at the cursor.
 static void follow_lines(const Buffer *old, const Buffer *now, size_t *top, size_t *cursor) {
-    size_t old_length = buffer_length(old);
-    size_t length = buffer_length(now);
-
     // Reading so much would hold up the window.
-    if (old_length > FOLLOW_LIMIT || length > FOLLOW_LIMIT) {
+    if (buffer_length(old) > FOLLOW_LIMIT || buffer_length(now) > FOLLOW_LIMIT) {
         return;
     }
 
-    char *old_text = text_of(old, 0, old_length);
-    char *text = text_of(now, 0, length);
+    size_t old_length;
+    size_t length;
     size_t count;
+    char *old_text = text_to_follow(old, &old_length);
+    char *text = text_to_follow(now, &length);
     LineChange *changes = lines_compare(old_text, old_length, text, length, &count);
     *top = lines_follow(changes, count, *top);
     *cursor = lines_follow(changes, count, *cursor);

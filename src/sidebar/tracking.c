@@ -8,6 +8,7 @@
 // Rows that Git can be asked about at once, from inside the folder that they are all in.
 typedef struct {
     const char *folder;
+    const GitPlace *place;
     TreeRow **rows;
     size_t count;
 } Group;
@@ -44,7 +45,7 @@ static void ask_if_ignored(Group group, bool heed_tracked) {
 
     char *answer;
     size_t answer_length;
-    bool answered = git_ask(group.folder, arguments, question, length, &answer, &answer_length) == 0;
+    bool answered = git_ask_index(group.place, NULL, arguments, question, length, &answer, &answer_length) == 0;
     const char *next = answer;
     const char *end = answered ? answer + answer_length : answer;
 
@@ -73,7 +74,7 @@ static void find_ignored(Group group) {
 }
 
 static void find_states(Group group) {
-    GitChanges *changes = changes_find(group.folder);
+    GitChanges *changes = changes_find(group.place);
 
     for (size_t i = 0; i < group.count; i++) {
         TreeRow *row = group.rows[i];
@@ -120,7 +121,7 @@ void track_rows(Tree *tree, const char *folder) {
             continue;
         }
 
-        Group inside = {top ? top->path : folder, rows, 0};
+        Group inside = {.folder = top ? top->path : folder, .rows = rows};
 
         for (size_t i = group; i < tree->count && (!top || tree->rows[i].depth > top->depth); i++) {
             if (groups[i] == group) {
@@ -128,14 +129,19 @@ void track_rows(Tree *tree, const char *folder) {
             }
         }
 
-        if (!top || !top->ignored) {
+        bool ignored = top && top->ignored;
+        GitPlace place;
+
+        if (!ignored && git_open(inside.folder, &place)) {
+            inside.place = &place;
             find_ignored(inside);
             find_states(inside);
+            git_close(&place);
             continue;
         }
 
         for (size_t i = 0; i < inside.count; i++) {
-            rows[i]->ignored = true;
+            rows[i]->ignored = ignored;
             rows[i]->state = GIT_SAME;
         }
     }

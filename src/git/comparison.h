@@ -1,5 +1,7 @@
 #pragma once
 
+#include "endings.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -12,6 +14,7 @@ typedef struct {
 typedef struct {
     char *path;
     OldText old;
+    Endings endings; // Of the text on the disk.
     bool gone;   // It isn't there any more.
     bool opaque; // A link, a repository, or something large or converted. Only its name is of use.
 } ComparedFile;
@@ -28,6 +31,7 @@ typedef enum {
     COMPARED,
     NO_REPOSITORY,
     NO_MAIN_BRANCH,
+    NO_COPY, // Of the index, which Git needs.
 } CompareResult;
 // Also counts new files that Git doesn't have yet, but none that it ignores. It waits for Git, so call it in the
 // background.
