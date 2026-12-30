@@ -233,8 +233,8 @@ static void test_rules_of_others(void) {
     check_rules("(\"return\" @string (#any-of? @string \"x\" \"return\"))\n", KIND_STRING);
     check_rules("(\"return\" @string (#any-of? @string \"x\" \"returns\"))\n", KIND_TEXT);
     check_rules("(\"return\" @string (#not-any-of? @string \"x\" \"return\"))\n", KIND_TEXT);
-    // A condition that Swan doesn't have means that the rule isn't used.
     check_rules("(\"return\" @string (#eq? @string \"return\") (#eq? @string \"x\"))\n", KIND_TEXT);
+    // A condition that Swan doesn't have means that the rule isn't used.
     check_rules("(\"return\" @string (#eq? @string \"return\") (#match? @string \"^r\"))\n", KIND_TEXT);
     check_rules("(\"return\" @string (#eq? @string @string))\n", KIND_TEXT);
     check_rules("(\"return\" @string (#set! \"priority\" 90))\n", KIND_STRING);

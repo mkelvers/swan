@@ -180,6 +180,7 @@ static bool suggests_in(Buffer *text, const Sample *sample) {
     snprintf(code, sizeof code, "%.*s%s", (int)offset, sample->typed, sample->typed + offset + 1);
     replace_text(text, code);
 
+    // Some servers answer before they have read the project.
     for (double end = platform_time() + 30; platform_time() < end;) {
         if (suggests(offset, sample->label, sample->inserted)) {
             return true;

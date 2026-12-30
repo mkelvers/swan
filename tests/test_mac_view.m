@@ -833,11 +833,11 @@ static void test_file_clipboard(NSString *folder) {
     platform_copy_files(NULL, 0, false);
     CHECK(!platform_has_files() && !platform_paste_files(&count, &cut));
 
-    // This empties the trash again.
     char *where;
     char error[ERROR_LIMIT];
     CHECK(platform_trash(file.fileSystemRepresentation, &where, error));
     CHECK(![NSFileManager.defaultManager fileExistsAtPath:file] && platform_stamp(where).size == 4);
+    // The trash is the user's own, so the test takes its file out again.
     CHECK(platform_rename(where, file.fileSystemRepresentation, error));
     free(where);
     CHECK([NSFileManager.defaultManager removeItemAtPath:file error:NULL]);

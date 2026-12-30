@@ -898,7 +898,7 @@ static void test_large_answers(void) {
     Buffer *text = text_of("a;\n");
 
     for (int step = 0; step < 7; step++) {
-        // From here on, both answers were read, and only have to be put in order.
+        // In the last steps, both answers were read, and only have to be put in order.
         bool was_read = step > 3;
         int stop = was_read ? step - 3 : step;
         Server *server = server_open(NULL, "/a.c", text);
@@ -1463,7 +1463,6 @@ static void test_trouble(void) {
     fake_reset();
 }
 
-// Applies what Swan sends the way a server does.
 static void follow(Buffer *copy, yyjson_val *call) {
     yyjson_val *change = at(call, "params.contentChanges.0");
     yyjson_val *range = yyjson_obj_get(change, "range");

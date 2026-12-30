@@ -209,11 +209,11 @@ static void test_states(void) {
     CHECK(state(&tree, "state/a.log") == GIT_SAME && is_ignored(&tree, "state/a.log"));
 
     CHECK(state(&tree, "state/src") == GIT_CHANGED && state(&tree, "state/gone") == GIT_CHANGED);
-    // Git doesn't know about an empty folder.
     CHECK(state(&tree, "state/gone/b.c") == GIT_SAME && state(&tree, "state/calm") == GIT_SAME);
     CHECK(state(&tree, "state/fresh") == GIT_NEW && state(&tree, "state/fresh/deep") == GIT_NEW);
     CHECK(state(&tree, "state/fresh/deep/line\nbreak ærø.c") == GIT_NEW && state(&tree, "state/blåbær") == GIT_NEW);
     CHECK(state(&tree, "state/bla\u030A") == GIT_NEW && state(&tree, "state/bla\u030A/a\u030A.c") == GIT_NEW);
+    // Git doesn't know about an empty folder.
     CHECK(state(&tree, "state/empty") == GIT_SAME && state(&tree, "state/kept") == GIT_NEW);
 
     write_text("state/later.c", "");
@@ -933,7 +933,6 @@ static void check_changes(const char *name, Since since, const char *expected) {
     }
 }
 
-// Everything that Swan asks Git, twice.
 static void check_quiet(const char *name, const char *git_folder, Since since, const char *expected) {
     static char before[1 << 16];
     static char after[1 << 16];
@@ -971,7 +970,7 @@ static void test_quiet_looks(void) {
     GIT("quiet", "commit", "--quiet", "--message=test");
     save_same(LATEST, "quiet");
     check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
-    // Without this, Git would also list files that are only saved again.
+    // With this setting, Git also lists files that are only saved again, unless Swan overrides it.
     GIT("quiet", "config", "diff.autoRefreshIndex", "false");
     check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
     write_text("quiet/.git/index.lock", "");
@@ -1265,7 +1264,7 @@ static void test_partial_clone(void) {
     CHECK(platform_run(clone));
     make_changes("partial");
     check_quiet("partial", "partial/.git", SINCE_COMMIT, CHANGES);
-    // These two didn't change on the branch, so the clone has their old text.
+    // folder/changed.c and left out/a.c didn't change on the branch, so the clone has their old text.
     write_text("partial/left out/a.c", "new");
     check_quiet("partial", "partial/.git", SINCE_BRANCH,
                 "*changed.c? *folder/changed.c -gone.c? *left out/a.c +new.c *staged.c?");

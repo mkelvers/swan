@@ -57,7 +57,7 @@ typedef struct {
     int lists;
     const char *ignored; // Such as ./out.
     const char *status; // As in `git status --porcelain=v2`, one on each line.
-    const char *committed; // The text of every file, or NULL if there is no commit.
+    const char *committed; // The text of every file in the last commit. NULL if the commit has no files.
     bool endings_converted;
     const char *compared; // As in `git diff --raw`, with a line before each path.
     const char *fresh; // One on each line.

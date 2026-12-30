@@ -2974,7 +2974,8 @@ static void test_changes(void) {
     run_action("git: show changes");
     fake_finish_work();
     CHECK(current_listing() && strcmp(display_name(current_tab()), "Changes") == 0 && !is_modified(current_tab()));
-    CHECK(text_begins("new.txt\nfresh\n\nsrc/a.txt\n4\n5\n6\n7\nseven\nnew\n8\n9\n10\n\n12\n13\n14\n15\n\nsrc/gone.txt\n1\n2\n"));
+    CHECK(text_begins("new.txt\nfresh\n\nsrc/a.txt\n4\n5\n6\n7\nseven\nnew\n8\n9\n10\n\n12\n13\n14\n15\n\n"
+                      "src/gone.txt\n1\n2\n"));
     CHECK(state_of(0) == LINE_ADDED && state_of(1) == LINE_ADDED && state_of(3) == LINE_CHANGED);
     CHECK(state_of(6) == LINE_SAME && state_of(7) == LINE_REMOVED && state_of(8) == LINE_REMOVED);
     CHECK(state_of(9) == LINE_ADDED && state_of(10) == LINE_SAME && state_of(17) == LINE_ADDED);
@@ -5880,7 +5881,8 @@ static void test_many_references(void) {
         }
 
         if (from_large) {
-            // The server has a.c already, so nothing is missing although Swan doesn't read files this large.
+            // The server has the open file already, so nothing is missing, although Swan leaves out other files this
+            // large.
             size_t size = 5 * 1024 * 1024;
             char *text = malloc(size + 1);
             memset(text, '\n', size);
@@ -5902,6 +5904,7 @@ static void test_many_references(void) {
         }
 
         read_all("[]");
+        // The text is the same, but its new time makes the server read the file again.
         for (size_t i = 300; i <= 320; i++) {
             char path[32];
             path_of_many(path, i);
@@ -5997,6 +6000,7 @@ static void test_growing_list(void) {
         fake_finish_work();
         read_all("[]");
 
+        // The text is the same, but its new time makes the server read the file again.
         for (size_t i = 300; i <= 320; i++) {
             char path[32];
             path_of_many(path, i);
@@ -6067,6 +6071,7 @@ static void test_slow_list(void) {
     list_places(uses, use);
     fake_file("/w/a.c", "int one;\n");
 
+    // Files that are written again after the start have a new time, so the server reads them again.
     for (int i = 0; i < 8; i++) {
         fake_file(others[i % 4], "one;\n");
 
@@ -6112,6 +6117,7 @@ static void test_headers(void) {
     begin_server(finds_references);
     fake_finish_work();
     Sent sent = take_sent();
+    // With Objective-C in the list, Swan takes every header for it.
     CHECK(has_option(&sent, "/w/a.c", "-xc") && has_option(&sent, "/w/plain.h", "-xobjective-c"));
     CHECK(has_option(&sent, "/w/view.h", "-xobjective-c") && has_option(&sent, "/w/view.h", "-fobjc-arc"));
     free_sent(&sent);
@@ -6413,7 +6419,7 @@ static void test_stopping_server(void) {
     stop();
 }
 
-// The word is at line 9 of /a.c, and `left` and `top` are where its popup begins.
+// The word is at column 9 of the first line of /a.c, and `left` and `top` are where its popup begins.
 static void open_answer(const char *result, float *left, float *top) {
     float x;
     float y;
