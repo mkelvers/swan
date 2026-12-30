@@ -142,9 +142,7 @@ static void forget(ShortCode *code) {
 
 // What the last frame showed stays, or an edit would take its colours away.
 static void forget_oldest(void) {
-    size_t shown = kept.shown < kept.shown_before ? kept.shown : kept.shown_before;
-
-    while (kept.bytes > SHORT_CODE_BYTES && !kept.oldest->waiting && kept.oldest->used <= shown) {
+    while (kept.bytes > SHORT_CODE_BYTES && !kept.oldest->waiting && kept.oldest->used <= kept.shown_before) {
         forget(kept.oldest);
     }
 }
