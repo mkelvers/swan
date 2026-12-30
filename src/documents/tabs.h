@@ -12,6 +12,7 @@ typedef struct {
     Listing *listing; // NULL if it is a file.
     OldLines *old_lines; // NULL if no change is open.
     uint64_t saved; // The revision that the file has.
+    bool half_written; // The file, because a save stopped in the middle.
     bool byte_order_mark;
     SaveJob *save; // NULL unless it is being saved.
     bool save_again;
@@ -21,7 +22,6 @@ typedef struct {
     bool recovery_on_disk;
     uint64_t recovery_revision;
     bool recovery_moved; // The file has another path than the one that is being written.
-    bool half_written; // The file, because a save stopped in the middle.
 } Tab;
 size_t tab_count(void);
 Tab *tab_at(size_t index);
