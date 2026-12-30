@@ -68,7 +68,9 @@ While Git compares files, it can write what it learned about them to its index. 
 
 If the index is sparse, Git can also add objects when it only reads it, and no setting stops that in every case. So `git_ask_index` gives it an empty folder that nobody can write to as the place for new objects, and tells it where the real ones are. Finding those takes one more command for each question.
 
-All of it is put together in the background. It is asked for again whenever the bars are, but only while the list is in sight, and at most a third of the time goes to Git. A new list keeps the place you were at and the colours it had. Binary files, those above 16 MB, and those that get no bars because Git has another text of them, have only their name in it. So do the last ones once all texts together reach 64 MB.
+Git can lack the old text of a file, as in a partial clone, and Swan never lets it use the network to get one. `git diff` then fails as a whole, because it reads the old text of each file with a new time to see whether it is the same. So when it fails, Swan asks again with `diff.autoRefreshIndex=false`, which needs no texts but also lists the files that are the same. Those go away with two more questions: what differs between the commit and the index, and between the index and the disk. For both, Git compares hashes. Hashing the files with `git hash-object` would be wrong for some, because it doesn't look in the index and so changes line endings that Git would leave alone.
+
+All of it is put together in the background. It is asked for again whenever the bars are, but only while the list is in sight, and at most a third of the time goes to Git. A new list keeps the place you were at and the colours it had. Binary files, those above 16 MB, and those that get no bars because Git has another text of them or none, have only their name in it. So do the last ones once all texts together reach 64 MB.
 
 ### Changing files
 
