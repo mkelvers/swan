@@ -4,7 +4,8 @@ import argparse, json, os, shutil, signal, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
-from session import clone, Failed, forget_old, languages_of, missing_servers, REPOSITORY, say, Session, stop, UNWATCHED
+from selftest import selftest
+from session import clone, Failed, forget_old, languages_of, Log, missing_servers, part_from_swan, REPOSITORY, RUNS, say, Session, stop, UNWATCHED
 
 
 class BadScript(Exception):
@@ -130,6 +131,14 @@ def report_left_out(log):
         say({"kind": "run.left_out", "counts": dict(log.left_out), "failed": dict(log.failed), "log": log.file.name})
 
 
+def new_log():
+    os.makedirs(RUNS, exist_ok=True)
+    folder = tempfile.mkdtemp(prefix="check-", dir=RUNS)
+    part_from_swan(folder)
+
+    return folder, Log(folder + "/events.jsonl", "none")
+
+
 def run(arguments):
     try:
         script = open(arguments.script).readlines() if arguments.script != "-" else sys.stdin
@@ -159,6 +168,22 @@ def run(arguments):
     report_left_out(session.log)
 
     return code
+
+
+def test_itself(arguments):
+    folder, log = new_log()
+    os.mkdir(folder + "/project")
+
+    try:
+        failures, counts = selftest(folder + "/project", log)
+    finally:
+        shutil.rmtree(folder + "/project")
+
+    summary = {"kind": "check.summary", "ok": not failures, "failed": len(failures), **counts}
+    log.add("check.summary", **{name: value for name, value in summary.items() if name not in ("kind", "ok")})
+    say(summary)
+
+    return 1 if failures else 0
 
 
 def install(arguments):
@@ -218,6 +243,9 @@ def main():
     again = commands.add_parser("replay", help="does what an earlier run did, on a new copy of its project")
     again.add_argument("run", help="the folder of the run, as in run.replayed")
     again.set_defaults(function=replay_again)
+
+    itself = commands.add_parser("self-test", help="whether every part of Swan can be reached and seen")
+    itself.set_defaults(function=test_itself)
 
     add("install", "lets Swan download servers and keeps them for all runs, which needs the internet", install)
 
