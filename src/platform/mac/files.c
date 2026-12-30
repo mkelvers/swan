@@ -113,6 +113,12 @@ bool platform_is_folder(const char *path) {
     return stat(path, &status) == 0 && S_ISDIR(status.st_mode);
 }
 
+bool platform_is_link(const char *path) {
+    struct stat status;
+
+    return lstat(path, &status) == 0 && S_ISLNK(status.st_mode);
+}
+
 static FolderEntry entry_of(DIR *folder, const struct dirent *found) {
     FolderEntry entry = {duplicate(found->d_name), found->d_type == DT_DIR, (int64_t)found->d_ino,
                          found->d_type == DT_LNK};
