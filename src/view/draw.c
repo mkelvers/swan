@@ -204,10 +204,25 @@ static void draw_wave(const Row *row, size_t line, float y, const Problem *probl
     }
 }
 
+// The part of a line in sight, with room for a wide character on both sides.
+static Match visible_part(const Row *row, size_t line) {
+    enum { ROOM = 2 };
+    const Buffer *buffer = row->editor->buffer;
+    float cell = row->view->font.cell_width;
+    size_t hidden = (size_t)(fmaxf(row->start - row->left, 0) / cell);
+    size_t reached = (size_t)(fmaxf(row->end - row->left, 0) / cell);
+    size_t from = hidden > ROOM ? hidden - ROOM : 0;
+
+    return (Match){walk_to_column(buffer, line, from, row->editor->tab_width).offset,
+                   walk_to_column(buffer, line, reached + ROOM, row->editor->tab_width).offset};
+}
+
 static void draw_problems(const Row *row, size_t first, size_t last, DrawOptions options) {
     const Buffer *buffer = row->editor->buffer;
     size_t top = buffer_line_start(buffer, first);
     size_t bottom = buffer_line_end(buffer, last);
+    size_t visible_line = SIZE_MAX;
+    Match visible = {0};
 
     // Where they overlap, the worst one has to stay visible.
     for (int severity = PROBLEM_HINT; severity >= PROBLEM_ERROR; severity--) {
@@ -222,7 +237,14 @@ static void draw_problems(const Row *row, size_t first, size_t last, DrawOptions
             size_t end = problem->end < bottom ? buffer_line_at(buffer, problem->end) : last;
 
             for (; line <= end; line++) {
-                draw_wave(row, line, view_line_top(row->view, line), problem);
+                if (line != visible_line) {
+                    visible = visible_part(row, line);
+                    visible_line = line;
+                }
+
+                if (problem->start <= visible.end && problem->end >= visible.start) {
+                    draw_wave(row, line, view_line_top(row->view, line), problem);
+                }
             }
         }
     }
