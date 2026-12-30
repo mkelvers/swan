@@ -18,20 +18,6 @@ void forget_blocks(Syntax *syntax) {
     while (syntax->block_count > 0) {
         forget_oldest_block(syntax);
     }
-
-    syntax->blocks_forgotten = true;
-}
-
-void forget_waiting_blocks(Syntax *syntax) {
-    for (size_t i = 0; i < syntax->block_count; i++) {
-        Block *block = &syntax->blocks[(syntax->oldest_block + i) % BLOCK_LIMIT];
-
-        if (block->waiting) {
-            syntax->block_bytes -= block->end - block->start;
-            block->end = block->start;
-            block->waiting = false;
-        }
-    }
 }
 
 static bool is_uppercase(const Buffer *text, size_t start, size_t end) {
@@ -99,8 +85,6 @@ static void add_short_code(Syntax *syntax, Layer around, const Language *languag
     if (tree) {
         add_layer(syntax, (Layer){language, tree, base, around.depth + 1}, start, end);
         ts_tree_delete(tree);
-    } else {
-        syntax->code_missing = true;
     }
 }
 
@@ -144,9 +128,7 @@ static void add_long_code(Syntax *syntax, Layer around, const Language *language
                           size_t start, size_t end) {
     int depth = around.depth + 1;
     Syntax *part = part_of(syntax, language, from, to, syntax->depth + depth);
-    part->code_missing = false;
     size_t count = find_matches(part, start > from ? start - from : 0, (end < to ? end : to) - from);
-    syntax->code_missing |= part->code_missing;
 
     for (size_t i = 0; i < count; i++) {
         Match match = part->matches[i];
@@ -284,11 +266,15 @@ static Block new_block(Syntax *syntax, size_t offset) {
     size_t end = start_of(text, next);
     start += (offset - start) / piece * piece;
     end = end - start < piece ? end : start + piece;
-    Block block = {start, end, allocate(end - start), false};
+    Syntax *file = file_of(syntax);
+    Block block = {.start = start, .end = end, .kinds = allocate(end - start), .arrived = file->arrived, .since = file->uses};
     memset(block.kinds, KIND_TEXT, end - start);
-    syntax->code_missing = false;
+    show_short_code(syntax, block.since);
+    file->code_missing = false;
     size_t count = find_matches(syntax, start, end);
-    block.waiting = syntax->code_missing;
+    block.waiting = file->code_missing;
+    block.colored = !block.waiting;
+    block.since = file->uses == block.since ? SIZE_MAX : block.since;
 
     for (size_t i = 0; i < count; i++) {
         Match match = syntax->matches[i];
@@ -303,24 +289,59 @@ static Block new_block(Syntax *syntax, size_t offset) {
     return block;
 }
 
+static bool has_short_code(Syntax *syntax, const Block *block) {
+    const Syntax *file = file_of(syntax);
+
+    return block->since >= file->forgotten && (!block->waiting || block->arrived == file->arrived);
+}
+
+static Block *find_block(Syntax *syntax, size_t offset) {
+    for (size_t i = 0; i < syntax->block_count; i++) {
+        size_t index = (syntax->latest_block + i) % syntax->block_count;
+        Block *block = &syntax->blocks[(syntax->oldest_block + index) % BLOCK_LIMIT];
+
+        if (offset >= block->start && offset < block->end) {
+            syntax->latest_block = index;
+            return block;
+        }
+    }
+
+    return NULL;
+}
+
 Kind syntax_kind_at(Syntax *syntax, size_t offset) {
     if (!syntax || !syntax->tree || offset >= buffer_length(syntax->text)) {
         return KIND_TEXT;
     }
 
-    for (size_t i = 0; i < syntax->block_count; i++) {
-        size_t index = (syntax->latest_block + i) % syntax->block_count;
-        const Block *block = &syntax->blocks[(syntax->oldest_block + index) % BLOCK_LIMIT];
+    Block *found = find_block(syntax, offset);
+    unsigned char *kinds = NULL;
 
-        if (offset >= block->start && offset < block->end) {
-            syntax->latest_block = index;
-            return (Kind)block->kinds[offset - block->start];
+    if (found && has_short_code(syntax, found)) {
+        show_short_code(syntax, found->since);
+        return (Kind)found->kinds[offset - found->start];
+    }
+
+    if (found) {
+        syntax->block_bytes -= found->end - found->start;
+        found->end = found->start;
+
+        if (found->colored) {
+            kinds = found->kinds;
+            found->kinds = NULL;
         }
     }
 
     // This can finish the parse of a part, which forgets every block.
     Block block = new_block(syntax, offset);
     size_t size = block.end - block.start;
+
+    if (block.waiting && kinds) {
+        memcpy(block.kinds, kinds, size);
+        block.colored = true;
+    }
+
+    free(kinds);
 
     while (syntax->block_count == BLOCK_LIMIT ||
            (syntax->block_count > 0 && syntax->block_bytes + size > BLOCKS_BYTES)) {
