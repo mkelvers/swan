@@ -70,6 +70,58 @@ def options_of(arguments):
                 memory=arguments.memory, hang=arguments.hang, keep=arguments.keep)
 
 
+def replay(folder, show="none", run=at_once):
+    """Runs the inputs of an earlier run again, on a new copy of its project. Returns the failure, or None."""
+    options = json.load(open(folder + "/run.json"))
+
+    if not os.path.isdir(options["project"]):
+        sys.exit("its project is gone: " + options["project"])
+
+    inputs = list(lines_of(open(folder + "/inputs.jsonl")))
+    session = Session(show=show, **options)
+
+    try:
+        follow(session, inputs, run)
+        return None, session
+    except Failed as failed:
+        return failed.failure, session
+    finally:
+        session.close()
+
+
+def same_failure(one, other):
+    # A main thread that is too slow is somewhere else each time.
+    of = lambda failure: (failure["error"]["code"], failure.get("question"), failure["error"]["code"] != "hang" and failure.get("function"))
+
+    return bool(other) and of(one) == of(other)
+
+
+def explain_replay(session, failure, run=at_once):
+    """Every failure comes with a command that shows it again, or an honest no."""
+    again, second = replay(session.run, run=run)
+    command = "just debug replay %s" % os.path.relpath(session.run, REPOSITORY)
+
+    return session.log.add("run.replayed", reproduced=same_failure(failure, again), command=command,
+                           failure=again and again["error"], log=second.run + "/events.jsonl")
+
+
+def replay_again(arguments):
+    folder = os.path.realpath(arguments.run)
+    failure = None
+
+    for line in open(folder + "/events.jsonl"):
+        if '"run.failed"' in line:
+            failure = json.loads(line)
+
+    again, session = replay(folder, show="events")
+    same = same_failure(failure, again) if failure else again is None
+    session.log.add("run.replayed", None if same else {"code": "different", "message": "it ended in another way this time"}, show=True, reproduced=same,
+                    failure=again and again["error"], log=session.run + "/events.jsonl")
+    report_left_out(session.log)
+
+    return 0 if same else 1
+
+
 def report_left_out(log):
     if log.left_out:
         say({"kind": "run.left_out", "counts": dict(log.left_out), "failed": dict(log.failed), "log": log.file.name})
@@ -98,6 +150,9 @@ def run(arguments):
     finally:
         session.close()
 
+    if failure and not arguments.no_replay:
+        explain_replay(session, failure)  # Only now, because two runs can't have the copy of a large project.
+
     report_left_out(session.log)
 
     return code
@@ -116,6 +171,7 @@ def main():
         command.add_argument("--memory", type=int, default=3072, help="in MB, with the servers")
         command.add_argument("--hang", type=float, default=15, help="seconds without a turn of the main thread")
         command.add_argument("--keep", action="store_true", help="don't remove the copy of the project afterwards")
+        command.add_argument("--no-replay", action="store_true", help="don't run a failure a second time")
 
         return command
 
@@ -124,6 +180,10 @@ def main():
     one.add_argument("script", nargs="?", default="-")
     one.add_argument("--timing", action="store_true", help="an optimized program that only records how long each input takes")
     one.add_argument("--all", action="store_true", help="also show what only the log has otherwise")
+
+    again = commands.add_parser("replay", help="does what an earlier run did, on a new copy of its project")
+    again.add_argument("run", help="the folder of the run, as in run.replayed")
+    again.set_defaults(function=replay_again)
 
     signal.signal(number, stop)
 
