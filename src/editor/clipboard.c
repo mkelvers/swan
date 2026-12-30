@@ -81,24 +81,9 @@ void paste_text(Editor *editor) {
         return;
     }
 
-    // Pasted text takes on the document's line endings.
-    size_t newline_length = strlen(editor->newline);
-    char *converted = allocate(length * 2);
-    size_t converted_length = 0;
-
-    for (size_t i = 0; i < length; i++) {
-        bool pair = text[i] == '\r' && i + 1 < length && text[i + 1] == '\n';
-
-        if (text[i] == '\n' || pair) {
-            memcpy(converted + converted_length, editor->newline, newline_length);
-            converted_length += newline_length;
-            i += pair;
-        } else {
-            converted[converted_length++] = text[i];
-        }
-    }
-
-    editor_insert(editor, converted, converted_length, EDIT_OTHER);
-    free(converted);
+    size_t matched_length;
+    char *matched = match_newlines(editor, text, length, &matched_length);
+    editor_insert(editor, matched, matched_length, EDIT_OTHER);
+    free(matched);
     free(text);
 }
