@@ -34,6 +34,7 @@ bool records_text;
 static _Atomic double alive; // When the main thread last came round, or 0 while it may wait.
 static double hang_ms = 15000;
 static pthread_introspection_hook_t next_hook;
+static pid_t parent;
 
 const char *__asan_default_options(void);
 const char *__asan_default_options(void) {
@@ -46,6 +47,12 @@ const char *__ubsan_default_options(void) {
     return "abort_on_error=1:print_stacktrace=1";
 }
 
+static void end_alone(void) {
+    if (getppid() != parent) {
+        _exit(1); // Nobody is left who could stop this one.
+    }
+}
+
 // Another program has to look at one that crashed or hangs. The line break ends an event that was half written.
 static void stop_here(const char *what, int number) {
     char line[128];
@@ -53,7 +60,8 @@ static void stop_here(const char *what, int number) {
     write(EVENTS, line, (size_t)length);
 
     for (;;) {
-        pause();
+        end_alone();
+        usleep(200000);
     }
 }
 
@@ -94,14 +102,11 @@ static void catch_crashes(void) {
     }
 }
 
-static void *guard_main(void *parent) {
+static void *guard_main(void *unused) {
     for (;;) {
         usleep(200000);
         double last = alive;
-
-        if (getppid() != (pid_t)(intptr_t)parent) {
-            _exit(1); // Nobody is left who could stop this one.
-        }
+        end_alone();
 
         if (last > 0 && now_ms() - last > hang_ms) {
             stop_here("hang", 0);
@@ -336,6 +341,7 @@ int main(int count, char **arguments) {
         fcntl(EVENTS, F_SETFD, FD_CLOEXEC); // Not for the programs that Swan starts.
         hang_ms = atof(arguments[5]) * 1000;
         records_text = getenv("SWAN_DEBUG_TEXT");
+        parent = getppid();
         catch_crashes();
         Event started = event_begin("run.started");
 
@@ -365,7 +371,7 @@ int main(int count, char **arguments) {
         uint64_t begun = event_now(&started);
         pthread_t guard;
         alive = now_ms();
-        pthread_create(&guard, NULL, guard_main, (void *)(intptr_t)getppid());
+        pthread_create(&guard, NULL, guard_main, NULL);
         build_menus();
 
         for (NSMenuItem *menu in NSApp.mainMenu.itemArray) {
