@@ -16,7 +16,7 @@ yyjson_flags := "-DYYJSON_DISABLE_UTILS=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJS
 mac := "-mmacosx-version-min=14.0"
 mac_libraries := "-liconv"
 frameworks := "-framework AppKit -framework CoreServices -framework Metal -framework QuartzCore -framework CoreText"
-cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Isrc " + mac + " " + mac_libraries + " " + library_headers
+cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Isrc " + mac + " " + library_headers
 memory_checks := "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 thread_checks := "-g -O1 -fsanitize=thread"
 # Tiny pieces put a boundary almost everywhere.
@@ -36,6 +36,8 @@ fake_platform := "src/platform/mac/system.c tests/fake_platform.c"
 syntax_test := text + " src/language/syntax/languages.c src/language/syntax/parsing.c src/language/syntax/rules.c src/language/syntax/coloring.c src/platform/mac/system.c tests/test_syntax.c"
 
 app := "build/Swan.app"
+# How many processes a check or a build may have at once.
+jobs := "6"
 
 # Build Swan.app
 app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes
@@ -132,27 +134,29 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
 
 [private]
 compile name flags +files:
-    @mkdir -p build
-    clang {{cflags}} {{flags}} {{files}} -o build/{{name}}
+    @echo '{{name}} | {{flags}} | {{files}}' | tests/compile.sh '{{cflags}}' '{{mac_libraries}}' {{jobs}}
 
-[private, parallel]
-compile-tests: \
-    (compile "text" "-O2" text "tests/test_text.c") \
-    (compile "text_small" memory_checks small text "tests/test_text.c") \
-    (compile "editor" memory_checks small editor fake_platform "tests/test_editor.c") \
-    (compile "app" memory_checks small core fake_platform "tests/test_app.c" libraries) \
-    (compile "includes" memory_checks "tests/test_includes.c") \
-    (compile "grammars" memory_checks text mac_files "src/language/syntax/languages.c tests/test_grammars.c" libraries) \
-    (compile "syntax" memory_checks small_syntax syntax_test libraries) \
-    (compile "syntax_threads" thread_checks small_syntax syntax_test libraries) \
-    (compile "languages_test" memory_checks syntax mac_files "tests/test_languages.c" libraries) \
-    (compile "settings" memory_checks text "src/settings/settings.c tests/test_settings.c" libraries) \
-    (compile "server" memory_checks small server fake_platform "tests/test_server.c" libraries) \
-    (compile "programs" memory_checks server mac_files "tests/test_programs.c" libraries "-framework CoreFoundation") \
-    (compile "mac_files" memory_checks text mac_files "tests/test_mac_files.c") \
-    (compile "lines" memory_checks "src/git/lines.c tests/test_lines.c") \
-    (compile "tracking" memory_checks text mac_files "src/git/*.c src/sidebar/tree.c src/sidebar/tracking.c tests/test_tracking.c") \
-    (compile "mac_view" memory_checks "-fobjc-arc" core mac_view "tests/test_mac_view.m" libraries frameworks "-framework Carbon")
+[private]
+compile-tests: compile-libraries
+    #!/bin/sh
+    tests/compile.sh '{{cflags}}' '{{mac_libraries}}' {{jobs}} <<'END'
+    text | -O2 | {{text}} tests/test_text.c
+    text_small | {{memory_checks}} {{small}} | {{text}} tests/test_text.c
+    editor | {{memory_checks}} {{small}} | {{editor}} {{fake_platform}} tests/test_editor.c
+    app | {{memory_checks}} {{small}} | {{core}} {{fake_platform}} tests/test_app.c {{libraries}}
+    includes | {{memory_checks}} | tests/test_includes.c
+    grammars | {{memory_checks}} | {{text}} {{mac_files}} src/language/syntax/languages.c tests/test_grammars.c {{libraries}}
+    syntax | {{memory_checks}} {{small_syntax}} | {{syntax_test}} {{libraries}}
+    syntax_threads | {{thread_checks}} {{small_syntax}} | {{syntax_test}} {{libraries}}
+    languages_test | {{memory_checks}} | {{syntax}} {{mac_files}} tests/test_languages.c {{libraries}}
+    settings | {{memory_checks}} | {{text}} src/settings/settings.c tests/test_settings.c {{libraries}}
+    server | {{memory_checks}} {{small}} | {{server}} {{fake_platform}} tests/test_server.c {{libraries}}
+    programs | {{memory_checks}} | {{server}} {{mac_files}} tests/test_programs.c {{libraries}} -framework CoreFoundation
+    mac_files | {{memory_checks}} | {{text}} {{mac_files}} tests/test_mac_files.c
+    lines | {{memory_checks}} | src/git/lines.c tests/test_lines.c
+    tracking | {{memory_checks}} | {{text}} {{mac_files}} src/git/*.c src/sidebar/tree.c src/sidebar/tracking.c tests/test_tracking.c
+    mac_view | {{memory_checks}} -fobjc-arc | {{core}} {{mac_view}} tests/test_mac_view.m {{libraries}} {{frameworks}} -framework Carbon
+    END
 
 # The tests use the languages that Swan itself installs from languages/languages.toml.
 [private]
