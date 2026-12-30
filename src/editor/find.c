@@ -3,7 +3,7 @@
 #include "editor/text/allocate.h"
 #include "editor/text/unicode.h"
 
-enum { BLOCK = 32, NOT_ASCII = 0xFF, PATIENCE = 32, FEW = 8 };
+enum { BLOCK = 32, NOT_ASCII = 0xFF, PATIENCE = 8 };
 
 typedef struct {
     const Buffer *buffer;
@@ -53,33 +53,44 @@ static bool read_character(Reader *reader, uint32_t *folded) {
     return true;
 }
 
+// Only as much of the query as was needed yet, because it can be as long as the text.
 typedef struct {
+    const char *query;
+    size_t left;
     size_t count;
+    size_t capacity;
     uint32_t *characters;
     size_t *kept; // After this many characters, how many of the last ones are also the first ones.
 } Pattern;
 
-static Pattern pattern_of(const char *query, size_t length) {
-    Pattern pattern = {0, allocate(length * sizeof(uint32_t)), allocate((length + 1) * sizeof(size_t))};
-    size_t size;
-
-    for (size_t i = 0; i < length; i += size) {
-        pattern.characters[pattern.count++] = unicode_fold(unicode_decode(query + i, length - i, &size));
-    }
-
-    pattern.kept[0] = 0;
-    pattern.kept[1] = 0;
-
-    for (size_t i = 1, kept = 0; i < pattern.count; i++) {
-        while (kept > 0 && pattern.characters[i] != pattern.characters[kept]) {
-            kept = pattern.kept[kept];
+static void read_pattern(Pattern *pattern, size_t count) {
+    while (pattern->count < count && pattern->left > 0) {
+        if (pattern->count == pattern->capacity) {
+            pattern->capacity = pattern->capacity * 2 + 32;
+            pattern->characters = reallocate(pattern->characters, pattern->capacity * sizeof *pattern->characters);
+            pattern->kept = reallocate(pattern->kept, (pattern->capacity + 1) * sizeof *pattern->kept);
+            pattern->kept[0] = 0;
         }
 
-        kept += pattern.characters[i] == pattern.characters[kept];
-        pattern.kept[i + 1] = kept;
-    }
+        size_t size;
+        uint32_t character = unicode_fold(unicode_decode(pattern->query, pattern->left, &size));
+        size_t kept = pattern->kept[pattern->count];
 
-    return pattern;
+        while (kept > 0 && pattern->characters[kept] != character) {
+            kept = pattern->kept[kept];
+        }
+
+        bool repeats = pattern->count > 0 && pattern->characters[kept] == character;
+        pattern->characters[pattern->count++] = character;
+        pattern->kept[pattern->count] = kept + repeats;
+        pattern->query += size;
+        pattern->left -= size;
+    }
+}
+
+// Otherwise a new start moves on by at least half of what matched, and looking at the rest again costs little.
+static bool repeats_often(const Pattern *pattern, size_t matched) {
+    return pattern->kept[matched] * 2 > matched;
 }
 
 static bool starts_character(const Buffer *buffer, size_t offset) {
@@ -96,9 +107,9 @@ static size_t move_start(Reader *start, size_t matched, size_t kept) {
     return kept;
 }
 
-// Knuth-Morris-Pratt, which reads the text once however often the query repeats itself. It goes on from a near match,
-// gives up where only a few characters match, and moves `from` there.
-static bool find_repeating(const Buffer *buffer, const Pattern *pattern, size_t *from, size_t limit, Match *match) {
+// Knuth-Morris-Pratt, which reads the text once however often the query repeats itself. It goes on from where the query
+// nearly matches, gives up where it no longer repeats itself, and moves `from` there.
+static bool find_repeating(const Buffer *buffer, Pattern *pattern, size_t *from, size_t limit, Match *match) {
     Reader start = reader_at(buffer, *from);
     Reader reader = start;
     size_t matched = 0;
@@ -111,17 +122,20 @@ static bool find_repeating(const Buffer *buffer, const Pattern *pattern, size_t 
             return false;
         }
 
-        while (matched > FEW && pattern->characters[matched] != character) {
+        read_pattern(pattern, matched + 1);
+
+        while (pattern->characters[matched] != character && repeats_often(pattern, matched)) {
             matched = move_start(&start, matched, pattern->kept[matched]);
         }
 
         if (pattern->characters[matched] != character) {
+            move_start(&start, matched, pattern->kept[matched]);
             break;
         }
 
         matched++;
 
-        if (matched == pattern->count) {
+        if (matched == pattern->count && pattern->left == 0) {
             // In damaged text, it can begin with a byte from the middle of a character.
             if (starts_character(buffer, start.offset)) {
                 *match = (Match){start.offset, reader.offset};
@@ -230,7 +244,7 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
     }
 
     unsigned char last = distance > 0 ? (unsigned char)unicode_fold((unsigned char)query[distance]) : first;
-    Pattern pattern = {0};
+    Pattern pattern = {.query = query, .left = length};
     bool found = false;
 
     while (!found && from < limit) {
@@ -262,10 +276,10 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
                     found = true;
                     end = 0;
                 } else if (matched > PATIENCE) {
-                    pattern = pattern.count > 0 ? pattern : pattern_of(query, length);
+                    read_pattern(&pattern, matched);
 
                     // Going on from the next character would read the same text again and again.
-                    if (pattern.kept[matched] > FEW) {
+                    if (repeats_often(&pattern, matched)) {
                         from += i;
                         found = find_repeating(buffer, &pattern, &from, limit, match);
                         end = 0;
