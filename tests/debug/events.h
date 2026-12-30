@@ -37,6 +37,7 @@ typedef struct {
     bool failed;
     bool instant;
     char message[256];
+    const char *code; // Only if the message doesn't tell it.
     const char *reason;
 } Event;
 // Time counts from here to the end.

@@ -262,6 +262,7 @@ static uint64_t message_event(Program *program, const char *body, size_t length,
     } else if (error) {
         const char *message = yyjson_get_str(yyjson_obj_get(error, "message"));
         event_failed(&event, message ? message : "an error without a message");
+        event.code = "failed"; // The words are those of the server, whatever they sound like.
         copy_field(&event.fields, error, "code", "server_code");
     }
 
@@ -377,6 +378,7 @@ typedef struct {
     Program *program;
     char *bytes;
     size_t length;
+    uint64_t cause;
 } Message;
 
 static void say_later(void *context) {
@@ -391,7 +393,10 @@ static void say_later(void *context) {
     pending.jobs--;
 
     if (program->real) {
+        uint64_t started = program->cause;
+        program->cause = message->cause;
         output(program, message->bytes, message->length);
+        program->cause = started;
     }
 
     free(message->bytes);
@@ -411,6 +416,7 @@ static char *framed(const char *body, size_t *length) {
 static void say(Program *program, const char *body) {
     Message *message = allocate(sizeof *message);
     message->program = program;
+    message->cause = cause;
     message->bytes = framed(body, &message->length);
     pending.jobs++;
     platform_after(0, say_later, message);

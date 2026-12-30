@@ -180,13 +180,18 @@ static const char *code_of(const Event *event) {
         const char *part;
         const char *code;
     } codes[] = {
-        {"permission", "no_permission"}, {"No such", "missing"},   {"no longer exists", "missing"}, {"Not a directory", "missing"},
+        {"permission", "no_permission"}, {"not permitted", "no_permission"}, {"read-only", "no_permission"},
+        {"quota", "disk_full"},          {"No such", "missing"},   {"no longer exists", "missing"}, {"Not a directory", "missing"},
         {"exists", "exists"},            {"already taken", "exists"},
         {"disk is full", "disk_full"},   {"No space", "disk_full"},  {"too large", "too_large"},
     };
 
     if (event->reason) {
         return "unknown";
+    }
+
+    if (event->code) {
+        return event->code;
     }
 
     for (size_t i = 0; i < sizeof codes / sizeof *codes; i++) {
