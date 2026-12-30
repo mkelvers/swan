@@ -7,14 +7,23 @@
 
 #include <math.h>
 
+// It only grows down, so that everything in it can stay where it is.
 typedef struct {
     id<MTLTexture> __strong texture;
-    uint32_t size;
+    uint32_t width;
+    uint32_t height;
     uint32_t x;
     uint32_t y;
+    bool full;
 } Atlas;
 
-enum { MASK_SIZE = 2048, COLOR_SIZE = 1024 };
+enum {
+    MASK_WIDTH = 4096,
+    MASK_HEIGHT = 1024,
+    COLOR_WIDTH = 2048,
+    COLOR_HEIGHT = 512,
+    MAX_HEIGHT = 16384, // Every Mac that Swan supports can have this.
+};
 
 static NSImage *load_icon(const char *name, size_t length) {
     NSString *file = [[NSString alloc] initWithBytes:name length:length encoding:NSUTF8StringEncoding];
@@ -61,12 +70,13 @@ static void remove_color(unsigned char *pixels, size_t count) {
 }
 
 static bool reserve(Atlas *atlas, uint32_t width, uint32_t height, Slot *slot) {
-    if (atlas->x + width > atlas->size) {
+    if (atlas->x + width > atlas->width) {
         atlas->x = 0;
         atlas->y += height;
     }
 
-    if (atlas->y + height > atlas->size || width > atlas->size) {
+    if (atlas->y + height > atlas->height || width > atlas->width) {
+        atlas->full = true;
         return false;
     }
 
@@ -99,7 +109,8 @@ static bool has_color(CTLineRef line) {
     Atlas _masks;
     Atlas _colors;
     Slot _plain[2][128]; // The second ones are bold.
-    NSMutableDictionary<NSData *, NSValue *> *_others[2];
+    // The hash of NSData is nearly the same for many Chinese characters, so the keys are strings.
+    NSMutableDictionary<NSString *, NSValue *> *_others[2];
     NSMutableDictionary<NSData *, NSValue *> *_icons;
 }
 
@@ -151,8 +162,47 @@ static bool has_color(CTLineRef line) {
     _others[0] = [NSMutableDictionary new];
     _others[1] = [NSMutableDictionary new];
     _icons = [NSMutableDictionary new];
-    _masks = (Atlas){[self textureWithSize:MASK_SIZE format:MTLPixelFormatR8Unorm], MASK_SIZE, 0, 0};
-    _colors = (Atlas){nil, COLOR_SIZE, 0, 0};
+    _masks = (Atlas){.width = MASK_WIDTH, .height = MASK_HEIGHT};
+    _masks.texture = [self textureWithWidth:MASK_WIDTH height:MASK_HEIGHT format:MTLPixelFormatR8Unorm];
+    _colors = (Atlas){.width = COLOR_WIDTH, .height = COLOR_HEIGHT};
+    _full = NO;
+}
+
+- (size_t)count {
+    return _others[0].count + _others[1].count + _icons.count;
+}
+
+- (BOOL)grow:(Atlas *)atlas {
+    if (!atlas->full || atlas->height == MAX_HEIGHT) {
+        return NO;
+    }
+
+    id<MTLTexture> old = atlas->texture;
+    id<MTLTexture> texture = [self textureWithWidth:atlas->width height:atlas->height * 2 format:old.pixelFormat];
+
+    if (!texture) {
+        return NO;
+    }
+
+    if (atlas->y > 0) {
+        NSUInteger stride = atlas->width * (old.pixelFormat == MTLPixelFormatR8Unorm ? 1 : 4);
+        NSMutableData *pixels = [NSMutableData dataWithLength:stride * atlas->y];
+        MTLRegion used = MTLRegionMake2D(0, 0, atlas->width, atlas->y);
+        [old getBytes:pixels.mutableBytes bytesPerRow:stride fromRegion:used mipmapLevel:0];
+        [texture replaceRegion:used mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:stride];
+    }
+
+    atlas->texture = texture;
+    atlas->height *= 2;
+    atlas->full = false;
+
+    return YES;
+}
+
+- (void)grow {
+    BOOL masks = [self grow:&_masks];
+    BOOL colors = [self grow:&_colors];
+    _full = !masks && !colors;
 }
 
 - (id<MTLTexture>)masks {
@@ -163,10 +213,10 @@ static bool has_color(CTLineRef line) {
     return _colors.texture;
 }
 
-- (id<MTLTexture>)textureWithSize:(NSUInteger)size format:(MTLPixelFormat)format {
+- (id<MTLTexture>)textureWithWidth:(NSUInteger)width height:(NSUInteger)height format:(MTLPixelFormat)format {
     MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
-                                                                                         width:size
-                                                                                        height:size
+                                                                                         width:width
+                                                                                        height:height
                                                                                      mipmapped:NO];
     descriptor.usage = MTLTextureUsageShaderRead;
 
@@ -185,6 +235,10 @@ static bool has_color(CTLineRef line) {
 }
 
 - (BOOL)rasterise:(const char *)bytes length:(size_t)length cells:(uint32_t)cells bold:(BOOL)bold into:(Slot *)slot {
+    if (_full) {
+        return NO;
+    }
+
     CTFontRef font = bold ? _boldFont : _font;
     NSString *text = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding] ?: @"\uFFFD";
     CTLineRef line = [self newLine:text font:font];
@@ -205,7 +259,7 @@ static bool has_color(CTLineRef line) {
     Atlas *atlas = color ? &_colors : &_masks;
 
     if (color && !atlas->texture) {
-        atlas->texture = [self textureWithSize:COLOR_SIZE format:MTLPixelFormatBGRA8Unorm];
+        atlas->texture = [self textureWithWidth:COLOR_WIDTH height:COLOR_HEIGHT format:MTLPixelFormatBGRA8Unorm];
     }
 
     if (!reserve(atlas, width, _cellHeight, slot)) {
@@ -254,8 +308,8 @@ static bool has_color(CTLineRef line) {
         return YES;
     }
 
-    NSData *key = [NSData dataWithBytesNoCopy:(void *)text length:length freeWhenDone:NO];
-    NSMutableDictionary<NSData *, NSValue *> *others = _others[bold ? 1 : 0];
+    NSString *key = [[NSString alloc] initWithBytes:text length:length encoding:NSUTF8StringEncoding] ?: @"\uFFFD";
+    NSMutableDictionary<NSString *, NSValue *> *others = _others[bold ? 1 : 0];
     NSValue *known = others[key];
 
     if (known) {
@@ -269,7 +323,7 @@ static bool has_color(CTLineRef line) {
         return NO;
     }
 
-    others[[NSData dataWithBytes:text length:length]] = [NSValue value:slot withObjCType:@encode(Slot)];
+    others[key] = [NSValue value:slot withObjCType:@encode(Slot)];
 
     return YES;
 }
@@ -286,7 +340,7 @@ static bool has_color(CTLineRef line) {
     *slot = (Slot){.kind = KIND_MASK, .ready = true};
     uint32_t width = cells * _cellWidth + 2 * _margin;
 
-    if (!reserve(&_masks, width, _cellHeight, slot)) {
+    if (_full || !reserve(&_masks, width, _cellHeight, slot)) {
         return NO;
     }
 
