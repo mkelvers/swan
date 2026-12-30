@@ -254,6 +254,7 @@ static void cleanup(pid_t group) {
     // The command can exit while its children still own the process group.
     killpg(group, SIGTERM);
     for (int i = 0; i < 20; i++) {
+        waitpid(group, NULL, WNOHANG);
         if (killpg(group, 0) < 0 && errno == ESRCH) {
             return;
         }
@@ -263,7 +264,7 @@ static void cleanup(pid_t group) {
 }
 
 // Cleans up once the guard ends, also if it was killed. The keeper has the lock too, so the next check waits for it.
-static int start_keeper(char *scratch) {
+static pid_t start_keeper(char *scratch, int *line) {
     int ends[2];
     if (pipe(ends) < 0 || fcntl(ends[1], F_SETFD, FD_CLOEXEC) < 0) {
         err(1, "pipe");
@@ -274,7 +275,8 @@ static int start_keeper(char *scratch) {
     }
     if (keeper > 0) {
         close(ends[0]);
-        return ends[1];
+        *line = ends[1];
+        return keeper;
     }
 
     // What stops the guard must not stop this.
@@ -312,19 +314,30 @@ int main(int count, char **args) {
     check_running();
     char scratch[PATH_MAX];
     make_scratch(scratch);
-    int keeper = start_keeper(scratch);
+    int line;
+    pid_t keeper = start_keeper(scratch, &line);
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
     signal(SIGHUP, stop);
     signal(SIGALRM, stop);
     alarm(seconds);
     pid_t child = start(args + 3);
-    if (write(keeper, &child, sizeof child) != sizeof child) {
-        err(1, "cannot tell the keeper");
-    }
+    signal(SIGPIPE, SIG_IGN);
+    write(line, &child, sizeof child);
     int result = watch(child, parent, limit);
-    close(keeper);
-    while (waitpid(-1, NULL, 0) > 0 || errno == EINTR) {
+    close(line);
+
+    int kept = 0;
+    for (pid_t ended = 0; ended != keeper;) {
+        ended = waitpid(-1, &kept, 0);
+        if (ended < 0 && errno != EINTR) {
+            break;
+        }
+    }
+    // The keeper itself can be killed too.
+    if (kept != 0) {
+        cleanup(child);
+        remove_scratch(scratch);
     }
     return result;
 }
