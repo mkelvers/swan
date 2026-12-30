@@ -3001,6 +3001,17 @@ static LineState state_of(size_t line) {
     return options.lines[line].state;
 }
 
+// Whether the folder is there in which Git has a copy of the index.
+static bool has_index_copy(void) {
+    char folder[sizeof fake.index];
+    snprintf(folder, sizeof folder, "%s", fake.index);
+    char *slash = strrchr(folder, '/');
+    CHECK(slash && strcmp(slash, "/index") == 0);
+    *slash = 0;
+
+    return access(folder, F_OK) == 0;
+}
+
 static void test_changes(void) {
     fake_file("/project/src/a.txt", "1\n2\n3\n4\n5\n6\nnew\n8\n9\n10\n11\n12\n13\n14\n15\n");
     fake_file("/project/new.txt", "fresh\n");
@@ -3087,7 +3098,31 @@ static void test_changes(void) {
     fake_answer(DONT_SAVE);
     run_action("workspace: close");
     fake_finish_work();
-    CHECK(tab_count() == 0);
+    CHECK(tab_count() == 0 && !has_index_copy());
+    stop();
+}
+
+static void test_index_copy(void) {
+    fake_file("/project/new.txt", "new\n");
+    fake.fresh = "new.txt\n";
+    start("/project");
+    run_action("git: show changes");
+    fake_finish_work();
+    char index[sizeof fake.index];
+    strcpy(index, fake.index);
+    CHECK(current_listing() && has_index_copy());
+
+    // It stays while there is a list, also for the other comparison.
+    run_action("git: compare to main");
+    fake_finish_work();
+    CHECK(app_close_tab());
+    app_draw();
+    fake_wait(5);
+    CHECK(strcmp(index, fake.index) == 0 && has_index_copy());
+
+    CHECK(app_close_tab());
+    app_draw();
+    CHECK(!has_index_copy());
     stop();
 }
 
@@ -6010,6 +6045,7 @@ int main(int count, char **arguments) {
     test_live_file();
     test_style_of_newer_text();
     test_changes();
+    test_index_copy();
     test_old_lines();
     test_restoring_ends();
     test_new_document();

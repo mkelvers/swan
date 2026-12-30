@@ -288,7 +288,7 @@ static void read_old_texts(const char *folder, Entries *entries) {
     free(output);
 }
 
-CompareResult compare_files(const char *folder, Since since, Comparison *comparison) {
+CompareResult compare_files(const char *folder, Since since, IndexCopy *copy, Comparison *comparison) {
     *comparison = (Comparison){0};
     char *commit = NULL;
 
@@ -296,21 +296,23 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
         return NO_REPOSITORY;
     }
 
-    char *inside = git_line(folder, (const char *const[]){"rev-parse", "--show-prefix", NULL});
-    CompareResult result = inside ? find_start(folder, since, &commit, &comparison->branch) : NO_REPOSITORY;
-    free(inside);
+    char *index = index_copy_renew(copy, folder);
+    CompareResult result = index ? find_start(folder, since, &commit, &comparison->branch) : NO_REPOSITORY;
 
     if (result != COMPARED) {
+        free(index);
         return result;
     }
 
-    const char *const changed[] = {"diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-ext-diff", "--relative",
-                                   "--ignore-submodules=dirty", commit, "--", ".", NULL};
+    // When the index is split, Git would add another part to the repository, even for a copy.
+    const char *const changed[] = {"-c", "core.splitIndex=false", "diff", "--raw", "-z", "--no-abbrev", "--no-renames",
+                                   "--no-ext-diff", "--relative", "--ignore-submodules=dirty", commit, "--", ".", NULL};
     const char *const fresh[] = {"ls-files", "-z", "--others", "--exclude-standard", "--", ".", NULL};
     char *output;
     size_t length;
     Entries entries = {0};
-    bool compared = git_ask_unfiltered(folder, NULL, changed, &output, &length) == 0;
+    bool compared = git_ask_unfiltered(folder, index, changed, &output, &length) == 0;
+    free(index);
 
     if (compared) {
         read_changed(&entries, folder, output, length);

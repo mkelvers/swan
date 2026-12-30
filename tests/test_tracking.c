@@ -5,6 +5,8 @@
 #include "git/git.h"
 #include "sidebar/tracking.h"
 
+#include <fcntl.h>
+#include <fts.h>
 #include <limits.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -366,13 +368,16 @@ static bool was(const ComparedFile *file, const char *text) {
            memcmp(file->old.text, text, file->old.length) == 0;
 }
 
+// It stays open for all the tests, as in Swan.
+static IndexCopy index_copy;
+
 static void test_comparison(void) {
     Comparison since;
-    CHECK(compare_files(in_folder("plain"), SINCE_COMMIT, &since) == NO_REPOSITORY && since.count == 0);
+    CHECK(compare_files(in_folder("plain"), SINCE_COMMIT, &index_copy, &since) == NO_REPOSITORY && since.count == 0);
     comparison_free(&since);
     GIT(".", "init", "--quiet", "--initial-branch=main", in_folder("compared"));
     write_text("compared/src/a b.c", "one\n");
-    CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &since) == COMPARED && since.count == 1);
+    CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &index_copy, &since) == COMPARED && since.count == 1);
     CHECK(!compared(&since, "compared/src/a b.c")->old.there);
     comparison_free(&since);
 
@@ -394,7 +399,7 @@ static void test_comparison(void) {
     CHECK(symlink("a b.c", in_folder("compared/src/link.c")) == 0);
     GIT("compared", "add", "src/link.c");
 
-    CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &since) == COMPARED && !since.branch);
+    CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &index_copy, &since) == COMPARED && !since.branch);
     CHECK(since.count == 6 && was(compared(&since, "compared/src/a b.c"), "two\n"));
     CHECK(was(compared(&since, "compared/src/gone.c"), "gone") && compared(&since, "compared/src/gone.c")->gone);
     CHECK(was(compared(&since, "compared/src/blåbær\n.c"), ""));
@@ -405,7 +410,7 @@ static void test_comparison(void) {
 
     // A folder inside the repository has only its own files.
     write_text("compared/top.c", "");
-    CHECK(compare_files(in_folder("compared/src"), SINCE_COMMIT, &since) == COMPARED && since.count == 6);
+    CHECK(compare_files(in_folder("compared/src"), SINCE_COMMIT, &index_copy, &since) == COMPARED && since.count == 6);
     comparison_free(&since);
 
     // What the branch has committed counts, but not what the main one has got since.
@@ -414,19 +419,20 @@ static void test_comparison(void) {
     write_text("compared/later.c", "");
     COMMIT("compared");
     GIT("compared", "checkout", "--quiet", "other");
-    CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &since) == COMPARED && since.count == 0);
+    CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &index_copy, &since) == COMPARED && since.count == 0);
     comparison_free(&since);
-    CHECK(compare_files(in_folder("compared"), SINCE_BRANCH, &since) == COMPARED && strcmp(since.branch, "main") == 0);
+    CHECK(compare_files(in_folder("compared"), SINCE_BRANCH, &index_copy, &since) == COMPARED);
+    CHECK(strcmp(since.branch, "main") == 0);
     CHECK(was(compared(&since, "compared/src/a b.c"), "one\n") && !compared(&since, "compared/later.c"));
     comparison_free(&since);
     GIT("compared", "update-ref", "refs/remotes/origin/trunk", "other");
     GIT("compared", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
-    CHECK(compare_files(in_folder("compared"), SINCE_BRANCH, &since) == COMPARED && since.count == 0);
+    CHECK(compare_files(in_folder("compared"), SINCE_BRANCH, &index_copy, &since) == COMPARED && since.count == 0);
     CHECK(strcmp(since.branch, "origin/trunk") == 0);
     comparison_free(&since);
     GIT("compared", "symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
     GIT("compared", "branch", "--quiet", "-m", "main", "unusual");
-    CHECK(compare_files(in_folder("compared"), SINCE_BRANCH, &since) == NO_MAIN_BRANCH);
+    CHECK(compare_files(in_folder("compared"), SINCE_BRANCH, &index_copy, &since) == NO_MAIN_BRANCH);
     comparison_free(&since);
 }
 
@@ -457,7 +463,7 @@ static void test_old_texts(void) {
     }
 
     Comparison since;
-    CHECK(compare_files(in_folder("texts"), SINCE_COMMIT, &since) == COMPARED && since.count == FILES);
+    CHECK(compare_files(in_folder("texts"), SINCE_COMMIT, &index_copy, &since) == COMPARED && since.count == FILES);
 
     for (size_t i = 0; i < FILES; i++) {
         snprintf(name, sizeof name, "texts/%zu", i);
@@ -511,7 +517,7 @@ static void test_conversions(void) {
 
     CHECK(unlink(in_folder("converted/gone.bin")) == 0);
     Comparison since;
-    CHECK(compare_files(in_folder("converted"), SINCE_COMMIT, &since) == COMPARED);
+    CHECK(compare_files(in_folder("converted"), SINCE_COMMIT, &index_copy, &since) == COMPARED);
 
     for (size_t i = 0; i < NAMES; i++) {
         const ComparedFile *file = compared(&since, paths[i]);
@@ -521,7 +527,8 @@ static void test_conversions(void) {
     CHECK(compared(&since, "converted/gone.bin")->gone && !compared(&since, "converted/new.bin")->opaque);
     CHECK(was(compared(&since, "converted/small.bin"), "small") && was(compared(&since, "converted/ends.c"), "a\nb\n"));
     comparison_free(&since);
-    CHECK(compare_files(in_folder("converted/folder"), SINCE_COMMIT, &since) == COMPARED && since.count == 1);
+    CHECK(compare_files(in_folder("converted/folder"), SINCE_COMMIT, &index_copy, &since) == COMPARED);
+    CHECK(since.count == 1);
     CHECK(compared(&since, "converted/folder/a.c")->opaque);
     comparison_free(&since);
     GIT("converted", "config", "--global", "--remove-section", "filter.lfs");
@@ -548,7 +555,7 @@ static void test_missing_text(void) {
 
     check_committed("missing/a", NULL);
     Comparison comparison;
-    compare_files(in_folder("missing"), SINCE_COMMIT, &comparison);
+    compare_files(in_folder("missing"), SINCE_COMMIT, &index_copy, &comparison);
     comparison_free(&comparison);
     CHECK(platform_stamp(in_folder("missing/ran")).file == 0);
 
@@ -558,11 +565,268 @@ static void test_missing_text(void) {
     CHECK(!platform_run(unsafe) && platform_stamp(in_folder("missing/ran")).file != 0);
 }
 
+// Everything that Git keeps in a folder. Even a lock that is gone again leaves the folder with another time.
+static void read_kept(const char *name, char *kept, size_t size) {
+    char *const roots[] = {(char *)in_folder(name), NULL};
+    FTS *files = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR, NULL);
+    CHECK(files);
+    size_t length = 0;
+
+    for (FTSENT *file; (file = fts_read(files));) {
+        // Reading a split index is enough to give the part that is shared a new time.
+        const struct timespec none = {0};
+        bool shared = strncmp(file->fts_name, "sharedindex.", strlen("sharedindex.")) == 0;
+        const struct stat *status = file->fts_statp;
+        struct timespec modified = shared ? none : status->st_mtimespec;
+        length += (size_t)snprintf(kept + length, size - length, "%s %llu %lld %ld.%09ld\n", file->fts_path,
+                                   status->st_ino, status->st_size, modified.tv_sec, modified.tv_nsec);
+        CHECK(length < size);
+    }
+
+    CHECK(fts_close(files) == 0);
+}
+
+static void write_at(time_t seconds, const char *name, const char *file, const char *text) {
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/%s", name, file);
+    write_text(path, text);
+    CHECK(utimensat(AT_FDCWD, in_folder(path), (const struct timespec[]){{seconds, 0}, {seconds, 0}}, 0) == 0);
+}
+
+enum { EARLIER = 1000000000, LATER = 1100000000, LATEST = 1200000000 };
+
+static void make_repository(const char *name) {
+    static const char *const files[] = {"changed.c", "folder/changed.c", "gone.c", "staged.c"};
+    GIT(".", "init", "--quiet", "--initial-branch=main", in_folder(name));
+
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+        write_at(EARLIER, name, files[i], "old");
+    }
+
+    write_at(EARLIER, name, "same.c", "same");
+    write_at(EARLIER, name, "folder/same.c", "same");
+    write_at(EARLIER, name, "left out/a.c", "old");
+}
+
+// Git has another time for the files that are the same, and would like to write down the new one.
+static void save_same(time_t seconds, const char *name) {
+    write_at(seconds, name, "same.c", "same");
+    write_at(seconds, name, "folder/same.c", "same");
+}
+
+#define CHANGES "*changed.c *folder/changed.c -gone.c +new.c *staged.c"
+
+static void make_changes(const char *name) {
+    char gone[PATH_MAX];
+    snprintf(gone, sizeof gone, "%s/gone.c", name);
+    CHECK(unlink(in_folder(gone)) == 0);
+    write_at(LATER, name, "staged.c", "new");
+    GIT(name, "add", "staged.c");
+    write_at(LATER, name, "changed.c", "new");
+    write_at(LATER, name, "folder/changed.c", "new");
+    write_at(LATER, name, "new.c", "new");
+    save_same(LATER, name);
+}
+
+// Each has a sign for what happened to it, and a question mark if only its name is of use.
+static void check_changes(const char *name, Since since, const char *expected) {
+    Comparison comparison;
+    char found[1024] = "";
+    CHECK(compare_files(in_folder(name), since, &index_copy, &comparison) == COMPARED);
+
+    for (size_t i = 0; i < comparison.count; i++) {
+        const ComparedFile *file = &comparison.files[i];
+        size_t length = strlen(found);
+        snprintf(found + length, sizeof found - length, "%s%c%s%s", i > 0 ? " " : "",
+                 file->gone ? '-' : file->old.there ? '*' : '+', file->path + strlen(in_folder(name)) + 1,
+                 file->opaque ? "?" : "");
+    }
+
+    comparison_free(&comparison);
+
+    if (strcmp(found, expected) != 0) {
+        fprintf(stderr, "%s: found %s instead of %s\n", name, found, expected);
+        CHECK(!"the same");
+    }
+}
+
+// Asks everything that Swan can want to know, twice.
+static void check_quiet(const char *name, const char *git_folder, Since since, const char *expected) {
+    static char before[1 << 16];
+    static char after[1 << 16];
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/changed.c", name);
+    read_kept(git_folder, before, sizeof before);
+
+    for (int i = 0; i < 2; i++) {
+        check_changes(name, since, expected);
+        Tree tree = OPEN(name, NULL);
+        tree_free(&tree);
+        char *text;
+        size_t length;
+        committed_text(in_folder(path), &text, &length);
+        free(text);
+    }
+
+    read_kept(git_folder, after, sizeof after);
+    CHECK(strcmp(before, after) == 0);
+}
+
+// Another Git may need the index at any time, so looking for changes neither writes to it nor locks it.
+static void test_quiet_looks(void) {
+    make_repository("quiet");
+    COMMIT("quiet");
+    make_changes("quiet");
+    check_quiet("quiet", "quiet/.git", SINCE_COMMIT, CHANGES);
+    check_quiet("quiet/folder", "quiet/.git", SINCE_COMMIT, "*changed.c");
+    GIT("quiet", "checkout", "--quiet", "-b", "other");
+    GIT("quiet", "commit", "--quiet", "--message=test");
+    save_same(LATEST, "quiet");
+    check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
+    write_text("quiet/.git/index.lock", "");
+    check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
+    CHECK(unlink(in_folder("quiet/.git/index.lock")) == 0);
+
+    // Without an index, all files are new to Git, but it has their old texts.
+    CHECK(unlink(in_folder("quiet/.git/index")) == 0);
+    check_quiet("quiet", "quiet/.git", SINCE_COMMIT,
+                "*changed.c *folder/changed.c *folder/same.c -gone.c *left out/a.c +new.c *same.c *staged.c");
+
+    make_repository("no commits");
+    check_quiet("no commits", "no commits/.git", SINCE_COMMIT,
+                "+changed.c +folder/changed.c +folder/same.c +gone.c +left out/a.c +same.c +staged.c");
+    GIT("no commits", "add", "same.c", "changed.c");
+    save_same(LATER, "no commits");
+    check_quiet("no commits", "no commits/.git", SINCE_COMMIT,
+                "+changed.c +folder/changed.c +folder/same.c +gone.c +left out/a.c +same.c +staged.c");
+}
+
+static void test_quiet_looks_elsewhere(void) {
+    make_repository("whole");
+    COMMIT("whole");
+    GIT("whole", "worktree", "add", "--quiet", "--detach", in_folder("linked"));
+    make_changes("linked");
+    check_quiet("linked", "whole/.git", SINCE_COMMIT, CHANGES);
+
+    GIT(".", "init", "--quiet", in_folder("outer"));
+    GIT("outer", "submodule", "--quiet", "add", in_folder("whole"), "inner");
+    COMMIT("outer");
+    make_changes("outer/inner");
+    check_quiet("outer/inner", "outer/.git", SINCE_COMMIT, CHANGES);
+    check_quiet("outer", "outer/.git", SINCE_COMMIT, "");
+}
+
+static void test_quiet_looks_at_other_indexes(void) {
+    make_repository("split");
+    COMMIT("split");
+    GIT("split", "config", "core.splitIndex", "true");
+    // Each write would then add another part.
+    GIT("split", "config", "splitIndex.maxPercentChange", "0");
+    make_changes("split");
+    char *shared = git_line(in_folder("split"), (const char *const[]){"rev-parse", "--shared-index-path", NULL});
+    CHECK(shared && *shared);
+    free(shared);
+    check_quiet("split", "split/.git", SINCE_COMMIT, CHANGES);
+
+    make_repository("sparse");
+    COMMIT("sparse");
+    GIT("sparse", "sparse-checkout", "set", "--cone", "--sparse-index", "folder");
+    char *sparse = git_line(in_folder("sparse"), (const char *const[]){"ls-files", "--sparse", "left out", NULL});
+    CHECK(sparse && strcmp(sparse, "left out/") == 0);
+    free(sparse);
+    make_changes("sparse");
+    check_quiet("sparse", "sparse/.git", SINCE_COMMIT, CHANGES);
+
+    make_repository("conflict");
+    COMMIT("conflict");
+    GIT("conflict", "checkout", "--quiet", "-b", "other");
+    write_text("conflict/changed.c", "one");
+    COMMIT("conflict");
+    GIT("conflict", "checkout", "--quiet", "main");
+    write_text("conflict/changed.c", "another");
+    COMMIT("conflict");
+    const char *const merge[] = {"git", "-C", in_folder("conflict"), "-c", "user.name=test", "-c",
+                                 "user.email=test@example.com", "merge", "--quiet", "other", NULL};
+    CHECK(!platform_run(merge));
+    const char *const conflicts[] = {"diff", "--name-only", "--diff-filter=U", NULL};
+    char *unmerged = git_line(in_folder("conflict"), conflicts);
+    CHECK(unmerged && strcmp(unmerged, "changed.c") == 0);
+    free(unmerged);
+    save_same(LATER, "conflict");
+    check_quiet("conflict", "conflict/.git", SINCE_COMMIT, "*changed.c");
+
+    make_repository("led");
+    COMMIT("led");
+    make_changes("led");
+    CHECK(rename(in_folder("led/.git/index"), in_folder("led/.git/elsewhere")) == 0);
+    CHECK(symlink("elsewhere", in_folder("led/.git/index")) == 0);
+    check_quiet("led", "led/.git", SINCE_COMMIT, CHANGES);
+
+    // A file with the time of the index can have changed since, without looking any different.
+    make_repository("same time");
+    GIT("same time", "config", "core.trustctime", "false");
+    COMMIT("same time");
+    CHECK(utimensat(AT_FDCWD, in_folder("same time/.git/index"),
+                    (const struct timespec[]){{EARLIER, 0}, {EARLIER, 0}}, 0) == 0);
+    write_at(EARLIER, "same time", "changed.c", "new");
+    check_quiet("same time", "same time/.git", SINCE_COMMIT, "*changed.c");
+}
+
+static bool is_same(FileStamp a, FileStamp b) {
+    return a.file == b.file && a.size == b.size && a.modified == b.modified;
+}
+
+static bool fails_to_compare(const char *name) {
+    Comparison comparison;
+    bool failed = compare_files(in_folder(name), SINCE_COMMIT, &index_copy, &comparison) == NO_REPOSITORY;
+    comparison_free(&comparison);
+
+    return failed;
+}
+
+static void test_index_copy(void) {
+    make_repository("copied");
+    COMMIT("copied");
+    make_changes("copied");
+    check_changes("copied", SINCE_COMMIT, CHANGES);
+    const char *index = in_folder("copied/.git/index");
+    char copy[PATH_MAX];
+    snprintf(copy, sizeof copy, "%s/index", index_copy.folder);
+    FileStamp stamp = platform_stamp(copy);
+
+    // Git wrote down what it learned, and that is still there the next time.
+    CHECK(stamp.file != 0 && stamp.modified != platform_stamp(index).modified);
+    check_changes("copied", SINCE_COMMIT, CHANGES);
+    CHECK(is_same(stamp, platform_stamp(copy)));
+
+    // Another index needs another copy, and so does one that has disappeared.
+    GIT("copied", "add", "changed.c");
+    check_changes("copied", SINCE_COMMIT, CHANGES);
+    CHECK(platform_stamp(copy).file != stamp.file);
+    platform_delete(copy);
+    check_changes("copied", SINCE_COMMIT, CHANGES);
+    check_changes("copied/folder", SINCE_COMMIT, "*changed.c");
+
+    // Without a copy, Git isn't asked at all.
+    GIT("copied", "add", "folder/changed.c");
+    CHECK(chmod(in_folder("copied/.git/index"), 0) == 0 && fails_to_compare("copied"));
+    CHECK(chmod(in_folder("copied/.git/index"), 0600) == 0);
+    check_changes("copied", SINCE_COMMIT, CHANGES);
+    platform_delete_folder(index_copy.folder);
+    CHECK(fails_to_compare("copied"));
+    index_copy_open(&index_copy);
+    check_changes("copied", SINCE_COMMIT, CHANGES);
+    snprintf(copy, sizeof copy, "%s", index_copy.folder);
+    index_copy_close(&index_copy);
+    CHECK(!platform_is_folder(copy) && !index_copy.folder);
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
     // Git sets this for the editor it opens.
     CHECK(setenv("GIT_DIR", "/nowhere", 1) == 0);
+    index_copy_open(&index_copy);
     test_rules();
     test_repositories_inside();
     test_states();
@@ -574,5 +838,9 @@ int main(int count, char **arguments) {
     test_conversions();
     test_program_of_repository();
     test_missing_text();
+    test_quiet_looks();
+    test_quiet_looks_elsewhere();
+    test_quiet_looks_at_other_indexes();
+    test_index_copy();
     printf("tracking: passed\n");
 }

@@ -396,7 +396,8 @@ char *platform_resolve(const char *path) {
 bool platform_is_folder(const char *path) {
     char folder[256];
     follow_folders(path, folder);
-    bool found = fake.folder && strcmp(fake.folder, folder) == 0;
+    // Temporary folders are real.
+    bool found = (fake.folder && strcmp(fake.folder, folder) == 0) || (strstr(path, "/swan-") && access(path, F_OK) == 0);
 
     for (size_t i = 0; !found && i < FILE_LIMIT; i++) {
         found = files[i].bytes && inside_folder(folder, files[i].path);
@@ -790,6 +791,13 @@ static int print_attributes(const char *paths, size_t length, char **output, siz
 
 int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
                     size_t *output_length) {
+    static const char index[] = "GIT_INDEX_FILE=";
+
+    if (strcmp(arguments[0], "env") == 0 && strncmp(arguments[1], index, strlen(index)) == 0) {
+        snprintf(fake.index, sizeof fake.index, "%s", arguments[1] + strlen(index));
+        arguments += 2;
+    }
+
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
     fake.filters++;
 
@@ -831,6 +839,10 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
 
     if (has_argument(arguments, "--show-prefix")) {
         return print("\n", '\n', output, output_length);
+    }
+
+    if (has_argument(arguments, "--git-path")) {
+        return print(".git/index\n", '\n', output, output_length);
     }
 
     if (has_argument(arguments, "status")) {

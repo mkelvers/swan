@@ -1,5 +1,7 @@
 #pragma once
 
+#include "index.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -30,7 +32,7 @@ typedef enum {
     NO_MAIN_BRANCH,
 } CompareResult;
 // Also counts new files that Git doesn't have yet, but none that it ignores. It waits for Git, so call it in the
-// background.
-CompareResult compare_files(const char *folder, Since since, Comparison *comparison);
+// background, with an open copy that nothing else uses.
+CompareResult compare_files(const char *folder, Since since, IndexCopy *copy, Comparison *comparison);
 void comparison_free(Comparison *comparison);
 #define COMPARED_LIMIT ((size_t)16 * 1024 * 1024)

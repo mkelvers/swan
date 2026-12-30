@@ -31,6 +31,7 @@ static struct {
     CompareResult result;
     Listing *list;
     double asked;
+    IndexCopy index; // It stays for the next time, as long as there is a list.
 } job;
 
 static struct {
@@ -173,7 +174,7 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
 
 static void find_changes(void *context) {
     Comparison comparison;
-    job.result = compare_files(job.folder, job.since, &comparison);
+    job.result = compare_files(job.folder, job.since, &job.index, &comparison);
 
     if (job.result == COMPARED) {
         char name[256];
@@ -270,6 +271,7 @@ static void start(void) {
     job.list = NULL;
     job.asked = platform_time();
     copy_unsaved();
+    index_copy_open(&job.index);
     platform_background(find_changes, show_found, NULL);
 }
 
@@ -324,6 +326,18 @@ static void show_list(void) {
     }
 }
 
+static void close_unneeded_index(void) {
+    bool needed = job.running;
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        needed |= lists_changes(tab_at(i)->listing);
+    }
+
+    if (!needed) {
+        index_copy_close(&job.index);
+    }
+}
+
 static void show_found(void *context) {
     double now = platform_time();
     job.running = false;
@@ -345,6 +359,8 @@ static void show_found(void *context) {
     } else if (state.outdated) {
         plan();
     }
+
+    close_unneeded_index();
 }
 
 void show_changes(Since since) {
@@ -366,8 +382,11 @@ void follow_changes(void) {
         state.tab = tab;
         refresh_changes();
     }
+
+    close_unneeded_index();
 }
 
 void stop_changes(void) {
     memset(&state, 0, sizeof state);
+    close_unneeded_index();
 }

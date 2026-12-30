@@ -57,6 +57,7 @@ typedef struct {
     bool main_missing; // The repository has no main branch.
     const char *git_folder; // Only if it is outside the workspace.
     int filters; // How often platform_filter was used.
+    char index[256]; // The index that Git got last instead of its own.
     Appearance appearance;
     bool start_shown;
     char chosen_in[256];
