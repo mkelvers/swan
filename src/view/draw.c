@@ -40,6 +40,15 @@ static size_t column_at(const Row *row, float x) {
     return x > row->left ? (size_t)(((double)x - (double)row->left) / (double)row->view->font.cell_width) : 0;
 }
 
+static Place walk_over_next(const Row *row, Place place) {
+    char cluster[CLUSTER_LIMIT];
+    size_t size = walk_cluster(row->editor->buffer, place.offset, cluster);
+    place.column += walk_columns(cluster, size, place.column, row->editor->tab_width);
+    place.offset += size;
+
+    return place;
+}
+
 static Shown show_line(const Row *row, size_t line) {
     // What is one column wide even without text, such as an underline, must not reach the edge from before it.
     enum { ROOM = 2 };
@@ -74,18 +83,25 @@ static size_t line_of(const Row *row, size_t offset) {
     return low;
 }
 
-// Goes on to an offset, or to the right edge.
-static Place walk_on(const Row *row, Place place, size_t offset) {
+// Goes on to where a range starts, or to the right edge.
+static Place walk_to_start(const Row *row, Place place, size_t offset) {
     while (place.offset < offset && column_x(row, place.column) < row->end) {
-        char cluster[CLUSTER_LIMIT];
-        size_t size = walk_cluster(row->editor->buffer, place.offset, cluster);
+        Place next = walk_over_next(row, place);
 
-        if (place.offset + size > offset) {
+        if (next.offset > offset) {
             break;
         }
 
-        place.column += walk_columns(cluster, size, place.column, row->editor->tab_width);
-        place.offset += size;
+        place = next;
+    }
+
+    return place;
+}
+
+// Goes on to where a range ends, or to the right edge. A part of a character can't be marked, so that is all of it.
+static Place walk_to_end(const Row *row, Place place, size_t offset) {
+    while (place.offset < offset && column_x(row, place.column) < row->end) {
+        place = walk_over_next(row, place);
     }
 
     return place;
@@ -95,7 +111,7 @@ static Place walk_on(const Row *row, Place place, size_t offset) {
 static Place walk_from(const Row *row, const Shown *shown, Place last, size_t offset) {
     bool on_the_way = last.offset >= shown->left.offset && last.offset <= offset;
 
-    return walk_on(row, on_the_way ? last : shown->left, offset);
+    return walk_to_start(row, on_the_way ? last : shown->left, offset);
 }
 
 static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
@@ -225,12 +241,12 @@ static Place draw_range(const Row *row, size_t line, Place last, size_t start, s
     const Shown *shown = shown_line(row, line);
     bool continues = end > shown->end && line + 1 < buffer_line_count(row->editor->buffer);
 
-    if (end <= shown->start || start > shown->end || (start == shown->end && !continues)) {
+    if (start == end || end <= shown->start || start > shown->end || (start == shown->end && !continues)) {
         return last;
     }
 
     Place from = walk_from(row, shown, last, start);
-    Place to = walk_on(row, from, end < shown->end ? end : shown->end);
+    Place to = walk_to_end(row, from, end < shown->end ? end : shown->end);
     draw_columns(row, view_line_top(row->view, line), from.column, to.column + continues, color);
 
     return from;
@@ -244,8 +260,8 @@ static void draw_link_line(const Row *row) {
         return;
     }
 
-    Place from = walk_on(row, shown->left, row->link->start);
-    Place to = walk_on(row, from, row->link->end);
+    Place from = walk_to_start(row, shown->left, row->link->start);
+    Place to = walk_to_end(row, from, row->link->end);
     float left = fmaxf(column_x(row, from.column), row->start);
     float right = fminf(column_x(row, to.column), row->end);
 
@@ -271,7 +287,7 @@ static Place draw_wave(const Row *row, size_t line, Place last, const Problem *p
     }
 
     Place from = walk_from(row, shown, last, start);
-    Place to = walk_on(row, from, end);
+    Place to = walk_to_end(row, from, end);
     float left = fmaxf(column_x(row, from.column), row->start);
     float right = fminf(column_x(row, to.column > from.column ? to.column : from.column + 1), row->end);
     float step = 1 / row->view->scale;
@@ -400,16 +416,16 @@ static void draw_matches(const Row *row, DrawOptions options) {
         if (end - offset > step) {
             size_t steps = (place.offset - offset) / step;
             offset += steps > 1 ? (steps - 1) * step : 0;
-            end = walk_next(buffer, walk_on(row, place, end).offset);
+            end = walk_next(buffer, walk_to_start(row, place, end).offset);
         }
 
         float y = view_line_top(row->view, line);
         Match match;
 
         while (find_first(buffer, options.query, options.query_length, offset, end, &match)) {
-            place = walk_on(row, place, match.start);
+            place = walk_to_start(row, place, match.start);
             size_t from = place.column;
-            place = walk_on(row, place, match.end);
+            place = walk_to_end(row, place, match.end);
             draw_columns(row, y, from, place.column, row->theme->search_result);
             offset = match.end;
         }
@@ -753,8 +769,8 @@ void draw_field(Frame *frame, const View *view, const Editor *field, const Theme
     row.shown = &shown;
 
     if (selection->anchor != selection->head) {
-        Place from = walk_on(&row, shown.left, selection_start(selection));
-        Place to = walk_on(&row, from, selection_end(selection));
+        Place from = walk_to_start(&row, shown.left, selection_start(selection));
+        Place to = walk_to_end(&row, from, selection_end(selection));
         draw_columns(&row, text.y, from.column, to.column, theme->selection);
     }
 
