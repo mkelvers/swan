@@ -290,10 +290,12 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
 
                     if (repeats_often(&pattern, matched)) {
                         from += i;
-                        size_t paid = from;
-                        found = find_repeating(buffer, &pattern, &from, limit, match);
+                        begin = from;
+                        // Then block_can_match has another try, as it is much faster where it can skip the text.
+                        size_t most = 16 * (wasted + matched);
+                        found = find_repeating(buffer, &pattern, &from, limit - from > most ? from + most : limit, match);
                         // Going on for a few characters doesn't make up for a long match before them.
-                        paid = 2 * (from - paid);
+                        size_t paid = 2 * (from - begin);
                         wasted = wasted > paid ? wasted - paid : 0;
                         begin = from;
                         end = 0;
