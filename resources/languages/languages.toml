@@ -1,6 +1,3 @@
-# The languages that Swan knows. Yours are the ones that ~/.swan/languages.toml lists.
-# See docs/internals/languages.md.
-
 [language.bash]
 files = ["*.sh", "*.bash", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"]
 line_comments = ["#"]
@@ -134,7 +131,6 @@ grammar = { git = "https://github.com/tree-sitter/tree-sitter-typescript", rev =
 files = ["*.yaml", "*.yml", ".clang-format", ".clang-tidy", ".clangd"]
 line_comments = ["#"]
 server = "yaml"
-# Later ones lose the colours below a line that is still being typed. See pull request 51 there.
 grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-yaml", rev = "7708026449bed86239b1cd5bce6e3c34dbca6415" }
 
 [server.bash]

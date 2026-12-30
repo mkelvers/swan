@@ -123,6 +123,10 @@ Swan finds your include paths by itself. If your project needs other compiler fl
 
 Their servers use your own tools, so install Go or Rust first. In a Rust file without a `Cargo.toml`, rust-analyzer finds mistakes such as wrong types, but not those that only the compiler knows, such as borrowing.
 
+## YAML
+
+Swan stays on an older version of the [grammar](https://github.com/tree-sitter-grammars/tree-sitter-yaml), because later ones lose the colours below a line that is still being typed. See pull request 51 there before you update it.
+
 ## Colours
 
 Swan has its own colour rules for the languages it knows, and uses the grammar's rules for the rest. To replace them, write `~/.swan/queries/<language>/highlights.scm` with [Tree-sitter queries](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html) and restart Swan.
