@@ -1348,7 +1348,7 @@ static void test_after_gap(void) {
     check_tree(syntax, text);
 
     // Each keeps its own tree when it moves to where the other was.
-    for (int i = 0; i < 40; i++) {
+    for (int i = 0; i < 45; i++) {
         buffer_replace(text, 0, 0, "<p>ab</p>\n\n\n\n", 13);
     }
 
@@ -1401,8 +1401,8 @@ static void test_whole_file_replaced(void) {
         finish_work();
         Buffer *before = buffer_copy(text);
 
-        for (int looks = 1; looks < 60; looks += 1 + looks / 8) {
-            seconds_per_look = 1.0 / 1024 / looks;
+        for (int looks = 0; looks < 60; looks += 1 + looks / 8) {
+            seconds_per_look = looks ? 1.0 / 1024 / looks : 1;
             buffer_replace(text, 0, buffer_length(text), "\n", 1);
             syntax_update(syntax, text);
 
