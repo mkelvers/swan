@@ -315,6 +315,43 @@ static bool same_target(const Listing *list, size_t a, size_t b) {
            !list->lines[a].name && !list->lines[b].name;
 }
 
+// The first line for this line of a source, or else for the one before it, which can be the name of the source.
+static size_t line_for(const Listing *list, size_t source, size_t line) {
+    size_t name = list->sources[source].name;
+    size_t next = source + 1;
+
+    // One that is only there for its old lines has no name.
+    while (next < list->source_count && list->sources[next].name <= name) {
+        next++;
+    }
+
+    size_t low = name + 1;
+    size_t high = next < list->source_count ? list->sources[next].name : list->line_count;
+
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+        size_t known = middle;
+
+        while (known > low && list->targets[known].source == NOWHERE) {
+            known--;
+        }
+
+        if (list->targets[known].source == NOWHERE || list->targets[known].line <= line) {
+            low = middle + 1;
+        } else {
+            high = known;
+        }
+    }
+
+    size_t found = low - 1;
+
+    while (found > name && (list->targets[found].source == NOWHERE || same_target(list, found - 1, found))) {
+        found--;
+    }
+
+    return found;
+}
+
 // The line that leads to the same place in another version of the list.
 static size_t line_again(const Listing *old, size_t line, const Listing *list) {
     size_t last = list->line_count - 1;
@@ -344,23 +381,11 @@ static size_t line_again(const Listing *old, size_t line, const Listing *list) {
         return last;
     }
 
-    size_t found = list->sources[source].name;
-
     if (strcmp(list->sources[source].path, path) != 0) {
-        return found;
+        return list->sources[source].name;
     }
 
-    for (size_t i = found + 1; !old->lines[known].name && i <= last && !list->lines[i].name; i++) {
-        if (list->targets[i].source == NOWHERE) {
-            continue;
-        }
-
-        if (list->targets[i].line > target.line) {
-            break;
-        }
-
-        found = same_target(list, i, found) ? found : i;
-    }
+    size_t found = old->lines[known].name ? list->sources[source].name : line_for(list, source, target.line);
 
     for (size_t i = first; i < known && found < last && same_target(list, found, found + 1); i++) {
         found++;
