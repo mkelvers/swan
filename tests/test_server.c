@@ -232,8 +232,7 @@ static void test_conversation(void) {
     buffer_free(other);
     sent = take_sent();
     CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "textDocument/didChange"));
-    const char *text_sent = yyjson_get_str(at(sent_at(&sent, 0), "params.contentChanges.0.text"));
-    CHECK(text_sent && strchr(text_sent, 'c'));
+    CHECK(yyjson_equals_str(at(sent_at(&sent, 0), "params.contentChanges.0.text"), "int c"));
     free_sent(&sent);
     server_update(server, text);
     sent = take_sent();
