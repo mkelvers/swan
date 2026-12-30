@@ -285,6 +285,82 @@ def build(source, flags):
             os.rename(made, target)
 
 
+def children_of(pid):
+    room = (ctypes.c_int * 1024)()
+    count = libc.proc_listchildpids(pid, room, ctypes.sizeof(room))
+    found = list(room[:max(0, count)])
+
+    for child in list(found):
+        found += children_of(child)
+
+    return found
+
+
+def name_of(pid):
+    room = ctypes.create_string_buffer(4096)
+
+    libc.proc_pidpath(pid, room, len(room))
+
+    return "%s %d" % (os.path.basename(room.value.decode("utf-8", "replace")), pid)
+
+
+def born(pid):
+    """Another process can have the same number later, but not the same start."""
+    room = (ctypes.c_uint64 * 40)()
+
+    return room[10] if libc.proc_pid_rusage(pid, 4, room) == 0 else None
+
+
+def usage_of(pid):
+    """Memory in use, and instructions and processor time so far."""
+    room = (ctypes.c_uint64 * 40)()
+
+    if libc.proc_pid_rusage(pid, 4, room) != 0:
+        return 0, 0, 0
+
+    return room[9], room[31], room[2] + room[3]
+
+
+def stack_of(pid):
+    """Every thread with what it is doing, from the outside: this works after a crash and during a hang."""
+    try:
+        with tempfile.NamedTemporaryFile() as file:  # Without one, it leaves its own in /tmp.
+            subprocess.run(["/usr/bin/sample", str(pid), "1", "20", "-mayDie", "-file", file.name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+            text = open(file.name, errors="replace").read()
+    except subprocess.TimeoutExpired:
+        return []
+
+    threads, deepest = [], 0
+
+    for line in text.partition("Call graph:")[2].partition("Total number in stack")[0].splitlines():
+        found = re.match(r"^([ +!:|]*)(\d+) (.+)$", line)
+
+        if not found:
+            continue
+
+        depth, what = len(found.group(1)), found.group(3)
+
+        if what.startswith("Thread_"):
+            threads.append({"thread": "main" if "main-thread" in what else what.split()[0], "frames": []})
+            deepest = 0
+        elif threads and depth > deepest:  # Only the first branch, which is where it was most of the time.
+            deepest = depth
+            place = re.match(r"(.+?)\s+\(in ([^)]*)\).*?(\S+\.[cmh]:\d+)?$", what)
+            name = place.group(1) if place else what
+            threads[-1]["frames"].append({"function": name, "in": place and place.group(2), "at": place and place.group(3)})
+
+    for thread in threads:
+        names = [frame["function"] for frame in thread["frames"]]
+
+        if "_sigtramp" in names:
+            thread["crashed"] = True
+            thread["frames"] = thread["frames"][:names.index("_sigtramp")]
+
+        thread["frames"].reverse()
+
+    return [thread for thread in threads if not any(frame["function"] == "guard_main" for frame in thread["frames"])]
+
+
 def languages_of(source):
     """From languages.toml, with only what is needed here, as this Python can't read TOML."""
     found = collections.OrderedDict()
