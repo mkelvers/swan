@@ -821,15 +821,19 @@ static Buffer *accented_lines(size_t lines, size_t length) {
 
 // What undo brings back is on the screen, or where the cursor goes at the end of the line.
 static void test_places_near_view(void) {
-    enum { LENGTH = 200000, VIEW = 70000, NEAR = 1000 };
+    enum { LENGTH = 1000000, NEAR = 2048 };
     Buffer *buffer = accented_lines(1, LENGTH);
     walk_to_offset(buffer, 0, SIZE_MAX, 4);
-    walk_to_offset(buffer, 0, VIEW, 4);
-    Buffer *copy = buffer_copy(buffer);
+
+    for (size_t view = 76500; view < LENGTH; view += 250000) {
+        walk_to_offset(buffer, 0, view, 4);
+        Buffer *copy = buffer_copy(buffer);
+        CHECK(view - buffer_recall(copy, 0, 4, view, SIZE_MAX).offset < NEAR);
+        CHECK(LENGTH - buffer_recall(copy, 0, 4, LENGTH, SIZE_MAX).offset < NEAR);
+        buffer_free(copy);
+    }
+
     buffer_free(buffer);
-    CHECK(VIEW - buffer_recall(copy, 0, 4, VIEW, SIZE_MAX).offset < NEAR);
-    CHECK(LENGTH - buffer_recall(copy, 0, 4, LENGTH, SIZE_MAX).offset < NEAR);
-    buffer_free(copy);
 }
 
 // Undo and redo hand places back and forth, and may not lose any on the way.
@@ -894,6 +898,7 @@ static void test_restore_of_another_text(void) {
     buffer_restore(buffer, other);
     buffer_free(other);
     CHECK(buffer_length(buffer) == length);
+    CHECK(LENGTH - buffer_recall(buffer, 0, 4, LENGTH, SIZE_MAX).offset < LENGTH / 4);
     CHECK(walk_to_offset(buffer, 0, LENGTH + 2, 4).column == LENGTH / 2 + 2);
     buffer_replace(buffer, 0, 0, "y", 1);
     CHECK(buffer_length(buffer) == length + 1);
@@ -905,6 +910,29 @@ static size_t memory_in_use(void) {
     malloc_zone_statistics(NULL, &statistics);
 
     return statistics.size_in_use;
+}
+
+// Two tabs with the same path hand their texts to the same copy.
+static void test_memory_of_restores(void) {
+    enum { PIECES = 500, ROUNDS = 100, MOST = 20000 };
+    Buffer *buffer = buffer_new(NULL, 0);
+    size_t used = 0;
+
+    for (int round = 0; round < ROUNDS; round++) {
+        Buffer *other = buffer_new(NULL, 0);
+
+        for (int i = 0; i < PIECES; i++) {
+            buffer_replace(other, 0, 0, "text", 4);
+        }
+
+        buffer_restore(buffer, other);
+        buffer_free(other);
+        used = round == 0 ? memory_in_use() : used;
+    }
+
+    // The checker for memory holds on to what was freed.
+    CHECK(__has_feature(address_sanitizer) || memory_in_use() < used + MOST);
+    buffer_free(buffer);
 }
 
 // The history has a copy for every step.
@@ -980,6 +1008,7 @@ int main(int count, char **arguments) {
         test_places_near_view();
         test_places_after_edit_and_undo();
         test_restore_of_another_text();
+        test_memory_of_restores();
         test_memory_of_copies();
     }
 
