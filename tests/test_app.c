@@ -2641,6 +2641,56 @@ static void test_closing_behind_question(void) {
     stop();
 }
 
+static void delete_a(void) {
+    app_key(KEY_ESCAPE, 0);
+    command_click("a.txt");
+    fake.busy = true;
+    fake_answer(0);
+    app_command(COMMAND_DELETE_LINE_LEFT);
+    app_key(KEY_ESCAPE, 0);
+}
+
+static void test_saving_during_deletion(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    click_name("a.txt");
+    type("my ");
+    delete_a();
+    app_command(COMMAND_SAVE);
+    run_action("workspace: close");
+    fake_wait(5);
+    CHECK(workspace_folder() && strcmp(fake_contents("/project/a.txt"), "a") == 0);
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(!workspace_folder() && strcmp(fake_contents("/project/a.txt"), "my a") == 0);
+
+    app_open("/project");
+    click_name("a.txt");
+    delete_a();
+    app_command(COMMAND_SAVE);
+    fake.writes_fail = true;
+    fake.busy = false;
+    fake_wait(5);
+    CHECK(!is_there("/project/a.txt") && strstr(fake.last_question, "Couldn’t save"));
+    CHECK(tab_count() == 1 && fake.modified && current_tab()->recovery_on_disk);
+    fake.writes_fail = false;
+
+    app_command(COMMAND_SAVE);
+    fake_wait(5);
+    CHECK(strcmp(fake_contents("/project/a.txt"), "my a") == 0 && !fake.modified);
+    app_close_tab();
+    click_name("b.txt");
+    type("my ");
+    delete_a();
+    fake_choose("/project/a.txt");
+    app_command(COMMAND_SAVE_AS);
+    fake.busy = false;
+    fake_wait(5);
+    CHECK(strcmp(fake_contents("/project/a.txt"), "my b") == 0 && !fake.modified);
+    stop();
+}
+
 static void test_changes_during_copy(void) {
     fake_file("/project/a.txt", "a");
     fake_file("/project/b.txt", "b");
@@ -8345,6 +8395,7 @@ int main(int count, char **arguments) {
     test_cancelled_quit();
     test_closing_during_changes();
     test_closing_behind_question();
+    test_saving_during_deletion();
     test_changes_during_copy();
     test_changes_before_shown();
     test_own_changes_without_reading();

@@ -17,6 +17,7 @@ typedef struct {
     SaveJob *save;
     bool save_again;
     bool save_again_as;
+    bool save_waits; // Until its old file is deleted.
     RecoveryJob *recovery;
     char *recovery_path;
     bool recovery_on_disk;
@@ -41,6 +42,8 @@ bool keep_stamps(bool keep);
 Side *side_of(Tab *tab);
 const char *display_name(Tab *tab);
 bool is_modified(Tab *tab);
+// Also while the save waits.
+bool is_being_saved(const Tab *tab);
 void add_tab(void);
 void show_tab(Tab *tab);
 void move_current_tab(size_t index);

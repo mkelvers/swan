@@ -3,6 +3,7 @@
 #include "documents/closing.h"
 #include "documents/following.h"
 #include "documents/opening.h"
+#include "documents/saving.h"
 #include "editor/text/allocate.h"
 #include "naming.h"
 #include "notice.h"
@@ -40,12 +41,13 @@ typedef struct {
     char (*errors)[ERROR_LIMIT];
     uintptr_t session;
 } CopyJob;
-typedef struct {
+typedef struct DeleteJob {
     Batch *batch;
     Followers *followers; // Found while the files are still there.
     char (*errors)[ERROR_LIMIT];
     size_t place;
     uintptr_t session;
+    struct DeleteJob *next;
 } DeleteJob;
 typedef struct {
     size_t count;
@@ -65,6 +67,8 @@ static struct {
     size_t files;
     atomic_size_t finished;
 } working;
+
+static DeleteJob *deletions;
 
 bool has_waiting_change(void) {
     return history.waiting;
@@ -209,7 +213,7 @@ static bool apply(FileChange *change, const char *from, const char *to, const Fo
 }
 
 // NULL if nothing is there before the change.
-static Followers *followers_of(const Batch *batch) {
+static Followers *followers_among(const Batch *batch, uint64_t only) {
     if (batch->count == 0 || !source_of(batch, &batch->changes[0])) {
         return NULL;
     }
@@ -220,13 +224,33 @@ static Followers *followers_of(const Batch *batch) {
         paths[i] = source_of(batch, &batch->changes[i]);
     }
 
-    Followers *followers = find_followers(paths, batch->count);
+    Followers *followers = find_followers(paths, batch->count, only);
     free(paths);
 
     return followers;
 }
 
-static bool is_being_saved(const Batch *batch) {
+static Followers *followers_of(const Batch *batch) {
+    return followers_among(batch, 0);
+}
+
+bool is_being_deleted(const Tab *tab) {
+    bool found = false;
+
+    for (const DeleteJob *job = deletions; job && !found; job = job->next) {
+        Followers *followers = followers_among(job->batch, tab->id);
+
+        for (size_t i = 0; i < job->batch->count; i++) {
+            found |= followers[i].count > 0;
+        }
+
+        free_followers(followers, job->batch->count);
+    }
+
+    return found;
+}
+
+static bool waits_for_save(const Batch *batch) {
     Followers *followers = followers_of(batch);
     bool saving = false;
 
@@ -368,6 +392,20 @@ static void delete_in_background(void *context) {
     }
 }
 
+static void end_deletion(DeleteJob *job) {
+    DeleteJob **place = &deletions;
+
+    while (*place != job) {
+        place = &(*place)->next;
+    }
+
+    *place = job->next;
+    free_followers(job->followers, job->batch->count);
+    free_batch(job->batch);
+    free(job->errors);
+    free(job);
+}
+
 static void deleted(void *context) {
     DeleteJob *job = context;
     size_t count = job->batch->count;
@@ -397,11 +435,9 @@ static void deleted(void *context) {
     }
 
     free(gone);
-    free_followers(job->followers, count);
-    free_batch(job->batch);
-    free(job->errors);
-    free(job);
+    end_deletion(job);
     tell_failures(&failures);
+    save_waiting_tabs();
     end_work();
 }
 
@@ -409,7 +445,8 @@ static void deleted(void *context) {
 static void start_deleting(Batch *batch) {
     DeleteJob *job = allocate(sizeof *job);
     *job = (DeleteJob){batch, followers_of(batch), allocate(batch->count * sizeof *job->errors), selected_place(),
-                       history.session};
+                       history.session, deletions};
+    deletions = job;
     free_batches(&history.undone);
     begin_work(batch->count);
     platform_background(delete_in_background, deleted, job);
@@ -467,7 +504,7 @@ static bool carry_out(Batch *batch) {
 // Takes the batch. Returns false if nothing came of it.
 static bool run(Batch *batch) {
     // The save would bring the file back to its old path.
-    if (is_being_saved(batch)) {
+    if (waits_for_save(batch)) {
         history.waiting = batch;
         platform_after(SAVING_SECONDS, run_waiting, (void *)history.session);
         return true;

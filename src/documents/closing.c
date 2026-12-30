@@ -57,7 +57,7 @@ static bool is_about(const Tab *tab, uint64_t only) {
 
 static bool any_saving(uint64_t only) {
     for (size_t i = 0; i < tab_count(); i++) {
-        if (tab_at(i)->save && is_about(tab_at(i), only)) {
+        if (is_being_saved(tab_at(i)) && is_about(tab_at(i), only)) {
             return true;
         }
     }

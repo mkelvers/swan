@@ -5,6 +5,7 @@
 #include "opening.h"
 #include "recovering.h"
 #include "settings/applying.h"
+#include "sidebar/changing.h"
 #include "sidebar/sidebar.h"
 #include "starting.h"
 #include "workspace.h"
@@ -178,6 +179,17 @@ bool save_tab(Tab *tab, bool choose_path) {
         return false;
     }
 
+    tab = tab_with(id);
+    tab->save_waits = is_being_deleted(tab);
+
+    // Otherwise the deletion would take what was saved. The last thing that the user asked for has to win.
+    if (tab->save_waits) {
+        tab->saved = 0;
+        schedule_recovery();
+        update_title();
+        return true;
+    }
+
     if (wait_for_zoom(tab_with(id))) {
         return true;
     }
@@ -197,4 +209,12 @@ bool save_tab(Tab *tab, bool choose_path) {
     platform_background(save_job_run, save_done, tab->save);
 
     return true;
+}
+
+void save_waiting_tabs(void) {
+    for (size_t i = 0; i < tab_count(); i++) {
+        if (tab_at(i)->save_waits && !save_tab(tab_at(i), false)) {
+            cancel_closing();
+        }
+    }
 }
