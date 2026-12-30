@@ -55,31 +55,13 @@ size_t position_offset(const Buffer *text, Position position) {
 }
 
 char *position_text(const Buffer *text, size_t start, size_t end, size_t *length) {
-    static const char replacement[] = "\xEF\xBF\xBD";
     size_t size = end - start;
     char *bytes = allocate(size);
-    size = buffer_read(text, start, size, bytes);
-    size_t damaged = 0;
-    size_t step;
+    *length = buffer_read(text, start, size, bytes);
+    char *repaired = unicode_repair(bytes, *length, length);
 
-    for (size_t i = 0; i < size; i += step) {
-        damaged += unicode_decode(bytes + i, size - i, &step) == REPLACEMENT_CHARACTER && step == 1;
-    }
-
-    *length = size + damaged * 2;
-
-    if (damaged == 0) {
+    if (!repaired) {
         return bytes;
-    }
-
-    char *repaired = allocate(*length);
-    size_t written = 0;
-
-    for (size_t i = 0; i < size; i += step) {
-        bool valid = unicode_decode(bytes + i, size - i, &step) != REPLACEMENT_CHARACTER || step > 1;
-        size_t count = valid ? step : sizeof replacement - 1;
-        memcpy(repaired + written, valid ? bytes + i : replacement, count);
-        written += count;
     }
 
     free(bytes);

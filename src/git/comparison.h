@@ -13,7 +13,7 @@ typedef struct {
     char *path;
     OldText old;
     bool gone;   // It isn't there any more.
-    bool opaque; // A link, a repository or something large. Only its name is of use.
+    bool opaque; // A link, a repository, or something large or converted. Only its name is of use.
 } ComparedFile;
 typedef struct {
     ComparedFile *files; // In the order of strcmp.

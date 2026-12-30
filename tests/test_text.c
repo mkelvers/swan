@@ -257,6 +257,11 @@ static void test_decode(void) {
     for (size_t i = 0; i < sizeof damaged / sizeof *damaged; i++) {
         CHECK(unicode_decode(damaged[i], strlen(damaged[i]), &size) == REPLACEMENT_CHARACTER && size == 1);
     }
+
+    CHECK(!unicode_repair("", 0, &size) && !unicode_repair("é漢\0😀\uFFFD", 13, &size));
+    char *repaired = unicode_repair("é\xFF漢\0\xE2\x82", 9, &size);
+    CHECK(size == 15 && memcmp(repaired, "é\uFFFD漢\0\uFFFD\uFFFD", 15) == 0);
+    free(repaired);
 }
 
 static void test_width_and_case(void) {

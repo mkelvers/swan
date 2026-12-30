@@ -390,6 +390,12 @@ static void expect_kinds(Syntax *syntax, const Buffer *text, const char *code, K
     free(bytes);
 }
 
+static void draw(Syntax *syntax, const Buffer *text) {
+    for (size_t i = 0; i < buffer_length(text); i++) {
+        syntax_kind_at(syntax, i);
+    }
+}
+
 // Code that is too long to be parsed while drawing gets its colours a moment later, and keeps them after that.
 static void test_long_code(void) {
     static const char begin[] = "<p class=\"a\">b</p>\n<script>\n";
@@ -442,6 +448,34 @@ static void test_long_code(void) {
     finish_work();
     buffer_free(text);
     seconds_per_look = 0;
+}
+
+// Drawing can finish the parse of a part at once, instead of in the background.
+static void test_typing_in_long_code(void) {
+    static const char begin[] = "<script>\n";
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, "</script>\n", 10);
+
+    for (int i = 0; i < 40; i++) {
+        buffer_replace(text, 0, 0, "const a = 1;\n", 13);
+    }
+
+    buffer_replace(text, 0, 0, begin, sizeof begin - 1);
+    Syntax *syntax = syntax_open("a.html", text);
+    size_t place = sizeof begin - 1 + strlen("const a");
+
+    for (size_t i = 0; i < 10; i++) {
+        draw(syntax, text);
+        CHECK(syntax->part_count == 1 && syntax->parts[0].syntax->tree && !syntax->parts[0].syntax->job);
+        expect_kinds(syntax, text, "const", KIND_KEYWORD);
+        buffer_replace(text, place + i, place + i, "b", 1);
+        syntax_update(syntax, text);
+    }
+
+    check_tree(syntax, text);
+    syntax_close(syntax);
+    buffer_free(text);
+    finish_work();
 }
 
 // Code in a list or in Markdown in Markdown must not go on for ever.
@@ -581,6 +615,11 @@ static void fuzz(uint64_t seed) {
 
         syntax_update(syntax, text);
 
+        // check_tree has every part parsed before it draws, so this also draws without it.
+        if (random_number(&random) % 2 == 0) {
+            draw(syntax, text);
+        }
+
         if (random_number(&random) % 3 == 0) {
             finish_one();
         }
@@ -626,6 +665,7 @@ int main(int count, char **arguments) {
         test_close_while_parsing();
         test_redraws_when_ready();
         test_long_code();
+        test_typing_in_long_code();
         test_deep_code();
         test_huge_comment();
     }
