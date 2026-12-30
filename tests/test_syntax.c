@@ -160,7 +160,9 @@ static char *flatten(const Buffer *text) {
 static void check_kinds(Syntax *syntax, const Buffer *text) {
     size_t length = buffer_length(text);
     unsigned char *expected = calloc(length + 1, 1);
+    syntax->code_missing = false;
     size_t count = length > 0 ? find_matches(syntax, 0, length) : 0;
+    bool complete = !syntax->code_missing;
 
     for (size_t i = 0; i < count; i++) {
         Match match = syntax->matches[i];
@@ -172,6 +174,7 @@ static void check_kinds(Syntax *syntax, const Buffer *text) {
 
     for (size_t i = 0; i < length; i++) {
         CHECK(syntax_kind_at(syntax, i) == expected[i]);
+        CHECK(!complete || syntax_in_code(syntax, i) == (expected[i] != KIND_STRING && expected[i] != KIND_COMMENT));
     }
 
     size_t bytes = 0;
@@ -558,6 +561,31 @@ static void test_short_code_forgotten(void) {
     background_count = 0;
     syntax_close(syntax);
     CHECK(background_count == 1);
+    buffer_free(text);
+    finish_work();
+}
+
+// Swan knows that it is in a string, even if many keys come before the next frame.
+static void test_typing_in_short_code(void) {
+    enum { INSIDE = 19 };
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, "<script>let a = 'hello';</script>\n", 34);
+    Syntax *syntax = syntax_open("a.html", text);
+    finish_work();
+    seconds_per_look = 0.0004;
+
+    for (int i = 0; i < 10; i++) {
+        syntax_kind_at(syntax, 0);
+        CHECK(i % 2 ? !syntax_may_pair(syntax, INSIDE, '(') : !syntax_in_code(syntax, INSIDE - 1));
+        CHECK(!syntax->code_needed);
+        buffer_replace(text, INSIDE, INSIDE, "x", 1);
+        syntax_update(syntax, text);
+    }
+
+    seconds_per_look = 0;
+    finish_work();
+    CHECK(!syntax_may_pair(syntax, INSIDE, '(') && syntax_kind_at(syntax, INSIDE) == KIND_STRING);
+    syntax_close(syntax);
     buffer_free(text);
     finish_work();
 }
@@ -1373,6 +1401,7 @@ int main(int count, char **arguments) {
         test_edit_in_short_code();
         test_short_code_kept();
         test_short_code_forgotten();
+        test_typing_in_short_code();
 
         if (!threaded) {
             test_short_code_in_long();

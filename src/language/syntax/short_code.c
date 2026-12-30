@@ -193,9 +193,12 @@ static void parse_in_background(void *context) {
 static void parsed(void *context) {
     for (ShortCode *code = context, *next; code; code = next) {
         next = code->batch;
-        code->tree = code->result;
-        code->result = NULL;
         code->waiting = false;
+
+        if (!code->tree) {
+            code->tree = code->result;
+            code->result = NULL;
+        }
 
         if (code->file) {
             code->file->arrived++;
@@ -278,16 +281,18 @@ TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node
         file->short_code_bytes += size_of(code);
         make_newest(file, code);
 
-        if (frame.spent < PARSE_SECONDS) {
-            parse_now(file, code);
-        } else {
+        if (frame.spent >= PARSE_SECONDS && !file->code_needed) {
             parse_later(code);
         }
 
         forget_oldest(file);
     }
 
-    file->code_missing |= code->waiting;
+    if (!code->tree && (!code->waiting || file->code_needed)) {
+        parse_now(file, code);
+    }
+
+    file->code_missing |= !code->tree;
 
     return code->tree ? ts_tree_copy(code->tree) : NULL;
 }

@@ -97,6 +97,7 @@ struct Syntax {
     size_t shown; // The use after which that frame needs everything, and that of the one before.
     size_t shown_before;
     bool code_missing; // From what was looked up last.
+    bool code_needed; // Without waiting for the background.
     Block blocks[BLOCK_LIMIT]; // A ring, from the oldest on.
     size_t oldest_block;
     size_t block_count;

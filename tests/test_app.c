@@ -28,6 +28,8 @@ static void start(const char *path) {
 static void stop(void) {
     fake_finish_work();
     app_stop();
+    // The background frees what the files leave behind.
+    fake_finish_work();
     fake_reset();
 }
 
