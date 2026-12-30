@@ -11,8 +11,6 @@
 
 #include <string.h>
 
-enum { MANY_SOURCES = 256 };
-
 typedef struct {
     char *path;
     Buffer *text;
@@ -55,6 +53,7 @@ static void free_list(void *context) {
     Listing *list = context;
 
     for (size_t i = 0; i < list->source_count; i++) {
+        syntax_close(list->sources[i].syntax);
         buffer_free(list->sources[i].text);
         free(list->sources[i].path);
     }
@@ -85,18 +84,14 @@ void listing_free(Listing *list) {
         Source *source = &list->sources[i];
 
         if (source->colored) {
-            syntax_close(source->syntax);
+            syntax_let_go(source->syntax);
             buffer_free(source->text);
             source->text = NULL;
         }
     }
 
-    // The texts of 10,000 files take 12 ms.
-    if (list->source_count > MANY_SOURCES) {
-        platform_background(free_list, nothing_to_do, list);
-    } else {
-        free_list(list);
-    }
+    // The colors of 400 files take 14 ms, and the texts of 10,000 files 12 ms.
+    platform_background(free_list, nothing_to_do, list);
 }
 
 ListingKind listing_kind(const Listing *list) {
