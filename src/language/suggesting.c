@@ -64,12 +64,6 @@ void ask_for_suggestions(char trigger) {
     }
 }
 
-static bool in_code(size_t offset) {
-    Kind kind = syntax_kind_at(app.left.syntax, offset);
-
-    return kind != KIND_COMMENT && kind != KIND_STRING;
-}
-
 void suggest_after_typing(const char *text, size_t length) {
     const Buffer *buffer = app.left.editor.buffer;
     size_t head = app.left.editor.selections[0].head;
@@ -98,7 +92,7 @@ void suggest_after_typing(const char *text, size_t length) {
         if (incomplete || suggest.list.count == 0) {
             ask_for_suggestions(0);
         }
-    } else if (suggest.open || (!number && in_code(head - 1))) {
+    } else if (suggest.open || (!number && syntax_in_code(app.left.syntax, head - 1))) {
         ask_for_suggestions(0);
     }
 }

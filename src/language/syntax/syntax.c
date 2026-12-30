@@ -153,6 +153,30 @@ static bool begins_line_comment(const Syntax *syntax, const Language *language, 
     return false;
 }
 
+// What a key does goes by this, so it doesn't wait for the background as the colours do.
+static size_t find_matches_now(Syntax *syntax, size_t start, size_t end) {
+    syntax->code_needed = true;
+    size_t count = find_matches(syntax, start, end);
+    syntax->code_needed = false;
+
+    return count;
+}
+
+bool syntax_in_code(Syntax *syntax, size_t offset) {
+    size_t count = syntax ? find_matches_now(syntax, offset, offset + 1) : 0;
+    bool in_code = true;
+
+    for (size_t i = 0; i < count; i++) {
+        Match match = syntax->matches[i];
+
+        if (match.kind != CODE && match.start <= offset && offset < match.end) {
+            in_code = match.kind != KIND_STRING && match.kind != KIND_COMMENT;
+        }
+    }
+
+    return in_code;
+}
+
 // Also finds the language there, which can be another one than that of the file.
 static bool in_string_or_comment(Syntax *syntax, size_t offset, const Language **language) {
     *language = syntax->language;
@@ -161,10 +185,7 @@ static bool in_string_or_comment(Syntax *syntax, size_t offset, const Language *
         return false;
     }
 
-    // A guess would end up in the text.
-    syntax->code_needed = true;
-    size_t count = find_matches(syntax, offset - 1, offset);
-    syntax->code_needed = false;
+    size_t count = find_matches_now(syntax, offset - 1, offset);
     char around[3] = {0};
     buffer_read(syntax->text, offset - 1, 2, around);
     bool inside = false;
