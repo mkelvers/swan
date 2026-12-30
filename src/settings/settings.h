@@ -13,6 +13,7 @@ typedef struct {
     const char *name;
     const char *wanted; // As a message says it.
     size_t place; // In Settings.
+    size_t size;
     SettingKind kind;
     double least;
     double most;

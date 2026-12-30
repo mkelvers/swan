@@ -485,6 +485,7 @@ static void write_table(void) {
         fprintf(file, "] = {\n        .name = \"%s\",\n        .wanted = ", setting->name);
         write_quoted(file, write_wanted, setting);
         fprintf(file, ",\n        .place = offsetof(Settings, %s.%s),\n", setting->part, setting->name);
+        fprintf(file, "        .size = sizeof(((Settings *)0)->%s.%s),\n", setting->part, setting->name);
 
         if (setting->kind == NUMBER) {
             fprintf(file, "        .kind = SETTING_NUMBER,\n        .least = %s,\n", number_text(setting->least));
