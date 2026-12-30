@@ -5761,7 +5761,7 @@ static void test_references_without_project(void) {
     fake_file("/w/other/imported.h", "int imported;\n");
     fake_file("/w/one.txt", "one");
     fake_file("/w/quiet.c", "// one \\\n one\n/* one\n * one **/ x = \"one \\\" one\"; y = '\\''; /**/ // one");
-    fake_file("/w/late.c", "/**/ '\"' + one");
+    fake_file("/w/late.c", "/**/ '\"' + 1'0 + one");
     fake_file("/w/.git/one.c", "one");
     start("/w");
     app_open("/w/src/a.c");
@@ -5808,7 +5808,7 @@ static void test_references_without_project(void) {
     free_sent(&sent);
 
     // The server still knows of a use in a file that has lost it, and of one in a file that is gone.
-    static const SaidPlace lost[] = {{"/w/b.c", 2, 0, 3}, {"/w/late.c", 0, 11, 14}, {0}};
+    static const SaidPlace lost[] = {{"/w/b.c", 2, 0, 3}, {"/w/late.c", 0, 17, 20}, {0}};
     list_places(uses, lost);
     say_problems("file:///w/src/in/a.h", 1, none);
     CHECK(lists_references(uses, uses, false) && !current_listing());
@@ -6140,7 +6140,7 @@ static void test_many_references(void) {
     char *all = say_many(0, MANY + 1);
     list_places(own, here);
 
-    for (int step = 0; step < 9; step++) {
+    for (int step = 0; step < 10; step++) {
         bool leave = step == 1;
         bool large = step == 2;
         bool edited = step == 3;
@@ -6149,6 +6149,7 @@ static void test_many_references(void) {
         bool parts = step == 6;
         bool locked = step == 7;
         bool foreign = step == 8;
+        bool rest = step == 9;
         bool misses = large || parts || locked || foreign;
         fake_file("/w/a.c", "int one;\n");
 
@@ -6167,11 +6168,15 @@ static void test_many_references(void) {
             free(text);
         }
 
-        // What is in the other folder doesn't fit in the first part then.
-        for (int i = 0; i < 160 && parts; i++) {
+        // What is in the other folder doesn't fit in the first part then, or only what is in a third one.
+        for (int i = 0; i < (parts ? 160 : rest ? 100 : 0); i++) {
             char path[32];
             snprintf(path, sizeof path, "/w/other%03d.c", i);
             fake_file(path, "");
+        }
+
+        if (rest) {
+            fake_file("/w/notes/a.txt", "one");
         }
 
         if (locked) {
