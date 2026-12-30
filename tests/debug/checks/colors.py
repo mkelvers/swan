@@ -1,5 +1,3 @@
-"""The colours, against a separate parse of the whole text."""
-
 import json, os, subprocess
 
 from project import MB, shown
@@ -18,7 +16,7 @@ def expected_colors(checker, name, text):
         if os.path.exists("%s/%s/highlights.scm" % (queries, found)):
             files = [found, "%s/%s/parser.so" % (grammars, folder), "%s/%s/highlights.scm" % (queries, found)]
 
-            # Code in a document is also called after the ending of its files.
+            # Code in a document can also be called after the ending of its files.
             for called in [found] + [pattern[2:] for pattern in checker.shared.languages[found]["files"] if pattern.startswith("*.")]:
                 table += [called, *files]
 
