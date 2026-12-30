@@ -118,8 +118,8 @@ bool platform_trash(const char *path, char **where, char error[ERROR_LIMIT]);
 // Deletes a file for good, a folder with everything in it, and a link but not what it leads to. It can take long, so
 // call it in the background.
 bool platform_erase(const char *path, char error[ERROR_LIMIT]);
-// Waits until the program is done, so call it in the background. Before the program there can be variables for it, such
-// as “NAME=value”.
+// Waits until the program is done, so call it in the background. Before the program there can be settings for Git, such
+// as “GIT_DIR=folder”.
 bool platform_run(const char *const *arguments);
 // Waits too. Gives the program input and collects its output, which the caller frees.
 // Returns what the program exits with, or -1 without output if it couldn't run to its end.

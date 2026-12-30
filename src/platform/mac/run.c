@@ -13,6 +13,10 @@
 
 extern char **environ;
 
+static bool is_for_git(const char *setting) {
+    return strncmp(setting, "GIT_", 4) == 0;
+}
+
 // Git sets variables such as GIT_DIR for the editor it opens. They would point other git commands at that
 // project. It must not ask for a password either, because nobody would see the question.
 static char **environment_without_git(const char *const *added, size_t added_count) {
@@ -26,7 +30,7 @@ static char **environment_without_git(const char *const *added, size_t added_cou
     size_t length = 0;
 
     for (size_t i = 0; i < count; i++) {
-        if (strncmp(environ[i], "GIT_", 4) != 0) {
+        if (!is_for_git(environ[i])) {
             kept[length++] = environ[i];
         }
     }
@@ -85,8 +89,7 @@ bool platform_has_program(const char *name) {
 static int run(const char *const *arguments, const posix_spawn_file_actions_t *actions) {
     size_t settings = 0;
 
-    // The path of a program can have the sign too.
-    while (arguments[settings] && arguments[settings][strcspn(arguments[settings], "/=")] == '=') {
+    while (arguments[settings] && is_for_git(arguments[settings])) {
         settings++;
     }
 
