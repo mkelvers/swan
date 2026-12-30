@@ -133,7 +133,9 @@ void language_installed(void) {
     }
 
     for (size_t i = 0; i < tab_count(); i++) {
-        syntax_language_installed(side_of(tab_at(i))->syntax);
+        Tab *tab = tab_at(i);
+        syntax_language_installed(side_of(tab)->syntax);
+        listing_language_installed(tab->listing);
     }
 
     platform_redraw();
