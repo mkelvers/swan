@@ -206,7 +206,7 @@ static void go_on(Server *server) {
     if (search->news && !waits_for_references(server) && (idle || search->hurried)) {
         search->news = false;
         search->hurried = false;
-        search->complete = idle && !search->more;
+        search->complete = idle && !search->more_files;
         ask_references(server, asked_about(server));
     }
 }
@@ -336,7 +336,7 @@ bool server_search_references(Server *server, const char *path, size_t offset, R
         return false;
     }
 
-    server->search = (Search){.going = true, .by = search, .more = true, .moved = platform_time()};
+    server->search = (Search){.going = true, .by = search, .more_files = true, .moved = platform_time()};
     server->search.open = allocate(OPEN_LIMIT * sizeof *server->search.open);
 
     return true;
@@ -348,7 +348,7 @@ bool server_search_in(Server *server, const ServerFile *files, size_t count, boo
     }
 
     Search *search = &server->search;
-    search->more = more;
+    search->more_files = more;
 
     for (size_t i = 0; i < count; i++) {
         if (strcmp(files[i].path, asked_about(server)->path) != 0) {

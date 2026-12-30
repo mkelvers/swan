@@ -59,7 +59,7 @@ typedef struct {
     size_t file_count;
     size_t file_capacity;
     size_t next;
-    bool more;      // More files will follow.
+    bool more_files;
     OpenFile *open; // The server is reading these. One without a text isn't loaded yet.
     size_t open_count;
     LoadJob *loading; // NULL if it isn't running.
