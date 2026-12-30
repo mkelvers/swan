@@ -38,7 +38,6 @@ typedef struct {
     Strings paths; // Of this part, in the order of their names, without the folders.
     Strings includes; // Each begins with its quote or <.
     Strings headers; // Options for the folders that an #include counts from.
-    Strings ignored_headers;
     Strings ignored_read;
     ServerFile *files;
     size_t file_count;
@@ -467,23 +466,17 @@ static void find_header(Search *search, const char *quoted, bool ignored, size_t
         size_t depth = depth_of(path);
 
         if (length <= size + 1 || path[length - size - 1] != '/' || strcmp(path + length - size, include) != 0 ||
-            depth >= limit) {
+            depth > limit) {
             continue;
         }
 
-        add(ignored ? &search->ignored_headers : &search->headers,
-            option_for(search, *quoted, path, length - size - 1));
+        add(&search->headers, option_for(search, *quoted, path, length - size - 1));
         *nearest = depth < *nearest ? depth : *nearest;
 
         if (ignored) {
             read_ignored(search, path);
         }
     }
-}
-
-static void put_nearest_first(Strings *headers) {
-    qsort(headers->items, headers->count, sizeof(char *), by_depth);
-    keep_different(headers);
 }
 
 static void find_headers(Search *search) {
@@ -503,23 +496,8 @@ static void find_headers(Search *search) {
         free_strings(&includes);
     }
 
-    put_nearest_first(&search->headers);
-    put_nearest_first(&search->ignored_headers);
-    Strings own = search->headers;
-    Strings *ignored = &search->ignored_headers;
-    search->headers = (Strings){0};
-
-    for (size_t i = 0, j = 0; i < own.count || j < ignored->count;) {
-        if (j == ignored->count || (i < own.count && depth_of(own.items[i]) <= depth_of(ignored->items[j]))) {
-            add(&search->headers, duplicate(own.items[i++]));
-        } else if (bsearch(&ignored->items[j], own.items, own.count, sizeof *own.items, by_depth)) {
-            j++;
-        } else {
-            add(&search->headers, duplicate(ignored->items[j++]));
-        }
-    }
-
-    free_strings(&own);
+    qsort(search->headers.items, search->headers.count, sizeof(char *), by_depth);
+    keep_different(&search->headers);
 }
 
 static void add_file(ServerFile **files, size_t *count, const char *path, FileStamp stamp) {
@@ -592,7 +570,6 @@ static void free_part(Search *search) {
     free_strings(&search->headers);
     free_strings(&search->ignored_folders);
     free_strings(&search->ignored_paths);
-    free_strings(&search->ignored_headers);
     free_strings(&search->ignored_read);
     search->found = NULL;
     search->found_count = 0;
