@@ -267,7 +267,6 @@ static void hear(const char *name, const char *problem) {
 }
 
 static void test_prepared_ahead(void) {
-    // All of them together need more memory than the tests have beside each other.
     enum { COUNT = 3 };
     size_t count;
     Language *languages = languages_all(&count);
