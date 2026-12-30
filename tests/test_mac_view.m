@@ -20,31 +20,40 @@
 
 static Renderer *renderer;
 
-static void write_picture(NSString *path, float width, float height, bool dark) {
-    app_resize(width, height, 2);
-    app_set_dark(dark);
+static NSMutableData *pixels_of(Renderer *drawing, const Frame *frame, size_t width, size_t height) {
     MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-                                                                                         width:(NSUInteger)width * 2
-                                                                                        height:(NSUInteger)height * 2
+                                                                                         width:width
+                                                                                        height:height
                                                                                      mipmapped:NO];
     descriptor.usage = MTLTextureUsageRenderTarget;
     descriptor.storageMode = MTLStorageModeShared;
-    id<MTLTexture> target = [renderer.device newTextureWithDescriptor:descriptor];
-    id<MTLCommandBuffer> commands = [renderer.queue commandBuffer];
-    [renderer draw:app_draw() into:target with:commands];
+    id<MTLTexture> target = [drawing.device newTextureWithDescriptor:descriptor];
+    id<MTLCommandBuffer> commands = [drawing.queue commandBuffer];
+    [drawing draw:frame into:target with:commands];
     [commands commit];
     [commands waitUntilCompleted];
     CHECK(commands.status == MTLCommandBufferStatusCompleted);
 
-    size_t stride = target.width * 4;
-    NSMutableData *pixels = [NSMutableData dataWithLength:stride * target.height];
+    size_t stride = width * 4;
+    NSMutableData *pixels = [NSMutableData dataWithLength:stride * height];
     [target getBytes:pixels.mutableBytes
          bytesPerRow:stride
-          fromRegion:MTLRegionMake2D(0, 0, target.width, target.height)
+          fromRegion:MTLRegionMake2D(0, 0, width, height)
          mipmapLevel:0];
+
+    return pixels;
+}
+
+static void write_picture(NSString *path, float width, float height, bool dark) {
+    app_resize(width, height, 2);
+    app_set_dark(dark);
+    size_t columns = (size_t)width * 2;
+    size_t rows = (size_t)height * 2;
+    size_t stride = columns * 4;
+    NSMutableData *pixels = pixels_of(renderer, app_draw(), columns, rows);
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef context =
-        CGBitmapContextCreate(pixels.mutableBytes, target.width, target.height, 8, stride, space,
+        CGBitmapContextCreate(pixels.mutableBytes, columns, rows, 8, stride, space,
                               (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
     CGImageRef image = CGBitmapContextCreateImage(context);
     NSData *png = [[[NSBitmapImageRep alloc] initWithCGImage:image] representationUsingType:NSBitmapImageFileTypePNG
