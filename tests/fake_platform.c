@@ -137,6 +137,12 @@ void fake_file(const char *path, const char *text) {
     fake_file_bytes(path, text, strlen(text));
 }
 
+void fake_rewrite(const char *path, const char *text) {
+    int64_t file = file_at(path)->stamp.file;
+    fake_file(path, text);
+    file_at(path)->stamp.file = file;
+}
+
 void fake_link(const char *path, const char *target) {
     fake_file(path, file_at(target)->bytes);
     FakeFile *link = file_at(path);
@@ -376,6 +382,7 @@ bool platform_is_missing(const char *path) {
 
 FileStamp platform_stamp(const char *path) {
     FakeFile *file = file_at(path);
+    fake.stamps++;
 
     if (is_locked(path)) {
         return (FileStamp){0};
@@ -524,6 +531,12 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         *bytes = strdup("{}");
         *length = 2;
         return true;
+    }
+
+    if (fake.while_reading) {
+        void (*happen)(void) = fake.while_reading;
+        fake.while_reading = NULL;
+        happen();
     }
 
     if (!file || is_locked(path) || (fake.unreadable && strcmp(fake.unreadable, path) == 0)) {

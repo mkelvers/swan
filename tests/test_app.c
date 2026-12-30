@@ -511,6 +511,114 @@ static void test_opening_several(void) {
     stop();
 }
 
+static int stamps_for_opening(size_t count, bool error) {
+    enum { MOST = 200 };
+    static char names[MOST][16];
+    const char *paths[MOST];
+
+    for (size_t i = 0; i < count; i++) {
+        snprintf(names[i], sizeof names[i], "/%zu.txt", i);
+        fake_file(names[i], "a");
+        paths[i] = names[i];
+    }
+
+    if (error) {
+        fake_file_bytes(paths[0], "\xFF\xFE" "a", 3);
+    }
+
+    start(NULL);
+    int before = fake.stamps;
+    app_open_all(paths, count);
+    int stamps = fake.stamps - before;
+    CHECK(tab_count() == count - error);
+    stop();
+
+    return stamps;
+}
+
+static void replace_a(void) {
+    fake_file("/a.txt", "newer");
+    fake_link("/link.txt", "/a.txt");
+}
+
+static void write_into_a(void) {
+    fake_rewrite("/a.txt", "newest");
+    fake_link("/link.txt", "/a.txt");
+}
+
+static void write_save_of_a(void) {
+    save_job_run(tab_of("/a.txt")->save);
+    fake_link("/link.txt", "/a.txt");
+}
+
+static void open_while_asking(void) {
+    app_open("/c.txt");
+    replace_a();
+    app_open("/link.txt");
+    CHECK(strcmp(current_path(), "/a.txt") == 0);
+}
+
+static void test_opening_many(void) {
+    CHECK(stamps_for_opening(200, false) <= 2 * stamps_for_opening(100, false) + 10);
+    CHECK(stamps_for_opening(200, true) <= 2 * stamps_for_opening(100, true) + 10);
+
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    fake_file("/c.txt", "c");
+    fake_file_bytes("/bad.txt", "\xFF\xFE" "a", 3);
+    start("/a.txt");
+    app_open("/b.txt");
+
+    // Another program replaced the file of a tab, before the files are opened or while an error is shown.
+    replace_a();
+    app_open_all((const char *[]){"/link.txt", "/c.txt"}, 2);
+    CHECK(tab_count() == 3);
+    fake.while_asking = replace_a;
+    app_open_all((const char *[]){"/bad.txt", "/link.txt", "/c.txt"}, 3);
+    CHECK(tab_count() == 3 && fake.questions == 1);
+
+    // Or it writes into the file while others are opened.
+    fake_file("/new.txt", "new");
+    fake.while_reading = write_into_a;
+    app_open_all((const char *[]){"/a.txt", "/new.txt", "/link.txt"}, 3);
+    CHECK(tab_count() == 4);
+    replace_a();
+    app_open("/link.txt");
+    CHECK(tab_count() == 4 && strcmp(current_path(), "/a.txt") == 0);
+
+    // Files are opened from outside while an error is shown.
+    fake.while_asking = open_while_asking;
+    app_open_all((const char *[]){"/c.txt", "/bad.txt", "/b.txt"}, 3);
+    CHECK(tab_count() == 4 && fake.questions == 2);
+
+    // Two disks can use the same number for different files.
+    fake_link("/disk/a.txt", "/a.txt");
+    fake_rewrite("/disk/a.txt", "of another disk");
+    app_open("/disk/a.txt");
+    CHECK(tab_count() == 5 && strcmp(current_path(), "/disk/a.txt") == 0);
+
+    // Two paths to a file that no tab has yet.
+    fake_file("/d.txt", "d");
+    fake_link("/also-d.txt", "/d.txt");
+    app_open_all((const char *[]){"/d.txt", "/also-d.txt"}, 2);
+    CHECK(tab_count() == 6);
+    stop();
+}
+
+static void test_saving_while_opening(void) {
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    start("/a.txt");
+    type("my ");
+    app_command(COMMAND_SAVE);
+    fake.while_reading = write_save_of_a;
+    app_open_all((const char *[]){"/a.txt", "/b.txt", "/link.txt"}, 3);
+    CHECK(tab_count() == 2 && !fake.while_reading && strcmp(current_path(), "/a.txt") == 0);
+    fake_finish_work();
+    CHECK(!fake.modified);
+    stop();
+}
+
 static void test_saving_all(void) {
     fake.folder = "/project";
     fake_file("/a.txt", "a");
@@ -7570,6 +7678,8 @@ int main(int count, char **arguments) {
     test_missing_settings_folder();
     test_beside_sidebar();
     test_opening_several();
+    test_opening_many();
+    test_saving_while_opening();
     test_saving_all();
     test_panel();
     test_reload();
