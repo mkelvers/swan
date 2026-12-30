@@ -672,6 +672,12 @@ void platform_background(void (*work)(void *), void (*done)(void *), void *conte
     jobs[job_count++] = (Job){work, done, context};
 }
 
+void platform_each(void (*work)(void *context, size_t index), void *context, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        work(context, i);
+    }
+}
+
 void platform_after(double seconds, void (*callback)(void *), void *context) {
     // Every keystroke restarts the cursor's blinking, so drop the oldest timers a
     // fast test leaves behind rather than run out of room.

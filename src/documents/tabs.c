@@ -93,6 +93,7 @@ static size_t index_of(const Tab *tab) {
 static void leave_left(void) {
     point_at_restore(false);
     leave_link();
+    forget_definition();
     clear_uses();
     close_suggestions();
     close_popup();
