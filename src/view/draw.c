@@ -441,13 +441,11 @@ static bool find_overlapping(const Buffer *buffer, DrawOptions options, size_t f
     }
 
     Match last = *match;
-    size_t end = last.end;
 
-    while (find_last(buffer, options.query, options.query_length, last.start + 1, end < limit ? end : limit, &last)) {
-        end = last.end;
+    while (match->end < limit &&
+           find_last(buffer, options.query, options.query_length, last.start + 1, match->end, &last)) {
+        match->end = last.end;
     }
-
-    match->end = end;
 
     return true;
 }
@@ -460,17 +458,22 @@ static void draw_matches(const Row *row, DrawOptions options) {
 
     for (size_t line = row->first; options.query_length > 0 && line <= row->last; line++) {
         const Shown *shown = shown_line(row, line);
-        size_t offset = shown->start;
         size_t end = shown->end;
         Place place = shown->left;
+        size_t offset = place.offset;
+        size_t before = offset - shown->start > longest_match ? offset - longest_match : shown->start;
+        Match match;
+
+        // Of those that begin before the edge, the last one reaches the furthest.
+        if (find_last(buffer, options.query, options.query_length, before, offset, &match)) {
+            offset = match.start;
+        }
 
         if (end - offset > LONG_LINE) {
-            offset = place.offset - offset > longest_match ? place.offset - longest_match : offset;
             end = walk_next(buffer, walk_to_start(row, shown, place, end).offset);
         }
 
         float y = view_line_top(row->view, line);
-        Match match;
 
         while (find_overlapping(buffer, options, offset, end, &match)) {
             place = walk_to_start(row, shown, place, match.start);
