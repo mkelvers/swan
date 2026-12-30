@@ -21,11 +21,11 @@ Checks run with `nice -n 10`. That is below everything else, but macOS still giv
 
 ## Compiling
 
-`tests/compile.sh` keeps an object for every source and set of flags, which the test programs share. Beside it is a stamp with everything it was made from: the flags, the compiler and its environment, the names of all headers, and the text of the source and the headers it includes. It compares text and not times, because a file can change twice within the time that a file system can tell apart, or get an old time back.
+`tests/compile.sh` keeps an object for every source and set of flags, which the test programs share. Beside it is a stamp with everything it was made from: the flags, the compiler and its environment, the names of all headers, and the text of the source, the headers it includes and those of the libraries. It compares text and not times, because a file can change twice within the time that a file system can tell apart, or get an old time back.
 
 ## Passes
 
-`tests/unless_passed.sh` remembers a pass in `build/passed`, so that a push doesn't repeat the tests that just ran. A pass counts only for the same content: every file outside `build`, also those that Git ignores, the installed languages and libraries, the tools, the system and the environment that matters. It isn't remembered if a file was touched during the run. What the script can't see, such as the state of the display, is why a pass only lasts for the day.
+`tests/unless_passed.sh` remembers a pass in `build/passed`, so that a push doesn't repeat the tests that just ran. A pass counts only for the same content: every file outside `build`, also those that Git ignores, the installed languages and libraries, the tools, the system and the environment that matters. It isn't remembered if a file was touched since the guard started, because libraries and languages are made before the tests. What the script can't see, such as the state of the display, is why a pass only lasts for the day.
 
 Only `just test` is remembered. `just check-servers` depends on the internet and `just bench` on the moment.
 
