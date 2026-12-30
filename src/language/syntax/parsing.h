@@ -59,6 +59,13 @@ typedef struct {
     bool current; // Its text is that of the file.
 } Part;
 
+typedef struct {
+    const void *node; // What it is in the tree around it.
+    size_t start;
+    const Language *language;
+    TSTree *tree;
+} ShortCode;
+
 struct Syntax {
     TSParser *parser;
     TSTree *tree;
@@ -71,6 +78,7 @@ struct Syntax {
     int depth;
     Part parts[PART_LIMIT];
     size_t part_count;
+    ShortCode short_code[DEPTH_LIMIT]; // The last one at each depth, as the next piece of a line often goes on in it.
     Block blocks[BLOCK_LIMIT]; // A ring, from the oldest on.
     size_t oldest_block;
     size_t block_count;

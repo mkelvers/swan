@@ -14,10 +14,19 @@ static void forget_oldest_block(Syntax *syntax) {
     free(block->kinds);
 }
 
+static void forget_short_code(Syntax *syntax, int depth) {
+    for (; depth < DEPTH_LIMIT; depth++) {
+        ts_tree_delete(syntax->short_code[depth].tree);
+        syntax->short_code[depth] = (ShortCode){0};
+    }
+}
+
 void forget_blocks(Syntax *syntax) {
     while (syntax->block_count > 0) {
         forget_oldest_block(syntax);
     }
+
+    forget_short_code(syntax, 0);
 }
 
 static bool is_uppercase(const Buffer *text, size_t start, size_t end) {
@@ -113,21 +122,32 @@ static void leave_out_children(TSParser *parser, TSNode node) {
     free(ranges);
 }
 
-static void add_short_code(Syntax *syntax, Layer around, const Language *language, TSNode node, size_t start,
-                           size_t end) {
+static TSTree *parse_short_code(Syntax *syntax, const Language *language, TSNode node, size_t base) {
     if (!syntax->code_parser) {
         syntax->code_parser = ts_parser_new();
     }
 
     char text[LONG_LINE_BYTES];
-    size_t base = around.base + ts_node_start_byte(node);
     size_t length = ts_node_end_byte(node) - ts_node_start_byte(node);
     buffer_read(syntax->text, base, length, text);
     ts_parser_set_language(syntax->code_parser, language->grammar);
     leave_out_children(syntax->code_parser, node);
-    TSTree *tree = ts_parser_parse_string(syntax->code_parser, NULL, text, (uint32_t)length);
-    add_layer(syntax, (Layer){language, tree, base, around.depth + 1}, start, end);
-    ts_tree_delete(tree);
+
+    return ts_parser_parse_string(syntax->code_parser, NULL, text, (uint32_t)length);
+}
+
+static void add_short_code(Syntax *syntax, Layer around, const Language *language, TSNode node, size_t start,
+                           size_t end) {
+    int depth = around.depth + 1;
+    size_t base = around.base + ts_node_start_byte(node);
+    ShortCode *code = &syntax->short_code[depth];
+
+    if (code->node != node.id || code->start != base || code->language != language) {
+        forget_short_code(syntax, depth);
+        *code = (ShortCode){node.id, base, language, parse_short_code(syntax, language, node, base)};
+    }
+
+    add_layer(syntax, (Layer){language, code->tree, base, depth}, start, end);
 }
 
 static Syntax *part_of(Syntax *syntax, const Language *language, size_t start, size_t end, int depth) {
