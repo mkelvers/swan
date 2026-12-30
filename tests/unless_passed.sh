@@ -25,7 +25,7 @@ content() {
         just --version
         git --version
         for tool in clang clangd git just; do command -v $tool; done
-        env | grep -E '^(PATH|SHELL|LANG|LC_.*|TZ|.*SAN_OPTIONS|Malloc.*|DYLD_.*|CPATH|.*_INCLUDE_PATH|LIBRARY_PATH|SDKROOT|DEVELOPER_DIR|CCC_.*|CLANG.*|GIT_.*|XDG_.*|JUST_.*)=' | sort
+        env | grep -E '^(PATH|SHELL|LANG|LC_.*|TZ|.*SAN_OPTIONS|Malloc.*|DYLD_.*|CPATH|.*_INCLUDE_PATH|LIBRARY_PATH|SDKROOT|DEVELOPER_DIR|CCC_.*|CLANG.*|GIT_.*|XDG_.*|JUST_.*)=' | grep -v '^GIT_SSH_COMMAND=' | sort
     } 2>&1 | sha256sum
 }
 
