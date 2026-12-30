@@ -214,10 +214,12 @@ static pid_t start(char **command) {
 }
 
 static int watch(pid_t child, pid_t parent, size_t limit) {
+    size_t most = 0;
     while (!interrupted) {
         int status;
         pid_t ended = waitpid(child, &status, WNOHANG);
         if (ended == child) {
+            fprintf(stderr, "guard: used up to %zu of %zu MiB\n", most >> 20, limit >> 20);
             return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
         }
         if (ended < 0 && errno != EINTR) {
@@ -233,6 +235,7 @@ static int watch(pid_t child, pid_t parent, size_t limit) {
             warnx("cannot monitor process group");
             return 1;
         }
+        most = used > most ? used : most;
         if (used > limit) {
             warnx("check exceeded %zu MiB", limit >> 20);
             return 1;
