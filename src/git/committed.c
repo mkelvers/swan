@@ -4,14 +4,25 @@
 #include "editor/text/allocate.h"
 #include "git.h"
 
-// What Git already has of a file is what was added for the next commit, which can differ from the last one.
-static Endings settle_guess(const GitPlace *place, const char *object, const char *text, size_t length) {
-    const char *const arguments[] = {"cat-file", "blob", object, NULL};
-    char *added;
-    size_t added_length;
-    bool found = git_ask_index(place, NULL, arguments, "", 0, &added, &added_length) == 0;
-    Endings endings = settle_endings(ENDINGS_GUESSED, found ? added : text, found ? added_length : length);
-    free(added);
+// What Git already has of a file is what is in the index, which can differ from the last commit.
+static Endings settle_guess(const GitPlace *place, const char *name) {
+    // The second one is the text of the current branch, which counts while the file has a conflict.
+    static const char *const starts[] = {":./", ":2:./"};
+    Endings endings = ENDINGS_GUESSED;
+    bool found = false;
+
+    for (size_t i = 0; !found && i < sizeof starts / sizeof *starts; i++) {
+        size_t size = strlen(starts[i]) + strlen(name) + 1;
+        char *object = allocate(size);
+        char *text;
+        size_t length;
+        snprintf(object, size, "%s%s", starts[i], name);
+        const char *const arguments[] = {"cat-file", "blob", object, NULL};
+        found = git_ask_index(place, NULL, arguments, "", 0, &text, &length) == 0;
+        endings = found ? settle_endings(endings, text, length) : endings;
+        free(text);
+        free(object);
+    }
 
     return endings;
 }
@@ -47,10 +58,7 @@ bool committed_text(const char *path, char **text, size_t *length, Endings *endi
         *text = NULL;
         *length = 0;
     } else {
-        // Without the commit, the rest names what was added.
-        *endings = conversion->endings == ENDINGS_GUESSED
-                       ? settle_guess(&place, object + strlen("HEAD"), *text, *length)
-                       : conversion->endings;
+        *endings = conversion->endings == ENDINGS_GUESSED ? settle_guess(&place, composed) : conversion->endings;
     }
 
     git_close(&place);
