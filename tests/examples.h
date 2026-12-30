@@ -23,8 +23,10 @@ static inline void link_folder(const char *folder, const char *home, const char 
     CHECK(platform_make_folder(path));
     snprintf(path, sizeof path, "%s/%s", home, place);
 
-    // An older build may have linked to a folder that has moved.
-    if (access(path, F_OK) != 0) {
+    char linked[PATH_MAX];
+
+    // An older build may have linked to another folder.
+    if (!realpath(path, linked) || strcmp(linked, target) != 0) {
         unlink(path);
     }
 
