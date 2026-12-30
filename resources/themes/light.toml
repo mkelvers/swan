@@ -1,0 +1,29 @@
+background = "#FFFFFF"
+raised = "#F3F3F6" # The sidebar, the tabs, menus and panels.
+title_bar = "#E2E2E8"
+border = "#D0D0D6"
+text = "#15151A"
+muted = "#676874"
+file = "#3E3F47" # The names in the sidebar.
+accent = "#CC048C"
+danger = "#C4042C" # Errors, and what was deleted.
+warning = "#C24700"
+added = "#08702F"
+changed = "#7D5A00"
+current_line = "#F3F3F6"
+selection = "#CCD5FE"
+use = "#E6EAFF" # Everywhere else that the name at the cursor is used.
+match = "#FFC8E6" # What a search found.
+link = "#0259D3"
+scrollbar = "#15151A33"
+
+[code]
+text = "#15151A"
+keyword = "#C30380"
+string = "#027B2F"
+comment = "#6D6D7A"
+number = "#7927D6"
+function = "#0259D3"
+type = "#04728A"
+constant = "#C9092E"
+punctuation = "#4C4C52"
