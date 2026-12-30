@@ -4,6 +4,9 @@
 #include "editor/text/unicode.h"
 #include "editor/text/walk.h"
 
+#include <libproc.h>
+#include <unistd.h>
+
 static Buffer *buffer_of(const char *text) {
     char *bytes = malloc(strlen(text) + 1);
     memcpy(bytes, text, strlen(text));
@@ -366,7 +369,8 @@ static Clusters clusters_of(const Buffer *buffer) {
 // Words are found a block at a time, and have to be the same as when looking at one character after another.
 static void fuzz_words(uint64_t seed) {
     static const char *const parts[] = {"a", "Z", "_", "0", "\x01", " ", "\t", ".", "(", "\n", "\r\n", "\u4E2D", "\u0301",
-                                        "\u0600", "\U0001F1E9\U0001F1F0", "\U0001F600", "\u200D", "\uFE0F", "\u3002"};
+                                        "\u0600", "\U0001F1E9\U0001F1F0", "\U0001F600", "\u200D", "\uFE0F", "\u3002", "!\u0308",
+                                        "#\uFE0F\u20E3", "\uAC00", "\u11A8", "\u0915", "\u094D", "\xD8", "\x80"};
     uint64_t random = seed + 99;
     char *bytes = malloc(3000);
     size_t length = 0;
@@ -426,6 +430,66 @@ static void fuzz_words(uint64_t seed) {
     }
 
     buffer_free(buffer);
+}
+
+static void test_words_in_odd_places(void) {
+    // The cursor can be inside a character once what was between its bytes is deleted.
+    Buffer *buffer = buffer_of("\xD8\x80 \u3002");
+    CHECK(walk_word_right(buffer, 1) == 2);
+    CHECK(walk_word_right(buffer, 0) == 6);
+    buffer_free(buffer);
+
+    // Longer than a cluster can be, so it is cut.
+    enum { SIGNS = 257 };
+    char text[SIGNS * 2 + 2] = {0};
+
+    for (size_t i = 0; i < SIGNS; i++) {
+        memcpy(text + i * 2, "\u0600", 2);
+    }
+
+    text[SIGNS * 2] = '.';
+    buffer = buffer_of(text);
+    CHECK(walk_word_right(buffer, 0) == SIGNS * 2 + 1);
+    buffer_free(buffer);
+}
+
+// Unlike time, this doesn't depend on what else the computer does.
+static uint64_t instructions(void) {
+    struct rusage_info_v4 usage;
+    CHECK(proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&usage) == 0);
+
+    return usage.ri_instructions;
+}
+
+static void test_work_in_long_words(void) {
+    static const char *const parts[] = {"!\u0308", "#\uFE0F\u20E3", "\u4E2D", ".", "a"};
+
+    for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
+        size_t size = strlen(parts[i]);
+        size_t length = 100000 / size * size;
+        char *bytes = malloc(length);
+
+        for (size_t j = 0; j < length; j += size) {
+            memcpy(bytes + j, parts[i], size);
+        }
+
+        Buffer *buffer = buffer_new(bytes, length);
+        size_t offset = 0;
+        uint64_t begin = instructions();
+
+        while (offset < length) {
+            offset = walk_next(buffer, offset);
+        }
+
+        uint64_t once = instructions() - begin;
+        begin = instructions();
+        CHECK(walk_word_right(buffer, 0) == length);
+        CHECK(instructions() - begin < once * 10);
+        begin = instructions();
+        CHECK(walk_word_left(buffer, length) == 0);
+        CHECK(instructions() - begin < once * 40);
+        buffer_free(buffer);
+    }
 }
 
 static Place plain_walk(const Buffer *buffer, size_t line, size_t offset, size_t column, int tab_width) {
@@ -589,6 +653,8 @@ int main(int count, char **arguments) {
     test_width_and_case();
     test_walk();
     test_place_before_split_accent();
+    test_words_in_odd_places();
+    test_work_in_long_words();
     test_places_stay_near();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
