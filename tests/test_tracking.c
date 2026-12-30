@@ -874,6 +874,9 @@ static void test_quiet_looks(void) {
     GIT("quiet", "commit", "--quiet", "--message=test");
     save_same(LATEST, "quiet");
     check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
+    // Git would list those that are only saved again too.
+    GIT("quiet", "config", "diff.autoRefreshIndex", "false");
+    check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
     write_text("quiet/.git/index.lock", "");
     check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
     CHECK(unlink(in_folder("quiet/.git/index.lock")) == 0);
@@ -1137,6 +1140,90 @@ static void test_endless_index(void) {
     CHECK(setrlimit(RLIMIT_FSIZE, &before) == 0);
 }
 
+static void lose_object(const char *name, const char *object) {
+    char *hash = git_line(in_folder(name), (const char *const[]){"rev-parse", object, NULL});
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/.git/objects/%.2s/%s", name, hash, hash + 2);
+    CHECK(unlink(in_folder(path)) == 0);
+    free(hash);
+}
+
+static void check_old_text(const char *name, const char *file, Since since, const char *expected) {
+    Comparison comparison;
+    CHECK(compare_files(in_folder(name), since, &comparison) == COMPARED);
+    CHECK(was(compared(&comparison, file), expected));
+    comparison_free(&comparison);
+}
+
+// Such a clone only has the texts of the branch that is checked out.
+static void test_partial_clone(void) {
+    make_repository("complete");
+    write_text("complete/changed.c", "first");
+    write_text("complete/gone.c", "first");
+    write_text("complete/staged.c", "first");
+    COMMIT("complete");
+    GIT("complete", "config", "uploadpack.allowFilter", "true");
+    GIT("complete", "checkout", "--quiet", "-b", "work");
+    write_text("complete/changed.c", "second");
+    write_text("complete/gone.c", "second");
+    write_text("complete/staged.c", "second");
+    COMMIT("complete");
+    GIT("complete", "checkout", "--quiet", "main");
+    char address[PATH_MAX + 8];
+    snprintf(address, sizeof address, "file://%s", in_folder("complete"));
+    const char *const clone[] = {"env", "GIT_NO_LAZY_FETCH=0", "git", "clone", "--quiet", "--filter=blob:none",
+                                 "--branch=work", address, in_folder("partial"), NULL};
+    CHECK(platform_run(clone));
+    make_changes("partial");
+    check_quiet("partial", "partial/.git", SINCE_COMMIT, CHANGES);
+    // The two that didn't change on the branch have their old text.
+    write_text("partial/left out/a.c", "new");
+    check_quiet("partial", "partial/.git", SINCE_BRANCH,
+                "*changed.c? *folder/changed.c -gone.c? *left out/a.c +new.c *staged.c?");
+    check_old_text("partial", "partial/folder/changed.c", SINCE_BRANCH, "old");
+}
+
+static void test_lost_texts(void) {
+    make_repository("lost");
+    write_text("lost/changed.c", "first");
+    write_text("lost/ends.c", "a\r\nb\r\n");
+    CHECK(symlink("same.c", in_folder("lost/link")) == 0);
+    COMMIT("lost");
+    // Git knows by the index that it leaves the line endings of the one that is there alone.
+    write_text("lost/.gitattributes", "ends.c text=auto\n\"left out/a.c\" filter=own\n");
+    COMMIT("lost");
+    write_text("lost/program", "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\ncat\n");
+    CHECK(chmod(in_folder("lost/program"), 0700) == 0);
+    write_text("lost/.git/info/exclude", "program\n");
+    GIT("lost", "config", "filter.own.clean", in_folder("lost/program"));
+    make_changes("lost");
+    write_at(LATEST, "lost", "staged.c", "new");
+    write_at(LATER, "lost", "ends.c", "a\r\nb\r\n");
+    write_at(LATER, "lost", "left out/a.c", "old");
+    CHECK(unlink(in_folder("lost/link")) == 0 && symlink("same.c", in_folder("lost/link")) == 0);
+    lose_object("lost", "HEAD:changed.c");
+    lose_object("lost", "HEAD:same.c");
+    static const char expected[] = "*changed.c? *folder/changed.c -gone.c +new.c *staged.c";
+    check_quiet("lost", "lost/.git", SINCE_COMMIT, expected);
+    check_old_text("lost", "lost/folder/changed.c", SINCE_COMMIT, "old");
+    check_quiet("lost/folder", "lost/.git", SINCE_COMMIT, "*changed.c");
+    CHECK(platform_stamp(in_folder("lost/ran")).file == 0);
+    // It does run when nothing stops it.
+    GIT("lost", "ls-files", "--modified");
+    CHECK(platform_stamp(in_folder("lost/ran")).file != 0);
+
+    // The sidebar needs no old texts, and the bars only that of their file.
+    Tree tree = OPEN("lost", NULL);
+    CHECK(state(&tree, "lost/changed.c") == GIT_CHANGED && state(&tree, "lost/same.c") == GIT_SAME);
+    tree_free(&tree);
+    check_committed("lost/changed.c", NULL);
+    check_committed("lost/staged.c", "old");
+
+    // Without its folders, a commit can't be compared with anything.
+    lose_object("lost", "HEAD^{tree}");
+    check_no_repository("lost");
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
@@ -1164,5 +1251,7 @@ int main(int count, char **arguments) {
     test_hooks_of_repository();
     test_locked_index();
     test_endless_index();
+    test_partial_clone();
+    test_lost_texts();
     printf("tracking: passed\n");
 }

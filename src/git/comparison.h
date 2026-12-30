@@ -16,7 +16,7 @@ typedef struct {
     OldText old;
     Endings endings; // Of the text on the disk.
     bool gone;   // It isn't there any more.
-    bool opaque; // A link, a repository, or something large or converted. Only its name is of use.
+    bool opaque; // A link, a repository, large, converted, or without a text in Git. Only its name is of use.
 } ComparedFile;
 typedef struct {
     ComparedFile *files; // In the order of strcmp.

@@ -82,28 +82,31 @@ run-tests: compile-tests
     #!/bin/sh
     set -eu
     run() { xargs -P $1 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _; }
-    # These mostly wait for the system, so they run beside the ones that keep a processor busy. More of either need too
-    # much memory at once.
+    # These mostly wait for the system. The first one needs the most memory at its end, so the second one should be done
+    # by then.
     {
         echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
+        echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
         echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
         echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
-        echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
     } | run 2 &
     waiting=$!
+    # These need much memory, so no more than two of them run at once.
     {
         echo "build/mac_view characters"
-        echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
-        # The ones that need much memory are mixed with small ones.
-        for seed in $(seq 0 200 1400); do
-            echo "build/app $seed 200"
-            for small in $(seq $((seed / 8)) 5 $((seed / 8 + 20))); do echo "build/text $small 5"; done
-        done
         for seed in 0 25 50 75 100 125 150 175; do
             echo "build/text_small $seed 25"
-            echo "build/editor $((seed * 8)) 200"
             echo "build/syntax $seed 25"
+        done
+        for seed in $(seq 0 200 1400); do echo "build/app $seed 200"; done
+    } | run 2 &
+    large=$!
+    {
+        echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
+        for seed in $(seq 0 5 195); do echo "build/text $seed 5"; done
+        for seed in 0 25 50 75 100 125 150 175; do
             echo "build/syntax_threads $seed 25"
+            echo "build/editor $((seed * 8)) 200"
             echo "build/server $seed 25"
         done
         echo build/includes $(find src -name '*.[ch]' -not -path 'src/platform/mac/*')
@@ -112,7 +115,8 @@ run-tests: compile-tests
         echo build/theme
         echo "build/make_settings_test $(mktemp -d "$TMPDIR/make_settings.XXXXXX")"
         echo build/lines 0 5000
-    } | run 4
+    } | run 2
+    wait $large
     wait $waiting
     echo "all tests passed"
 

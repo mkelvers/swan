@@ -96,14 +96,14 @@ void read_definition(Server *server, DefinitionQuestion *question, yyjson_val *r
 }
 
 void read_uses(Server *server, yyjson_val *result) {
-    Use *uses = allocate(yyjson_arr_size(result) * sizeof *uses);
+    size_t range_count;
+    RangedItem *ranges = read_ranges(result, &range_count);
+    Use *uses = allocate(range_count * sizeof *uses);
     size_t count = 0;
-    yyjson_arr_iter items = yyjson_arr_iter_with(result);
 
-    for (yyjson_val *item; (item = yyjson_arr_iter_next(&items));) {
-        yyjson_val *range = yyjson_obj_get(item, "range");
-        Use use = {read_position(server->edited.text, yyjson_obj_get(range, "start")),
-                   read_position(server->edited.text, yyjson_obj_get(range, "end"))};
+    for (size_t i = 0; i < range_count; i++) {
+        Use use = {position_offset(server->edited.text, ranges[i].start),
+                   position_offset(server->edited.text, ranges[i].end)};
 
         if (use.start < use.end) {
             uses[count++] = use;
@@ -112,6 +112,7 @@ void read_uses(Server *server, yyjson_val *result) {
 
     server->uses_request = 0;
     server->found_uses(uses, count);
+    free(ranges);
     free(uses);
 }
 

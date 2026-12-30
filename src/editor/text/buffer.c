@@ -6,6 +6,9 @@
 #include <assert.h>
 #include <string.h>
 
+// Walking that far takes no time that anyone could notice, even through a screen of lines that aren't ASCII.
+#define PLACE_GAP (PIECE_LIMIT / 16)
+
 static void add_block(Storage *storage, char *block) {
     if (storage->block_count == storage->block_capacity) {
         storage->block_capacity = storage->block_capacity ? storage->block_capacity * 2 : 4;
@@ -135,16 +138,24 @@ void buffer_free(Buffer *buffer) {
 
 void buffer_restore(Buffer *buffer, const Buffer *source) {
     assert(buffer->storage == source->storage);
+    Change change;
+
+    if ((buffer->places || source->places) && buffer_difference(buffer, source, &change)) {
+        if (!buffer->places) {
+            buffer->places = places_new();
+        }
+
+        places_edit(buffer->places, change.start, change.old_end, change.new_end - change.start);
+
+        if (source->places) {
+            places_restore(buffer->places, source->places, change.start, change.new_end, PLACE_GAP);
+        }
+    }
+
     Node *previous = buffer->root;
-    Places *previous_places = buffer->places;
     buffer->root = retain_pieces(source->root);
-    buffer->places = source->places ? places_copy(source->places) : NULL;
     buffer->version = source->version;
     release_pieces(previous);
-
-    if (previous_places) {
-        places_free(previous_places);
-    }
 }
 
 void buffer_replace(Buffer *buffer, size_t start, size_t end, const char *text, size_t length) {
@@ -191,6 +202,14 @@ const char *buffer_chunk(const Buffer *buffer, size_t offset, size_t *length) {
     *length = piece->length - skipped;
 
     return piece->text + skipped;
+}
+
+const char *buffer_chunk_before(const Buffer *buffer, size_t offset, size_t *length) {
+    size_t piece_start;
+    const Node *piece = offset > 0 ? find_piece(buffer->root, offset - 1, &piece_start) : NULL;
+    *length = piece ? offset - piece_start : 0;
+
+    return piece ? piece->text : NULL;
 }
 
 size_t buffer_read(const Buffer *buffer, size_t offset, size_t length, char *out) {
@@ -313,17 +332,17 @@ size_t buffer_line_end(const Buffer *buffer, size_t line) {
 }
 
 size_t buffer_remember(const Buffer *buffer, size_t line_start, int tab_width, Place place) {
-    if (place.offset - line_start >= PIECE_LIMIT) {
+    if (place.offset - line_start >= PLACE_GAP) {
         if (!buffer->places) {
             // Remembering changes nothing a caller can see, so it is allowed on a
             // buffer that is only being read.
             ((Buffer *)buffer)->places = places_new();
         }
 
-        places_add(buffer->places, line_start, tab_width, PIECE_LIMIT, place);
+        places_add(buffer->places, line_start, tab_width, PLACE_GAP, place);
     }
 
-    return place.offset + PIECE_LIMIT;
+    return place.offset + PLACE_GAP;
 }
 
 Place buffer_recall(const Buffer *buffer, size_t line_start, int tab_width, size_t offset_limit, size_t column_limit) {

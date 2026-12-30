@@ -13,8 +13,10 @@ typedef struct {
     size_t new_end;
 } Change;
 Buffer *buffer_new(char *bytes, size_t length);
+// The copy remembers only a few places in long lines, because the history has one for every step.
 Buffer *buffer_copy(const Buffer *buffer);
 void buffer_free(Buffer *buffer);
+// Takes the text of another one and what it remembers, and keeps the places that are still right.
 void buffer_restore(Buffer *buffer, const Buffer *source);
 void buffer_replace(Buffer *buffer, size_t start, size_t end, const char *text, size_t length);
 // Grows with every edit and comes back with the text that is restored, so of two copies it tells which text is older.
@@ -23,6 +25,8 @@ bool buffer_difference(const Buffer *before, const Buffer *after, Change *change
 size_t buffer_length(const Buffer *buffer);
 size_t buffer_read(const Buffer *buffer, size_t offset, size_t length, char *out);
 const char *buffer_chunk(const Buffer *buffer, size_t offset, size_t *length);
+// The text that ends at the offset.
+const char *buffer_chunk_before(const Buffer *buffer, size_t offset, size_t *length);
 size_t buffer_line_count(const Buffer *buffer);
 size_t buffer_line_at(const Buffer *buffer, size_t offset);
 size_t buffer_line_start(const Buffer *buffer, size_t line);
