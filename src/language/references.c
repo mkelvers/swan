@@ -15,7 +15,7 @@ typedef struct {
     Listing *list;
     Reference *places; // Those in the same file share its path.
     size_t count;
-    char *path; // Of the current file.
+    char *path; // Of the file that the server was asked from.
     FileStamp stamp;
     Buffer *text;
     void (*ready)(Listing *list);
@@ -119,7 +119,7 @@ static Buffer *current_text(const Job *job) {
     return buffer_new(bytes, length);
 }
 
-// The server knows the unsaved changes of the current file only.
+// The server knows the unsaved changes of the file that it was asked from only.
 static Buffer *text_of(const Job *job, const char *path, char error[ERROR_LIMIT]) {
     LoadedFile file;
 
@@ -131,7 +131,7 @@ static Buffer *text_of(const Job *job, const char *path, char error[ERROR_LIMIT]
         return NULL;
     }
 
-    // A link can lead to the current file.
+    // A link can lead to that file.
     if (exists(job->stamp) && same_stamp(job->stamp, file.stamp)) {
         free(file.bytes);
         return current_text(job);
@@ -239,13 +239,14 @@ static void places_listed(void *context) {
     free_job(job);
 }
 
-void list_references(const char *name, const Reference *places, size_t count, void (*ready)(Listing *list)) {
+void list_references(const char *name, const char *path, const Buffer *text, const Reference *places, size_t count,
+                     void (*ready)(Listing *list)) {
     forget_reference_list();
     Job *job = allocate(sizeof *job);
     *job = (Job){
         .list = listing_new(LISTING_USES, name, workspace_folder()),
-        .path = duplicate(app.left.path),
-        .text = buffer_copy(app.left.editor.buffer),
+        .path = duplicate(path),
+        .text = buffer_copy(text),
         .ready = ready,
     };
     copy_places(job, places, count);

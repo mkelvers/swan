@@ -176,7 +176,7 @@ static void show_uses(Match name, const Reference *places, size_t count) {
 
     char *text = text_of(name);
     definition.listed_from = position_at(app.left.editor.buffer, definition.from);
-    list_references(text, places, count, show_list);
+    list_references(text, app.left.path, app.left.editor.buffer, places, count, show_list);
     free(text);
 }
 
