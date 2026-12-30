@@ -5,7 +5,7 @@
 #include "platform/platform.h"
 
 #define TRY_SECONDS 0.001
-// Even slow files take less than a third of this, but some broken code takes minutes.
+// Large files take well under a second, but some broken code takes minutes.
 #define LIMIT_SECONDS 10.0
 #define LIMIT_SECONDS_PER_MEGABYTE 1.0
 #define LARGE_TREE 10000
@@ -146,6 +146,14 @@ static void free_job(Job *job) {
     free(job);
 }
 
+static void show_new_colors(Syntax *syntax) {
+    for (Syntax *file = syntax; file; file = file->around) {
+        forget_blocks(file);
+    }
+
+    platform_redraw();
+}
+
 static void job_done(void *context) {
     Job *job = context;
     Syntax *syntax = job->syntax;
@@ -171,12 +179,7 @@ static void job_done(void *context) {
         syntax->parsed = job->text;
         job->text = NULL;
         again = follow_text(syntax, syntax->parsed, newest_text(syntax));
-
-        for (Syntax *file = syntax; file; file = file->around) {
-            forget_blocks(file);
-        }
-
-        platform_redraw();
+        show_new_colors(syntax);
     }
 
     free_job(job);
@@ -214,6 +217,7 @@ void start_parsing(Syntax *syntax) {
             delete_tree(syntax->tree);
             syntax->tree = ts_tree_copy(job->previous);
             follow_text(syntax, syntax->newest, syntax->newest);
+            show_new_colors(syntax);
         }
     }
 
