@@ -248,11 +248,27 @@ bool is_being_deleted(const char *path) {
     return found;
 }
 
+static bool has_target(const Batch *batch, const char *path) {
+    for (size_t i = 0; i < batch->count; i++) {
+        const char *to = target_of(batch, &batch->changes[i]);
+
+        if (to && strcmp(to, path) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static bool any_saving(const Batch *batch, const Followers *followers) {
     bool saving = false;
 
     for (size_t i = 0; followers && i < batch->count; i++) {
         saving |= any_follower_saving(&followers[i]);
+    }
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        saving |= is_being_saved(tab_at(i)) && has_target(batch, side_of(tab_at(i))->path);
     }
 
     return saving;
@@ -528,7 +544,7 @@ static bool carry_out(Batch *batch, Followers *followers) {
 static bool run(Batch *batch) {
     Followers *followers = followers_of(batch);
 
-    // The save would bring the file back to its old path.
+    // The save would bring the file back to its old path, or replace it at its new one.
     if (any_saving(batch, followers)) {
         free_followers(followers, batch->count);
         wait_with(batch);
