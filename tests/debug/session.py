@@ -801,6 +801,25 @@ class Session:
 
         self.log.add("log.printed", text=text)
 
+    def watch_limits(self):
+        if not self.child:
+            return
+
+        self.meet_family()
+        ours = [self.child.pid] + [other.pid for other in self.others if other.poll() is None]
+        each = {pid: usage_of(pid)[0] for one in ours for pid in [one] + children_of(one)}
+        own = sum(each.values())
+        self.peak = max(self.peak, own)
+        used = sum(usage_of(pid)[0] for pid in children_of(os.getpid()))
+
+        # Several at once have to share it, and the largest gives way.
+        if own > self.limits[1] or (used > self.limits[1] and own * 2 >= used):
+            self.fail("memory", "it, its servers and the scripts used %d MB of the %d MB that all runs of this command may have" % (own >> 20, self.limits[1] >> 20),
+                      megabytes={name_of(pid): bytes >> 20 for pid, bytes in each.items()}, stacks=stack_of(self.child.pid))
+
+        if time.time() > self.until:
+            self.fail("time", "it took more than %d seconds" % self.limits[0], stacks=stack_of(self.child.pid))
+
     def child_ended(self):
         self.child.stdin.close()
         status = self.child.wait()
