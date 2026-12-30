@@ -1363,6 +1363,39 @@ static void test_after_gap(void) {
     seconds_per_look = 0;
 }
 
+static void test_yaml_below_unfinished_line(void) {
+    static const char *const lines[] = {"b", "b:", "b: \"x", "b: 'x", "b: [", "b: {c"};
+
+    for (size_t i = 0; i < sizeof lines / sizeof *lines; i++) {
+        char code[32];
+        size_t length = (size_t)snprintf(code, sizeof code, "a: 1\n%s\nc: 2\nd: 3", lines[i]);
+        Buffer *text = buffer_new(NULL, 0);
+        replace_all(text, code, length);
+        Syntax *syntax = syntax_open("a.yaml", text);
+        finish_work();
+        CHECK(syntax_kind_now(syntax, length - 1) == KIND_NUMBER);
+        syntax_close(syntax);
+        buffer_free(text);
+    }
+}
+
+static void test_long_yaml(void) {
+    enum { BLANK_LINES = 40000 };
+    static const char before[] = "a:\n- b: 1\n";
+    static const char after[] = "  c: 2\n- b: 3";
+    static char code[sizeof before + BLANK_LINES + sizeof after - 2];
+    memset(code, '\n', sizeof code);
+    memcpy(code, before, sizeof before - 1);
+    memcpy(code + sizeof code - (sizeof after - 1), after, sizeof after - 1);
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, code, sizeof code);
+    Syntax *syntax = syntax_open("a.yaml", text);
+    finish_work();
+    CHECK(syntax_kind_now(syntax, sizeof code - 1) == KIND_NUMBER);
+    syntax_close(syntax);
+    buffer_free(text);
+}
+
 // The parser counts the bytes of the hole, but never gets any of them, nor what comes after it in their place.
 static void test_text_with_hole(void) {
     enum { LENGTH = 300, START = 100, HOLE = 20 };
@@ -1919,6 +1952,8 @@ int main(int count, char **arguments) {
     test_typing_at_gap();
     test_typing_over_much();
     test_after_gap();
+    test_yaml_below_unfinished_line();
+    test_long_yaml();
     test_text_with_hole();
     test_counted_nodes();
     test_whole_file_replaced();
