@@ -901,7 +901,10 @@ static void test_large_answers(void) {
 
     Buffer *text = text_of("a;\n");
 
-    for (int step = 0; step < 4; step++) {
+    for (int step = 0; step < 7; step++) {
+        // Both answers were read, and only have to be put in order.
+        bool was_read = step > 3;
+        int stop = was_read ? step - 3 : step;
         Server *server = server_open(NULL, "/a.c", text);
         begin_server(offers);
         Sent sent = take_sent();
@@ -922,18 +925,20 @@ static void test_large_answers(void) {
 
         CHECK(say_result("textDocument/hover", "{\"contents\":\"late\"}") && *heard == 0);
 
-        if (step == 1) {
-            change(server, text, 0, 1, "b");
-        } else if (step == 2) {
+        CHECK(!was_read || (fake_finish_one() && fake_finish_one() && strcmp(heard, "late") == 0));
+
+        if (stop == 1) {
+            change(server, text, 0, 1, was_read ? "c" : "b");
+        } else if (stop == 2) {
             fake_program_end();
-        } else if (step == 3) {
+        } else if (stop == 3) {
             server_close(server);
         }
 
         fake_finish_work();
-        CHECK(strcmp(heard, step ? "" : "late 5000 in 1") == 0);
+        CHECK(strcmp(heard, was_read ? "late" : stop ? "" : "late 5000 in 1") == 0);
 
-        if (step < 3) {
+        if (stop < 3) {
             server_close(server);
         }
     }
