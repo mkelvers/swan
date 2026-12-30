@@ -41,7 +41,7 @@ For other TOML files, Tombi looks for a schema on [schemastore.org](https://www.
 
 clangd normally needs a `compile_commands.json` to know the include paths and which files belong together. Many C projects don't have one, so `src/language/project.c` does that job.
 
-It scans the workspace, or the Git repository if no workspace is open, and works out the include paths from the `#include` lines. Swan sends clangd a compile command for each file, which also makes clangd index the project in the background. Projects with more than 2,000 C files skip the index, because it takes too much time and memory.
+It scans the workspace, or the Git repository if no workspace is open, and works out the include paths from the `#include` lines. Swan sends clangd a compile command for each file, which also makes clangd index the project in the background. In projects with more than 2,000 C files, clangd reads a file only once it has a name in it that you look for, because the whole index takes too much time and memory.
 
 The scan can't know about flags such as `-D`. A project that needs those still needs a `compile_commands.json`. With one of those or a `.clangd`, Swan leaves everything to clangd. The scan also ignores symlinks that lead out of the project.
 
@@ -49,8 +49,14 @@ The scan can't know about flags such as `-D`. A project that needs those still n
 
 Command-clicking a definition lists its uses in all files. LSP doesn't say whether a place is a declaration, so Swan asks for the references twice, with and without declarations, and compares the two.
 
-If clangd hasn't finished indexing, Swan searches the project for files that contain the name and opens those in clangd first. clangd then decides which matches really are the same symbol.
+Without a build system, clangd knows only the files that it has read. So Swan searches the project for the files that contain the name and has clangd read those. clangd then decides which matches really are the same symbol. Swan asks again as more files are read, and the list grows where it is, without moving what you look at. Three dots at its end mean that there can be more than it has: the search goes on, was left, or some file could not be read by clangd, such as one over 4 MB.
 
-The results are a read-only tab made of lines from the files. It shows them as they were when it opened.
+A name can be in 10,000 files, and an open file costs clangd many megabytes. Its background index reads the same files several times faster and with a fraction of the memory, so the files go there, a batch at a time. The index has two blind spots. It doesn't read a file again whose compile command is the same as before, and clangd trusts what it saw while a file was open more than its index. So a file that has changed since, or was open once, is opened again, a few at a time. The index can also be turned off in clangd's own settings. If it stays silent for too long, Swan opens the files instead.
 
-A name can be used in thousands of files, and reading those takes seconds. So Swan puts the list together in the background, with a copy of the text of the current file, as nothing else has its unsaved changes. The list never leaves anything out. Typing, moving the cursor, a click, Escape, going anywhere else, or a question to you drops it, so that it never covers what you went on with. The same goes for a definition that the server hasn't found yet. VS Code does this too, while Neovim, Helix and Zed jump whenever the answer comes. What leaves you where you are, such as copying, saving or scrolling, doesn't drop it, and once the server has answered, neither does a change by another program.
+clangd names at most 1,000 places unless it is told otherwise, and says nothing about the rest. Swan starts it with `--limit-references=0`. That matters in projects with a build system too.
+
+The project is searched in parts, and the include paths come from the first one alone. All of Linux would give clangd 3,800 folders to look for each header in.
+
+The results are a read-only tab made of lines from the files. It shows them as they were when they were read.
+
+A name can be used in thousands of files, and reading those takes seconds. So Swan puts the list together in the background, with a copy of the text of the current file, as nothing else has its unsaved changes. The list never leaves anything out in silence. Typing, moving the cursor, a click, Escape, going anywhere else, or a question to you drops it, so that it never covers what you went on with. The same goes for a definition that the server hasn't found yet. VS Code does this too, while Neovim, Helix and Zed jump whenever the answer comes. What leaves you where you are, such as copying, saving or scrolling, doesn't drop it, and once the server has answered, neither does a change by another program. A list that is in sight already keeps growing until you leave its tab.
