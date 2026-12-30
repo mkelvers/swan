@@ -63,7 +63,7 @@ def damaged_text(folder):
 
 
 def hidden_characters(folder):
-    write(folder, "hidden.txt", "a \u0301b\ndelete \x7f and start \x01\nnext line \x85 and separator \u2028\nno width \u200b and mark \ufeff\n")
+    write(folder, "hidden.txt", "a \u0301b\ndelete \x7f and start \x01\nnext line \x85 and separator \u2028\nno width \u200b and mark \ufeff\nad\u200cmin and ad\U000e0041min\nPDF\u200c\u0647\u0627\n")
 
 
 def many_changes(folder):

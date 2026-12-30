@@ -4130,6 +4130,28 @@ static void test_invisible_characters(void) {
     }
 }
 
+static void test_stray_joiners(void) {
+    static const char *const stray[] = {
+        "d\xE2\x80\x8Cm", "d\xE2\x80\x8D", "d\xE2\x80\x8C\n", "\xD0\xB4\xE2\x80\x8C\xD0\xBE", "e\xCC\x81\xE2\x80\x8Cx",
+        "\xE1\xBA\xBF\xE2\x80\x8Cx", "d\xF3\xA0\x81\x81m", "a\xEF\xB8\x8F" "b", "1\xE2\x80\x8D" "2", " \xE2\x80\x8D" "b",
+    };
+    static const char *const needed[] = {
+        "PDF\xE2\x80\x8C\xD9\x87\xD8\xA7", " \xE2\x80\x8D\xD9\x87", "\xD9\x87\xE2\x80\x8C", "\xE0\xA4\x95\xE0\xA5\x8D\xE2\x80\x8C\xE0\xA4\xB7",
+        "1\xEF\xB8\x8F\xE2\x83\xA3", "\xC2\xA9\xEF\xB8\x8F", "\xE2\x9D\xA4\xEF\xB8\x8F", "e\xCC\x81", "e\xCD\x8F\xCC\x81",
+        "\xC2\xA0\xE2\x80\x8D\xE0\xA5\x87", "-\xE2\x80\x8D\xE0\xA4\xBF",
+    };
+
+    for (size_t i = 0; i < sizeof stray / sizeof *stray; i++) {
+        CHECK(draws(stray[i], "⬚"));
+    }
+
+    for (size_t i = 0; i < sizeof needed / sizeof *needed; i++) {
+        CHECK(!draws(needed[i], "⬚"));
+    }
+
+    CHECK(draws(stray[0], "d\xE2\x80\x8C") && draws(stray[0], "m"));
+}
+
 static void test_input_methods(void) {
     fake_file("/a.txt", "caf");
     start("/a.txt");
@@ -8237,6 +8259,7 @@ int main(int count, char **arguments) {
 
     test_hidden_characters();
     test_invisible_characters();
+    test_stray_joiners();
     test_input_methods();
     test_pairs();
     test_pairs_in_code();
