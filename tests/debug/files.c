@@ -246,3 +246,29 @@ bool seen_platform_rename(const char *from, const char *to, char error[ERROR_LIM
 bool seen_platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT]) {
     return two(platform_duplicate, "file.duplicate", from, to, error);
 }
+
+// A stand-in: a folder in the home of this run, and never the Trash of the user.
+bool seen_platform_trash(const char *path, char **where, char error[ERROR_LIMIT]) {
+    Event event = event_begin("file.trash");
+    char place[2048];
+    snprintf(place, sizeof place, "%s/Trash", getenv("HOME"));
+    platform_make_folder(place);
+    // The real one also takes two files with the same name.
+    snprintf(place, sizeof place, "%s/Trash/XXXXXX", getenv("HOME"));
+    size_t length = mkdtemp(place) ? strlen(place) : 0;
+    snprintf(place + length, sizeof place - length, "%s", strrchr(path, '/'));
+    bool ok = platform_rename(path, place, error);
+    changed();
+    *where = ok ? strdup(place) : NULL;
+    json_text(&event.fields, "path", path);
+    json_text(&event.fields, "where", *where);
+    json_text(&event.fields, "stand_in", "a folder of this run");
+
+    if (!ok) {
+        event_failed(&event, error);
+    }
+
+    event_end(&event);
+
+    return ok;
+}
