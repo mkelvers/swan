@@ -120,13 +120,15 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
         return;
     }
 
-    if (syntax->tree) {
-        move_tree(syntax->tree, syntax->text, text);
-    }
-
+    bool same = syntax->tree && !move_tree(syntax->tree, syntax->text, text);
     move_parts(syntax, text);
     buffer_free(syntax->text);
     syntax->text = buffer_copy(text);
+
+    if (same) {
+        return;
+    }
+
     forget_blocks(syntax);
 
     if (!syntax->job) {
