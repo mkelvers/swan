@@ -146,15 +146,20 @@ static void test_killed_while_saving(uint64_t seed) {
     uint64_t random = seed + 11;
     int seen[2] = {0};
 
+    pid_t parent = getpid();
+
     for (int round = 0; round < ROUNDS; round++) {
         pid_t child = fork();
         CHECK(child >= 0);
 
         if (child == 0) {
-            for (;;) {
+            // It would write to the disk for hours if the test itself is killed.
+            while (getppid() == parent) {
                 save(path, second, error);
                 save(path, first, error);
             }
+
+            _exit(0);
         }
 
         usleep(random_number(&random) % 30000);
@@ -173,6 +178,7 @@ static void test_killed_while_saving(uint64_t seed) {
 static void test_recovery(void) {
     int ready[2];
     CHECK(pipe(ready) == 0);
+    pid_t parent = getpid();
     pid_t child = fork();
 
     if (child == 0) {
@@ -181,7 +187,12 @@ static void test_recovery(void) {
         char error[ERROR_LIMIT];
         CHECK(platform_write(platform_recovery_new(), WRITE_RECOVERY, "", 0, text, &stamp, error));
         CHECK(write(ready[1], "!", 1) == 1);
-        pause();
+
+        while (getppid() == parent) {
+            usleep(100000);
+        }
+
+        _exit(0);
     }
 
     char byte;
