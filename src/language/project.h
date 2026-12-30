@@ -2,12 +2,11 @@
 
 #include "server/server.h"
 
-// The files that belong together, for when nothing tells the language server which ones do.
 typedef struct {
     const ServerFile *files;
     size_t count;
-    bool more; // Another part of the project is being searched.
-    bool left_out; // The server can't know all uses, as a file is too large, unreadable or without its headers.
+    bool more;
+    bool left_out;
 } FoundFiles;
 // Works in the background. In a large project it answers more than once, each time with other files. A new search ends
 // the one before without an answer.

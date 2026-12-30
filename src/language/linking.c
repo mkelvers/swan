@@ -27,7 +27,6 @@ static bool is_mark(size_t offset) {
     return buffer_read(app.left.editor.buffer, offset, 1, &byte) == 1 && strchr("\"'`<>", byte);
 }
 
-// The name of a file has signs between its words, and leads there as a whole.
 static bool string_around(size_t offset, Match *place) {
     const Buffer *buffer = app.left.editor.buffer;
     size_t line = buffer_line_at(buffer, offset);

@@ -27,9 +27,8 @@ typedef struct {
 
 static struct {
     size_t offset;
-    size_t from; // Where going back returns to.
+    size_t from;
     Position listed_from;
-    // What the server found, until it is known where the name is used.
     char *path;
     Position start;
     Position end;
@@ -38,16 +37,15 @@ static struct {
     size_t visit_count;
 } definition;
 
-// For a name in a project that the server doesn't know.
 static struct {
     char *name;
-    char *path; // The file that it is searched from, with its unsaved changes.
+    char *path;
     Buffer *text;
-    uint64_t tab; // The one with the list. 0 until it is there.
-    bool listing; // The list is on its way into its tab.
-    bool more; // Than was found so far.
-    bool left_out; // The server can't know all uses.
-    double wait; // Until the list is renewed with what was found by then.
+    uint64_t tab;
+    bool listing;
+    bool more;
+    bool left_out;
+    double wait;
     uintptr_t count;
 } search;
 
@@ -165,7 +163,6 @@ static char *text_of(Match name) {
 }
 
 static void show_list(Listing *list) {
-    // Another program can have changed the text since.
     Visit here = visit_now(definition.listed_from);
     show_listing(list);
     remember(here);
@@ -195,7 +192,7 @@ static void show_uses(Match name, ReferenceList list) {
     free(text);
 }
 
-// The name that a click on a keyword leads to can be somewhere else on the line.
+// A click on a keyword can lead to a name somewhere else on the line.
 static size_t name_offset(void) {
     return definition.here ? position_offset(app.left.editor.buffer, definition.start) : definition.offset;
 }
@@ -274,7 +271,6 @@ static void searched(FoundFiles found) {
     }
 }
 
-// The server knows only this file, so Swan looks for the name in the others.
 static void search_files(Match name) {
     ReferenceSearch by = {load, search_answered};
 
@@ -400,7 +396,6 @@ void go_back(void) {
             return;
         }
 
-        // References that were closed are gone, so the way leads on to the place before.
         if (tab) {
             show_tab(tab);
             arrive(visit.position, visit.position);

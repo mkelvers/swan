@@ -18,7 +18,7 @@ enum { LINES_AROUND = 2, FILES_AT_ONCE = 256 };
 typedef struct {
     Listing *list;
     ReferenceList places;
-    char *path; // Of the file that the server was asked from.
+    char *path;
     FileStamp stamp;
     Buffer *text;
     size_t text_seen;
@@ -39,7 +39,7 @@ typedef struct {
     File *files;
 } Reading;
 
-static Job *latest; // NULL if nobody waits for a list.
+static Job *latest;
 
 static size_t last_line(const Buffer *text) {
     size_t last = buffer_line_count(text) - 1;
@@ -137,7 +137,7 @@ static Buffer *text_of(const Job *job, const char *path, FileStamp *stamp, char 
         return NULL;
     }
 
-    // A link can lead to that file.
+    // Another path can lead to the same file.
     if (exists(job->stamp) && same_stamp(job->stamp, file.stamp)) {
         free(file.bytes);
         return current_text(job);
