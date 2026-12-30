@@ -16,8 +16,9 @@ void send_ahead(Server *server) {
     yyjson_mut_val *parameters;
     yyjson_mut_doc *message = new_call("workspace/symbol", &parameters);
     yyjson_mut_obj_add_str(message, parameters, "query", "");
-    // The server can still tell about earlier work. What it tells after this answer is about these files.
+    // The server can still tell about earlier work. What it told last before this answer is about these files too.
     server->ahead_request = send_request(server, message);
+    server->ahead_begun = false;
 }
 
 void add_ahead(Server *server, ReadFile file) {
@@ -54,6 +55,17 @@ void stop_ahead(Server *server) {
     finish(server, false);
 }
 
+void begin_ahead(Server *server) {
+    server->ahead_request = 0;
+
+    if (server->index == INDEX_IDLE) {
+        finish(server, true);
+        index_moved(server, true);
+    } else {
+        server->ahead_begun = true;
+    }
+}
+
 void read_progress(Server *server, yyjson_val *parameters) {
     yyjson_val *kind = yyjson_obj_get(yyjson_obj_get(parameters, "value"), "kind");
 
@@ -61,10 +73,10 @@ void read_progress(Server *server, yyjson_val *parameters) {
         return;
     }
 
-    bool finished = server->ahead_begun && yyjson_equals_str(kind, "end");
+    server->index = yyjson_equals_str(kind, "end") ? INDEX_IDLE : INDEX_BUSY;
+    bool finished = server->ahead_begun && server->index == INDEX_IDLE;
 
     if (finished) {
-        server->index_works = true;
         finish(server, true);
     }
 
@@ -77,7 +89,8 @@ void server_read_ahead(Server *server, const ServerFile *files, size_t count) {
     }
 
     server->reads_ahead = true;
-    server->ahead = allocate(count * sizeof *server->ahead);
+    // A search can have left some that are still being read.
+    server->ahead = reallocate(server->ahead, (server->ahead_count + count) * sizeof *server->ahead);
 
     for (size_t i = 0; i < count; i++) {
         bool open = server->edited.path && strcmp(server->edited.path, files[i].path) == 0;

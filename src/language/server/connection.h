@@ -70,6 +70,12 @@ typedef struct {
     bool complete; // Everything was read when it was asked.
 } Search;
 
+typedef enum {
+    INDEX_SILENT, // It can be off.
+    INDEX_BUSY,
+    INDEX_IDLE,
+} IndexState;
+
 struct Server {
     const Language *language;
     char *root;
@@ -128,8 +134,8 @@ struct Server {
     bool reads_ahead;
     int ahead_request; // 0 if no answer is expected.
     bool ahead_begun;
+    IndexState index;
     bool index_fails;
-    bool index_works; // It has read files.
     int uses_request;
     bool uses_waiting; // Until the server is ready.
     size_t uses_offset;

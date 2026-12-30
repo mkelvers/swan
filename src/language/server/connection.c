@@ -116,6 +116,7 @@ static void forget_program(Server *server) {
     server->reads_ahead = false;
     server->ahead_begun = false;
     server->ahead_request = 0;
+    server->index = INDEX_SILENT;
     inbox_clear(&server->inbox);
 }
 
@@ -222,6 +223,10 @@ static bool handle(Server *server, yyjson_doc *document) {
     if (method && id) {
         answer(server, method, id, parameters);
 
+        if (strcmp(method, "window/workDoneProgress/create") == 0) {
+            read_progress(server, parameters);
+        }
+
         // It knows more than when it was asked, such as after reading the whole project.
         if (strcmp(method, "workspace/diagnostic/refresh") == 0) {
             ask_problems(server);
@@ -251,8 +256,7 @@ static bool handle(Server *server, yyjson_doc *document) {
         server->initialize_request = 0;
         initialized(server, result);
     } else if (request == server->ahead_request) {
-        server->ahead_request = 0;
-        server->ahead_begun = true;
+        begin_ahead(server);
     } else if (request == server->pull_request) {
         read_pulled(server, message);
     } else if (request == server->suggest_request) {

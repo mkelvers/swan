@@ -201,7 +201,7 @@ void index_moved(Server *server, bool finished) {
 // The index can be off in the settings of clangd, or stuck on a file.
 static void open_instead(Server *server) {
     Search *search = &server->search;
-    server->index_fails = !server->index_works;
+    server->index_fails = server->index == INDEX_SILENT;
     search->indexing = false;
 
     for (size_t i = 0; i < server->ahead_count; i++) {
