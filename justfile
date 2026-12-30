@@ -227,7 +227,8 @@ recipes:
 [private]
 shaders:
     rm -rf build/shaders
-    cp -R src/platform/mac/shaders build/shaders
+    mkdir -p build/shaders
+    cp -R src/platform/mac/shaders/ build/shaders/
 
 # Puts the icons for files where the app and the tests find them.
 [private]
