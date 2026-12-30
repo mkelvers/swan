@@ -1,15 +1,148 @@
 #include "find.h"
 
+#include "editor/text/allocate.h"
 #include "editor/text/unicode.h"
 
-enum { BLOCK = 32, NOT_ASCII = 0xFF };
+enum { BLOCK = 32, NOT_ASCII = 0xFF, PATIENCE = 32, FEW = 8 };
+
+typedef struct {
+    const Buffer *buffer;
+    size_t offset;
+    const char *text;
+    size_t available;
+    char joined[4];
+} Reader;
+
+static Reader reader_at(const Buffer *buffer, size_t offset) {
+    Reader reader = {.buffer = buffer, .offset = offset};
+    reader.text = buffer_chunk(buffer, offset, &reader.available);
+
+    return reader;
+}
+
+// Returns false at the end of the text.
+static bool read_character(Reader *reader, uint32_t *folded) {
+    if (reader->available < sizeof reader->joined) {
+        // A piece may cut the character, or end here.
+        size_t length = buffer_read(reader->buffer, reader->offset, sizeof reader->joined, reader->joined);
+
+        if (length == 0) {
+            return false;
+        }
+
+        size_t size;
+        *folded = unicode_fold(unicode_decode(reader->joined, length, &size));
+        *reader = reader_at(reader->buffer, reader->offset + size);
+
+        return true;
+    }
+
+    unsigned char byte = (unsigned char)*reader->text;
+    size_t size = 1;
+
+    if (byte < 0x80) {
+        *folded = byte - 'A' < 26u ? byte + 32u : byte;
+    } else {
+        *folded = unicode_fold(unicode_decode(reader->text, reader->available, &size));
+    }
+
+    reader->offset += size;
+    reader->text += size;
+    reader->available -= size;
+
+    return true;
+}
+
+typedef struct {
+    size_t count;
+    uint32_t *characters;
+    size_t *kept; // After this many characters, how many of the last ones are also the first ones.
+} Pattern;
+
+static Pattern pattern_of(const char *query, size_t length) {
+    Pattern pattern = {0, allocate(length * sizeof(uint32_t)), allocate((length + 1) * sizeof(size_t))};
+    size_t size;
+
+    for (size_t i = 0; i < length; i += size) {
+        pattern.characters[pattern.count++] = unicode_fold(unicode_decode(query + i, length - i, &size));
+    }
+
+    pattern.kept[0] = 0;
+    pattern.kept[1] = 0;
+
+    for (size_t i = 1, kept = 0; i < pattern.count; i++) {
+        while (kept > 0 && pattern.characters[i] != pattern.characters[kept]) {
+            kept = pattern.kept[kept];
+        }
+
+        kept += pattern.characters[i] == pattern.characters[kept];
+        pattern.kept[i + 1] = kept;
+    }
+
+    return pattern;
+}
+
+static bool starts_character(const Buffer *buffer, size_t offset) {
+    char byte;
+
+    return buffer_read(buffer, offset, 1, &byte) == 1 && ((unsigned char)byte & 0xC0) != 0x80;
+}
+
+static size_t move_start(Reader *start, size_t matched, size_t kept) {
+    for (uint32_t left; matched > kept; matched--) {
+        read_character(start, &left);
+    }
+
+    return kept;
+}
+
+// Knuth-Morris-Pratt, which reads the text once however often the query repeats itself. It goes on from a near match,
+// gives up where only a few characters match, and moves `from` there.
+static bool find_repeating(const Buffer *buffer, const Pattern *pattern, size_t *from, size_t limit, Match *match) {
+    Reader start = reader_at(buffer, *from);
+    Reader reader = start;
+    size_t matched = 0;
+
+    while (start.offset < limit) {
+        uint32_t character;
+
+        if (!read_character(&reader, &character)) {
+            *from = limit;
+            return false;
+        }
+
+        while (matched > FEW && pattern->characters[matched] != character) {
+            matched = move_start(&start, matched, pattern->kept[matched]);
+        }
+
+        if (pattern->characters[matched] != character) {
+            break;
+        }
+
+        matched++;
+
+        if (matched == pattern->count) {
+            // In damaged text, it can begin with a byte from the middle of a character.
+            if (starts_character(buffer, start.offset)) {
+                *match = (Match){start.offset, reader.offset};
+                return true;
+            }
+
+            matched = move_start(&start, matched, pattern->kept[matched]);
+        }
+    }
+
+    *from = start.offset;
+
+    return false;
+}
 
 // `text` holds the first `available` bytes at `offset`.
 static bool matches_at(const Buffer *buffer, size_t offset, const char *text, size_t available, const char *query,
-                       size_t length, size_t *end) {
-    size_t position = 0;
+                       size_t length, size_t *matched, size_t *end) {
+    *matched = 0;
 
-    while (position < length) {
+    for (size_t position = 0; position < length; ++*matched) {
         char bytes[4];
 
         // Reading the buffer is slow, so it is only for characters that a piece may cut.
@@ -97,13 +230,15 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
     }
 
     unsigned char last = distance > 0 ? (unsigned char)unicode_fold((unsigned char)query[distance]) : first;
+    Pattern pattern = {0};
+    bool found = false;
 
-    while (from < limit) {
+    while (!found && from < limit) {
         size_t available;
         const char *chunk = buffer_chunk(buffer, from, &available);
 
         if (!chunk) {
-            return false;
+            break;
         }
 
         size_t end = limit - from < available ? limit - from : available;
@@ -115,11 +250,26 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
 
             size_t stop = end - start < BLOCK ? end : start + BLOCK;
 
-            for (size_t i = start; i < stop; i++) {
-                if (can_start(chunk + i, available - i, first) &&
-                    matches_at(buffer, from + i, chunk + i, available - i, query, length, &match->end)) {
+            for (size_t i = start; i < stop && end > 0; i++) {
+                if (!can_start(chunk + i, available - i, first)) {
+                    continue;
+                }
+
+                size_t matched;
+
+                if (matches_at(buffer, from + i, chunk + i, available - i, query, length, &matched, &match->end)) {
                     match->start = from + i;
-                    return true;
+                    found = true;
+                    end = 0;
+                } else if (matched > PATIENCE) {
+                    pattern = pattern.count > 0 ? pattern : pattern_of(query, length);
+
+                    // Going on from the next character would read the same text again and again.
+                    if (pattern.kept[matched] > FEW) {
+                        from += i;
+                        found = find_repeating(buffer, &pattern, &from, limit, match);
+                        end = 0;
+                    }
                 }
             }
         }
@@ -127,14 +277,19 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
         from += end;
     }
 
-    return false;
+    free(pattern.characters);
+    free(pattern.kept);
+
+    return found;
 }
 
 bool find_last(const Buffer *buffer, const char *query, size_t length, size_t from, size_t limit, Match *match) {
-    enum { WINDOW = 64 * 1024 };
+    enum { LARGEST = 64 * 1024 };
+    // Small at first, as every match in it is found before the last one.
+    size_t window = 256;
 
     while (limit > from) {
-        size_t start = limit - from > WINDOW ? limit - WINDOW : from;
+        size_t start = limit - from > window ? limit - window : from;
         size_t cursor = start;
         bool found = false;
 
@@ -149,6 +304,7 @@ bool find_last(const Buffer *buffer, const char *query, size_t length, size_t fr
         }
 
         limit = start;
+        window = window < LARGEST ? window * 2 : window;
     }
 
     return false;
