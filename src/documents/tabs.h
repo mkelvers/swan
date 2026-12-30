@@ -12,6 +12,7 @@ typedef struct {
     Listing *listing; // NULL if it is a file.
     OldLines *old_lines; // NULL if no change is open.
     uint64_t saved; // The revision that the file has.
+    bool half_written; // The file, because a save stopped in the middle.
     bool byte_order_mark;
     SaveJob *save; // NULL unless it is being saved.
     bool save_again;

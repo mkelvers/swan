@@ -41,6 +41,11 @@ typedef struct {
     bool changes_fail; // Nothing can be made, moved or deleted.
     int trashed;
     bool writes_fail;
+    const char *shared; // A file that has other names.
+    int shared_writes;
+    void (*before_shared)(void); // What happens before the next write into it.
+    bool shared_fails; // Writing into it stops in the middle.
+    bool copies_fail;
     double filter_seconds; // What each program takes.
     double look_seconds; // How much later it is after each look at the clock.
     double show_seconds; // How long the main thread is busy before it shows what was done in the background.

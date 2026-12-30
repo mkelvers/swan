@@ -3571,6 +3571,219 @@ static void test_recovery(void) {
     stop();
 }
 
+static void undo_and_wait(void) {
+    app_command(COMMAND_UNDO);
+    CHECK(text_is("a") && !fake.modified);
+    CHECK(strstr(fake_contents("/recovery/2"), "my a") && strcmp(fake_contents("/a.txt"), "a") == 0);
+}
+
+static void type_and_wait(void) {
+    type("2");
+    CHECK(strstr(fake_contents("/recovery/2"), "1my a"));
+}
+
+static void test_saving_shared(void) {
+    fake_file("/a.txt", "a");
+    fake.shared = "/a.txt";
+    start("/a.txt");
+
+    // Undo brings back what the file has, but the copy stays while the save writes into it.
+    type("my ");
+    fake_wait(1.1);
+    CHECK(fake_contents("/recovery/1") && !fake_contents("/recovery/2"));
+    app_command(COMMAND_SAVE);
+    fake.before_shared = undo_and_wait;
+    CHECK(fake_finish_one() && !fake.before_shared && fake.shared_writes == 1);
+    CHECK(strcmp(fake_contents("/a.txt"), "my a") == 0 && !fake_contents("/recovery/2"));
+    CHECK(fake.modified && text_is("a"));
+    fake_wait(1.1);
+    CHECK(strstr(fake_contents("/recovery/1"), "/a.txta"));
+    app_command(COMMAND_REDO);
+    CHECK(!fake.modified);
+    fake_finish_work();
+    CHECK(!fake_contents("/recovery/1"));
+
+    // So does typing, and that is recovered too.
+    app_command(COMMAND_DOCUMENT_START);
+    type("1");
+    app_command(COMMAND_SAVE);
+    fake.before_shared = type_and_wait;
+    fake_wait(5);
+    CHECK(!fake.before_shared && strcmp(fake_contents("/a.txt"), "1my a") == 0 && fake.modified);
+    CHECK(strstr(fake_contents("/recovery/1"), "12my a") && !fake_contents("/recovery/2"));
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(strcmp(fake_contents("/a.txt"), "12my a") == 0 && !fake.modified && fake.shared_writes == 3);
+    CHECK(!fake_contents("/recovery/1") && !fake_contents("/recovery/2"));
+    stop();
+}
+
+static void test_failing_shared(void) {
+    fake_file("/a.txt", "a");
+    fake.shared = "/a.txt";
+    start("/a.txt");
+
+    // Nothing was written yet, so the text from before is still the one that the file has.
+    fake.writes_fail = true;
+    type("my ");
+    fake_wait(1.1);
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(fake.questions == 1 && strcmp(fake.last_detail, "The disk is full.") == 0 && !fake_contents("/recovery/2"));
+    app_command(COMMAND_UNDO);
+    CHECK(!fake.modified);
+    app_command(COMMAND_REDO);
+    fake.writes_fail = false;
+
+    // After half of it was written, that text is gone too. The copy is the recovery file from then on.
+    fake.shared_fails = true;
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(fake.questions == 2 && strstr(fake.last_question, "Couldn’t save “a.txt”"));
+    CHECK(strstr(fake.last_detail, "The disk is full. Only a part of the file was written."));
+    CHECK(strcmp(fake_contents("/a.txt"), "my") == 0);
+    CHECK(!fake_contents("/recovery/1") && strstr(fake_contents("/recovery/2"), "my a"));
+    app_command(COMMAND_UNDO);
+    app_set_active(true);
+    CHECK(fake.modified && text_is("a"));
+    fake_wait(5);
+    CHECK(!strstr(fake_contents("/recovery/2"), "my a") && fake.modified);
+
+    // Closing says so, and another failure before anything is written changes nothing about that.
+    fake.writes_fail = true;
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(fake.questions == 3 && fake_contents("/recovery/2") && !fake_contents("/recovery/1"));
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 1 && strstr(fake.last_detail, "the text from before is gone too"));
+    fake.writes_fail = false;
+    fake.shared_fails = false;
+    fake_answer(SAVE);
+    CHECK(app_close_tab() && tab_count() == 1);
+    fake_finish_work();
+    CHECK(tab_count() == 0 && strcmp(fake_contents("/a.txt"), "a") == 0);
+    CHECK(!fake_contents("/recovery/1") && !fake_contents("/recovery/2"));
+
+    // Without a safe copy the file is replaced as a whole.
+    int writes = fake.shared_writes;
+    app_open("/a.txt");
+    fake.copies_fail = true;
+    type("5");
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(strcmp(fake_contents("/a.txt"), "5a") == 0 && fake.shared_writes == writes && !fake.modified);
+    stop();
+}
+
+static int recovery_flags(const char *path) {
+    int flags = -1;
+    sscanf(fake_contents(path), "swan-recovery 1 %*d %*d %*d %d", &flags);
+
+    return flags;
+}
+
+static void test_failing_shared_while_recovering(void) {
+    fake_file_bytes("/a.txt", "\xEF\xBB\xBF" "a", 4);
+    fake_file("/b.txt", "b");
+    fake.shared = "/a.txt";
+    start("/a.txt");
+    fake.busy = true;
+    type("my ");
+    fake_wait(1.1);
+    app_command(COMMAND_SAVE);
+
+    // An older text was still being written to the recovery file, and that never comes back.
+    fake.busy = false;
+    fake.shared_fails = true;
+    fake_finish_work();
+    CHECK(!fake_contents("/recovery/1") && strstr(fake_contents("/recovery/2"), "my a"));
+    type("new ");
+    fake_wait(5);
+    CHECK(!fake_contents("/recovery/1") && strstr(fake_contents("/recovery/2"), "my new a"));
+
+    // Nor does a newer text that was still being written, so it is written again.
+    fake.busy = true;
+    app_command(COMMAND_SAVE);
+    type("er ");
+    fake_wait(1.1);
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(!fake_contents("/recovery/2") && strstr(fake_contents("/recovery/1"), "my new a"));
+    fake_wait(5);
+    CHECK(!fake_contents("/recovery/2") && strstr(fake_contents("/recovery/1"), "my new er a"));
+
+    // A recovery file from before the save that worked says nothing about damage any more.
+    CHECK(recovery_flags("/recovery/1") == 3);
+    fake.shared_fails = false;
+    fake.busy = true;
+    app_command(COMMAND_SAVE);
+    type("and ");
+    fake_wait(1.1);
+    fake.busy = false;
+    fake_wait(5);
+    CHECK(recovery_flags("/recovery/1") == 1);
+
+    fake.shared_fails = true;
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    type("so ");
+    fake_wait(5);
+
+    // After a crash, there is one text for the file, which is the newest, and Swan still says that the file is damaged.
+    char recovered[256];
+    snprintf(recovered, sizeof recovered, "%s", fake_contents(fake_contents("/recovery/1") ? "/recovery/1" : "/recovery/2"));
+    stop();
+    fake_file("/orphan/1", recovered);
+    fake.orphans[0] = "/orphan/1";
+    fake_answer(0);
+    start(NULL);
+    CHECK(tab_count() == 1 && text_is("my new er and so a") && strstr(fake.last_detail, "only a part of the text"));
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 1 && strstr(fake.last_detail, "the text from before is gone too"));
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(!fake.modified && strcmp(fake_contents("/a.txt"), "\xEF\xBB\xBFmy new er and so a") == 0 && !fake_contents("/orphan/1"));
+    type("5");
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 1 && strstr(fake.last_detail, "Your changes will be lost"));
+    stop();
+}
+
+static void test_reloading_half_written(void) {
+    fake_file("/a.txt", "abcd");
+    fake.shared = "/a.txt";
+    fake.shared_fails = true;
+    start("/a.txt");
+    type("1");
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    fake_answer(DONT_SAVE);
+    run_action("workspace: reload");
+    CHECK(text_is("1a") && !fake.modified && !fake_contents("/recovery/1") && !fake_contents("/recovery/2"));
+    type("2");
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 1 && strstr(fake.last_detail, "Your changes will be lost"));
+    stop();
+}
+
+static void test_recovery_after_save_as(void) {
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    fake.shared = "/b.txt";
+    start("/a.txt");
+    type("my ");
+    fake_wait(1.1);
+    CHECK(strstr(fake_contents("/recovery/1"), "/a.txt"));
+
+    // The recovery file is about the new file, also if nothing could be written.
+    fake_choose("/b.txt");
+    fake.writes_fail = true;
+    app_command(COMMAND_SAVE_AS);
+    fake_wait(5);
+    CHECK(strstr(fake_contents("/recovery/1"), "/b.txtmy a") && strcmp(fake_contents("/a.txt"), "a") == 0);
+    stop();
+}
+
 static void test_recovering_tabs(void) {
     fake_file("/a.txt", "a");
     fake_file("/b.txt", "b");
@@ -7826,6 +8039,11 @@ int main(int count, char **arguments) {
     test_line_endings();
     test_new_document();
     test_recovery();
+    test_saving_shared();
+    test_failing_shared();
+    test_failing_shared_while_recovering();
+    test_reloading_half_written();
+    test_recovery_after_save_as();
     test_recovering_tabs();
     test_encodings();
     test_find();
