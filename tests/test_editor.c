@@ -490,6 +490,19 @@ static void fuzz_find(uint64_t seed) {
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 7;
     char text[4096];
     size_t length = random_text(&random, random_number(&random) % 300, text);
+
+    // Text made of its own beginning nearly matches in many places.
+    bool repeats = length > 0 && random_number(&random) % 2;
+
+    if (repeats) {
+        length = random_text(&random, 1 + random_number(&random) % 2, text);
+
+        for (size_t size; length < 500; length += size) {
+            size = 1 + random_number(&random) % length;
+            memcpy(text + length, text, size);
+        }
+    }
+
     Buffer *buffer = buffer_of(text, length);
 
     for (int i = random_number(&random) % 20; i > 0; i--) {
@@ -510,7 +523,7 @@ static void fuzz_find(uint64_t seed) {
         if (i % 2 == 0 && length > 0) {
             size_t start = random_number(&random) % length;
             size_t longest = length - start < 100 ? length - start : 100;
-            query_length = 1 + random_number(&random) % longest;
+            query_length = repeats ? longest : 1 + random_number(&random) % longest;
 
             for (size_t j = 0; j < query_length; j++) {
                 char byte = text[start + j];
