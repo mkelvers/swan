@@ -13,7 +13,8 @@
 typedef struct {
     size_t start;
     size_t end;
-    Place left; // A little before the edge.
+    Place left;     // A little before the edge.
+    Place composed; // Where the text goes on after what is composed. On other lines, the offset is SIZE_MAX.
 } Shown;
 
 typedef struct {
@@ -41,16 +42,59 @@ static size_t column_at(const Row *row, float x) {
     return x > row->left ? (size_t)(((double)x - (double)row->left) / (double)row->view->font.cell_width) : 0;
 }
 
+static Place walk_over_next(const Row *row, Place place) {
+    char cluster[CLUSTER_LIMIT];
+    size_t size = walk_cluster(row->editor->buffer, place.offset, cluster);
+    place.column += walk_columns(cluster, size, place.column, row->editor->tab_width);
+    place.offset += size;
+
+    return place;
+}
+
+// What is composed moves the text after it, also when it is itself before the edge.
+static void make_room(const Row *row, size_t line, size_t first, Shown *shown) {
+    const Editor *editor = row->editor;
+    size_t head = editor->selections[0].head;
+
+    if (editor->composition.length == 0 || head < shown->start || head > shown->end) {
+        return;
+    }
+
+    Place place = walk_to_offset(editor->buffer, line, head, editor->tab_width);
+
+    if (place.offset < head) {
+        return;
+    }
+
+    shown->composed = (Place){head, view_composed(editor, editor->composition.length, place.column)};
+
+    if (head >= shown->left.offset) {
+        return;
+    }
+
+    shown->left = place;
+
+    for (place = shown->composed; place.column <= first; place = walk_over_next(row, place)) {
+        shown->left = place;
+
+        if (place.offset == shown->end) {
+            break;
+        }
+    }
+}
+
 static Shown show_line(const Row *row, size_t line) {
     // What is one column wide even without text, such as an underline, must not reach the edge from before it.
     enum { ROOM = 2 };
     const Buffer *buffer = row->editor->buffer;
     size_t start = buffer_line_start(buffer, line);
     size_t column = column_at(row, row->start);
-    bool scrolled = column > ROOM;
+    size_t first = column > ROOM ? column - ROOM : 0;
+    Place left = first > 0 ? walk_to_column(buffer, line, first, row->editor->tab_width) : (Place){start, 0};
+    Shown shown = {start, buffer_line_end(buffer, line), left, {SIZE_MAX, 0}};
+    make_room(row, line, first, &shown);
 
-    return (Shown){start, buffer_line_end(buffer, line),
-                   scrolled ? walk_to_column(buffer, line, column - ROOM, row->editor->tab_width) : (Place){start, 0}};
+    return shown;
 }
 
 static const Shown *shown_line(const Row *row, size_t line) {
@@ -75,28 +119,43 @@ static size_t line_of(const Row *row, size_t offset) {
     return low;
 }
 
-// Goes on to an offset, or to the right edge.
-static Place walk_on(const Row *row, Place place, size_t offset) {
-    while (place.offset < offset && column_x(row, place.column) < row->end) {
-        char cluster[CLUSTER_LIMIT];
-        size_t size = walk_cluster(row->editor->buffer, place.offset, cluster);
+static Place past_composition(const Shown *shown, Place place) {
+    return place.offset == shown->composed.offset ? shown->composed : place;
+}
 
-        if (place.offset + size > offset) {
+// Goes on to where a range starts, or to the right edge.
+static Place walk_to_start(const Row *row, const Shown *shown, Place place, size_t offset) {
+    while (place.offset < offset && column_x(row, place.column) < row->end) {
+        Place next = walk_over_next(row, past_composition(shown, place));
+
+        if (next.offset > offset) {
             break;
         }
 
-        place.column += walk_columns(cluster, size, place.column, row->editor->tab_width);
-        place.offset += size;
+        place = next;
     }
 
-    return place;
+    // A range that starts earlier has what is composed inside it.
+    return offset < shown->composed.offset ? place : past_composition(shown, place);
+}
+
+// Goes on to where a range ends, or to the end of the line or the right edge. A part of a character can't be marked, so
+// that is all of it.
+static Place walk_to_end(const Row *row, const Shown *shown, Place place, size_t offset) {
+    size_t end = offset < shown->end ? offset : shown->end;
+
+    while (place.offset < end && column_x(row, place.column) < row->end) {
+        place = walk_over_next(row, past_composition(shown, place));
+    }
+
+    return place.offset < offset ? past_composition(shown, place) : place;
 }
 
 // Goes on from the last place if it is on the way.
 static Place walk_from(const Row *row, const Shown *shown, Place last, size_t offset) {
     bool on_the_way = last.offset >= shown->left.offset && last.offset <= offset;
 
-    return walk_on(row, on_the_way ? last : shown->left, offset);
+    return walk_to_start(row, shown, on_the_way ? last : shown->left, offset);
 }
 
 static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
@@ -125,7 +184,7 @@ static void draw_cluster(const Row *row, float y, size_t column, size_t columns,
                     replaced ? row->theme->muted : color, cluster, size);
 }
 
-static size_t draw_composition(const Row *row, float y, size_t column) {
+static void draw_composition(const Row *row, float y, size_t column) {
     const Composition *composition = &row->editor->composition;
     size_t start = column;
 
@@ -139,8 +198,6 @@ static size_t draw_composition(const Row *row, float y, size_t column) {
 
     float x = column_x(row, start);
     frame_rectangle(row->frame, x, y + row->view->font.line_height - 2, column_x(row, column) - x, 1, row->theme->text);
-
-    return column;
 }
 
 static uint32_t state_color(const Theme *theme, LineState state) {
@@ -180,17 +237,13 @@ static uint32_t text_color(const Row *row, size_t line, size_t line_start, size_
 
 static size_t draw_text(const Row *row, size_t line, const Shown *shown, float y) {
     const Buffer *buffer = row->editor->buffer;
-    size_t head = row->editor->selections[0].head;
-    bool composing = row->editor->composition.length > 0 && head >= shown->start && head <= shown->end;
     size_t first = column_at(row, row->start);
-    // What is composed moves the text after it, so what is at the edge can be from before it.
-    bool before = composing && head < shown->left.offset;
-    Place place = before ? walk_to_offset(buffer, line, head, row->editor->tab_width) : shown->left;
+    Place place = shown->left;
 
     while (place.offset <= shown->end && column_x(row, place.column) < row->end) {
-        if (composing && place.offset == head) {
-            place.column = draw_composition(row, y, place.column);
-            composing = false;
+        if (past_composition(shown, place).column > place.column) {
+            draw_composition(row, y, place.column);
+            place = shown->composed;
         }
 
         if (place.offset == shown->end) {
@@ -227,12 +280,12 @@ static Place draw_range(const Row *row, size_t line, Place last, size_t start, s
     const Shown *shown = shown_line(row, line);
     bool continues = end > shown->end && line + 1 < buffer_line_count(row->editor->buffer);
 
-    if (end <= shown->start || start > shown->end || (start == shown->end && !continues)) {
+    if (start == end || end <= shown->start || start > shown->end || (start == shown->end && !continues)) {
         return last;
     }
 
     Place from = walk_from(row, shown, last, start);
-    Place to = walk_on(row, from, end < shown->end ? end : shown->end);
+    Place to = walk_to_end(row, shown, from, end);
     draw_columns(row, view_line_top(row->view, line), from.column, to.column + continues, color);
 
     return from;
@@ -246,8 +299,8 @@ static void draw_link_line(const Row *row) {
         return;
     }
 
-    Place from = walk_on(row, shown->left, row->link->start);
-    Place to = walk_on(row, from, row->link->end);
+    Place from = walk_to_start(row, shown, shown->left, row->link->start);
+    Place to = walk_to_end(row, shown, from, row->link->end);
     float left = fmaxf(column_x(row, from.column), row->start);
     float right = fminf(column_x(row, to.column), row->end);
 
@@ -264,16 +317,19 @@ static uint32_t severity_color(const Theme *theme, Severity severity) {
 // Returns where it begins, for the next problem to go on from.
 static Place draw_wave(const Row *row, size_t line, Place last, const Problem *problem) {
     const Shown *shown = shown_line(row, line);
-    size_t start = problem->start > shown->start ? problem->start : shown->start;
-    size_t end = problem->end < shown->end ? problem->end : shown->end;
 
-    // What goes on over several lines isn't underlined where a line has no text.
-    if (end < start || (end == start && problem->start < shown->start)) {
+    if (problem->start > shown->end) {
         return last;
     }
 
-    Place from = walk_from(row, shown, last, start);
-    Place to = walk_on(row, from, end);
+    Place from = walk_from(row, shown, last, problem->start);
+    Place to = walk_to_end(row, shown, from, problem->end);
+
+    // What goes on over several lines isn't underlined where a line has no text.
+    if (to.column == from.column && problem->start < shown->start) {
+        return last;
+    }
+
     float left = fmaxf(column_x(row, from.column), row->start);
     float right = fminf(column_x(row, to.column > from.column ? to.column : from.column + 1), row->end);
     float step = 1 / row->view->scale;
@@ -387,31 +443,29 @@ static void draw_line_number(const Row *row, size_t number, float y, float text_
 }
 
 static void draw_matches(const Row *row, DrawOptions options) {
+    enum { LONG_LINE = 256 };
     const Buffer *buffer = row->editor->buffer;
-    // Where matches could overlap, the ones to show depend on where the search begins. Beginning well before what is
-    // visible, at multiples of a step, keeps them from changing at each move sideways. A match can have three times as
-    // many bytes as the query.
-    size_t step = 1024 + 3 * options.query_length;
+    // Other cases of its letters can have three times as many bytes.
+    size_t longest_match = 3 * options.query_length;
 
     for (size_t line = row->first; options.query_length > 0 && line <= row->last; line++) {
         const Shown *shown = shown_line(row, line);
-        size_t offset = shown->start;
         size_t end = shown->end;
         Place place = shown->left;
+        bool cut = place.offset - shown->start > longest_match;
+        size_t offset = cut ? place.offset - longest_match : shown->start;
 
-        if (end - offset > step) {
-            size_t steps = (place.offset - offset) / step;
-            offset += steps > 1 ? (steps - 1) * step : 0;
-            end = walk_next(buffer, walk_on(row, place, end).offset);
+        if (end - offset > LONG_LINE) {
+            end = walk_next(buffer, walk_to_start(row, shown, place, end).offset);
         }
 
         float y = view_line_top(row->view, line);
         Match match;
 
-        while (find_first(buffer, options.query, options.query_length, offset, end, &match)) {
-            place = walk_on(row, place, match.start);
+        while (find_covered(buffer, options.query, options.query_length, offset, end, &match)) {
+            place = walk_to_start(row, shown, place, match.start);
             size_t from = place.column;
-            place = walk_on(row, place, match.end);
+            place = walk_to_end(row, shown, place, match.end);
             draw_columns(row, y, from, place.column, row->theme->search_result);
             offset = match.end;
         }
@@ -755,8 +809,8 @@ void draw_field(Frame *frame, const View *view, const Editor *field, const Theme
     row.shown = &shown;
 
     if (selection->anchor != selection->head) {
-        Place from = walk_on(&row, shown.left, selection_start(selection));
-        Place to = walk_on(&row, from, selection_end(selection));
+        Place from = walk_to_start(&row, &shown, shown.left, selection_start(selection));
+        Place to = walk_to_end(&row, &shown, from, selection_end(selection));
         draw_columns(&row, text.y, from.column, to.column, theme->selection);
     }
 
@@ -770,14 +824,7 @@ void draw_field(Frame *frame, const View *view, const Editor *field, const Theme
 
     if (cursor_visible) {
         size_t column = walk_to_offset(field->buffer, 0, selection->head, field->tab_width).column;
-        const Composition *composition = &field->composition;
-
-        for (size_t i = 0; i < composition->cursor;) {
-            size_t size = unicode_cluster(composition->text + i, composition->length - i);
-            column += walk_columns(composition->text + i, size, column, field->tab_width);
-            i += size;
-        }
-
+        column = view_composed(field, field->composition.cursor, column);
         frame_rectangle(frame, column_x(&row, column) - 1, text.y, 2, view->font.line_height, theme->accent);
     }
 }
