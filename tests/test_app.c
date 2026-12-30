@@ -6403,10 +6403,10 @@ static void test_ignored_code(void) {
     fake_file("/w/build/last/deep/most.h", "int most;\n");
     fake_file("/w/build/unused/unused.h", "#include \"copy.h\"\n");
     fake_file("/w/build/copies/copy.h", "int copy;\n");
-    fake_file("/w/build/copies/plain.h", "int plain;\n");
+    fake_file("/w/build/in/deep/plain.h", "int plain;\n");
     fake_file("/w/build/a.c", "int one;\n");
     fake_file("/w/build/config.h", "int config;\n");
-    fake_file("/w/parts/other/config.h", "int other;\n");
+    fake_file("/w/parts/config.h", "int other;\n");
     fake_file("/w/inner/.git/HEAD", "");
     fake_file("/w/inner/build/a.c", "int one;\n");
     fake.ignored = "./build";
@@ -6417,9 +6417,9 @@ static void test_ignored_code(void) {
     Sent sent = take_sent();
     CHECK(has_option(&sent, "/w/src/a.c", "-I/w/build") && has_option(&sent, "/w/src/a.c", "-I/w/build/gen"));
     CHECK(has_option(&sent, "/w/src/a.c", "-I/w/build/last") && has_option(&sent, "/w/src/a.c", "-iquote/w/in/deep"));
-    CHECK(!has_option(&sent, "/w/src/a.c", "-iquote/w/build/copies"));
+    CHECK(!has_option(&sent, "/w/src/a.c", "-iquote/w/build/in/deep"));
     CHECK(has_option(&sent, "/w/in/deep/plain.h", "-I/w/build"));
-    CHECK(comes_before(&sent, "\"-iquote/w/build\"", "\"-iquote/w/parts/other\""));
+    CHECK(comes_before(&sent, "\"-iquote/w/build\"", "\"-iquote/w/parts\""));
     CHECK(!has_option(&sent, "/w/inner/build/a.c", "-I/w/build"));
     CHECK(!has_option(&sent, "/w/build/a.c", "-I/w/build") && !has_option(&sent, "/w/build/made.h", "-I/w/build"));
     free_sent(&sent);
