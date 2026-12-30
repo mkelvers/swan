@@ -83,10 +83,17 @@ void close_unneeded_server(void) {
 }
 
 static bool servers_started;
+static size_t openings; // Of several files at once. There can be more, as the system can ask while an error is shown.
 
 void show_language(void) {
     if (!app.left.syntax) {
         open_syntax();
+    }
+
+    // The files before the last one would each start a server that nobody needs.
+    if (openings > 0) {
+        server_rest(app.server);
+        return;
     }
 
     if (servers_started && server_exists(app.left.path, app.left.editor.buffer)) {
@@ -198,9 +205,16 @@ const char *folder_to_open(const char *const *paths, size_t count) {
 
 void app_open_all(const char *const *paths, size_t count) {
     const char *folder = folder_to_open(paths, count);
-    const char *shown = folder;
+    const char *shown = NULL;
 
-    for (size_t i = 0; i < count && !folder; i++) {
+    if (folder) {
+        app_open(folder);
+        return;
+    }
+
+    openings++;
+
+    for (size_t i = 0; i < count; i++) {
         if (platform_is_folder(paths[i])) {
             continue;
         }
@@ -215,6 +229,12 @@ void app_open_all(const char *const *paths, size_t count) {
 
     if (shown) {
         app_open(shown);
+    }
+
+    openings--;
+
+    if (current_tab()) {
+        show_language();
     }
 }
 
