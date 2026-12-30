@@ -56,7 +56,6 @@ static bool steps_over(const Editor *editor, char typed) {
         return false;
     }
 
-    // A quote after a backslash is part of the text.
     return around[1] == typed && !(is_quote(typed) && around[0] == '\\');
 }
 

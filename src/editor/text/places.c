@@ -23,8 +23,8 @@ struct Set {
     int tab_width;
     size_t count;
     size_t capacity;
-    size_t recent; // Where the last place was found, which is close to what the view shows.
-    Set *few;      // What copies get instead of this one. NULL until a copy needs it.
+    size_t recent;
+    Set *few;      // NULL until a copy needs it.
     Place places[]; // Counted from the start of the line.
 };
 

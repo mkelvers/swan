@@ -63,14 +63,12 @@ typedef enum {
     COMMAND_ZOOM_RESET,
     COMMAND_COUNT,
 } Command;
-// The name that people write in their files, such as "edit: new line", so it can't change.
+// People write it in their files, so it can't change.
 const char *command_name(Command command);
-// Returns COMMAND_NONE if there is no such command.
 Command command_named(const char *name);
 static inline bool command_moves(Command command) {
     return command >= COMMAND_LEFT && command <= COMMAND_DOCUMENT_END;
 }
-// Whether any field can do it, not only the document.
 static inline bool command_edits(Command command) {
     return command >= COMMAND_LEFT && command <= COMMAND_PASTE;
 }

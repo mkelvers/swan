@@ -112,7 +112,6 @@ typedef struct {
     size_t end;
 } Span;
 
-// Returns an empty span if the offset isn't in the middle of a character.
 static Span character_around(const Buffer *buffer, size_t offset) {
     char bytes[8];
     size_t first = offset < 3 ? 0 : offset - 3;
@@ -130,7 +129,7 @@ static Span character_around(const Buffer *buffer, size_t offset) {
     return (Span){offset, offset};
 }
 
-// One change covers every difference, and never splits a character.
+// Never splits a character.
 bool buffer_difference(const Buffer *before, const Buffer *after, Change *change) {
     size_t old_length = buffer_length(before);
     size_t new_length = buffer_length(after);

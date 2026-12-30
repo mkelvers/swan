@@ -178,7 +178,6 @@ void editor_insert(Editor *editor, const char *text, size_t length, EditKind kin
         length = kept;
     }
 
-    // Undo takes back one word at a time.
     char before = ' ';
     size_t start = selection_start(&editor->selections[0]);
     bool word_begins = length > 0 && text[0] != ' ' && start > 0 &&

@@ -7,7 +7,7 @@ typedef struct {
     size_t last;
 } Lines;
 Lines selected_lines(const Editor *editor, const Selection *selection);
-// After its line break.
+// Includes the line break.
 size_t line_limit(const Buffer *buffer, size_t line);
 // The caller frees it.
 char *match_newlines(const Editor *editor, const char *text, size_t length, size_t *matched_length);

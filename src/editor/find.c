@@ -20,7 +20,6 @@ static Reader reader_at(const Buffer *buffer, size_t offset) {
     return reader;
 }
 
-// Returns false at the end of the text.
 static bool read_character(Reader *reader, uint32_t *folded) {
     if (reader->available < sizeof reader->joined) {
         // A piece may cut the character.
@@ -108,8 +107,8 @@ static size_t move_start(Reader *start, size_t matched, size_t kept) {
     return kept;
 }
 
-// Knuth-Morris-Pratt, which reads the text once however often the query repeats itself. It gives up where the query no
-// longer repeats itself, and moves `from` there.
+// Reads the text once, however often the query repeats itself. It gives up where the query no longer does, and moves
+// `from` there.
 __attribute__((noinline)) static bool find_repeating(const Buffer *buffer, Pattern *pattern, size_t *from,
                                                      size_t limit, Match *match) {
     Reader start = reader_at(buffer, *from);
@@ -155,7 +154,6 @@ __attribute__((noinline)) static bool find_repeating(const Buffer *buffer, Patte
     return false;
 }
 
-// `text` holds the first `available` bytes at `offset`.
 static bool matches_at(const Buffer *buffer, size_t offset, const char *text, size_t available, const char *query,
                        size_t length, size_t *matched, size_t *end) {
     *matched = 0;

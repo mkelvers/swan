@@ -74,7 +74,6 @@ static bool always_stops(const Buffer *buffer, size_t from, size_t offset) {
            unicode_breaks(point, unicode_decode(text + middle, length - middle, &next_size));
 }
 
-// The last one up to the offset, or else `from`.
 static size_t safe_stop_before(const Buffer *buffer, size_t from, size_t offset) {
     while (offset > from && !always_stops(buffer, from, offset)) {
         offset--;
@@ -246,7 +245,6 @@ void walk_word(const Buffer *buffer, size_t offset, size_t *start, size_t *end) 
 
     Kind kind = kind_at(buffer, line_over ? walk_previous(buffer, offset) : offset);
 
-    // Clicking just after a word means the word, not the gap after it.
     if (!line_over && kind != KIND_WORD && offset > line_start) {
         Kind before = kind_at(buffer, walk_previous(buffer, offset));
         kind = before == KIND_WORD ? before : kind;

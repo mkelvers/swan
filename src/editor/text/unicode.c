@@ -124,7 +124,7 @@ static bool joins_hangul(uint32_t previous, uint32_t next) {
     }
 }
 
-// Whether two characters are one cluster whatever comes before them. Not for control characters.
+// Not for control characters.
 static bool always_joins(uint32_t previous, uint32_t next) {
     return next == BREAK_EXTEND || next == BREAK_ZWJ || next == BREAK_SPACINGMARK || previous == BREAK_PREPEND ||
            joins_hangul(previous, next);
@@ -240,7 +240,6 @@ bool unicode_breaks(uint32_t before, uint32_t after) {
         return previous != BREAK_CR || next != BREAK_LF;
     }
 
-    // These depend on what comes before them.
     bool flag = previous == BREAK_REGIONAL_INDICATOR && next == BREAK_REGIONAL_INDICATOR;
     bool emoji_sequence = previous == BREAK_ZWJ && (right & PICTOGRAPH);
     bool conjunct = (left & (LINKER | CONJUNCT_EXTEND)) && (right & CONSONANT);
