@@ -30,7 +30,7 @@ static struct {
     size_t unsaved_count;
     CompareResult result;
     Listing *list;
-    double asked;
+    double took;
 } job;
 
 static struct {
@@ -173,6 +173,8 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
 }
 
 static void find_changes(void *context) {
+    // Without the wait for the main thread, which can be busy when the list is ready.
+    double start = platform_time();
     Comparison comparison;
     job.result = compare_files(job.folder, job.since, &comparison);
 
@@ -188,6 +190,7 @@ static void find_changes(void *context) {
     }
 
     comparison_free(&comparison);
+    job.took = platform_time() - start;
 }
 
 static bool lists_changes(const Listing *list) {
@@ -271,7 +274,6 @@ static void start(void) {
     job.since = state.since;
     job.folder = folder;
     job.list = NULL;
-    job.asked = platform_time();
     copy_unsaved();
     platform_background(find_changes, show_found, NULL);
 }
@@ -339,7 +341,7 @@ static void show_found(void *context) {
     free(job.unsaved);
     char *folder = job.folder;
     // Git can take long in a large project, and shouldn't be busy all the time.
-    state.rested = now + 2 * (now - job.asked);
+    state.rested = now + 2 * job.took;
     show_list();
     free(folder);
 
