@@ -190,7 +190,7 @@ static bool server_starts(void) {
 }
 
 static bool server_reads(void) {
-#if __has_include("language/server/search.h")
+#if __has_include("language/server/search.h") // Older checkouts have no such file.
     return server_is_searching(app.server);
 #else
     return app.server && app.server->references.unread > 0;
