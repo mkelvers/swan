@@ -34,6 +34,7 @@ struct Listing {
     size_t use_count;
     size_t use_capacity;
     size_t highest_number;
+    bool more;
     // Taken by the editor of the tab.
     char *text;
     size_t length;
@@ -403,6 +404,11 @@ void renew_listing(Listing *list) {
     update_title();
 }
 
+void mark_listing(bool more) {
+    current_listing()->more = more;
+    platform_redraw();
+}
+
 // The use at the offset, or else the first one on its line.
 static const Use *use_near(const Listing *list, size_t offset) {
     const Buffer *text = app.left.editor.buffer;
@@ -510,4 +516,5 @@ void prepare_listing(DrawOptions *options) {
     options->uses = list->uses;
     options->use_count = list->use_count;
     options->cursor_visible = false;
+    options->more = list->more;
 }

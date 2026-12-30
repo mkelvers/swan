@@ -42,6 +42,8 @@ void show_listing(Listing *list);
 // there.
 void renew_listing(Listing *list);
 // The rest is for the one in the current tab.
+// Three dots at its end say that there is more than it has.
+void mark_listing(bool more);
 void open_from_listing(size_t offset);
 void click_listed(float x, float y);
 void select_listed_at(float x, float y);
