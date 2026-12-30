@@ -15,7 +15,9 @@ If there is no time for either, the background moves its own copy of the old tre
 
 Broken code can keep Tree-sitter busy for minutes, for example when a stray quote turns a megabyte of text into code. So an edit stops the running parse if it brings the text closer to the one parsed last, as undoing or deleting a typo does. The text itself is closest, then an older one, then one with something removed, and one with something added is furthest. If both have something added, or both something removed, the older of the two is closer. An edit can come closer only a few times in a row, so a parse soon gets to finish.
 
-Typing on never stops a parse, however long it takes. Some large files are slow to parse after every key, and would get no new colours while you type. That is also why there is no time limit.
+Typing on never stops a parse, however long it takes. Some large files are slow to parse after every key, and would get no new colours while you type.
+
+If the typo stays, nothing would stop its parse. So one ends after ten seconds, and one more for each megabyte, which is several times what the slowest real files take. The old colours then stay and move along with the text, as they do during any parse, and the next edit tries again. A file that opens with such a typo in it has no colours until then.
 
 The whole file is parsed, but colours are only looked up near the screen, in blocks of 50 lines. Very long lines are looked up in smaller pieces, because one minified line can hold the whole file. This follows [Zed's approach](https://github.com/zed-industries/zed/blob/51241d4560e98778bbf56a645655652b45993e96/crates/language/src/buffer.rs#L1868).
 
