@@ -349,6 +349,52 @@ static void test_kept_blocks(void) {
     }
 }
 
+// Otherwise a frame would look up more of the long lines than what is in sight.
+static void test_short_line_between_long(void) {
+    static const char comment[] = "/* c */\n";
+    Buffer *text = buffer_new(NULL, 0);
+
+    for (int i = 0; i < 9; i++) {
+        buffer_replace(text, 0, 0, "\n", 1);
+
+        for (int j = 0; j < 100; j++) {
+            buffer_replace(text, 0, 0, "f(1); ", 6);
+        }
+
+        buffer_replace(text, 0, 0, comment, sizeof comment - 1);
+    }
+
+    Syntax *syntax = syntax_open("a.c", text);
+    finish_work();
+    CHECK(syntax_kind_at(syntax, buffer_line_start(text, 8)) == KIND_COMMENT);
+    CHECK(syntax->block_bytes == sizeof comment - 1);
+    check_tree(syntax, text);
+    syntax_close(syntax);
+    buffer_free(text);
+}
+
+static void test_edit_in_short_code(void) {
+    static const char paragraph[] = "Some *slanted* text\n";
+    Buffer *text = buffer_new(NULL, 0);
+    buffer_replace(text, 0, 0, paragraph, sizeof paragraph - 1);
+    Syntax *syntax = syntax_open("a.md", text);
+    finish_work();
+    seconds_per_look = 1;
+
+    // It has its new colours at once, although the parse of the file isn't ready.
+    for (int i = 0; i < 4; i++) {
+        CHECK((syntax_kind_at(syntax, 7) == KIND_TEXT) == i % 2);
+        buffer_replace(text, 5, 6, i % 2 ? "*" : " ", 1);
+        syntax_update(syntax, text);
+        CHECK(syntax->job);
+    }
+
+    syntax_close(syntax);
+    buffer_free(text);
+    finish_work();
+    seconds_per_look = 0;
+}
+
 static void test_huge_comment(void) {
     static char comment[SYNTAX_LIMIT - 10];
     memset(comment, 'x', sizeof comment);
@@ -664,6 +710,7 @@ int main(int count, char **arguments) {
     for_each_language("colours", test_kinds);
     for_each_language("inside a string or comment", test_strings_and_comments);
     test_kept_blocks();
+    test_short_line_between_long();
 
     for (int i = 0; i < 2; i++) {
         threaded = i;
@@ -673,6 +720,7 @@ int main(int count, char **arguments) {
         test_long_code();
         test_typing_in_long_code();
         test_deep_code();
+        test_edit_in_short_code();
         test_huge_comment();
     }
 
