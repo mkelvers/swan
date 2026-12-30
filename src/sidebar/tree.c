@@ -388,16 +388,28 @@ void tree_add(Tree *tree, const char *folder, const char *path) {
     put_in_place(tree, folder, &added);
 }
 
-void tree_remove(Tree *tree, const char *const *paths, size_t count) {
+size_t *tree_find(const Tree *tree, const char *const *paths, size_t count) {
     Known known = know(tree);
+    size_t *found = allocate(count * sizeof *found);
+
+    for (size_t i = 0; i < count; i++) {
+        const TreeRow *row = known_row(known, paths[i], hash_of(paths[i]));
+        found[i] = row ? (size_t)(row - tree->rows) : SIZE_MAX;
+    }
+
+    free(known.rows);
+
+    return found;
+}
+
+void tree_remove(Tree *tree, const char *const *paths, size_t count) {
+    size_t *found = tree_find(tree, paths, count);
     bool *gone = allocate(tree->count * sizeof *gone);
     memset(gone, 0, tree->count * sizeof *gone);
 
     for (size_t i = 0; i < count; i++) {
-        const TreeRow *row = known_row(known, paths[i], hash_of(paths[i]));
-
-        if (row) {
-            gone[row - tree->rows] = true;
+        if (found[i] != SIZE_MAX) {
+            gone[found[i]] = true;
         }
     }
 
@@ -418,7 +430,7 @@ void tree_remove(Tree *tree, const char *const *paths, size_t count) {
     tree->count = kept;
     tree->version = next_version();
     free(gone);
-    free(known.rows);
+    free(found);
 }
 
 void tree_move(Tree *tree, const char *folder, const char *from, const char *to) {

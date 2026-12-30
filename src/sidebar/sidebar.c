@@ -647,6 +647,12 @@ void show_in_sidebar(const char *const *paths, size_t count) {
     select_nothing();
 
     for (size_t i = 0; i < count; i++) {
+        size_t folder_length = (size_t)(name_of(paths[i]) - paths[i]);
+
+        if (i > 0 && strncmp(paths[i - 1], paths[i], folder_length) == 0 && !strchr(paths[i - 1] + folder_length, '/')) {
+            continue;
+        }
+
         for (size_t row = 0; row < sidebar.tree.count; row++) {
             const TreeRow *found = &sidebar.tree.rows[row];
             const char *rest = rest_of_path(found->path, paths[i]);
@@ -659,8 +665,10 @@ void show_in_sidebar(const char *const *paths, size_t count) {
 
     show_rows();
 
+    size_t *rows = tree_find(&sidebar.tree, paths, count);
+
     for (size_t i = count; i-- > 0;) {
-        size_t row = index_of(paths[i]);
+        size_t row = rows[i];
 
         if (row != SIZE_MAX) {
             sidebar.tree.rows[row].selected = true;
@@ -670,6 +678,7 @@ void show_in_sidebar(const char *const *paths, size_t count) {
         }
     }
 
+    free(rows);
     stay_in_sidebar();
 }
 
