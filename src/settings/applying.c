@@ -34,7 +34,7 @@ static struct {
     SaveJob *writing; // NULL unless the size is on its way to the file.
     FileStamp replaced;
     double written;
-    bool opens;
+    bool open_when_written;
 } own;
 
 static void report(const char *problem) {
@@ -195,7 +195,7 @@ void open_settings(void) {
     }
 
     if (own.writing) {
-        own.opens = true;
+        own.open_when_written = true;
         return;
     }
 
@@ -270,9 +270,9 @@ static void size_written(void *context) {
 
     Tab *tab = tab_of(own.path);
     bool waits = tab && tab->save == job;
-    bool opens = own.opens;
+    bool opens = own.open_when_written;
     own.writing = NULL;
-    own.opens = false;
+    own.open_when_written = false;
 
     if (job->succeeded) {
         own.working.view.font_size = (float)own.written;
