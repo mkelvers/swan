@@ -313,7 +313,7 @@ bool answer_from_screen(Json *json, const char *what) {
     } else if (strcmp(what, "menus") == 0) {
         add_menus(json);
     } else if (strcmp(what, "colors") == 0 && current_tab()) {
-        describe_colors(json, app.left.syntax, app.left.path, buffer_length(app.left.editor.buffer));
+        describe_colors(json, &app.left);
     } else {
         return false;
     }

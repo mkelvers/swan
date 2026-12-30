@@ -19,6 +19,8 @@ typedef struct {
 extern Pending pending;
 // In milliseconds, or -1 if there is none. Those that only blink or guard something don't count.
 double next_timer(void);
+// Lets the main thread go on, and draws.
+void pump(double seconds);
 
 // One turn of the main thread. A turn inside another is part of that one.
 typedef struct {
