@@ -117,7 +117,7 @@ run-tests: compile-tests
     echo "all tests passed"
 
 [private]
-compile-debug code out flags: guard compile-libraries install-languages file-icons
+compile-debug code out flags: guard compile-libraries install-languages file-icons shaders themes drawing keys
     @tests/debug/build.sh '{{code}}' '{{out}}' '{{cflags}}' '{{flags}}' '{{libraries}}' '{{frameworks}}' {{jobs}}
 
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
