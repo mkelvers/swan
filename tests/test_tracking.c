@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <fts.h>
 #include <limits.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/xattr.h>
@@ -1081,6 +1082,12 @@ static void test_hooks_of_repository(void) {
     }
 }
 
+static void check_no_repository(const char *name) {
+    Comparison comparison;
+    CHECK(compare_files(in_folder(name), SINCE_COMMIT, &comparison) == NO_REPOSITORY && comparison.count == 0);
+    comparison_free(&comparison);
+}
+
 static void test_locked_index(void) {
     make_repository("locked");
     COMMIT("locked");
@@ -1115,9 +1122,20 @@ static void test_locked_index(void) {
 
     // The fault is not that there is no room for a copy.
     CHECK(chmod(index, 0) == 0);
-    Comparison comparison;
-    CHECK(compare_files(in_folder("locked"), SINCE_COMMIT, &comparison) == NO_REPOSITORY && comparison.count == 0);
-    comparison_free(&comparison);
+    check_no_repository("locked");
+}
+
+// It would fill the disk.
+static void test_endless_index(void) {
+    make_repository("endless");
+    COMMIT("endless");
+    CHECK(unlink(in_folder("endless/.git/index")) == 0);
+    CHECK(symlink("/dev/zero", in_folder("endless/.git/index")) == 0);
+    struct rlimit before;
+    CHECK(getrlimit(RLIMIT_FSIZE, &before) == 0);
+    CHECK(setrlimit(RLIMIT_FSIZE, &(struct rlimit){1 << 20, before.rlim_max}) == 0);
+    check_no_repository("endless");
+    CHECK(setrlimit(RLIMIT_FSIZE, &before) == 0);
 }
 
 int main(int count, char **arguments) {
@@ -1146,5 +1164,6 @@ int main(int count, char **arguments) {
     test_compressed_index();
     test_hooks_of_repository();
     test_locked_index();
+    test_endless_index();
     printf("tracking: passed\n");
 }
