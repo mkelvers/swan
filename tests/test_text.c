@@ -370,8 +370,9 @@ static Clusters clusters_of(const Buffer *buffer) {
 static void fuzz_words(uint64_t seed) {
     static const char *const parts[] = {"a", "Z", "_", "0", "\x01", "\x7F", " ", "\t", ".", "(", "\n", "\r\n",
                                         "\u4E2D", "\u0301", "\u0600", "\U0001F1E9\U0001F1F0", "\U0001F1E9", "\U0001F600",
-                                        "\u200D", "\uFE0F", "\u3002", "!\u0308", "#\uFE0F\u20E3", "\u1100", "\uAC00",
-                                        "\u11A8", "\u0915", "\u094D", "\u0915\u094D\u200D\u0915", "\xD8", "\x80"};
+                                        "\u200D", "\uFE0F", "\u3002", "!\u0308", "#\uFE0F\u20E3", "\u1100",
+                                        "\u1161\u11A8", "\uAC00", "\uAC01", "\u11A8", "\u0903", "\u0915", "\u094D",
+                                        "\u0915\u094D\u200D\u0915", "\xD8", "\x80"};
     uint64_t random = seed + 99;
     char *bytes = malloc(3000);
     size_t length = 0;
