@@ -46,7 +46,7 @@ static const char *current_path(void) {
 static void test_missing_language(void) {
     char home[] = "build/empty-home-XXXXXX";
     CHECK(mkdtemp(home));
-    link_folder("languages", home, ".swan");
+    link_folder("resources/languages", home, ".swan");
     // Swan looks for languages once, so this needs a Swan of its own.
     pid_t child = fork();
     CHECK(child >= 0);

@@ -22,13 +22,19 @@ static inline void link_folder(const char *folder, const char *home, const char 
     *strrchr(path, '/') = 0;
     CHECK(platform_make_folder(path));
     snprintf(path, sizeof path, "%s/%s", home, place);
+
+    // An older build may have linked to a folder that has moved.
+    if (access(path, F_OK) != 0) {
+        unlink(path);
+    }
+
     CHECK(symlink(target, path) == 0 || access(path, F_OK) == 0);
 }
 
 // Moves to another home folder, with the languages of this repository.
 static inline void use_languages(const char *home) {
     mkdir("build/languages", 0700);
-    link_folder("languages", home, ".swan");
+    link_folder("resources/languages", home, ".swan");
     link_folder("build/languages", home, "Library/Application Support/Swan/Languages");
     CHECK(setenv("HOME", home, 1) == 0);
 }
@@ -49,7 +55,7 @@ static inline void use_c(const char *home) {
 static inline glob_t find_samples(void) {
     glob_t queries;
     glob_t samples;
-    CHECK(glob("languages/queries/*", 0, NULL, &queries) == 0);
+    CHECK(glob("resources/languages/queries/*", 0, NULL, &queries) == 0);
     CHECK(glob("tests/languages/*/sample.*", 0, NULL, &samples) == 0);
 
     // No file is only markdown_inline, so the examples for Markdown have it.

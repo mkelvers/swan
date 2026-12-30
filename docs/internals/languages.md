@@ -33,7 +33,7 @@ line_comments = ["#"]
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-ruby", rev = "v0.23.1" }
 ```
 
-An entry with the name of a language or server that Swan knows takes the place of Swan's. [`languages/languages.toml`](../../languages/languages.toml) has all of those, as examples.
+An entry with the name of a language or server that Swan knows takes the place of Swan's. [`resources/languages/languages.toml`](../../resources/languages/languages.toml) has all of those, as examples.
 
 **Only add grammars you trust.** They are programs that run inside Swan, so a bad one can crash it or do anything that Swan can.
 
@@ -150,8 +150,8 @@ A red dot in the corner of the window means that something failed. Rest the mous
 
 ## Add a language to this repository
 
-1. Add the entry to `languages/languages.toml`.
-2. Write the colour rules in `languages/queries/<name>/highlights.scm`.
+1. Add the entry to `resources/languages/languages.toml`.
+2. Write the colour rules in `resources/languages/queries/<name>/highlights.scm`.
 3. Add `tests/languages/<name>/sample.<ending>`, with code that uses many parts of the language. It has to parse without errors.
 4. Add `tests/languages/<name>/examples.txt`. Copy the one from `c` and change the examples.
 5. If it has a server, add a file with a mistake to `tests/check_servers.c`, and its name to `test-servers` in the `justfile`.
