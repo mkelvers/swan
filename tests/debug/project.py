@@ -23,13 +23,17 @@ def lines_in(data):
     return [line[:-1] if line.endswith(b"\r") else line for line in lines] + ([last] if last else [])
 
 
-INVISIBLE = re.compile("[\x80-\x9f\xad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff0-\ufffc\U00013430-\U0001343f"
-                       "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e001f\U000e0080-\U000e00ff\U000e01f0-\U000e0fff]|^[\u200c\u200d]"
-                       "|\u115f(?![\u1100-\u11ff])|(?<![\u1100-\u11ff])\u1160(?![\u1100-\u11ff])")
+ALONE = "\x80-\x9f\xad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff0-\ufffb\U00013430-\U0001343f" \
+        "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e001f\U000e0080-\U000e00ff\U000e01f0-\U000e0fff"
+ATTACHED = "\u034f\u17b4\u17b5\u200c\u200d\ufe00-\ufe0f\U000e0020-\U000e007f\U000e0100-\U000e01ef"
+FILLERS = "(?<![\u1100-\u115f])\u115f+(?:\u1160+(?![\u1160-\u11ff])|(?![\u1100-\u11a7\uac00-\ud7a3]))|(?<![\u1100-\u11a7\uac00-\ud7a3])\u1160+(?![\u1160-\u11ff])"
+# What belongs to a character before it is only a group of its own after one that nothing can join.
+INVISIBLE = re.compile("[%s]|(?:(?<![^\0-\x1f\x7f\u180e%s])[%s]|[\u3164\uffa0\ufffc]|%s)[%s]*(?![%s\u0300-\u036f\u20d0-\u20ff])"
+                       % (ALONE, ALONE, ATTACHED, FILLERS, ATTACHED, ATTACHED))
 
 
 def with_pictures(text):
-    text = INVISIBLE.sub("\u2b1a", re.sub("[\x85\u2028\u2029]", "\u2424", text))
+    text = INVISIBLE.sub(lambda found: "\u2424" if found[0] in "\x85\u2028\u2029" else "\u2b1a", text)
 
     return "".join("\u2421" if c == "\x7f" else chr(0x2400 + ord(c)) if c < " " and c != "\t" else c for c in text)
 
