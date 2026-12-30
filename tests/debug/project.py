@@ -23,11 +23,15 @@ def lines_in(data):
     return [line[:-1] if line.endswith(b"\r") else line for line in lines] + ([last] if last else [])
 
 
+def with_pictures(text):
+    return "".join("\u2421" if c == "\x7f" else chr(0x2400 + ord(c)) if c < " " and c != "\t" else c for c in text)
+
+
 def shown(data):
     """How Swan shows bytes: one sign for each that isn't UTF-8, and pictures for control characters."""
     text = re.sub("[\udc80-\udcff]", "\ufffd", data.decode("utf-8", "surrogateescape"))
 
-    return "".join(chr(0x2400 + ord(c)) if ord(c) < 32 and c != "\t" else c for c in text)
+    return with_pictures(text)
 
 
 def first_difference(one, other):

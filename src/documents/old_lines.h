@@ -5,6 +5,7 @@
 // Shows what was there before a change, above the lines that are there now. Each tab can have one change open.
 typedef struct OldLines OldLines;
 void old_lines_free(OldLines *old);
+void old_lines_language_installed(OldLines *old, const char *path);
 // The rest is for the current tab.
 bool over_change(float x, float y);
 // Opens the change whose bar is there, or closes it again.

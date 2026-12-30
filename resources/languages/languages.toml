@@ -131,7 +131,7 @@ grammar = { git = "https://github.com/tree-sitter/tree-sitter-typescript", rev =
 files = ["*.yaml", "*.yml", ".clang-format", ".clang-tidy", ".clangd"]
 line_comments = ["#"]
 server = "yaml"
-grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-yaml", rev = "7708026449bed86239b1cd5bce6e3c34dbca6415" }
+grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-yaml", rev = "53883504a69172b4d9e94684ebeacf0b53dc1d83" }
 
 [server.bash]
 arguments = ["start"]

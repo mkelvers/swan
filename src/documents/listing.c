@@ -11,6 +11,8 @@
 
 #include <string.h>
 
+#define OPEN_SECONDS 0.004
+
 typedef struct {
     char *path;
     Buffer *text;
@@ -131,6 +133,11 @@ static char *add_space(Listing *list, size_t length) {
 
 void listing_add_line(Listing *list, ListedLine line, Target target) {
     if (list->line_count > 0) {
+        // A carriage return at the end of the last line would otherwise count as a part of its break.
+        if (list->length > 0 && list->text[list->length - 1] == '\r') {
+            *add_space(list, 1) = '\r';
+        }
+
         *add_space(list, 1) = '\n';
     }
 
@@ -579,12 +586,28 @@ bool move_in_listing(Command command) {
     return true;
 }
 
+void listing_language_installed(Listing *list) {
+    for (size_t i = 0; list && i < list->source_count; i++) {
+        Source *source = &list->sources[i];
+        source->colored = source->syntax;
+        syntax_language_installed(source->syntax);
+    }
+}
+
+static void draw_again(void *unused) {
+    (void)unused;
+    platform_redraw();
+}
+
 void prepare_listing(DrawOptions *options) {
     Listing *list = current_listing();
     const View *view = &app.left.view;
     size_t first = (size_t)(view->scroll_y / (double)view->font.line_height);
     size_t rows = (size_t)(view->height / view->font.line_height) + 2;
     first -= first > 0;
+    double deadline = platform_time() + OPEN_SECONDS;
+    bool late = false;
+    bool unopened = false;
 
     for (size_t i = first; i < list->line_count && i <= first + rows; i++) {
         if (list->codes[i] == NOWHERE) {
@@ -593,12 +616,18 @@ void prepare_listing(DrawOptions *options) {
 
         Source *source = &list->sources[list->codes[i]];
 
-        if (!source->colored && source->text) {
+        if (!source->colored && source->text && !late) {
             source->syntax = syntax_open(source->path, source->text);
             source->colored = true;
+            late = platform_time() >= deadline;
         }
 
+        unopened |= !source->colored && source->text;
         list->lines[i].syntax = source->syntax;
+    }
+
+    if (unopened) {
+        platform_after(0, draw_again, NULL);
     }
 
     options->lines = list->lines;
