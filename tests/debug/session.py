@@ -1,6 +1,6 @@
 """Runs swan-debug in a process of its own, keeps everything that it says, and explains how it ended."""
 
-import collections, ctypes, fcntl, glob, hashlib, json, os, re, shutil, stat, subprocess, sys, tempfile, time
+import collections, ctypes, fcntl, glob, hashlib, json, os, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
@@ -466,6 +466,22 @@ def open_folders(folder):
             open_folders(entry.path)
         elif entry.stat(follow_symlinks=False).st_flags:
             os.chflags(entry.path, 0, follow_symlinks=False)
+
+
+stopping = threading.Event()
+
+
+def stop(number, _):
+    """A run in another thread can't be interrupted, but it ends without its Swan."""
+    stopping.set()
+
+    for pid in children_of(os.getpid()):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    sys.exit(128 + number)
 
 
 def say(event):
