@@ -152,7 +152,7 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
 
     if (!readable) {
         free(text);
-        listing_add_name(list, listing_add_source(list, file->path, NULL), look);
+        listing_add_name(list, listing_add_source(list, file->path, NULL, (FileStamp){0}), look);
         return;
     }
 
@@ -163,8 +163,9 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
                                         length, &count);
     Buffer *now = buffer_new(text, length);
     Sources sources = {.line_count = count_lines(now)};
-    sources.new_source = listing_add_source(list, file->path, now);
-    sources.old_source = listing_add_source(list, file->path, buffer_new(file->old.text, file->old.length));
+    sources.new_source = listing_add_source(list, file->path, now, (FileStamp){0});
+    Buffer *old = buffer_new(file->old.text, file->old.length);
+    sources.old_source = listing_add_source(list, file->path, old, (FileStamp){0});
     file->old.text = NULL;
     sources.source = file->gone ? NOWHERE : sources.new_source;
     listing_add_name(list, sources.new_source, look);
