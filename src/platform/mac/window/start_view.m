@@ -107,6 +107,7 @@ static NSBezierPath *shape_from(NSString *commands) {
                                                                     error:&error];
     NSMutableArray<NSBezierPath *> *shapes = [NSMutableArray array];
     NSString *problem = drawing ? nil : error.localizedDescription;
+    bool found[FOLD_COUNT] = {false};
 
     // The tile behind the swan has no id.
     for (NSXMLElement *element in [drawing.rootElement elementsForName:@"path"]) {
@@ -119,11 +120,12 @@ static NSBezierPath *shape_from(NSString *commands) {
         const Fold *fold = fold_named(name);
         NSBezierPath *shape = shape_from([element attributeForName:@"d"].stringValue ?: @"");
 
-        if (!fold || !shape || shapes.count == FOLD_COUNT) {
+        if (!fold || !shape || found[fold - folds]) {
             problem = [NSString stringWithFormat:@"Swan can't draw the path \"%@\".", name];
             break;
         }
 
+        found[fold - folds] = true;
         _folds[shapes.count] = fold;
         [shapes addObject:shape];
     }
