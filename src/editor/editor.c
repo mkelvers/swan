@@ -10,7 +10,7 @@ static uint64_t next_revision(void) {
     return ++revision;
 }
 
-static void detect_style(Editor *editor) {
+void editor_detect_style(Editor *editor) {
     const Buffer *buffer = editor->buffer;
     size_t lines = buffer_line_count(buffer);
     size_t smallest = 0;
@@ -56,7 +56,7 @@ void editor_open(Editor *editor, char *bytes, size_t length) {
         .selection_count = 1,
         .revision = next_revision(),
     };
-    detect_style(editor);
+    editor_detect_style(editor);
 }
 
 void editor_close(Editor *editor) {
