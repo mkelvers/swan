@@ -6379,6 +6379,31 @@ static void test_growing_list(void) {
     free(all);
 }
 
+// Such as what a build makes. The others can need its headers, but the copies in it are no code of the project.
+static void test_ignored_code(void) {
+    fake_file("/w/src/a.c", "#include <made.h>\n#include \"plain.h\"\nint one;\n");
+    fake_file("/w/in/deep/plain.h", "int plain;\n");
+    fake_file("/w/build/made.h", "#include <more.h>\n");
+    fake_file("/w/build/gen/more.h", "#include <made.h>\n#include <deep/most.h>\n");
+    fake_file("/w/build/last/deep/most.h", "int most;\n");
+    fake_file("/w/build/unused/unused.h", "#include \"copy.h\"\n");
+    fake_file("/w/build/copies/copy.h", "int copy;\n");
+    fake_file("/w/build/copies/plain.h", "int plain;\n");
+    fake_file("/w/build/a.c", "int one;\n");
+    fake.ignored = "./build";
+    start("/w");
+    app_open("/w/src/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/w/src/a.c", "-I/w/build") && has_option(&sent, "/w/src/a.c", "-I/w/build/gen"));
+    CHECK(has_option(&sent, "/w/src/a.c", "-I/w/build/last") && has_option(&sent, "/w/src/a.c", "-iquote/w/in/deep"));
+    CHECK(!has_option(&sent, "/w/src/a.c", "-iquote/w/build/copies") && has_option(&sent, "/w/in/deep/plain.h", "-xc"));
+    CHECK(!has_option(&sent, "/w/build/a.c", "-xc") && !has_option(&sent, "/w/build/made.h", "-xc"));
+    free_sent(&sent);
+    stop();
+}
+
 // Another answer would take the place of a list that takes long to make, so that none is ever shown.
 static void test_slow_list(void) {
     static const char *const others[] = {"/w/b.c", "/w/c.c", "/w/d.c", "/w/e.c"};
@@ -7519,6 +7544,7 @@ int main(int count, char **arguments) {
     test_waiting_for_references();
     test_no_references();
     test_references_without_project();
+    test_ignored_code();
     test_index_links();
     test_index_folder_links();
     test_index_linked_root();
