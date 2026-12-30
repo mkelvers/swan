@@ -260,7 +260,8 @@ drawing:
 [private]
 keys:
     rm -rf build/keys
-    cp -R resources/keys build/keys
+    mkdir -p build/keys
+    cp -R resources/keys/ build/keys/
 
 # Puts the icons for files where the app and the tests find them.
 [private]
