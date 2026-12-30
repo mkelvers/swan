@@ -2589,7 +2589,7 @@ static void test_live_file(void) {
     stop();
 }
 
-static bool lists(const char *start) {
+static bool text_begins(const char *start) {
     char text[256];
     size_t length = strlen(start);
     CHECK(length <= sizeof text);
@@ -2598,7 +2598,7 @@ static bool lists(const char *start) {
 }
 
 static bool has_text(const char *text) {
-    return buffer_length(app.left.editor.buffer) == strlen(text) && lists(text);
+    return buffer_length(app.left.editor.buffer) == strlen(text) && text_begins(text);
 }
 
 static void add_indented_line(void) {
@@ -2974,7 +2974,7 @@ static void test_changes(void) {
     run_action("git: show changes");
     fake_finish_work();
     CHECK(current_listing() && strcmp(display_name(current_tab()), "Changes") == 0 && !is_modified(current_tab()));
-    CHECK(lists("new.txt\nfresh\n\nsrc/a.txt\n4\n5\n6\n7\nseven\nnew\n8\n9\n10\n\n12\n13\n14\n15\n\nsrc/gone.txt\n1\n2\n"));
+    CHECK(text_begins("new.txt\nfresh\n\nsrc/a.txt\n4\n5\n6\n7\nseven\nnew\n8\n9\n10\n\n12\n13\n14\n15\n\nsrc/gone.txt\n1\n2\n"));
     CHECK(state_of(0) == LINE_ADDED && state_of(1) == LINE_ADDED && state_of(3) == LINE_CHANGED);
     CHECK(state_of(6) == LINE_SAME && state_of(7) == LINE_REMOVED && state_of(8) == LINE_REMOVED);
     CHECK(state_of(9) == LINE_ADDED && state_of(10) == LINE_SAME && state_of(17) == LINE_ADDED);
@@ -2998,7 +2998,7 @@ static void test_changes(void) {
     fake_file("/project/new.txt", "fresh\nmore\n");
     fake_change("/project");
     fake_wait(5);
-    CHECK(lists("new.txt\nfresh\nmore\n\nsrc") && cursor_line() == 18);
+    CHECK(text_begins("new.txt\nfresh\nmore\n\nsrc") && cursor_line() == 18);
     uint64_t revision = app.left.editor.revision;
     fake_change("/project");
     fake_wait(5);
@@ -3009,7 +3009,7 @@ static void test_changes(void) {
     type("typed ");
     run_action("git: show changes");
     fake_finish_work();
-    CHECK(lists("new.txt\ntyped fresh\nmore\n") && tab_count() == tabs + 1);
+    CHECK(text_begins("new.txt\ntyped fresh\nmore\n") && tab_count() == tabs + 1);
 
     run_action("git: compare to main");
     fake_wait(5);
@@ -5075,7 +5075,7 @@ static void test_waiting_for_references(void) {
     find_uses(0);
     CHECK(tab_count() == 1 && strcmp(current_path(), "/w/a.c") == 0);
     fake_finish_work();
-    CHECK(tab_count() == 2 && lists("b.c\none;\ntwo;\n\nlink.c\nint one;\nint two;\n// unsaved"));
+    CHECK(tab_count() == 2 && text_begins("b.c\none;\ntwo;\n\nlink.c\nint one;\nint two;\n// unsaved"));
     CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 7);
 
     find_uses(0);
@@ -5099,7 +5099,7 @@ static void test_waiting_for_references(void) {
     app_set_active(true);
     CHECK(shows("new"));
     fake_finish_work();
-    CHECK(current_listing() && lists("b.c\none;\ntwo;\n\nlink.c\nint one;\nint two;"));
+    CHECK(current_listing() && text_begins("b.c\none;\ntwo;\n\nlink.c\nint one;\nint two;"));
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0 && cursor_offset() == 3);
     stop();
 
@@ -5920,7 +5920,7 @@ static void test_many_references(void) {
         size_t tabs = tab_count();
 
         if (edited) {
-            CHECK(lists("a.c\nint one;\n// unsaved"));
+            CHECK(text_begins("a.c\nint one;\n// unsaved"));
         }
 
         app_command(COMMAND_DOCUMENT_START);
@@ -5948,7 +5948,7 @@ static void test_many_references(void) {
         }
 
         if (edited) {
-            CHECK(lists("a.c\nint one;\n// unsaved"));
+            CHECK(text_begins("a.c\nint one;\n// unsaved"));
         }
 
         CHECK(leave || (app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0));
