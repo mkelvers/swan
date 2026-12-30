@@ -368,9 +368,9 @@ static Clusters clusters_of(const Buffer *buffer) {
 
 // Words are found a block at a time, and have to be the same as when looking at one character after another.
 static void fuzz_words(uint64_t seed) {
-    static const char *const parts[] = {"a", "Z", "_", "0", "\x01", " ", "\t", ".", "(", "\n", "\r\n", "\u4E2D", "\u0301",
-                                        "\u0600", "\U0001F1E9\U0001F1F0", "\U0001F600", "\u200D", "\uFE0F", "\u3002", "!\u0308",
-                                        "#\uFE0F\u20E3", "\uAC00", "\u11A8", "\u0915", "\u094D", "\xD8", "\x80"};
+    static const char *const parts[] = {"a", "Z", "_", "0", "\x01", "\x7F", " ", "\t", ".", "(", "\n", "\r\n", "\u4E2D", "\u0301",
+                                        "\u0600", "\U0001F1E9\U0001F1F0", "\U0001F1E9", "\U0001F600", "\u200D", "\uFE0F", "\u3002", "!\u0308",
+                                        "#\uFE0F\u20E3", "\u1100", "\uAC00", "\u11A8", "\u0915", "\u094D", "\xD8", "\x80"};
     uint64_t random = seed + 99;
     char *bytes = malloc(3000);
     size_t length = 0;
@@ -393,6 +393,12 @@ static void fuzz_words(uint64_t seed) {
         size_t before = i;
         size_t first = i;
         size_t last = i;
+        size_t line_start = buffer_line_start(buffer, buffer_line_at(buffer, offset));
+
+        // Further from a safe place than this, it can stop between two halves of a flag.
+        if (offset > line_start && offset - line_start <= CLUSTER_LIMIT * 4) {
+            CHECK(walk_previous(buffer, offset) == clusters.stops[i - 1]);
+        }
 
         while (before > 0 && clusters.kinds[before - 1] == 3) {
             before--;
@@ -462,7 +468,8 @@ static uint64_t instructions(void) {
 }
 
 static void test_work_in_long_words(void) {
-    static const char *const parts[] = {"!\u0308", "#\uFE0F\u20E3", "\u4E2D", ".", "a"};
+    static const char *const parts[] = {"!\u0308", "#\uFE0F\u20E3", "\u4E2D", ".", "a",
+                                        "\u2764\uFE0F", "\U0001F1E9\U0001F1F0", "\u1100\u1161\u11A8", "\x01"};
 
     for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
         size_t size = strlen(parts[i]);
