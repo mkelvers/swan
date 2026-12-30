@@ -66,11 +66,10 @@ static struct {
     double answered;
 } question;
 
-// Only one at a time too.
 static struct {
     Tree tree;
     char *folder;
-    uint64_t version; // Of the tree in the sidebar when it began.
+    uint64_t begun_from;
     bool running;
     bool outdated;
 } refreshing;
@@ -347,7 +346,7 @@ static void refresh_in_background(void *context) {
 static void show_refreshed(void *context) {
     refreshing.running = false;
     sidebar.refreshed = platform_time();
-    bool fits = refreshing.version == sidebar.tree.version;
+    bool fits = refreshing.begun_from == sidebar.tree.version;
 
     if (fits) {
         tree_take(&sidebar.tree, &refreshing.tree);
@@ -370,7 +369,7 @@ void refresh_sidebar(void) {
     if (!refreshing.running && workspace_folder()) {
         refreshing.running = true;
         refreshing.tree = tree_copy(&sidebar.tree);
-        refreshing.version = sidebar.tree.version;
+        refreshing.begun_from = sidebar.tree.version;
         refreshing.folder = duplicate(workspace_folder());
         platform_background(refresh_in_background, show_refreshed, NULL);
     }

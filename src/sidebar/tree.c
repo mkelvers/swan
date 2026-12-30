@@ -77,7 +77,7 @@ static int by_name(const void *a, const void *b) {
 static const TreeRow **place_in(Known known, const char *path, uint64_t hash) {
     size_t place = hash & known.mask;
 
-    while (known.rows[place] && (known.rows[place]->hash != hash || strcmp(known.rows[place]->path, path) != 0)) {
+    while (known.rows[place] && (known.rows[place]->path_hash != hash || strcmp(known.rows[place]->path, path) != 0)) {
         place = (place + 1) & known.mask;
     }
 
@@ -95,7 +95,7 @@ static Known know(const Tree *tree) {
     memset(known.rows, 0, size * sizeof *known.rows);
 
     for (size_t i = 0; i < tree->count; i++) {
-        *place_in(known, tree->rows[i].path, tree->rows[i].hash) = &tree->rows[i];
+        *place_in(known, tree->rows[i].path, tree->rows[i].path_hash) = &tree->rows[i];
     }
 
     return known;
@@ -145,7 +145,7 @@ static bool add_contents(Tree *tree, const char *folder, size_t depth, Known kno
             const TreeRow *before = known_row(known, path, hash);
             make_room(tree, 1);
             tree->rows[tree->count++] = (TreeRow){.path = path,
-                                                    .hash = hash,
+                                                    .path_hash = hash,
                                                     .depth = depth,
                                                     .folder = entry.folder,
                                                     .file = entry.file,
@@ -239,7 +239,7 @@ void tree_learn(Tree *tree, const Tree *answer) {
     Known known = know(answer);
 
     for (size_t i = 0; i < tree->count; i++) {
-        const TreeRow *row = known_row(known, tree->rows[i].path, tree->rows[i].hash);
+        const TreeRow *row = known_row(known, tree->rows[i].path, tree->rows[i].path_hash);
 
         if (row) {
             tree->rows[i].ignored = row->ignored;
@@ -255,7 +255,7 @@ void tree_take(Tree *tree, Tree *refreshed) {
 
     for (size_t i = 0; i < refreshed->count; i++) {
         TreeRow *row = &refreshed->rows[i];
-        const TreeRow *before = known_row(known, row->path, row->hash);
+        const TreeRow *before = known_row(known, row->path, row->path_hash);
         row->ignored = before && before->ignored;
         row->state = before ? before->state : GIT_SAME;
         row->selected = before && before->selected;
@@ -277,7 +277,7 @@ void tree_move(Tree *tree, const char *from, const char *to) {
             size_t size = strlen(to) + strlen(path + length) + 1;
             tree->rows[i].path = allocate(size);
             snprintf(tree->rows[i].path, size, "%s%s", to, path + length);
-            tree->rows[i].hash = hash_of(tree->rows[i].path);
+            tree->rows[i].path_hash = hash_of(tree->rows[i].path);
             free(path);
         }
     }

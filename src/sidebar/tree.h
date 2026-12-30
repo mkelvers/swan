@@ -5,7 +5,7 @@
 
 typedef struct {
     char *path;
-    uint64_t hash; // Of the path.
+    uint64_t path_hash;
     size_t depth;
     bool folder;
     bool open;
