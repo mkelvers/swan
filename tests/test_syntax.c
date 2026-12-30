@@ -1485,7 +1485,7 @@ static void test_counted_nodes(void) {
             // Up to this node there are as many as are still few.
             size_t end = first + MANY_NODES < count ? starts[first + MANY_NODES] : buffer_length(text);
             CHECK(!removes_much(syntax->tree, (Change){start, end, start}));
-            bool long_enough = end + 1 - start >= MANY_NODES / 10;
+            bool long_enough = end + 1 - start >= MANY_NODES / 4;
             CHECK(first + MANY_NODES >= count ||
                   removes_much(syntax->tree, (Change){start, end + 1, start}) == long_enough);
         }
