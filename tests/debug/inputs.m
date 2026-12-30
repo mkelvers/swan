@@ -421,6 +421,76 @@ static const char *use_mouse(const char *name, yyjson_val *input) {
     return NULL;
 }
 
+static const char *use_clipboard(yyjson_val *input) {
+    NSPasteboard *clipboard = NSPasteboard.generalPasteboard;
+    const char *text = text_of(input, "text");
+    [clipboard clearContents];
+    [clipboard setString:text ? @(text) : @"" forType:NSPasteboardTypeString];
+
+    return NULL;
+}
+
+static const char *select_text(yyjson_val *input) {
+    if (!current_tab()) {
+        return "no file is open";
+    }
+
+    const Buffer *buffer = app.left.editor.buffer;
+    size_t start = (size_t)number_of(input, "start", 0);
+    size_t end = (size_t)number_of(input, "end", (double)start);
+
+    if (start > buffer_length(buffer) || end > buffer_length(buffer)) {
+        return "the text isn't that long";
+    }
+
+    editor_select(&app.left.editor, start, end);
+    scroll_to_cursor(&app.left.view, &app.left.editor, REVEAL_CENTER);
+    platform_redraw();
+
+    return NULL;
+}
+
+static bool write_text(const char *path) {
+    const Buffer *buffer = app.left.editor.buffer;
+    size_t length = buffer_length(buffer);
+    NSMutableData *text = [NSMutableData dataWithLength:length];
+    buffer_read(buffer, 0, length, text.mutableBytes);
+
+    return [text writeToFile:@(path) atomically:YES];
+}
+
+static const char *get(yyjson_val *input) {
+    const char *what = text_of(input, "what");
+    const char *to = text_of(input, "to");
+    char kind[64];
+    snprintf(kind, sizeof kind, "answer.%s", what ? what : "nothing");
+    Json fields = {0};
+    bool ok = what && (answer_with(&fields, what) || answer_from_screen(&fields, what));
+
+    if (what && to && strcmp(what, "text") == 0) {
+        ok = current_tab() && write_text(to);
+        json_text(&fields, "path", to);
+    } else if (what && to && strcmp(what, "picture") == 0) {
+        ok = write_picture(to);
+        json_text(&fields, "path", to);
+    } else if (what && to && strcmp(what, "clipboard") == 0) {
+        NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+        ok = [text ?: @"" writeToFile:@(to) atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        json_text(&fields, "path", to);
+    }
+
+    Event event = event_begin(kind);
+    event.fields = fields;
+
+    if (!ok) {
+        event_failed(&event, "there is no such answer now");
+    }
+
+    event_now(&event);
+
+    return ok ? NULL : "there is no such answer now";
+}
+
 bool has_turns(yyjson_val *input) {
     const char *name = text_of(input, "do");
 
@@ -461,6 +531,20 @@ const char *run_input(yyjson_val *input) {
         [window_view() mouseExited:mouse(NSEventTypeMouseMoved, -1, -1, 0, 0)];
     } else if (strcmp(name, "scroll") == 0) {
         scroll((float)number_of(input, "x", 0), (float)number_of(input, "y", 0));
+    } else if (strcmp(name, "select") == 0) {
+        return select_text(input);
+    } else if (strcmp(name, "resize") == 0) {
+        show_window_for_debugging((float)number_of(input, "width", 1200), (float)number_of(input, "height", 800));
+    } else if (strcmp(name, "dark") == 0) {
+        app_set_dark(yyjson_get_bool(yyjson_obj_get(input, "on")));
+    } else if (strcmp(name, "focus") == 0) {
+        app_set_active(yyjson_get_bool(yyjson_obj_get(input, "on")));
+    } else if (strcmp(name, "clipboard") == 0) {
+        return use_clipboard(input);
+    } else if (strcmp(name, "get") == 0) {
+        return get(input);
+    } else if (strcmp(name, "record_text") == 0) {
+        records_text = yyjson_get_bool(yyjson_obj_get(input, "on"));
     } else if (strcmp(name, "settle") == 0) {
         pump(number_of(input, "least", 0));
     } else {
