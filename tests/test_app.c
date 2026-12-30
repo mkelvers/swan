@@ -3656,6 +3656,18 @@ static uint32_t color_of(char character) {
     return 0;
 }
 
+// What a frame has no time for has its colours in the next one.
+static void test_colors_of_next_frame(void) {
+    fake_file("/a.md", "p *a*\n\nq *b*\n\nr *c*\n\ns *d*\n");
+    start("/a.md");
+    fake.look_seconds = 1;
+    CHECK(color_of('d') == color_of('s'));
+    fake_finish_work();
+    CHECK(color_of('d') != color_of('s'));
+    fake.look_seconds = 0;
+    stop();
+}
+
 static void undo_held(void) {
     app_command(COMMAND_UNDO);
 }
@@ -6978,6 +6990,7 @@ int main(int count, char **arguments) {
     test_input_methods();
     test_pairs();
     test_pairs_in_code();
+    test_colors_of_next_frame();
     test_mouse();
     test_changing_during_drag();
     test_colors();

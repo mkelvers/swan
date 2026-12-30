@@ -16,6 +16,7 @@ just debug run ~/project script.jsonl # what a script says, or - to type the inp
 just debug run ~/project script.jsonl --timing
 just debug replay build/debug/runs/M47jIV
 just debug install --languages json,python
+just debug self-test
 ```
 
 `--source` builds another checkout, which shows whether an older or a changed Swan does the same. `--languages` sets the languages that a run knows. A language whose server isn't there has its colours but no server, because Swan would download it again in every run. `install` lets Swan download it once, for all later runs. `just debug run --help` has the rest.
@@ -23,6 +24,8 @@ just debug install --languages json,python
 The exit status is 0 if all is well, 1 if an input failed, 2 if Swan stopped, and 3 if nothing answered a dialog. `replay` gives 0 if the run ended as it did before, also if that was a crash.
 
 Several runs can go on at once, as each has its own home folder, settings and clipboard. A command stops at 3 GB for all its runs together.
+
+`just test` only looks whether `swan-debug` still fits the code and misses nothing that the code alone can tell, because everything else takes longer than all tests. So run `self-test` after changing `platform.h`, `app.h` or `swan-debug` itself.
 
 ## Output
 
@@ -85,6 +88,7 @@ jq -c 'select(.kind == "state.changed") | .changes[]' $log
 | `run.failed` | Swan stopped, with the `stacks` of all threads, the `last_input` and the `recent_events`. |
 | `run.replayed` | Whether the same inputs made it fail again, and the command to do so. |
 | `run.broken_line`, `run.killed_on_purpose` | Half an event before a crash, and the input `kill`. |
+| `check.failed`, `check.summary` | What `self-test` found. |
 
 `run.failed` says why with its code: `crash`, `hang`, `exit`, `killed`, `memory`, `time`, `unanswered` or `not_isolated`. A failed assertion or memory check is a `crash`, with its message.
 
@@ -143,6 +147,31 @@ The second is about the inputs, and lists what is allowed, so that one that can'
 | `click`, `right_click`, `move`, `leave`, `drag`, `scroll` | To the methods of Swan's view, as an event that nobody posts. |
 | `drop`, `clipboard` | To the view, with a clipboard in the memory of the run. |
 | Everything else | To the functions in `app.h` and `platform.h`. |
+
+`self-test` tries the items and shortcuts of macOS, and expects each to be refused before a stand-in for the call into macOS has to stop it.
+
+## When Swan changes
+
+`just test` compiles the recorder against the headers of Swan, and fails with the name of what is missing. `just app` doesn't, because the debug mode isn't a part of the app.
+
+A new function in `platform.h` needs one function in `tests/debug`, with the same arguments and `seen_` before its name. It goes beside those like it: `files.c` for files, `programs.c` for programs, `work.c` for jobs, timers and watching, and `window.m` for what the user sees. Nothing has to list it, because the build finds it by its name. This is a whole one:
+
+```c
+bool seen_platform_copy_file(const char *from, const char *to) {
+    Event event = event_begin("file.copy");
+    bool ok = platform_copy_file(from, to);
+    json_text(&event.fields, "from", from);
+    json_text(&event.fields, "to", to);
+    event_lost(&event, ok, "platform_copy_file");
+    event_end(&event);
+
+    return ok;
+}
+```
+
+If it would touch something of the user, such as the clipboard, it answers from the run instead of calling the real one. A new kind of event also needs a line under [Events](#events). A function that got other arguments, or is gone, is a compile error at its recorder, which then changes or goes as well.
+
+`just debug self-test` sees what only a run can show: an event, an input or a function of `app.h` that nothing in `EVERYTHING` in `selftest.py` leads to. It names each one. Run it after such a change, because it isn't a part of `just test`.
 
 ## How it works
 

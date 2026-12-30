@@ -52,7 +52,7 @@ def clone(source, target):
             mode = os.stat(parent).st_mode
             os.chmod(parent, mode | 0o700)
 
-            if os.path.isdir(path):
+            if os.path.isdir(path) and not os.path.islink(path):
                 os.makedirs(copy, exist_ok=True)
             elif not os.path.lexists(copy):
                 os.close(os.open(copy, os.O_CREAT | os.O_WRONLY))
@@ -64,10 +64,17 @@ def clone(source, target):
             raise OSError(done.stderr.decode("utf-8", "replace"))
 
 
+def may_read_link(path):
+    try:
+        return bool(os.readlink(path))
+    except PermissionError:
+        return False
+
+
 def closed_in(source):
-    """What nobody may read, so that the copy can only have its name. Never a link, whose copy leads to the same place."""
+    """What nobody may read, so that the copy can only have its name. A link counts by itself, not by where it leads."""
     closed = []
-    shut = lambda path, how: not os.path.islink(path) and not os.access(path, how)
+    shut = lambda path, how: not may_read_link(path) if os.path.islink(path) else not os.access(path, how)
 
     for root, folders, files in os.walk(source):
         found = [name for name in folders if shut(os.path.join(root, name), os.R_OK | os.X_OK)]
@@ -117,7 +124,7 @@ def git_is_lost(source, target):
     if identity(link):
         elsewhere = subprocess.run([GIT, "config", "--file", link + "/config", "core.worktree"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
 
-        if elsewhere or any(os.path.islink(link + "/" + name) for name in ("HEAD", "config", "index", "objects", "packed-refs", "refs")):
+        if elsewhere or any(os.path.islink(link + "/" + name) for name in ("HEAD", "config", "index", "logs", "objects", "packed-refs", "refs", "refs/heads")):
             return True
         elif not os.path.exists(source + "/.gitmodules"):
             return False
@@ -763,7 +770,9 @@ class Session:
         what = message.get("do")
 
         try:
-            if what in ("kill", "restart"):
+            if not isinstance(message.get("paths", []), list):
+                raise TypeError("paths has to be a list")
+            elif what in ("kill", "restart"):
                 return self.restart(message, answers)
             elif not self.child:
                 return self.not_done("Swan has quit")

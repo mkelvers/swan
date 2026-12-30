@@ -6,8 +6,8 @@
 
 #include <string.h>
 
-// The main thread parses for this long in each frame, as the rest of the frame needs time too.
-#define PARSE_SECONDS 0.0005
+// Enough for a page of ordinary Markdown, which would show without its colours for a frame otherwise.
+#define PARSE_SECONDS 0.0015
 // Many small pieces are parsed together, but a few long ones by different threads.
 #define BATCH_BYTES LONG_LINE_BYTES
 #define BATCH_LIMIT 64
@@ -142,9 +142,7 @@ static void forget(ShortCode *code) {
 
 // What the last frame showed stays, or an edit would take its colours away.
 static void forget_oldest(void) {
-    size_t shown = kept.shown < kept.shown_before ? kept.shown : kept.shown_before;
-
-    while (kept.bytes > SHORT_CODE_BYTES && !kept.oldest->waiting && kept.oldest->used <= shown) {
+    while (kept.bytes > SHORT_CODE_BYTES && !kept.oldest->waiting && kept.oldest->used <= kept.shown_before) {
         forget(kept.oldest);
     }
 }
@@ -247,9 +245,10 @@ TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node
     } else {
         *place = code;
         kept.bytes += size_of(code);
+        kept.added += size_of(code);
         make_newest(code);
 
-        if (frame.spent >= PARSE_SECONDS && !kept.needed) {
+        if ((kept.can_wait || frame.spent >= PARSE_SECONDS) && !kept.needed) {
             parse_later(code);
         }
 

@@ -89,6 +89,7 @@ run-tests: compile-tests
         echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
         echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
         echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
+        echo "tests/debug/fits.sh '{{cflags}}'"
     } | run 2 &
     waiting=$!
     # These need much memory, so no more than two of them run at once.

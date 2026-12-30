@@ -46,8 +46,10 @@ typedef struct {
     unsigned char *kinds;
     bool colored; // As it should be. It can still wait for code to be parsed again, for the next edit.
     bool waiting;
-    size_t arrived; // The file's count when it was made, and that of its uses.
-    size_t since;
+    // The counts of the short code when it was made.
+    size_t arrived;
+    size_t added;
+    size_t since; // Or SIZE_MAX if it has none.
 } Block;
 
 typedef struct {
@@ -76,6 +78,7 @@ typedef struct {
     ShortCode *newest; // The one used last.
     ShortCode *oldest;
     size_t bytes;
+    size_t added; // Also what is forgotten again.
     // Each use is counted, so that these tell whether a block still has all that it needs.
     size_t uses;
     size_t forgotten; // Everything up to this use.
@@ -84,6 +87,7 @@ typedef struct {
     size_t shown_before;
     bool missing; // From what was looked up last.
     bool needed; // Without waiting for the background.
+    bool can_wait; // As its colours are known.
 } KeptCode;
 
 extern KeptCode kept;
@@ -102,7 +106,7 @@ struct Syntax {
     int depth;
     Part parts[PART_LIMIT];
     size_t part_count;
-    Block blocks[BLOCK_LIMIT]; // A ring, from the oldest on.
+    Block *blocks; // A ring of BLOCK_LIMIT, from the oldest on. A part has none.
     size_t oldest_block;
     size_t block_count;
     size_t block_bytes;

@@ -29,7 +29,7 @@ tests/debug/seams.sh tests/generated
 grep -vxFf tests/generated/platform tests/generated/recorded | while read -r name; do
     sed -i '' "/^[^ ].*seen_$name(/,/^}/d" tests/debug/*.[cm]
 done
-cp tests/generated/commands.h tests/generated/not_recorded "$out"
+cp tests/generated/commands.h tests/generated/not_recorded tests/generated/app "$out"
 
 compile() { tests/compile.sh "$shared -Itests -Itests/generated" -liconv "$jobs"; }
 # The program that makes code for the build isn't a part of Swan.
@@ -43,14 +43,14 @@ cut -d '|' -f 1 build/compiling/all | xargs nm -mA | awk -v hidden="$out/hidden"
         module = $1
         sub(/\.o:$/, "", module)
     }
-    /\(__DATA,__(bss|data|common)\)/ && $NF ~ /^_[A-Za-z_0-9]+$/ {
+    /\(__DATA,__(bss|data|common|thread_vars)\)/ && $NF ~ /^_[A-Za-z_0-9]+$/ {
         list = module
         gsub(/\//, "_", list)
         sub(/\.c$/, "_variables.h", list)
         print "VARIABLE(" substr($NF, 2) ")" > ("tests/generated/" list)
     }
     # Inside a function, where nothing can read them.
-    /\(__DATA,__(thread_)?(bss|data|common|vars)\)/ && $NF ~ /^_[A-Za-z_0-9]+[.]/ { print module, substr($NF, 2) > hidden }'
+    /\(__DATA,__(thread_)?(bss|data|common|vars)\)/ && $NF ~ /^_[A-Za-z_0-9]+[.]/ && $NF !~ /[$]init$/ { print module, substr($NF, 2) > hidden }'
 touch "$out/hidden"
 
 wrap() { # <new source> <header that comes first> <source>

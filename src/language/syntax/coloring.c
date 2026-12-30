@@ -316,7 +316,14 @@ static Block new_block(Syntax *syntax, size_t offset) {
     size_t end = start_of(text, next);
     start += (offset - start) / piece * piece;
     end = end - start < piece ? end : start + piece;
-    Block block = {.start = start, .end = end, .kinds = allocate(end - start), .arrived = kept.arrived, .since = kept.uses};
+    Block block = {
+        .start = start,
+        .end = end,
+        .kinds = allocate(end - start),
+        .arrived = kept.arrived,
+        .added = kept.added,
+        .since = kept.uses,
+    };
     memset(block.kinds, KIND_TEXT, end - start);
     show_short_code(block.since);
     kept.missing = false;
@@ -339,7 +346,14 @@ static Block new_block(Syntax *syntax, size_t offset) {
 }
 
 static bool has_short_code(const Block *block) {
-    return block->since >= kept.forgotten && (!block->waiting || block->arrived == kept.arrived);
+    if (block->since == SIZE_MAX) {
+        return true;
+    }
+
+    // One that stays in sight keeps all code that was used after it, such as what you type beside it.
+    bool old = kept.added - block->added > SHORT_CODE_BYTES;
+
+    return !old && block->since >= kept.forgotten && (!block->waiting || block->arrived == kept.arrived);
 }
 
 static Block *find_block(Syntax *syntax, size_t offset) {
@@ -361,6 +375,10 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
         return KIND_TEXT;
     }
 
+    if (!syntax->blocks) {
+        syntax->blocks = allocate(BLOCK_LIMIT * sizeof *syntax->blocks);
+    }
+
     Block *found = find_block(syntax, offset);
     unsigned char *kinds = NULL;
 
@@ -380,6 +398,7 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
     }
 
     // This can finish the parse of a part, which forgets every block.
+    kept.can_wait = kinds;
     Block block = new_block(syntax, offset);
     size_t size = block.end - block.start;
 

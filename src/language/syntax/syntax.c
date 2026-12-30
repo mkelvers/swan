@@ -58,6 +58,7 @@ void syntax_close(Syntax *syntax) {
     buffer_free(syntax->newest);
     buffer_free(syntax->parsed);
     forget_blocks(syntax);
+    free(syntax->blocks);
     free(syntax->matches);
     free(syntax);
 }
@@ -96,7 +97,9 @@ static bool comes_back(const Syntax *syntax) {
 }
 
 void syntax_update(Syntax *syntax, const Buffer *text) {
-    if (!syntax) {
+    Change change;
+
+    if (!syntax || (syntax->tree && !buffer_difference(newest_text(syntax), text, &change))) {
         return;
     }
 
@@ -129,7 +132,6 @@ static bool begins_line_comment(const Syntax *syntax, const Language *language, 
     return false;
 }
 
-// What a key does goes by this, so it doesn't wait for the background as the colours do.
 static size_t find_matches_now(Syntax *syntax, size_t start, size_t end) {
     kept.needed = true;
     size_t count = find_matches(syntax, start, end);
@@ -138,19 +140,19 @@ static size_t find_matches_now(Syntax *syntax, size_t start, size_t end) {
     return count;
 }
 
-bool syntax_in_code(Syntax *syntax, size_t offset) {
+Kind syntax_kind_now(Syntax *syntax, size_t offset) {
     size_t count = syntax ? find_matches_now(syntax, offset, offset + 1) : 0;
-    bool in_code = true;
+    Kind kind = KIND_TEXT;
 
     for (size_t i = 0; i < count; i++) {
         Match match = syntax->matches[i];
 
         if (match.kind != CODE && match.start <= offset && offset < match.end) {
-            in_code = match.kind != KIND_STRING && match.kind != KIND_COMMENT;
+            kind = (Kind)match.kind;
         }
     }
 
-    return in_code;
+    return kind;
 }
 
 // Also finds the language there, which can be another one than that of the file.
