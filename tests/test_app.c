@@ -3076,6 +3076,7 @@ static void test_restoring_ends(void) {
 
 // Only the last carriage return belongs to the end of a line. The editor shows the others, so the list has to as well.
 static void check_returns(bool converted) {
+    fake.endings_converted = converted;
     fake.committed = converted ? "one\ntwo\n" : "one\r\ntwo\r\n";
     fake.compared = ":100644 100644 aa 00 M\na.txt\n";
     fake_file("/project/a.txt", "one\r\r\ntwo\r\n\r\r\nlast\r");
@@ -3140,7 +3141,6 @@ static void test_line_endings(void) {
     CHECK(has_text("a.txt\none\ntwo\nTWO\nthree"));
     stop();
     check_returns(true);
-    fake.endings_converted = false;
     check_returns(false);
 
     // The cursor follows its line when another program also changes how that ends.
