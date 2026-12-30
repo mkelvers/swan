@@ -61,14 +61,9 @@ static void make_room(const Row *row, size_t line, size_t first, Shown *shown) {
     }
 
     Place place = walk_to_offset(editor->buffer, line, head, editor->tab_width);
+    shown->composed = (Place){place.offset, view_composed(editor, editor->composition.length, place.column)};
 
-    if (place.offset < head) {
-        return;
-    }
-
-    shown->composed = (Place){head, view_composed(editor, editor->composition.length, place.column)};
-
-    if (head >= shown->left.offset) {
+    if (place.offset >= shown->left.offset) {
         return;
     }
 
