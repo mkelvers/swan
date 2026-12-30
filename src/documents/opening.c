@@ -71,7 +71,8 @@ static void open_syntax(void) {
 }
 
 void close_unneeded_server(void) {
-    if (server_exists(app.left.path, app.left.editor.buffer)) {
+    // The list of uses in sight can still be growing after its file was closed.
+    if (server_exists(app.left.path, app.left.editor.buffer) || server_is_searching(app.server)) {
         return;
     }
 

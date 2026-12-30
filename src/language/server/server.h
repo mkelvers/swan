@@ -98,6 +98,7 @@ bool server_search_in(Server *server, const ServerFile *files, size_t count, boo
 // Call it again and again while the search goes on. It answers with what is known by now, and gives up on files that the
 // server hasn't read for a long time, as some never say that they have. Returns false if the search has ended.
 bool server_hurry_search(Server *server);
+bool server_is_searching(const Server *server);
 // Forgets the questions of server_define and of the two that find references.
 void server_forget_definition(Server *server);
 void server_saved(Server *server);

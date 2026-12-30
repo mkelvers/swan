@@ -278,3 +278,7 @@ bool server_search_in(Server *server, const ServerFile *files, size_t count, boo
 
     return true;
 }
+
+bool server_is_searching(const Server *server) {
+    return server && server->search.going;
+}
