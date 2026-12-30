@@ -5042,6 +5042,12 @@ static void find_uses(size_t line) {
     answer_uses(line);
 }
 
+static void drag_by(float x, float y, float right, float down) {
+    app_mouse_down(x, y, 1, false);
+    app_mouse_drag(x + right, y + down);
+    app_mouse_up();
+}
+
 static void start_with_uses(void) {
     fake_file("/w/.clangd", "");
     fake_file("/w/a.c", "int one;\nint two;\n");
@@ -5119,6 +5125,11 @@ static void test_waiting_for_references(void) {
                 CHECK(!app_key('q', MODIFIER_CONTROL));
                 app_scroll(0, -10);
                 app_mouse_move(500, 300);
+                app_resize(1000, app.left.y + app.left.view.font.line_height, 2);
+                Box handle = scroll_handle(&app.left.view, &app.left.editor);
+                CHECK(handle.height > 0);
+                drag_by(app.left.x + handle.x + 2, app.left.y + handle.y + 1, 0, 5);
+                drag_by(app.left.x, app.left.y + 1, 20, 0);
             }
 
             if (i == 0) {
@@ -5132,6 +5143,74 @@ static void test_waiting_for_references(void) {
         CHECK(current_listing() && tab_count() == 2);
         stop();
     }
+
+    // Nor does a key that means nothing in the sidebar, where the keyboard stays after a click with Cmd.
+    float x;
+    float y;
+    start_with_uses();
+    point_at(5, 0, &x, &y);
+    app_command(COMMAND_SIDEBAR);
+    app_follow(x, y);
+    app_mouse_up();
+    answer_uses(0);
+    CHECK(!app_key('q', MODIFIER_CONTROL));
+    fake_finish_work();
+    CHECK(current_listing());
+    stop();
+
+    // Closing ends the wait even if it has to wait for a save itself.
+    for (int i = 0; i < 6; i++) {
+        bool quits = i >= 3;
+        int step = i % 3;
+        start_with_uses();
+        define_on(0);
+
+        if (step > 0) {
+            answer_definition("/w/a.c", 0, 4);
+        }
+
+        if (step > 1) {
+            CHECK(answer_references(0));
+        }
+
+        app_command(COMMAND_SAVE);
+        CHECK(quits ? !app_may_close() : app_close_tab() && tab_count() == 1);
+
+        if (step == 0) {
+            answer_definition("/w/a.c", 0, 4);
+        }
+
+        if (step < 2) {
+            answer_references(0);
+        }
+
+        fake_finish_work();
+        CHECK(fake.quit == quits && !current_listing() && tab_count() == (quits ? 1 : 0));
+        stop();
+    }
+
+    // A tab that closes late doesn't end what was asked for since.
+    start_with_uses();
+    app_open("/w/b.c");
+    app_command(COMMAND_SAVE);
+    CHECK(app_close_tab() && tab_count() == 2);
+    app_open("/w/a.c");
+    find_uses(0);
+    fake_finish_work();
+    CHECK(current_listing() && tab_count() == 2);
+    stop();
+
+    // Selecting ends it too, with a button that was down before.
+    start_with_uses();
+    point_at(5, 0, &x, &y);
+    app_mouse_down(x, y, 1, false);
+    app_command(COMMAND_DEFINE);
+    answer_uses(0);
+    app_mouse_drag(x, y + app.left.view.font.line_height);
+    app_mouse_up();
+    fake_finish_work();
+    CHECK(!current_listing());
+    stop();
 
     // So can another save, which then asks for a path.
     start_with_uses();
