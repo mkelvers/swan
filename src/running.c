@@ -9,7 +9,6 @@
 #include "language/definitions.h"
 #include "language/information.h"
 #include "language/linking.h"
-#include "language/references.h"
 #include "language/suggesting.h"
 #include "mouse.h"
 #include "searching.h"
@@ -157,8 +156,25 @@ bool app_allows(Command command) {
            ((in_sidebar() || is_naming()) && (command_edits(command) || command == COMMAND_CANCEL));
 }
 
+// The user can do these and still wait for a definition.
+static bool leaves_place(Command command) {
+    switch (command) {
+    case COMMAND_NONE:
+    case COMMAND_COPY:
+    case COMMAND_SAVE:
+    case COMMAND_ZOOM_IN:
+    case COMMAND_ZOOM_OUT:
+    case COMMAND_ZOOM_RESET:
+        return false;
+    default:
+        return true;
+    }
+}
+
 static void run_command(Command command, bool extend) {
-    forget_reference_list();
+    if (leaves_place(command)) {
+        forget_definition();
+    }
 
     if (command == COMMAND_CANCEL && cancel_drag()) {
         return;
@@ -257,7 +273,9 @@ void app_command(Command command) {
 }
 
 bool app_key(uint32_t key, unsigned modifiers) {
-    forget_reference_list();
+    if (in_sidebar()) {
+        forget_definition();
+    }
 
     if (has_panel() && (key == KEY_ENTER || key == KEY_TAB)) {
         if (key == KEY_ENTER) {

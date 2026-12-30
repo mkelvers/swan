@@ -97,13 +97,19 @@ void read_uses(Server *server, yyjson_val *result) {
     free(uses);
 }
 
+void server_forget_definition(Server *server) {
+    if (server) {
+        server->define.request = 0;
+        forget_references(server);
+    }
+}
+
 void forget_answers(Server *server) {
     server->describe_request = 0;
-    server->define.request = 0;
     server->link.request = 0;
     server->uses_request = 0;
     server->uses_waiting = false;
-    forget_references(server);
+    server_forget_definition(server);
 }
 
 static int ask_about(Server *server, const Document *about, const char *method, size_t offset) {

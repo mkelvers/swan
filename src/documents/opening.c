@@ -5,10 +5,10 @@
 #include "closing.h"
 #include "editor/text/allocate.h"
 #include "git/lines.h"
+#include "language/definitions.h"
 #include "language/information.h"
 #include "language/linking.h"
 #include "language/project.h"
-#include "language/references.h"
 #include "language/suggesting.h"
 #include "language/uses.h"
 #include "recovering.h"
@@ -24,7 +24,7 @@
 
 void tell(const char *title, const char *detail) {
     static const char *const buttons[] = {"OK"};
-    forget_reference_list();
+    forget_definition();
     platform_ask(title, detail, buttons, 1);
 }
 
@@ -57,7 +57,7 @@ int ask_about(const char *title, const char *const *names, size_t count, const c
 
     snprintf(text + length, size - length, "%s%s", listed > 0 ? "\n" : "", detail);
     // Work in the background can end while the question is open.
-    forget_reference_list();
+    forget_definition();
     int answer = platform_ask(title, text, buttons, button_count);
     free(text);
 
@@ -181,6 +181,8 @@ bool open_file(const char *path, char error[ERROR_LIMIT]) {
 }
 
 void app_open(const char *path) {
+    forget_definition();
+
     if (platform_is_folder(path)) {
         change_workspace(path);
         return;
