@@ -15,7 +15,7 @@ typedef struct {
     char *folder; // Where it is installed.
     bool installed;
     atomic_bool prepared;
-    _Atomic(struct Prepared *) ahead; // From the background, until somebody needs the language.
+    struct Prepared *_Atomic ahead; // From the background, until somebody needs the language.
     const struct TSLanguage *grammar;
     struct TSQuery *rules; // NULL if the language is broken.
     unsigned char *kinds;  // What each name in the rules stands for.
