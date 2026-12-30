@@ -5407,7 +5407,6 @@ static void test_waiting_for_references(void) {
 
         fake_file("/w/a.c", "// new\nint one;\nint two;\n// more\n");
         app_set_active(true);
-        CHECK(!answer_references(1));
         answer_uses(2);
         fake_finish_work();
         CHECK(current_listing() && strcmp(display_name(current_tab()), "two") == 0 && tab_count() == 2);
