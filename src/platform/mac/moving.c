@@ -100,19 +100,44 @@ bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT
     return false;
 }
 
-bool platform_clone(const char *from, const char *to) {
+static bool clone_open(int file, const char *to) {
     struct stat status;
 
-    // If the file is replaced meanwhile, the copy has an earlier time and never a later one.
-    if (stat(from, &status) != 0) {
+    if (fstat(file, &status) != 0) {
         return false;
     }
 
-    // A clone would also be locked, but not every disk can make one.
-    bool copied = clonefile(from, to, 0) == 0 ? chflags(to, 0) == 0 : copyfile(from, to, NULL, COPYFILE_DATA) == 0;
+    // Not every disk can make a clone, but one would be locked like the file. The other flags say how to read it.
+    if (fclonefileat(file, AT_FDCWD, to, 0) == 0) {
+        if (chflags(to, status.st_flags & UF_SETTABLE & ~(unsigned)(UF_IMMUTABLE | UF_APPEND)) != 0) {
+            return false;
+        }
+    } else {
+        int copy = open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        bool copied = copy >= 0 && fcopyfile(file, copy, NULL, COPYFILE_DATA) == 0;
+
+        if (copy < 0 || close(copy) != 0 || !copied) {
+            return false;
+        }
+    }
+
     const struct timespec times[] = {status.st_atimespec, status.st_mtimespec};
 
-    return copied && utimensat(AT_FDCWD, to, times, 0) == 0;
+    return utimensat(AT_FDCWD, to, times, 0) == 0;
+}
+
+bool platform_clone(const char *from, const char *to) {
+    // Without this flag, opening a named pipe would wait forever.
+    int file = open(from, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+
+    if (file < 0) {
+        return errno == ENOENT;
+    }
+
+    bool cloned = clone_open(file, to);
+    close(file);
+
+    return cloned;
 }
 
 bool platform_erase(const char *path, char error[ERROR_LIMIT]) {
