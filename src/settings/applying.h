@@ -4,7 +4,6 @@
 
 void start_settings(void);
 void check_settings(void);
-// Makes the file if there is none.
 void open_settings(void);
 // The file changes a moment later.
 void zoom_to(float size);

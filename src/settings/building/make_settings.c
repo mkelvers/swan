@@ -258,7 +258,6 @@ static const char *number_text(double number) {
     for (int digits = 1; digits <= 17; digits++) {
         snprintf(text, sizeof text, "%.*g", digits, number);
 
-        // An exponent would be hard to read.
         if (strtod(text, NULL) == number && (!strchr(text, 'e') || digits == 17)) {
             break;
         }

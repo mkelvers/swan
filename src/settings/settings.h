@@ -17,7 +17,7 @@ typedef struct {
     SettingKind kind;
     double least;
     double most;
-    double initial; // 0 unless it is a number.
+    double initial;
     const char *const *choices; // Ends with NULL. The value of the setting is an index.
 } Setting;
 Settings settings_default(void);

@@ -152,7 +152,6 @@ static bool add_line(const char *text, size_t length, const char *name, double v
         return true;
     }
 
-    // At the end, the line would belong to the last table.
     *edit = (SettingEdit){0};
     snprintf(edit->text, sizeof edit->text, "%s = %g%s", name, value, newline);
 
@@ -167,7 +166,6 @@ bool settings_edit(const char *text, size_t length, SettingId id, double value, 
     double number = given.type == TOML_UNKNOWN ? setting->initial : number_in(given);
     toml_free(result);
     *edit = (SettingEdit){0};
-    // Compares with the value as it will be written.
     char written[32];
     snprintf(written, sizeof written, "%g", value);
     value = strtod(written, NULL);

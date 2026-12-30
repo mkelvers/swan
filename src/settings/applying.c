@@ -20,7 +20,7 @@
 #define SAVE_SECONDS 0.5
 
 static struct {
-    char *folder; // NULL if there is no place for it.
+    char *folder;
     char *path;
     PlatformWatch *watch;
     // NULL unless the file in our folder is a link. Then this is the folder of the file itself.
@@ -31,7 +31,7 @@ static struct {
     bool size_unsaved;
     double zoomed;
     bool waiting;
-    SaveJob *writing; // NULL unless the size is on its way to the file.
+    SaveJob *writing;
     FileStamp replaced;
     double written;
     bool open_when_written;
