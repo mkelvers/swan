@@ -57,7 +57,7 @@ run: app
 
 # Run every test
 test: guard
-    build/guard 600 3072 {{low_priority}} just test-all
+    tests/unless_passed.sh || exec build/guard 600 3072 {{low_priority}} just test-all
 
 [private]
 guard:
@@ -70,7 +70,11 @@ guard:
     mv "$target" build/guard
 
 [private]
-test-all: compile-libraries compile-tests install-languages file-icons recipes
+test-all: compile-libraries install-languages file-icons recipes
+    tests/unless_passed.sh just run-tests
+
+[private]
+run-tests: compile-tests
     #!/bin/sh
     set -eu
     {
