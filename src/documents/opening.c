@@ -311,8 +311,7 @@ static char *text_to_follow(const Buffer *buffer, size_t *length) {
     return text;
 }
 
-// Where the lines went that were at the top of the window and at the cursor.
-static void follow_lines(const Buffer *old, const Buffer *now, size_t *top, size_t *cursor) {
+static void follow_lines(const Buffer *old, const Buffer *now, size_t *lines, size_t line_count) {
     // Reading so much would hold up the window.
     if (buffer_length(old) > FOLLOW_LIMIT || buffer_length(now) > FOLLOW_LIMIT) {
         return;
@@ -324,8 +323,11 @@ static void follow_lines(const Buffer *old, const Buffer *now, size_t *top, size
     char *old_text = text_to_follow(old, &old_length);
     char *text = text_to_follow(now, &length);
     LineChange *changes = lines_compare(old_text, old_length, text, length, &count);
-    *top = lines_follow(changes, count, *top);
-    *cursor = lines_follow(changes, count, *cursor);
+
+    for (size_t i = 0; i < line_count; i++) {
+        lines[i] = lines_follow(changes, count, lines[i]);
+    }
+
     free(changes);
     free(old_text);
     free(text);
@@ -338,6 +340,8 @@ void show_newer(LoadedFile file) {
     Change change;
     Tab *tab = current_tab();
     uint64_t before = editor->revision;
+    DefinitionPlace awaited;
+    bool awaits = false;
     app.left.stamp = file.stamp;
     tab->byte_order_mark = file.byte_order_mark;
 
@@ -347,12 +351,24 @@ void show_newer(LoadedFile file) {
         clear_uses();
         close_suggestions();
         close_popup();
+        awaits = awaits_definition(&awaited);
         double line_height = (double)view->font.line_height;
         size_t old_top = view_line_in(view, (size_t)(view->scroll_y / line_height));
-        size_t top = old_top;
         size_t old_cursor = buffer_line_at(editor->buffer, editor->selections[0].head);
-        size_t cursor = old_cursor;
-        follow_lines(editor->buffer, newer, &top, &cursor);
+        size_t lines[] = {old_top, old_cursor, awaits ? buffer_line_at(editor->buffer, awaited.offset) : 0};
+        size_t old_name = lines[2];
+        follow_lines(editor->buffer, newer, lines, sizeof lines / sizeof *lines);
+        size_t top = lines[0];
+        size_t cursor = lines[1];
+
+        awaits = awaits && same_line(editor->buffer, old_name, newer, lines[2]);
+
+        if (awaits) {
+            size_t moved = buffer_line_start(newer, lines[2]) - buffer_line_start(editor->buffer, old_name);
+            awaited.offset += moved;
+            awaited.from += moved;
+        }
+
         Selection selection = editor->selections[0];
         size_t start = buffer_line_start(editor->buffer, old_cursor);
         bool one_line = selection_start(&selection) >= start &&
@@ -388,6 +404,11 @@ void show_newer(LoadedFile file) {
     server_saved(app.server);
     drop_recovery(tab);
     set_typing(false);
+
+    // The server's answer would be about the old text.
+    if (awaits) {
+        define_at(awaited.offset, awaited.from);
+    }
 }
 
 void reload_if_changed(void) {
