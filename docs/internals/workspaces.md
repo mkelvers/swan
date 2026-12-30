@@ -64,6 +64,8 @@ An agent can change many files at once, and commit them before you look. So “g
 
 Git only says which files differ, and gives Swan their old text. `src/git/lines.c` compares the lines, so the list matches the bars, and has what you haven't saved. A file that is only different in a tab, and not on disk, isn't in the list.
 
+While Git compares files, it can lock its index to write down what it learned about them. If an agent commits at that moment, its command fails. So Swan gives Git a copy of the index in a temporary folder. On APFS the copy is a clone, which takes no time or space. Swan keeps it until the real index changes, because otherwise Git would read files that only have a new time again and again. It goes when the last list closes and when Swan quits. macOS deletes what a crash leaves behind. If the copy can't be made, there is no list. The lock isn't worth the risk.
+
 All of it is put together in the background. It is asked for again whenever the bars are, but only while the list is in sight, and at most a third of the time goes to Git. A new list keeps the place you were at and the colours it had. Binary files, those above 16 MB, and those that get no bars because Git has another text of them, have only their name in it. So do the last ones once all texts together reach 64 MB.
 
 ### Changing files
