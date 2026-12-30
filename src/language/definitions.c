@@ -271,7 +271,7 @@ static void search_files(Match name) {
         search.text = buffer_copy(app.left.editor.buffer);
         definition.listed_from = position_at(app.left.editor.buffer, definition.from);
         search_project(search.name, searched);
-        search.wait = 1;
+        search.wait = 0.5;
         platform_after(search.wait, hurry, (void *)++search.count);
     }
 }
