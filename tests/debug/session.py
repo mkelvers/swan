@@ -10,6 +10,10 @@ KEPT_SECONDS = 3 * 24 * 3600
 libc = ctypes.CDLL(None, use_errno=True)
 
 
+# Found before a run that could change it.
+GIT = shutil.which("git")
+
+
 class Failed(Exception):
     """The run is over. The log says why."""
 
@@ -52,6 +56,72 @@ def closed_in(source):
         closed += [os.path.join(root, name) for name in found + [name for name in files if shut(os.path.join(root, name), os.R_OK)]]
 
     return closed
+
+
+def copy_git(source, target):
+    """For a project whose files of Git are in another folder, such as a worktree, which shares them."""
+    ask = lambda what: os.path.realpath(subprocess.check_output([GIT, "-C", source, "rev-parse", "--path-format=absolute", what], text=True).strip())
+    common, own = ask("--git-common-dir"), ask("--absolute-git-dir")
+    link = target + "/.git"
+    clone(common, link)
+    remove(link + "/worktrees")
+
+    if own != common:
+        # What the main checkout is in the middle of, such as a merge, isn't shared.
+        inside = ["info/sparse-checkout", "logs/HEAD", "refs/bisect"]
+
+        for name in os.listdir(link) + inside:
+            if name[0].isupper() or name.endswith(".lock") or name in ("index", "config.worktree", "rebase-merge", "rebase-apply", "sequencer", *inside):
+                remove(link + "/" + name)
+
+        for name in os.listdir(own) + inside:
+            if name not in ("commondir", "gitdir", "logs", "refs", "info") and not name.endswith(".lock") and os.path.lexists(own + "/" + name):
+                os.makedirs(os.path.dirname(link + "/" + name), exist_ok=True)
+                replace(own + "/" + name, link + "/" + name)
+
+    # Writing through a link would change the file of the user.
+    replace(os.path.realpath(common + "/config"), link + "/config")
+
+    for change in (["core.bare", "false"], ["--unset-all", "core.worktree"]):
+        subprocess.run([GIT, "config", "--file", link + "/config", *change])
+
+
+def replace(source, target):
+    remove(target)
+    clone(source, target)
+
+
+def made_here(folder):
+    """The path in this project to what swan-debug makes. The copies in it would be copied as well, more of them each time."""
+    made = os.path.realpath(REPOSITORY + "/build/debug")
+
+    return os.path.relpath(made, folder) if made.startswith(folder + "/") else None
+
+
+def clone_without(source, target, left_out):
+    first, _, rest = left_out.partition("/")
+    os.mkdir(target)
+
+    for name in os.listdir(source):
+        if os.path.islink(source + "/" + name):
+            os.symlink(os.readlink(source + "/" + name), target + "/" + name)
+        elif name != first:
+            clone(source + "/" + name, target + "/" + name)
+        elif rest:
+            clone_without(source + "/" + name, target + "/" + name, rest)
+
+
+def clone_project(source, target):
+    left_out = made_here(source)
+
+    if left_out:
+        clone_without(source, target, left_out)
+    else:
+        clone(source, target)
+
+    if os.path.exists(source + "/.git") and not identity(target + "/.git"):
+        remove(target + "/.git")
+        copy_git(source, target)
 
 
 def forget_old(folder):
