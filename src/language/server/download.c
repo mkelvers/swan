@@ -355,7 +355,7 @@ static char *get(const ServerSource *source, const Release *release, const char 
     char *said = NULL;
     char *file = path_join(temporary, "download.gz");
     // It is beside the final folder, as nothing can move all at once to another disk.
-    char *unfinished = folder_for(source, strrchr(temporary, '/') + 1);
+    char *unfinished = in_servers(strrchr(temporary, '/') + 1, "", "");
     const char *error = !unfinished ? "Swan has no folder for it."
                         : !platform_make_folder(unfinished) ? "Swan couldn’t make a folder for it."
                         : source->kind == DOWNLOAD_GO       ? build_with_go(release, unfinished)

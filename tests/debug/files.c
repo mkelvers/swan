@@ -112,6 +112,13 @@ char *seen_platform_temporary_folder(void) {
     return path_event("place.temporary", "path", NULL, platform_temporary_folder(), "platform_temporary_folder");
 }
 
+void seen_platform_delete_leftovers(const char *folder) {
+    Event event = event_begin("file.delete_leftovers");
+    platform_delete_leftovers(folder);
+    json_text(&event.fields, "path", folder);
+    event_end(&event);
+}
+
 char *seen_platform_resource(const char *name) {
     return path_event("place.resource", "name", name, platform_resource(name), "platform_resource");
 }
