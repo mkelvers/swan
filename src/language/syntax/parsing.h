@@ -70,6 +70,7 @@ struct Syntax {
     TSParser *parser;
     TSTree *tree;
     Buffer *text;
+    Buffer *parsed; // The text that the tree was made from, before the edits since then.
     Job *job;
     const Language *language;
     TSQueryCursor *cursors[DEPTH_LIMIT]; // One for each depth, as the outer ones wait for those inside.

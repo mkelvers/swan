@@ -34,11 +34,11 @@ done
 # header that Clang listed for it. A new header can hide another of the same name, so the names of all headers count too,
 # and so does the text of those of the libraries, which Clang leaves out.
 touch "$work/started"
-find src tests -name '*.[chm]' | sort | xargs sha256sum > "$work/sums"
+find src tests build/generated -name '*.[chm]' | sort | xargs sha256sum > "$work/sums"
 compiler=$({
     clang --version; xcrun --show-sdk-build-version; sw_vers -buildVersion
     env | grep -E '^(SDKROOT|DEVELOPER_DIR|CPATH|.*_INCLUDE_PATH|CCC_.*)=' | sort
-    find src tests -name '*.h' | sort
+    find src tests build/generated -name '*.h' | sort
     find build/sources -name '*.h' | sort | xargs sha256sum
 } | md5)
 
@@ -75,7 +75,7 @@ tr '|\n' '\0\0' < "$work/stale" | xargs -0 -n 3 -P "$4" sh -c '
     [ -s "$1.warnings" ] || echo "$1|$2|$3" >> "$0/compiled"' "$work"
 
 # What changed in the meantime may not be what was compiled.
-if [ -f "$work/compiled" ] && [ -z "$(find src tests build/sources -cnewer "$work/started")" ]; then
+if [ -f "$work/compiled" ] && [ -z "$(find src tests build/generated build/sources -cnewer "$work/started")" ]; then
     stamps true "$work/compiled"
 fi
 

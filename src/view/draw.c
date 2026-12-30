@@ -527,11 +527,16 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
 
     draw_states(frame, view, theme, options, first, last, view->width);
 
-    for (size_t i = 0; i < options.use_count; i++) {
-        size_t line = buffer_line_at(buffer, options.uses[i].start);
+    size_t in_sight = buffer_line_start(buffer, first);
+    size_t below = last < last_line ? buffer_line_start(buffer, last + 1) : SIZE_MAX;
 
-        if (line >= first && line <= last) {
-            draw_range(&row, line, view_line_top(view, line), options.uses[i].start, options.uses[i].end, theme->same_name);
+    for (size_t i = 0; i < options.use_count; i++) {
+        const Use *use = &options.uses[i];
+
+        // A list of references can have many thousands of uses, and finding the line of each takes too long.
+        if (use->start >= in_sight && use->start < below) {
+            size_t line = buffer_line_at(buffer, use->start);
+            draw_range(&row, line, view_line_top(view, line), use->start, use->end, theme->same_name);
         }
     }
 

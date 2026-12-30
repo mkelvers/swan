@@ -5,6 +5,88 @@
 #include "editor/text/walk.h"
 #include "lines.h"
 
+#include <string.h>
+
+static const char *const names[COMMAND_COUNT] = {
+    [COMMAND_LEFT] = "cursor: left",
+    [COMMAND_RIGHT] = "cursor: right",
+    [COMMAND_UP] = "cursor: up",
+    [COMMAND_DOWN] = "cursor: down",
+    [COMMAND_WORD_LEFT] = "cursor: word left",
+    [COMMAND_WORD_RIGHT] = "cursor: word right",
+    [COMMAND_LINE_START] = "cursor: line start",
+    [COMMAND_LINE_END] = "cursor: line end",
+    [COMMAND_PAGE_UP] = "cursor: page up",
+    [COMMAND_PAGE_DOWN] = "cursor: page down",
+    [COMMAND_DOCUMENT_START] = "cursor: document start",
+    [COMMAND_DOCUMENT_END] = "cursor: document end",
+    [COMMAND_NEWLINE] = "edit: new line",
+    [COMMAND_LINE_BELOW] = "edit: new line below",
+    [COMMAND_LINE_ABOVE] = "edit: new line above",
+    [COMMAND_TAB] = "edit: tab",
+    [COMMAND_INDENT] = "edit: indent",
+    [COMMAND_OUTDENT] = "edit: outdent",
+    [COMMAND_DELETE_LEFT] = "edit: delete left",
+    [COMMAND_DELETE_RIGHT] = "edit: delete right",
+    [COMMAND_DELETE_WORD_LEFT] = "edit: delete word left",
+    [COMMAND_DELETE_WORD_RIGHT] = "edit: delete word right",
+    [COMMAND_DELETE_LINE_LEFT] = "edit: delete to line start",
+    [COMMAND_DELETE_LINE_RIGHT] = "edit: delete to line end",
+    [COMMAND_DELETE_LINE] = "edit: delete line",
+    [COMMAND_MOVE_LINE_UP] = "edit: move line up",
+    [COMMAND_MOVE_LINE_DOWN] = "edit: move line down",
+    [COMMAND_COPY_LINE_UP] = "edit: copy line up",
+    [COMMAND_COPY_LINE_DOWN] = "edit: copy line down",
+    [COMMAND_SELECT_ALL] = "edit: select all",
+    [COMMAND_SELECT_LINE] = "edit: select line",
+    [COMMAND_UNDO] = "edit: undo",
+    [COMMAND_REDO] = "edit: redo",
+    [COMMAND_CUT] = "edit: cut",
+    [COMMAND_COPY] = "edit: copy",
+    [COMMAND_PASTE] = "edit: paste",
+    [COMMAND_NEW] = "file: new",
+    [COMMAND_OPEN] = "file: open",
+    [COMMAND_SAVE] = "file: save",
+    [COMMAND_SAVE_AS] = "file: save as",
+    [COMMAND_FIRST_TAB] = "tab: show 1",
+    [COMMAND_FIRST_TAB + 1] = "tab: show 2",
+    [COMMAND_FIRST_TAB + 2] = "tab: show 3",
+    [COMMAND_FIRST_TAB + 3] = "tab: show 4",
+    [COMMAND_FIRST_TAB + 4] = "tab: show 5",
+    [COMMAND_FIRST_TAB + 5] = "tab: show 6",
+    [COMMAND_FIRST_TAB + 6] = "tab: show 7",
+    [COMMAND_FIRST_TAB + 7] = "tab: show 8",
+    [COMMAND_FIRST_TAB + 8] = "tab: show 9",
+    [COMMAND_FIND] = "find: in file",
+    [COMMAND_FIND_NEXT] = "find: next",
+    [COMMAND_FIND_PREVIOUS] = "find: previous",
+    [COMMAND_CANCEL] = "edit: cancel",
+    [COMMAND_PANEL] = "view: show command panel",
+    [COMMAND_SIDEBAR] = "sidebar: focus",
+    [COMMAND_SUGGEST] = "language: show suggestions",
+    [COMMAND_DESCRIBE] = "language: show information",
+    [COMMAND_DEFINE] = "go: to definition",
+    [COMMAND_GO_BACK] = "go: back",
+    [COMMAND_NEXT_PROBLEM] = "go: to next problem",
+    [COMMAND_PREVIOUS_PROBLEM] = "go: to previous problem",
+    [COMMAND_ZOOM_IN] = "view: zoom in",
+    [COMMAND_ZOOM_OUT] = "view: zoom out",
+    [COMMAND_ZOOM_RESET] = "view: reset zoom",
+};
+
+const char *command_name(Command command) {
+    return names[command];
+}
+
+Command command_named(const char *name) {
+    for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
+        if (strcmp(names[i], name) == 0) {
+            return (Command)i;
+        }
+    }
+
+    return COMMAND_NONE;
+}
 
 static void move(Editor *editor, Command command, bool extend, size_t page) {
     for (size_t i = 0; i < editor->selection_count; i++) {

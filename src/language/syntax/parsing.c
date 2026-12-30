@@ -130,7 +130,10 @@ static void job_done(void *context) {
         delete_tree(syntax->tree);
         syntax->tree = job->result;
         job->result = NULL;
-        finished = !move_tree(syntax->tree, job->text, syntax->text);
+        buffer_free(syntax->parsed);
+        syntax->parsed = job->text;
+        job->text = NULL;
+        finished = !move_tree(syntax->tree, syntax->parsed, syntax->text);
 
         for (Syntax *file = syntax; file; file = file->around) {
             forget_blocks(file);
@@ -150,6 +153,8 @@ void start_parsing(Syntax *syntax) {
     if (buffer_length(syntax->text) > SYNTAX_LIMIT) {
         delete_tree(syntax->tree);
         syntax->tree = NULL;
+        buffer_free(syntax->parsed);
+        syntax->parsed = NULL;
         forget_blocks(syntax);
         return;
     }
