@@ -114,8 +114,7 @@ static bool same(const Comparison *all, size_t old_place, size_t place) {
     return all->old.lines[old_place] == all->now.lines[place];
 }
 
-// Myers' algorithm.
-static void compare_closely(Comparison *all, Part part) {
+static void compare_with_myers(Comparison *all, Part part) {
     int64_t old_count = (int64_t)(part.old_end - part.old_start);
     int64_t count = (int64_t)(part.end - part.start);
     int64_t limit = old_count + count < EDIT_LIMIT ? old_count + count : EDIT_LIMIT;
@@ -248,7 +247,7 @@ static void compare_part(Comparison *all, Part part, int depth) {
 
     if (count == 0) {
         free(anchors);
-        compare_closely(all, part);
+        compare_with_myers(all, part);
         return;
     }
 
