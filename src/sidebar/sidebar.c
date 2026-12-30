@@ -182,8 +182,8 @@ static size_t index_of(const char *path) {
     return SIZE_MAX;
 }
 
-// SIZE_MAX without a field, or if its row or folder doesn't show any more. The one for a new name moves the rows from
-// there on down.
+// SIZE_MAX without a field, if its row or folder is gone, or if that folder is closed. The one for a new name moves the
+// rows from there on down.
 static size_t name_row(void) {
     if (!is_naming() || old_name_path()) {
         return is_naming() ? index_of(old_name_path()) : SIZE_MAX;
@@ -885,7 +885,8 @@ bool run_in_sidebar(Command command, bool extend) {
         act(ACT_REDO);
         return true;
     default:
-        // The rest would change the text, which must not happen while the keys go to the files.
+        // What moves in the text or edits it does nothing while the keys go to the files. Anything else leaves them and
+        // runs.
         return command_edits(command);
     }
 }
