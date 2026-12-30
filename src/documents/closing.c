@@ -2,6 +2,7 @@
 
 #include "app.h"
 #include "editor/text/allocate.h"
+#include "language/definitions.h"
 #include "opening.h"
 #include "recovering.h"
 #include "saving.h"
@@ -215,6 +216,7 @@ bool may_discard(void) {
 
 void close_tab(Tab *tab) {
     uint64_t id = tab->id;
+    forget_definition();
 
     if (may_close(CLOSE_TAB, id, NULL)) {
         close_now(CLOSE_TAB, id, NULL);
@@ -233,6 +235,7 @@ bool app_close_tab(void) {
 
 bool app_may_close(void) {
     save_zoom();
+    forget_definition();
 
     return may_close(CLOSE_WINDOW, 0, NULL);
 }
