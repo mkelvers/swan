@@ -11,28 +11,28 @@ typedef enum {
 } SettingKind;
 typedef struct {
     const char *name;
-    const char *wanted; // As a message says it.
-    size_t place; // In Settings.
+    const char *wanted; // For a message.
+    size_t place; // The offset in Settings.
     size_t size;
     SettingKind kind;
     double least;
     double most;
-    double initial; // Only of a number.
-    const char *const *choices; // Ends with a NULL. The value is the index of one.
+    double initial; // 0 unless it is a number.
+    const char *const *choices; // Ends with NULL. The value of the setting is an index.
 } Setting;
 Settings settings_default(void);
 // Reports every problem. A setting with a wrong value stays as it is, and one that isn't in the text gets its default.
-// If the text isn't TOML, it returns false and leaves all of them alone.
+// Returns false and changes nothing if the text isn't TOML.
 bool settings_read(const char *text, size_t length, Settings *settings, void (*report)(const char *problem));
 typedef struct {
     size_t start;
     size_t end;
     char text[64];
 } SettingEdit;
-// Finds what to replace to give a number another value. If it has that value already, that is nothing with nothing.
-// Returns false if the text isn't TOML, or has something else in the number's place.
+// The edit is empty if the number has that value already. Returns false if the text isn't TOML, or has something else
+// in the number's place.
 bool settings_edit(const char *text, size_t length, SettingId id, double value, SettingEdit *edit);
-// Owned bytes.
+// The caller frees the bytes.
 char *settings_edited(const char *text, size_t length, const SettingEdit *edit, size_t *new_length);
-// The text of a new file, which the caller frees.
+// The caller frees it.
 char *settings_template(void);

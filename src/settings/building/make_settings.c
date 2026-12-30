@@ -37,7 +37,7 @@ __attribute__((noreturn, format(printf, 3, 4))) static void fail(const char *fil
     exit(1);
 }
 
-// It becomes a name in C, and only small letters give each one a constant of its own.
+// The name becomes a constant in C, and with capital letters two names could give the same one.
 static bool is_name(const char *text, const char *others) {
     size_t length = strspn(text, "abcdefghijklmnopqrstuvwxyz");
 
@@ -240,7 +240,7 @@ static void close_output(FILE *file) {
     }
 }
 
-// Good for C and for JSON.
+// Has to be valid in both C and JSON.
 static void write_text(FILE *file, const char *text) {
     fputc('"', file);
 
@@ -258,7 +258,7 @@ static const char *number_text(double number) {
     for (int digits = 1; digits <= 17; digits++) {
         snprintf(text, sizeof text, "%.*g", digits, number);
 
-        // With an exponent it would be hard to read.
+        // An exponent would be hard to read.
         if (strtod(text, NULL) == number && (!strchr(text, 'e') || digits == 17)) {
             break;
         }
@@ -318,7 +318,6 @@ static void write_wanted(FILE *file, const Setting *setting) {
     }
 }
 
-// What the function writes, as a text in C or JSON.
 static void write_quoted(FILE *file, void (*write)(FILE *file, const Setting *setting), const Setting *setting) {
     char *text;
     size_t length;
@@ -529,7 +528,7 @@ static void write_schema(void) {
         write_quoted(file, write_description, setting);
 
         if (setting->kind == NUMBER) {
-            // With only "number", Tombi doesn't explain a whole one.
+            // With only "number", Tombi doesn't explain a whole number.
             fprintf(file, ",\n            \"type\": [\"integer\", \"number\"],\n            \"minimum\": %s",
                     number_text(setting->least));
             fprintf(file, ",\n            \"maximum\": %s", number_text(setting->most));
