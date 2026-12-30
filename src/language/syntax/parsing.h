@@ -44,7 +44,10 @@ typedef struct {
     size_t start;
     size_t end;
     unsigned char *kinds;
-    bool waiting; // For short code in it that isn't parsed yet.
+    bool colored; // As it should be. It can still wait for code to be parsed again, for the next edit.
+    bool waiting;
+    size_t arrived; // The file's count when it was made, and that of its uses.
+    size_t since;
 } Block;
 
 typedef struct {
@@ -86,9 +89,13 @@ struct Syntax {
     ShortCode *newest_code; // The one used last.
     ShortCode *oldest_code;
     size_t short_code_bytes;
-    size_t round; // How often the colours were looked up again.
-    double round_start;
-    bool blocks_forgotten;
+    // The code of a file is counted as it is used, so that these tell whether a block still has all that it needs.
+    size_t uses;
+    size_t forgotten; // Everything up to this use.
+    size_t arrived; // From the background.
+    size_t frame;
+    size_t shown; // The use after which that frame needs everything, and that of the one before.
+    size_t shown_before;
     bool code_missing; // From what was looked up last.
     Block blocks[BLOCK_LIMIT]; // A ring, from the oldest on.
     size_t oldest_block;
@@ -114,6 +121,10 @@ bool follow_text(Syntax *syntax, const Buffer *before, const Buffer *after);
 bool edit_beside_gap(Syntax *syntax, const Buffer *text);
 // Code that is a part of another text, whose colours are looked up again once it is parsed.
 Syntax *open_code(Syntax *around, const Language *language, const Buffer *text, int depth);
+// The outermost one, which keeps the short code for all.
+Syntax *file_of(Syntax *syntax);
 // Returns NULL while it is parsed in the background. Delete it afterwards.
 TSTree *tree_of_short_code(Syntax *syntax, const Language *language, TSNode node, size_t start);
-void forget_short_code(Syntax *syntax);
+// Keeps what was used since then, as it is in sight.
+void show_short_code(Syntax *syntax, size_t since);
+void forget_short_code(Syntax *file);
