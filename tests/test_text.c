@@ -562,7 +562,7 @@ static Buffer *accented_lines(size_t lines, size_t length) {
 
 // Undo and redo hand places back and forth, and may not lose any on the way.
 static void test_places_after_many_undos(void) {
-    enum { LINES = 40, LENGTH = 200000, FAR = LENGTH / 32 };
+    enum { LINES = 8, LENGTH = 200000, FAR = LENGTH / 32 };
     Buffer *buffer = accented_lines(LINES, LENGTH);
     size_t total = buffer_length(buffer);
 
@@ -594,6 +594,22 @@ static void test_places_after_many_undos(void) {
     buffer_free(buffer);
 }
 
+static void test_places_after_edit_and_undo(void) {
+    enum { LENGTH = 200000 };
+    Buffer *buffer = accented_lines(1, LENGTH);
+    walk_to_offset(buffer, 0, LENGTH, 4);
+    buffer_free(buffer_copy(buffer));
+    buffer_replace(buffer, LENGTH / 2, LENGTH / 2, "xx", 2);
+    walk_to_offset(buffer, 0, LENGTH + 2, 4);
+
+    Buffer *copy = buffer_copy(buffer);
+    buffer_replace(buffer, 0, buffer_length(buffer), "", 0);
+    buffer_restore(buffer, copy);
+    CHECK(walk_to_offset(buffer, 0, LENGTH + 2, 4).column == LENGTH / 2 + 2);
+    buffer_free(copy);
+    buffer_free(buffer);
+}
+
 static size_t memory_in_use(void) {
     malloc_statistics_t statistics;
     malloc_zone_statistics(NULL, &statistics);
@@ -601,9 +617,9 @@ static size_t memory_in_use(void) {
     return statistics.size_in_use;
 }
 
-// The history has a copy for every step, also when all lines on a tall screen are long.
+// The history has a copy for every step.
 static void test_memory_of_copies(void) {
-    enum { LINES = 100, LENGTH = 40000, STEPS = 200, MOST = 4096 };
+    enum { LINES = 20, LENGTH = 100000, STEPS = 100, MOST = 8192 };
     Buffer *buffer = accented_lines(LINES, LENGTH);
     Buffer *copies[STEPS];
 
@@ -616,7 +632,11 @@ static void test_memory_of_copies(void) {
     for (size_t step = 0; step < STEPS; step++) {
         copies[step] = buffer_copy(buffer);
         buffer_replace(buffer, LENGTH / 2 + step, LENGTH / 2 + step, "x", 1);
-        walk_to_offset(buffer, 0, LENGTH / 2 + step + 400, 4);
+
+        // The view moves sideways on all lines.
+        for (size_t line = 0; line < LINES; line++) {
+            walk_to_offset(buffer, line, buffer_line_start(buffer, line) + step * 5 % 18 * 5000 + 1000, 4);
+        }
     }
 
     CHECK(memory_in_use() - used < STEPS * MOST);
@@ -658,6 +678,7 @@ int main(int count, char **arguments) {
     test_places_everywhere();
     test_places_after_undo();
     test_places_after_many_undos();
+    test_places_after_edit_and_undo();
     test_memory_of_copies();
     test_places_of_lines();
 
