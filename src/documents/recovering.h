@@ -2,11 +2,11 @@
 
 #include "tabs.h"
 
-// Writes the unsaved text of every tab to a file of its own soon, in case Swan crashes.
+// Soon writes the unsaved text of every tab to a recovery file.
 void schedule_recovery(void);
 void drop_recovery(Tab *tab);
-// Before the tab goes away.
+// Call it before the tab goes away.
 void forget_recovery(Tab *tab);
-// Offers what earlier crashes left behind, each in a tab.
+// Asks about what earlier crashes left behind, and blocks until the user has answered.
 void restore_orphans(void);
 void stop_recovering(void);

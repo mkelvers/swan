@@ -8,10 +8,10 @@
 
 typedef struct {
     uint64_t id;
-    Side side; // Only while another tab is current. The current one is on the left side of the window.
+    Side side; // Only while another tab is current. That of the current tab is app.left.
     Listing *listing; // NULL if it is a file.
     OldLines *old_lines; // NULL if no change is open.
-    uint64_t saved; // The revision that the file has.
+    uint64_t saved; // The revision that the file has. 0 if it has none of them.
     bool byte_order_mark;
     SaveJob *save; // NULL unless it is being saved.
     bool save_again;
@@ -20,26 +20,26 @@ typedef struct {
     char *recovery_path;
     bool recovery_on_disk;
     uint64_t recovery_revision;
-    bool recovery_moved; // The file has another path than the one that is being written.
+    bool recovery_moved; // The recovery file is being written with the old path of the tab.
 } Tab;
 size_t tab_count(void);
 Tab *tab_at(size_t index);
 // NULL if no file is open.
 Tab *current_tab(void);
-// NULL if the current tab is a file, or if there is none.
+// NULL if the current tab is a file, or if there is no tab.
 Listing *current_listing(void);
-// NULL if it was closed.
+// NULL if the tab was closed.
 Tab *tab_with(uint64_t id);
-// The one that has the file, or NULL.
+// NULL if no tab has the file.
 Tab *tab_of(const char *path);
 Side *side_of(Tab *tab);
 const char *display_name(Tab *tab);
 bool is_modified(Tab *tab);
-// Adds an empty one after the current one, and goes to it.
+// Goes to the new tab, which comes after the current one.
 void add_tab(void);
 void show_tab(Tab *tab);
 void move_current_tab(size_t index);
-// Neither asks about unsaved changes.
+// These two don't ask about unsaved changes.
 void remove_tab(Tab *tab);
 void remove_all_tabs(void);
 void stop_tabs(void);

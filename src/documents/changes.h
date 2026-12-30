@@ -2,10 +2,9 @@
 
 #include "git/comparison.h"
 
-// Lists what changed in all files, in a tab of its own.
 void show_changes(Since since);
-// Call it before the window is drawn. A list of changes that has just come into sight may be out of date.
+// Call it before the window is drawn, because a list of changes that has just come into sight may be out of date.
 void follow_changes(void);
-// Lists the changes again if they are in sight. Call it when a file or the last commit may have changed.
+// Call it when a file or the last commit may have changed. Does nothing if no list of changes is in sight.
 void refresh_changes(void);
 void stop_changes(void);

@@ -3,7 +3,7 @@
 #include "editor/commands.h"
 #include "view/draw.h"
 
-// A text of its own in a tab, put together from parts of several files. Its lines can lead to lines of files.
+// The text of a tab that is put together from parts of several files. Its lines can lead to lines of files.
 typedef struct Listing Listing;
 typedef enum {
     LISTING_USES,
@@ -13,42 +13,41 @@ typedef enum {
 typedef struct {
     size_t source; // NOWHERE if it leads to no file.
     size_t line;
-    bool place; // Up and Down stop there.
+    bool place; // Up and Down stop at this line.
 } Target;
 #define NOWHERE SIZE_MAX
-// Making one can happen in the background, up to where it goes into a tab. Files are named as they are inside the
-// folder, which can be NULL.
+// A list can be made in the background, but only the main thread may put it in a tab. The folder can be NULL. If not,
+// the names of the files leave it out.
 Listing *listing_new(ListingKind kind, const char *name, const char *folder);
 void listing_free(Listing *list);
 ListingKind listing_kind(const Listing *list);
 const char *listing_name(const Listing *list);
 const char *listing_folder(const Listing *list);
-// It takes the text, which is NULL if nothing of the file is shown. Returns the number of the source.
+// Takes the text, which is NULL if nothing of the file is shown. Returns the number of the source.
 size_t listing_add_source(Listing *list, const char *path, Buffer *text);
-// Its words come after it, and can be left out.
+// Add the words of the line afterwards, if it has any.
 void listing_add_line(Listing *list, ListedLine line, Target target);
 void listing_add_words(Listing *list, const char *words);
 void listing_add_name(Listing *list, size_t source, LineState state);
-// A line of a source. Returns where it is in the text of the list.
+// Returns where the line begins in the text of the list.
 size_t listing_add_code(Listing *list, size_t source, size_t line, ListedLine look, Target target);
 void listing_add_use(Listing *list, Use use);
-// Lets go of the whole text of a source. Its lines stay in the list, but without colors.
+// For a source with a long text. Its lines stay in the list, but without colors.
 void listing_forget_text(Listing *list, size_t source);
-// An empty line, unless the list is still empty.
+// Does nothing while the list is empty.
 void listing_add_gap(Listing *list);
-// Nothing can be added after that, and only then can it go into a tab.
+// Call it last, before the list goes into a tab.
 void listing_finish(Listing *list);
-// Goes to the tab that has this one already, or to a new one.
+// These two take the list. This one goes to the tab that has the same list already, or to a new one.
 void show_listing(Listing *list);
-// Puts it in the place of the one in the current tab, which has its files in the same order. The lines in the window
-// stay there, and so does the selection.
+// Replaces the list in the current tab, which has to have its files in the same order. The lines in the window and the
+// selection stay where they are.
 void renew_listing(Listing *list);
-// The rest is for the one in the current tab.
-// Three dots at its end say that there is more than it has.
+// The rest is for the list in the current tab. This one shows whether there is more than the list has.
 void mark_listing(bool more);
 void open_from_listing(size_t offset);
 void click_listed(float x, float y);
 void select_listed_at(float x, float y);
-// Goes to the next place for a command that goes a line up or down. Returns false for all others.
+// Returns false for every command but Up and Down.
 bool move_in_listing(Command command);
 void prepare_listing(DrawOptions *options);
