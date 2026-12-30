@@ -99,7 +99,8 @@ static bool has_color(CTLineRef line) {
     Atlas _masks;
     Atlas _colors;
     Slot _plain[2][128]; // The second ones are bold.
-    NSMutableDictionary<NSData *, NSValue *> *_others[2];
+    // The hash of NSData is nearly the same for many Chinese characters, so the keys are strings.
+    NSMutableDictionary<NSString *, NSValue *> *_others[2];
     NSMutableDictionary<NSData *, NSValue *> *_icons;
 }
 
@@ -254,8 +255,8 @@ static bool has_color(CTLineRef line) {
         return YES;
     }
 
-    NSData *key = [NSData dataWithBytesNoCopy:(void *)text length:length freeWhenDone:NO];
-    NSMutableDictionary<NSData *, NSValue *> *others = _others[bold ? 1 : 0];
+    NSString *key = [[NSString alloc] initWithBytes:text length:length encoding:NSUTF8StringEncoding] ?: @"\uFFFD";
+    NSMutableDictionary<NSString *, NSValue *> *others = _others[bold ? 1 : 0];
     NSValue *known = others[key];
 
     if (known) {
@@ -269,7 +270,7 @@ static bool has_color(CTLineRef line) {
         return NO;
     }
 
-    others[[NSData dataWithBytes:text length:length]] = [NSValue value:slot withObjCType:@encode(Slot)];
+    others[key] = [NSValue value:slot withObjCType:@encode(Slot)];
 
     return YES;
 }
