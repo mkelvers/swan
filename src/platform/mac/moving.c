@@ -99,6 +99,54 @@ bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT
     return false;
 }
 
+// Not with fcopyfile, which fails if it can't read who may use the file.
+static bool copy_bytes(int from, int to) {
+    char bytes[1 << 16];
+
+    for (;;) {
+        ssize_t count = read(from, bytes, sizeof bytes);
+
+        if (count < 0 && errno == EINTR) {
+            continue;
+        }
+
+        if (count <= 0) {
+            return count == 0;
+        }
+
+        for (ssize_t done = 0; done < count;) {
+            ssize_t written = write(to, bytes + done, (size_t)(count - done));
+
+            if (written < 0 && errno != EINTR) {
+                return false;
+            }
+
+            done += written > 0 ? written : 0;
+        }
+    }
+}
+
+bool platform_copy_file(const char *from, const char *to) {
+    // Without this flag, opening a named pipe would wait forever.
+    int file = open(from, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+
+    if (file < 0) {
+        return errno == ENOENT;
+    }
+
+    // Not a clone, because the system reports that as a change to the original.
+    struct stat status;
+    // A device can go on forever.
+    bool copied = fstat(file, &status) == 0 && S_ISREG(status.st_mode);
+    int copy = copied ? open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600) : -1;
+    copied = copy >= 0 && copy_bytes(file, copy);
+    copied = copied && futimens(copy, (const struct timespec[]){status.st_atimespec, status.st_mtimespec}) == 0;
+    copied = copy >= 0 && close(copy) == 0 && copied;
+    close(file);
+
+    return copied;
+}
+
 bool platform_erase(const char *path, char error[ERROR_LIMIT]) {
     return removefile(path, NULL, REMOVEFILE_RECURSIVE) == 0 || failed(error);
 }

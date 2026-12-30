@@ -54,6 +54,10 @@ char *platform_temporary_folder(void) {
     return mkdtemp(path) ? strdup(path) : NULL;
 }
 
+const char *platform_empty_folder(void) {
+    return "/var/empty";
+}
+
 bool platform_make_folder(const char *path) {
     char folder[PATH_MAX];
 

@@ -1,7 +1,6 @@
 #include "conversions.h"
 
 #include "editor/text/allocate.h"
-#include "git.h"
 
 enum { FILTER, IDENT, ENCODING, TEXT, OLD_TEXT, EOL, ATTRIBUTES };
 
@@ -60,13 +59,13 @@ static Endings usual_endings(const char *folder) {
     return guesses ? ENDINGS_GUESSED : ENDINGS_KEPT;
 }
 
-Conversion *find_conversions(const char *folder, const char *paths, size_t length, size_t count) {
+Conversion *find_conversions(const GitPlace *place, const char *paths, size_t length, size_t count) {
     static const char *const question[] = {"check-attr", "-z",   "--stdin", "filter", "ident", "working-tree-encoding",
                                            "text",       "crlf", "eol",     NULL};
     Conversion *conversions = allocate(count * sizeof *conversions);
     char *output;
     size_t output_length;
-    bool found = git_ask(folder, question, paths, length, &output, &output_length) == 0;
+    bool found = git_ask_index(place, NULL, question, paths, length, &output, &output_length) == 0;
     const char *next = output;
     const char *end = found ? output + output_length : output;
     bool asked = false;
@@ -91,7 +90,7 @@ Conversion *find_conversions(const char *folder, const char *paths, size_t lengt
             continue;
         }
 
-        usual = asked ? usual : usual_endings(folder);
+        usual = asked ? usual : usual_endings(place->folder);
         asked = true;
         conversions[i].endings = usual;
     }
