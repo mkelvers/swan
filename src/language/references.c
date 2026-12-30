@@ -8,7 +8,8 @@
 #include <stdatomic.h>
 #include <string.h>
 
-enum { LINES_AROUND = 2, FILES_AT_ONCE = 256 };
+// A common name in Linux is in 350 MB of files.
+enum { LINES_AROUND = 2, FILES_AT_ONCE = 256, TEXT_LIMIT = 64 * 1024 * 1024 };
 
 // It has what it works with to itself.
 typedef struct {
@@ -18,6 +19,7 @@ typedef struct {
     char *path; // Of the file that the server was asked from.
     FileStamp stamp;
     Buffer *text;
+    size_t text_kept; // For the colors.
     void (*ready)(Listing *list);
     atomic_bool cancelled;
 } Job;
@@ -153,12 +155,18 @@ static void read_file(void *context, size_t index) {
     file->error = file->text ? NULL : duplicate(error);
 }
 
-static void add_file(Listing *list, const File *file) {
+static void add_file(Job *job, const File *file) {
+    Listing *list = job->list;
     size_t source = listing_add_source(list, file->places->path, file->text);
     listing_add_name(list, source, LINE_SAME);
 
     if (file->text) {
         add_places(list, source, file->text, file->places, file->count);
+        job->text_kept += buffer_length(file->text);
+
+        if (job->text_kept > TEXT_LIMIT) {
+            listing_forget_text(list, source);
+        }
     } else {
         add_unreadable(list, source, file->places, file->count, file->error);
     }
@@ -192,7 +200,7 @@ static void list_places(void *context) {
 
         for (size_t i = 0; i < count; i++) {
             if (files[i].text || files[i].error) {
-                add_file(job->list, &files[i]);
+                add_file(job, &files[i]);
             }
 
             free(files[i].error);

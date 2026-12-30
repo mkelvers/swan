@@ -180,6 +180,11 @@ void listing_add_use(Listing *list, Use use) {
     list->uses[list->use_count++] = use;
 }
 
+void listing_forget_text(Listing *list, size_t source) {
+    buffer_free(list->sources[source].text);
+    list->sources[source].text = NULL;
+}
+
 static bool same_folder(const char *a, const char *b) {
     return a && b ? strcmp(a, b) == 0 : a == b;
 }
@@ -493,7 +498,7 @@ void prepare_listing(DrawOptions *options) {
 
         Source *source = &list->sources[list->codes[i]];
 
-        if (!source->colored) {
+        if (!source->colored && source->text) {
             source->syntax = syntax_open(source->path, source->text);
             source->colored = true;
         }

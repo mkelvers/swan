@@ -32,6 +32,8 @@ void listing_add_name(Listing *list, size_t source, LineState state);
 // A line of a source. Returns where it is in the text of the list.
 size_t listing_add_code(Listing *list, size_t source, size_t line, ListedLine look, Target target);
 void listing_add_use(Listing *list, Use use);
+// Lets go of the whole text of a source. Its lines stay in the list, but without colors.
+void listing_forget_text(Listing *list, size_t source);
 // An empty line, unless the list is still empty.
 void listing_add_gap(Listing *list);
 // Goes to the tab that has this one already, or to a new one.
