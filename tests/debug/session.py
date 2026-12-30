@@ -13,6 +13,7 @@ CHECKED = "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 FAST = "-g -O2"
 LARGE = 3000  # Files.
 SHELL_SECONDS = 120
+TURN_SECONDS = 50  # How long others wait at most.
 PLACES = 2  # For the checks of all worktrees together, and as many for single runs, which then never wait for a check.
 PLACE_MB = 1536
 MOST_MB = PLACES * PLACE_MB
@@ -500,6 +501,113 @@ def stop(number, _):
             pass
 
     sys.exit(128 + number)
+
+
+class Turn:
+    """A place in the line of docs/internals/checks.md. A long run goes to its end after each turn, so that others get in."""
+
+    def __init__(self):
+        self.guard = None
+        self.taken = 0
+        self.number = 0
+        self.busy = 0
+        self.leaving = False
+        self.kept = []
+        self.changed = threading.Condition()
+
+    def take(self):
+        # The guard holds the lock for as long as its program runs.
+        self.guard = subprocess.Popen([REPOSITORY + "/build/guard", "300", "64", "sh", "-c", "echo; exec cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        if not select.select([self.guard.stdout], [], [], 1)[0]:
+            print("waiting for another Swan check to end", file=sys.stderr, flush=True)
+
+        if not self.guard.stdout.readline():
+            print(self.guard.stderr.read().decode("utf-8", "replace"), file=sys.stderr)
+            sys.exit(4)
+
+        self.taken = time.time()
+
+    def is_over(self):
+        return not self.guard or time.time() - self.taken > TURN_SECONDS
+
+    def __enter__(self):
+        with self.changed:
+            self.changed.wait_for(lambda: not self.leaving)
+
+            if stopping.is_set():
+                sys.exit(1)
+
+            if not self.is_over():
+                self.busy += 1
+                return
+
+            self.leaving = True
+            self.changed.wait_for(lambda: self.busy == 0)
+            self.give_back()
+
+        try:
+            self.take()
+            self.number += 1
+            self.busy = 1
+        finally:
+            with self.changed:
+                self.leaving = False
+                self.changed.notify_all()
+
+    def __exit__(self, *_):
+        with self.changed:
+            self.busy -= 1
+            self.changed.notify_all()
+
+    def give_back(self):
+        for file in self.kept:
+            file.close()
+
+        self.kept = []
+
+        if self.guard:
+            self.guard.communicate()
+            self.guard = None
+            self.taken = 0
+
+    def leave(self):
+        with self.changed:
+            if not self.busy and not self.leaving:
+                self.give_back()
+
+    def next(self):
+        """The number of the turn in which a Swan that starts now can work."""
+        with self.changed:
+            return self.number + self.is_over()
+
+    def keep(self, held):
+        """Another command would take the places after each short check, and this one would have waited in line for a few seconds of work."""
+        with self.changed:
+            # A long check gets a new turn again and again, but its places go to the others in between.
+            if self.is_over() or held[0].turn != self.number:
+                return False
+
+            self.kept += held
+            return True
+
+    def take_kept(self, count):
+        with self.changed:
+            if self.is_over() or len(self.kept) < count:
+                return []
+
+            held, self.kept = self.kept[:count], self.kept[count:]
+            return held
+
+    def run(self, session, act, *arguments):
+        before = time.time()
+
+        with self:
+            session.until += time.time() - before  # Waiting for others doesn't count.
+            return act(*arguments)
+
+
+turn = Turn()
 
 
 class Places:
