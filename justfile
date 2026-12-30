@@ -52,7 +52,7 @@ app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platf
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
-    cp -R {{resources}} src/settings.schema.json {{app}}/Contents/Resources/
+    cp -R {{resources}} build/generated/settings.schema.json {{app}}/Contents/Resources/
     codesign --force --sign - {{app}}
 
 # Build Swan and open it
