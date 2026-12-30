@@ -68,24 +68,42 @@ void read_description(Server *server, yyjson_val *result) {
     free(text);
 }
 
-void read_definition(DefinitionQuestion *question, yyjson_val *result) {
+bool led_to(const Server *server, const char *path) {
+    for (size_t i = 0; i < server->led_count; i++) {
+        if (strcmp(server->led[i], path) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void remember_led(Server *server, const char *path) {
+    if (path && !led_to(server, path)) {
+        server->led = reallocate(server->led, (server->led_count + 1) * sizeof *server->led);
+        server->led[server->led_count++] = duplicate(path);
+    }
+}
+
+void read_definition(Server *server, DefinitionQuestion *question, yyjson_val *result) {
     yyjson_val *place = yyjson_is_arr(result) ? yyjson_arr_get_first(result) : result;
     yyjson_val *range = yyjson_obj_get(place, "range");
     char *path = path_in(yyjson_get_str(yyjson_obj_get(place, "uri")));
     question->request = 0;
+    remember_led(server, path);
     question->answered(path, position_in(yyjson_obj_get(range, "start")), position_in(yyjson_obj_get(range, "end")));
     free(path);
 }
 
 void read_uses(Server *server, yyjson_val *result) {
-    Use *uses = allocate(yyjson_arr_size(result) * sizeof *uses);
+    size_t range_count;
+    RangedItem *ranges = read_ranges(result, &range_count);
+    Use *uses = allocate(range_count * sizeof *uses);
     size_t count = 0;
-    yyjson_arr_iter items = yyjson_arr_iter_with(result);
 
-    for (yyjson_val *item; (item = yyjson_arr_iter_next(&items));) {
-        yyjson_val *range = yyjson_obj_get(item, "range");
-        Use use = {read_position(server->edited.text, yyjson_obj_get(range, "start")),
-                   read_position(server->edited.text, yyjson_obj_get(range, "end"))};
+    for (size_t i = 0; i < range_count; i++) {
+        Use use = {position_offset(server->edited.text, ranges[i].start),
+                   position_offset(server->edited.text, ranges[i].end)};
 
         if (use.start < use.end) {
             uses[count++] = use;
@@ -94,16 +112,23 @@ void read_uses(Server *server, yyjson_val *result) {
 
     server->uses_request = 0;
     server->found_uses(uses, count);
+    free(ranges);
     free(uses);
+}
+
+void server_forget_definition(Server *server) {
+    if (server) {
+        server->define.request = 0;
+        forget_references(server);
+    }
 }
 
 void forget_answers(Server *server) {
     server->describe_request = 0;
-    server->define.request = 0;
     server->link.request = 0;
     server->uses_request = 0;
     server->uses_waiting = false;
-    forget_references(server);
+    server_forget_definition(server);
 }
 
 static int ask_about(Server *server, const Document *about, const char *method, size_t offset) {

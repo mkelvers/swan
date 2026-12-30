@@ -10,6 +10,8 @@ void go_to_definition(size_t offset, const char *path, Position start, Position 
 // From the list in the current tab.
 void go_to_reference(const char *path, Position start, Position end);
 void go_back(void);
+// Call it when the user goes on with something else, so that what they waited for can't get in the way.
+void forget_definition(void);
 void forget_visits(void);
 // After a file or a folder has moved.
 void move_visits(const char *from, const char *to);

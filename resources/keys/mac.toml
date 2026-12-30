@@ -1,0 +1,81 @@
+[file]
+new = "cmd+n"
+open = "cmd+o"
+save = "cmd+s"
+save_as = "cmd+shift+s"
+
+[edit]
+new_line = ["enter", "shift+enter"]
+new_line_below = "cmd+enter"
+new_line_above = "cmd+shift+enter"
+tab = "tab"
+indent = "cmd+]"
+outdent = ["shift+tab", "cmd+["]
+delete_left = ["backspace", "shift+backspace", "ctrl+h"]
+delete_right = ["delete", "ctrl+d"]
+delete_word_left = "option+backspace"
+delete_word_right = "option+delete"
+delete_to_line_start = "cmd+backspace"
+delete_to_line_end = ["cmd+delete", "ctrl+k"]
+delete_line = "cmd+shift+k"
+move_line_up = "option+up"
+move_line_down = "option+down"
+copy_line_up = "option+shift+up"
+copy_line_down = "option+shift+down"
+select_all = "cmd+a"
+select_line = "cmd+l"
+undo = "cmd+z"
+redo = "cmd+shift+z"
+cut = "cmd+x"
+copy = "cmd+c"
+paste = "cmd+v"
+cancel = "escape"
+
+[cursor]
+left = ["left", "ctrl+b"]
+right = ["right", "ctrl+f"]
+up = ["up", "ctrl+p"]
+down = ["down", "ctrl+n"]
+word_left = "option+left"
+word_right = "option+right"
+line_start = ["cmd+left", "home", "ctrl+a"]
+line_end = ["cmd+right", "end", "ctrl+e"]
+page_up = "pageup"
+page_down = "pagedown"
+document_start = ["cmd+up", "cmd+home"]
+document_end = ["cmd+down", "cmd+end"]
+
+[find]
+in_file = "cmd+f"
+next = "cmd+g"
+previous = "cmd+shift+g"
+
+[go]
+to_definition = "f12"
+back = "ctrl+-"
+to_next_problem = "f8"
+to_previous_problem = "shift+f8"
+
+[language]
+show_suggestions = ["ctrl+space", "option+escape"]
+show_information = "cmd+i"
+
+[tab]
+show_1 = "cmd+1"
+show_2 = "cmd+2"
+show_3 = "cmd+3"
+show_4 = "cmd+4"
+show_5 = "cmd+5"
+show_6 = "cmd+6"
+show_7 = "cmd+7"
+show_8 = "cmd+8"
+show_9 = "cmd+9"
+
+[sidebar]
+focus = "cmd+shift+e"
+
+[view]
+show_command_panel = "cmd+shift+p"
+zoom_in = ["cmd+=", "cmd+shift+=", "cmd++"]
+zoom_out = "cmd+-"
+reset_zoom = "cmd+0"

@@ -1,135 +1,309 @@
 #include "keymap.h"
 
-#include "platform/platform.h"
+#include "editor/text/allocate.h"
 
-#define SHIFT MODIFIER_SHIFT
-#define CONTROL MODIFIER_CONTROL
-#define OPTION MODIFIER_OPTION
-#define COMMAND MODIFIER_COMMAND
+#include <tomlc17.h>
 
-static const struct {
+#define KEYS_FILE "keys/mac.toml"
+
+typedef struct {
     uint32_t key;
     unsigned modifiers;
     Command command;
-} bindings[] = {
-    {KEY_LEFT, 0, COMMAND_LEFT},
-    {KEY_RIGHT, 0, COMMAND_RIGHT},
-    {KEY_UP, 0, COMMAND_UP},
-    {KEY_DOWN, 0, COMMAND_DOWN},
-    {KEY_LEFT, OPTION, COMMAND_WORD_LEFT},
-    {KEY_RIGHT, OPTION, COMMAND_WORD_RIGHT},
-    {KEY_LEFT, COMMAND, COMMAND_LINE_START},
-    {KEY_RIGHT, COMMAND, COMMAND_LINE_END},
-    {KEY_HOME, 0, COMMAND_LINE_START},
-    {KEY_END, 0, COMMAND_LINE_END},
-    {KEY_PAGE_UP, 0, COMMAND_PAGE_UP},
-    {KEY_PAGE_DOWN, 0, COMMAND_PAGE_DOWN},
-    {KEY_UP, COMMAND, COMMAND_DOCUMENT_START},
-    {KEY_DOWN, COMMAND, COMMAND_DOCUMENT_END},
-    {KEY_HOME, COMMAND, COMMAND_DOCUMENT_START},
-    {KEY_END, COMMAND, COMMAND_DOCUMENT_END},
-    {'b', CONTROL, COMMAND_LEFT},
-    {'f', CONTROL, COMMAND_RIGHT},
-    {'p', CONTROL, COMMAND_UP},
-    {'n', CONTROL, COMMAND_DOWN},
-    {'a', CONTROL, COMMAND_LINE_START},
-    {'e', CONTROL, COMMAND_LINE_END},
+} Binding;
 
-    {KEY_ENTER, 0, COMMAND_NEWLINE},
-    {KEY_ENTER, SHIFT, COMMAND_NEWLINE},
-    {KEY_ENTER, COMMAND, COMMAND_LINE_BELOW},
-    {KEY_ENTER, COMMAND | SHIFT, COMMAND_LINE_ABOVE},
-    {KEY_TAB, 0, COMMAND_TAB},
-    {KEY_TAB, SHIFT, COMMAND_OUTDENT},
-    {']', COMMAND, COMMAND_INDENT},
-    {'[', COMMAND, COMMAND_OUTDENT},
-    {KEY_BACKSPACE, 0, COMMAND_DELETE_LEFT},
-    {KEY_BACKSPACE, SHIFT, COMMAND_DELETE_LEFT},
-    {KEY_DELETE, 0, COMMAND_DELETE_RIGHT},
-    {KEY_BACKSPACE, OPTION, COMMAND_DELETE_WORD_LEFT},
-    {KEY_DELETE, OPTION, COMMAND_DELETE_WORD_RIGHT},
-    {KEY_BACKSPACE, COMMAND, COMMAND_DELETE_LINE_LEFT},
-    {KEY_DELETE, COMMAND, COMMAND_DELETE_LINE_RIGHT},
-    {'h', CONTROL, COMMAND_DELETE_LEFT},
-    {'d', CONTROL, COMMAND_DELETE_RIGHT},
-    {'k', CONTROL, COMMAND_DELETE_LINE_RIGHT},
-    {'k', COMMAND | SHIFT, COMMAND_DELETE_LINE},
-    {KEY_UP, OPTION, COMMAND_MOVE_LINE_UP},
-    {KEY_DOWN, OPTION, COMMAND_MOVE_LINE_DOWN},
-    {KEY_UP, OPTION | SHIFT, COMMAND_COPY_LINE_UP},
-    {KEY_DOWN, OPTION | SHIFT, COMMAND_COPY_LINE_DOWN},
-    {'a', COMMAND, COMMAND_SELECT_ALL},
-    {'l', COMMAND, COMMAND_SELECT_LINE},
-    {'z', COMMAND, COMMAND_UNDO},
-    {'z', COMMAND | SHIFT, COMMAND_REDO},
-    {'x', COMMAND, COMMAND_CUT},
-    {'c', COMMAND, COMMAND_COPY},
-    {'v', COMMAND, COMMAND_PASTE},
+typedef struct {
+    Binding *bindings; // NULL until they are read.
+    size_t count;
+} Keymap;
 
-    {'n', COMMAND, COMMAND_NEW},
-    {'o', COMMAND, COMMAND_OPEN},
-    {'s', COMMAND, COMMAND_SAVE},
-    {'s', COMMAND | SHIFT, COMMAND_SAVE_AS},
-    {'1', COMMAND, COMMAND_FIRST_TAB},
-    {'2', COMMAND, COMMAND_FIRST_TAB + 1},
-    {'3', COMMAND, COMMAND_FIRST_TAB + 2},
-    {'4', COMMAND, COMMAND_FIRST_TAB + 3},
-    {'5', COMMAND, COMMAND_FIRST_TAB + 4},
-    {'6', COMMAND, COMMAND_FIRST_TAB + 5},
-    {'7', COMMAND, COMMAND_FIRST_TAB + 6},
-    {'8', COMMAND, COMMAND_FIRST_TAB + 7},
-    {'9', COMMAND, COMMAND_FIRST_TAB + 8},
-    {'f', COMMAND, COMMAND_FIND},
-    {'g', COMMAND, COMMAND_FIND_NEXT},
-    {'g', COMMAND | SHIFT, COMMAND_FIND_PREVIOUS},
-    {KEY_ESCAPE, 0, COMMAND_CANCEL},
-    {'p', COMMAND | SHIFT, COMMAND_PANEL},
-    {'e', COMMAND | SHIFT, COMMAND_SIDEBAR},
-    {' ', CONTROL, COMMAND_SUGGEST},
-    {KEY_ESCAPE, OPTION, COMMAND_SUGGEST},
-    {'i', COMMAND, COMMAND_DESCRIBE},
-    {KEY_F12, 0, COMMAND_DEFINE},
-    {'-', CONTROL, COMMAND_GO_BACK},
-    {KEY_F8, 0, COMMAND_NEXT_PROBLEM},
-    {KEY_F8, SHIFT, COMMAND_PREVIOUS_PROBLEM},
-    {'=', COMMAND, COMMAND_ZOOM_IN},
-    {'=', COMMAND | SHIFT, COMMAND_ZOOM_IN},
-    {'+', COMMAND, COMMAND_ZOOM_IN},
-    {'-', COMMAND, COMMAND_ZOOM_OUT},
-    {'0', COMMAND, COMMAND_ZOOM_RESET},
+static Keymap keymap;
+
+static const struct {
+    const char *name;
+    unsigned modifier;
+} modifier_names[] = {
+    {"shift", MODIFIER_SHIFT},
+    {"ctrl", MODIFIER_CONTROL},
+    {"option", MODIFIER_OPTION},
+    {"cmd", MODIFIER_COMMAND},
+};
+static const struct {
+    const char *name;
+    uint32_t key;
+} key_names[] = {
+    {"left", KEY_LEFT},
+    {"right", KEY_RIGHT},
+    {"up", KEY_UP},
+    {"down", KEY_DOWN},
+    {"home", KEY_HOME},
+    {"end", KEY_END},
+    {"pageup", KEY_PAGE_UP},
+    {"pagedown", KEY_PAGE_DOWN},
+    {"backspace", KEY_BACKSPACE},
+    {"delete", KEY_DELETE},
+    {"enter", KEY_ENTER},
+    {"tab", KEY_TAB},
+    {"escape", KEY_ESCAPE},
+    {"space", ' '},
+    {"f8", KEY_F8},
+    {"f12", KEY_F12},
 };
 
-#define BINDING_COUNT (sizeof bindings / sizeof *bindings)
+static unsigned find_modifier(const char *name, size_t length) {
+    for (size_t i = 0; i < sizeof modifier_names / sizeof *modifier_names; i++) {
+        if (strlen(modifier_names[i].name) == length && memcmp(modifier_names[i].name, name, length) == 0) {
+            return modifier_names[i].modifier;
+        }
+    }
 
-static Command find_command(uint32_t key, unsigned modifiers) {
-    for (size_t i = 0; i < BINDING_COUNT; i++) {
-        if (bindings[i].key == key && bindings[i].modifiers == modifiers) {
-            return bindings[i].command;
+    return 0;
+}
+
+static uint32_t find_key(const char *name) {
+    // Letters come in lowercase, also with Shift.
+    if (name[0] > ' ' && name[0] <= '~' && !name[1] && !(name[0] >= 'A' && name[0] <= 'Z')) {
+        return (uint32_t)name[0];
+    }
+
+    for (size_t i = 0; i < sizeof key_names / sizeof *key_names; i++) {
+        if (strcmp(key_names[i].name, name) == 0) {
+            return key_names[i].key;
+        }
+    }
+
+    return 0;
+}
+
+static bool read_shortcut(const char *text, Binding *binding, char problem[ERROR_LIMIT]) {
+    const char *plus;
+
+    // A plus at the end is the key itself, as in "cmd++".
+    while ((plus = strchr(text, '+')) && plus > text && plus[1]) {
+        int length = (int)(plus - text);
+        unsigned modifier = find_modifier(text, (size_t)length);
+
+        if (!modifier || binding->modifiers & modifier) {
+            snprintf(problem, ERROR_LIMIT, modifier ? "“%.*s” is there twice" : "there is no modifier called “%.*s”",
+                     length < 50 ? length : 50, text);
+            return false;
+        }
+
+        binding->modifiers |= modifier;
+        text = plus + 1;
+    }
+
+    binding->key = find_key(text);
+
+    if (!binding->key) {
+        snprintf(problem, ERROR_LIMIT, "there is no key called “%.50s”", text);
+    }
+
+    return binding->key;
+}
+
+static Command find_command(const Keymap *keys, uint32_t key, unsigned modifiers) {
+    for (size_t i = 0; i < keys->count; i++) {
+        if (keys->bindings[i].key == key && keys->bindings[i].modifiers == modifiers) {
+            return keys->bindings[i].command;
         }
     }
 
     return COMMAND_NONE;
 }
 
-Command keymap_command(uint32_t key, unsigned modifiers, bool *extend) {
-    *extend = false;
-    Command command = find_command(key, modifiers);
+static bool add_shortcut(Keymap *keys, Command command, toml_datum_t shortcut, char problem[ERROR_LIMIT]) {
+    Binding binding = {.command = command};
 
-    if (command != COMMAND_NONE || !(modifiers & SHIFT)) {
+    if (shortcut.type != TOML_STRING) {
+        snprintf(problem, ERROR_LIMIT, "a command needs a shortcut or a list of them");
+        return false;
+    }
+
+    if (!read_shortcut(shortcut.u.s, &binding, problem)) {
+        return false;
+    }
+
+    Command other = find_command(keys, binding.key, binding.modifiers);
+
+    if (other != COMMAND_NONE) {
+        snprintf(problem, ERROR_LIMIT, "“%.50s” is already the shortcut of “%s”", shortcut.u.s, command_name(other));
+        return false;
+    }
+
+    keys->bindings = reallocate(keys->bindings, (keys->count + 1) * sizeof *keys->bindings);
+    keys->bindings[keys->count++] = binding;
+
+    return true;
+}
+
+// "edit: new line" is new_line in the section edit.
+static Command find_named(const char *section, const char *name) {
+    char full[64];
+    snprintf(full, sizeof full, "%s: %s", section, name);
+
+    for (char *c = full; *c; c++) {
+        *c = *c == '_' ? ' ' : *c;
+    }
+
+    return strchr(section, ' ') || strchr(name, ' ') ? COMMAND_NONE : command_named(full);
+}
+
+static bool add_command(Keymap *keys, const char *section, const char *name, toml_datum_t shortcuts, int *line,
+                        char problem[ERROR_LIMIT]) {
+    Command command = find_named(section, name);
+    *line = shortcuts.lineno;
+
+    if (command == COMMAND_NONE) {
+        snprintf(problem, ERROR_LIMIT, "there is no command called “%.50s” in [%.50s]", name, section);
+        return false;
+    }
+
+    if (shortcuts.type != TOML_ARRAY) {
+        return add_shortcut(keys, command, shortcuts, problem);
+    }
+
+    for (int i = 0; i < shortcuts.u.arr.size; i++) {
+        *line = shortcuts.u.arr.elem[i].lineno;
+
+        if (!add_shortcut(keys, command, shortcuts.u.arr.elem[i], problem)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static bool add_section(Keymap *keys, const char *name, toml_datum_t section, int *line, char problem[ERROR_LIMIT]) {
+    if (section.type != TOML_TABLE) {
+        *line = section.lineno;
+        snprintf(problem, ERROR_LIMIT, "“%.50s” has to be in a section", name);
+        return false;
+    }
+
+    for (int i = 0; i < section.u.tab.size; i++) {
+        if (!add_command(keys, name, section.u.tab.key[i], section.u.tab.value[i], line, problem)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static void add_line(const char *text, size_t length, int line, const char *reason, char problem[ERROR_LIMIT]) {
+    const char *end = text + length;
+    const char *newline;
+
+    for (int i = 1; i < line && (newline = memchr(text, '\n', (size_t)(end - text))); i++) {
+        text = newline + 1;
+    }
+
+    newline = memchr(text, '\n', (size_t)(end - text));
+    int shown = (int)((newline ? newline : end) - text);
+    snprintf(problem, ERROR_LIMIT, "line %d: %s: %.*s", line, reason, shown, text);
+}
+
+bool keymap_read(const char *text, size_t length, char problem[ERROR_LIMIT]) {
+    toml_result_t result = toml_parse(text, length < INT32_MAX ? (int)length : INT32_MAX);
+
+    if (!result.ok) {
+        int line = 0;
+        int start = 0;
+        bool placed = sscanf(result.errmsg, "(line %d) %n", &line, &start) == 1 && start > 0;
+
+        if (placed) {
+            add_line(text, length, line, result.errmsg + start, problem);
+        } else {
+            snprintf(problem, ERROR_LIMIT, "%s", result.errmsg);
+        }
+
+        toml_free(result);
+        return false;
+    }
+
+    Keymap read = {.bindings = allocate(0)};
+    bool right = true;
+
+    for (int i = 0; right && i < result.toptab.u.tab.size; i++) {
+        int line;
+        char reason[ERROR_LIMIT];
+        right = add_section(&read, result.toptab.u.tab.key[i], result.toptab.u.tab.value[i], &line, reason);
+
+        if (!right) {
+            add_line(text, length, line, reason, problem);
+        }
+    }
+
+    toml_free(result);
+
+    if (!right) {
+        free(read.bindings);
+        return false;
+    }
+
+    free(keymap.bindings);
+    keymap = read;
+
+    return true;
+}
+
+static bool has_every_command(char problem[ERROR_LIMIT]) {
+    for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
+        uint32_t key;
+        unsigned modifiers;
+
+        if (!keymap_shortcut((Command)i, &key, &modifiers)) {
+            snprintf(problem, ERROR_LIMIT, "there is no shortcut for “%s”", command_name((Command)i));
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static void load(void) {
+    char *path = platform_resource(KEYS_FILE);
+    char *text = NULL;
+    size_t length;
+    FileStamp stamp;
+    char problem[ERROR_LIMIT];
+
+    if (!platform_read(path, &text, &length, &stamp, problem) || !keymap_read(text, length, problem) ||
+        !has_every_command(problem)) {
+        platform_broken(path, problem);
+    }
+
+    free(text);
+    free(path);
+}
+
+Command keymap_command(uint32_t key, unsigned modifiers, bool *extend) {
+    if (!keymap.bindings) {
+        load();
+    }
+
+    *extend = false;
+    Command command = find_command(&keymap, key, modifiers);
+
+    if (command != COMMAND_NONE || !(modifiers & MODIFIER_SHIFT)) {
         return command;
     }
 
-    command = find_command(key, modifiers & ~(unsigned)SHIFT);
+    command = find_command(&keymap, key, modifiers & ~(unsigned)MODIFIER_SHIFT);
     *extend = command_moves(command);
 
     return *extend ? command : COMMAND_NONE;
 }
 
 bool keymap_shortcut(Command command, uint32_t *key, unsigned *modifiers) {
-    for (size_t i = 0; i < BINDING_COUNT; i++) {
-        if (bindings[i].command == command) {
-            *key = bindings[i].key;
-            *modifiers = bindings[i].modifiers;
+    if (!keymap.bindings) {
+        load();
+    }
+
+    for (size_t i = 0; i < keymap.count; i++) {
+        if (keymap.bindings[i].command == command) {
+            *key = keymap.bindings[i].key;
+            *modifiers = keymap.bindings[i].modifiers;
             return true;
         }
     }

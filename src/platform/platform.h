@@ -93,6 +93,8 @@ char *platform_recovery_orphan(void);
 char *platform_config_folder(void);
 char *platform_data_folder(void);
 char *platform_temporary_folder(void);
+// It stays empty, because nobody can write to it.
+const char *platform_empty_folder(void);
 // The path of a file that is part of Swan.
 char *platform_resource(const char *name);
 // Ends Swan, because a part of it at this path is missing or broken. Also tells the system's log, as nobody sees what an
@@ -108,12 +110,16 @@ bool platform_rename(const char *from, const char *to, char error[ERROR_LIMIT]);
 // Copies a folder with everything in it, and a link as a link. It can take long, so call it in the background. A copy
 // that fails leaves nothing behind.
 bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT]);
+// Copies only what is in a file, and its time. Nothing that watches the file notices. A file that isn't there gives no
+// copy, and that isn't a failure.
+bool platform_copy_file(const char *from, const char *to);
 // Where it went is an owned path, from which platform_rename can bring it back.
 bool platform_trash(const char *path, char **where, char error[ERROR_LIMIT]);
 // Deletes a file for good, a folder with everything in it, and a link but not what it leads to. It can take long, so
 // call it in the background.
 bool platform_erase(const char *path, char error[ERROR_LIMIT]);
-// Waits until the program is done, so call it in the background.
+// Waits until the program is done, so call it in the background. Before the program there can be settings for Git, such
+// as “GIT_DIR=folder”.
 bool platform_run(const char *const *arguments);
 // Waits too. Gives the program input and collects its output, which the caller frees.
 // Returns what the program exits with, or -1 without output if it couldn't run to its end.
@@ -146,6 +152,8 @@ typedef void (*PlatformFunction)(void);
 // A library stays loaded until Swan quits.
 PlatformFunction platform_load(const char *path, const char *function, char error[ERROR_LIMIT]);
 void platform_background(void (*work)(void *), void (*done)(void *), void *context);
+// Does the work for every index below the count, several at once, and returns when all of it is done.
+void platform_each(void (*work)(void *context, size_t index), void *context, size_t count);
 void platform_after(double seconds, void (*callback)(void *), void *context);
 double platform_time(void);
 void platform_quit(void);

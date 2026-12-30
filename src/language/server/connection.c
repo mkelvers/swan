@@ -259,9 +259,9 @@ static bool handle(Server *server, yyjson_doc *document) {
     } else if (request == server->describe_request) {
         read_description(server, result);
     } else if (request == server->define.request) {
-        read_definition(&server->define, result);
+        read_definition(server, &server->define, result);
     } else if (request == server->link.request) {
-        read_definition(&server->link, result);
+        read_definition(server, &server->link, result);
     } else if (request == server->uses_request) {
         read_uses(server, result);
     } else {

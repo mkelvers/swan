@@ -13,7 +13,6 @@
 #include "mouse.h"
 #include "searching.h"
 #include "settings/applying.h"
-#include "settings/settings.h"
 #include "sidebar/acting.h"
 #include "sidebar/menu.h"
 #include "sidebar/naming.h"
@@ -112,7 +111,7 @@ static bool run_app_command(Command command) {
         zoom_to(app.font_size - 1);
         return true;
     case COMMAND_ZOOM_RESET:
-        zoom_to((float)setting_at(SETTING_FONT_SIZE)->initial);
+        zoom_to(FONT_SIZE_DEFAULT);
         return true;
     default:
         return false;
@@ -156,7 +155,26 @@ bool app_allows(Command command) {
            ((in_sidebar() || is_naming()) && (command_edits(command) || command == COMMAND_CANCEL));
 }
 
+// The user can do these and still wait for a definition.
+static bool leaves_place(Command command) {
+    switch (command) {
+    case COMMAND_NONE:
+    case COMMAND_COPY:
+    case COMMAND_SAVE:
+    case COMMAND_ZOOM_IN:
+    case COMMAND_ZOOM_OUT:
+    case COMMAND_ZOOM_RESET:
+        return false;
+    default:
+        return true;
+    }
+}
+
 static void run_command(Command command, bool extend) {
+    if (leaves_place(command)) {
+        forget_definition();
+    }
+
     if (command == COMMAND_CANCEL && cancel_drag()) {
         return;
     }
@@ -278,11 +296,13 @@ bool app_key(uint32_t key, unsigned modifiers) {
     }
 
     if (in_sidebar() && key == KEY_ENTER && modifiers == 0) {
+        forget_definition();
         act(ACT_RENAME);
         return true;
     }
 
     if (in_sidebar() && key == 'd' && modifiers == MODIFIER_COMMAND) {
+        forget_definition();
         act(ACT_DUPLICATE);
         return true;
     }
