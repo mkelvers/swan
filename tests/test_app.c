@@ -4801,6 +4801,26 @@ static void test_slow_zoom(void) {
     stop();
 }
 
+static void test_canceled_save_as(void) {
+    fake_file("/a.txt", "a");
+    fake_file(settings_path, "font_size = 13\n");
+    start("/a.txt");
+    fake.busy = true;
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    fake_file(settings_path, "font_size = 20\n");
+    fake_choose(settings_path);
+    app_command(COMMAND_SAVE_AS);
+    fake_file(settings_path, "font_size = 21 # changed\n");
+    fake_answer(1);
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(strstr(fake.last_question, "changed on disk") && fake.modified && text_is("a"));
+    fake_wait(5);
+    CHECK(fake_contents("/recovery/1") && strstr(fake_contents("/recovery/1"), "settings.toml"));
+    stop();
+}
+
 // Swan can only follow the folder if it is there.
 static void test_missing_settings_folder(void) {
     char home[] = "build/new-home-XXXXXX";
@@ -8320,6 +8340,7 @@ int main(int count, char **arguments) {
     test_saving_zoom();
     test_zoom_in_open_settings();
     test_slow_zoom();
+    test_canceled_save_as();
     test_missing_settings_folder();
     test_beside_sidebar();
     test_opening_several();
