@@ -53,7 +53,7 @@ run: app
 
 # Run every test
 test: guard
-    build/guard 600 3072 taskpolicy -c utility just test-all
+    build/guard 600 3072 nice -n 10 just test-all
 
 [private]
 guard:
@@ -96,7 +96,7 @@ test-all: compile-libraries compile-tests install-languages file-icons recipes
 
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
 check-servers: guard
-    build/guard 600 3072 taskpolicy -c utility just test-servers
+    build/guard 600 3072 nice -n 10 just test-servers
 
 [private]
 test-servers: install-languages (compile "check_servers" memory_checks server mac_files "tests/check_servers.c" libraries "-framework CoreFoundation")
