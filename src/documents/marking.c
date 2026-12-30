@@ -11,7 +11,8 @@
 
 typedef struct {
     Buffer *text; // NULL if there is none.
-    bool known;   // Whether it is what Git says now.
+    Endings endings;
+    bool known; // Whether it is what Git says now.
 } Committed;
 
 static struct {
@@ -48,11 +49,11 @@ static void forget_committed(Committed *committed) {
     *committed = (Committed){0};
 }
 
-static Buffer *read_committed(const char *path) {
+static Buffer *read_committed(const char *path, Endings *endings) {
     char *text;
     size_t length;
 
-    if (!committed_text(path, &text, &length)) {
+    if (!committed_text(path, &text, &length, endings)) {
         return NULL;
     }
 
@@ -69,13 +70,15 @@ static Buffer *read_committed(const char *path) {
     return buffer_new(text, length);
 }
 
-static LineChange *compare(const Buffer *old, const Buffer *now, size_t *count) {
+static LineChange *compare(const Buffer *old, Endings endings, const Buffer *now, size_t *count, bool *converted) {
     size_t old_length = buffer_length(old);
     size_t length = buffer_length(now);
     char *old_text = allocate(old_length);
     char *text = allocate(length);
     buffer_read(old, 0, old_length, old_text);
     buffer_read(now, 0, length, text);
+    *converted = converts_endings(endings, text, length);
+    length = *converted ? unify_endings(text, length) : length;
     LineChange *list = lines_compare(old_text, old_length, text, length, count);
     free(old_text);
     free(text);
@@ -89,11 +92,13 @@ static void find_marks(void *context) {
     }
 
     if (!job.committed.known) {
-        job.committed = (Committed){read_committed(job.path), true};
+        job.committed = (Committed){.known = true};
+        job.committed.text = read_committed(job.path, &job.committed.endings);
     }
 
     if (job.committed.text) {
-        job.list = compare(job.committed.text, job.text, &job.count);
+        bool converted;
+        job.list = compare(job.committed.text, job.committed.endings, job.text, &job.count, &converted);
     }
 }
 
@@ -138,8 +143,8 @@ static void start(void) {
     job.path = duplicate(marks.path);
     job.revision = marks.revision;
     job.text = buffer_copy(app.left.editor.buffer);
-    bool known = marks.committed.known;
-    job.committed = (Committed){known && marks.committed.text ? buffer_copy(marks.committed.text) : NULL, known};
+    job.committed = marks.committed.known ? marks.committed : (Committed){0};
+    job.committed.text = job.committed.text ? buffer_copy(job.committed.text) : NULL;
     job.list = NULL;
     job.count = 0;
     marks.outdated = false;
@@ -182,14 +187,20 @@ void refresh_marks(void) {
 Marks visible_marks(void) {
     follow_text();
 
-    return (Marks){marks.list, marks.count, marks.committed.text, marks.version, marks.ready};
+    return (Marks){.list = marks.list,
+                   .count = marks.count,
+                   .old = marks.committed.text,
+                   .endings = marks.committed.endings,
+                   .version = marks.version,
+                   .ready = marks.ready};
 }
 
-LineChange *compare_with(const Buffer *old, size_t *count) {
+LineChange *compare_with(const Buffer *old, Endings endings, size_t *count, bool *converted) {
     const Buffer *text = app.left.editor.buffer;
     *count = 0;
+    *converted = false;
 
-    return buffer_length(text) <= SIZE_LIMIT ? compare(old, text, count) : NULL;
+    return buffer_length(text) <= SIZE_LIMIT ? compare(old, endings, text, count, converted) : NULL;
 }
 
 void stop_marking(void) {
