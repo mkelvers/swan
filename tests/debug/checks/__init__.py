@@ -1,7 +1,7 @@
 """Each compares what Swan says with an answer that Swan has no part in."""
 
 from checks.colors import check_colors
-from checks.drawing import check_drawing
+from checks.drawing import check_drawing, check_icons
 from checks.git import check_changes_list, check_marks
 from checks.sidebar import check_file_actions, check_outside_changes, check_sidebar
 
@@ -20,5 +20,6 @@ NEEDS_THE_APP = {
 # Each with whether it changes files. Those that don't read the project where it is.
 CHECKS = [
     ("sidebar", check_sidebar, False), ("outside changes", check_outside_changes, True), ("file actions", check_file_actions, True),
-    ("line marks", check_marks, True), ("changes list", check_changes_list, True), ("colours", check_colors, False), ("drawing", check_drawing, False),
+    ("icons", check_icons, False), ("line marks", check_marks, True), ("changes list", check_changes_list, True), ("colours", check_colors, False),
+    ("drawing", check_drawing, False),
 ]

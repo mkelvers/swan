@@ -1,9 +1,10 @@
 """What is drawn, against the text and the pixels."""
 
-import collections, re, unicodedata
+import collections, json, os, re, unicodedata
 
 from checker import place_line
 from checks.colors import kinds_by_byte
+from checks.sidebar import tell_git, watch_rows
 from project import character_start, columns_of, MB, shown
 
 ASCII = re.compile(rb"[\t -~]*")  # Only of these is it known in which column each of them has to be.
@@ -244,3 +245,111 @@ def compare_drawn(checker, screen, name, text):
     else:
         checker.compare(0, answer["blank_count"] if blank else 0, against="the pixels", characters=answer["checked"], examples=[item["text"] for item in blank[:10]],
                         where={"line": place_line(checker)})
+
+
+def icon_of(name, theme):
+    """What the icon theme says: the whole name, then its longest ending, and then the same without its last part."""
+    lower = lambda text: "".join(letter.lower() if letter.isascii() else letter for letter in text)
+    name = lower(name)
+
+    while name:
+        endings = (theme["endings"].get(name[i + 1:]) for i, letter in enumerate(name) if letter == ".")
+        icon = theme["files"].get(theme["names"].get(name) or next(filter(None, endings), None))
+
+        if icon:
+            return icon
+
+        name = name[:max(name.rfind("."), name.rfind("-"), 0)]
+
+    return "file.svg"
+
+
+def icon_theme(folder):
+    known, more = (json.load(open(folder + "/" + name)) for name in ("material-icons.json", "more.json"))
+    lower = lambda table: {name.lower(): icon for name, icon in reversed(table.items())}
+
+    return {"names": {**lower(more["fileNames"]), **lower(known["fileNames"])}, "endings": {**lower(more["fileExtensions"]), **lower(known["fileExtensions"])},
+            "files": {name: os.path.basename(icon["iconPath"]) for name, icon in known["iconDefinitions"].items()}}
+
+
+def name_in_row(name, depth, room):
+    """The columns that a row of the sidebar has to show. Swan keeps very deep names in sight."""
+    column = min(2 * depth, room - 11) + 3
+    name = re.sub("[\udc80-\udcff]", "\ufffd", re.sub("[\0- ]", " ", name))
+
+    return " " * column + (name if column + len(name) <= room or not name.isascii() else name[:room - column - 1] + "\u2026")
+
+
+def compare_sidebar(checker, when, clicked):
+    """Its rows from the top, as far as they fit."""
+    screen = checker.get("screen")
+    width = next(box["width"] for box in screen["boxes"] if box["x"] == 0 and box["y"] == 0 and box["color"] == "panel")
+    icons = {icon["y"]: icon["name"] for icon in screen["icons"] if icon["x"] < width}
+    rows = [{**row, "y": y} for row, y in zip(checker.state["rows"], sorted(icons))]
+    texts = collections.defaultdict(list)
+
+    for item in sorted(screen["texts"], key=lambda item: item["x"]):
+        if item["x"] < width:
+            texts[item["y"]].append(item)
+
+    cell = screen["sidebar_cell_width"]
+    room = int((width - 24) / cell)
+    names, drawn = {}, {}
+
+    for row in rows:
+        name = name_in_row(os.path.basename(row["path"]), row["depth"], room)
+        line = ""
+
+        for item in texts[row["y"]]:
+            line = line.ljust(round((item["x"] - 12) / cell)) + item["text"]
+
+        name, line = name.rstrip(" "), line.rstrip(" ")  # A blank at the end can't be seen.
+
+        if not name.isascii() and not row["path"].isascii():
+            # Only Swan can say how wide the other characters are.
+            place = lambda text: [len(text) - len(text.lstrip()), "".join(text.split())]
+            name, line = place(name), place(line)
+            last = texts[row["y"]][-1:]
+
+            if line[1].endswith("\u2026") and last[0]["x"] + last[0]["width"] > width - 12 - 3 * cell:
+                name[1] = name[1][:len(line[1]) - 1] + "\u2026"
+
+        names[row["path"]], drawn[row["path"]] = name, line
+
+    checker.about = ("names", "the sidebar, " + when)
+    all_fit = len(rows) == len(checker.state["rows"]) or rows[-1]["y"] > checker.state["height"] - 60
+    checker.compare({**names, "all rows that fit": True}, {**drawn, "all rows that fit": all_fit}, against="the disk")
+
+    states, ignored = tell_git(checker, rows)
+    of_state = {"new": "added", "changed": "changed", "conflict": "error"}
+    checker.about = ("name colours", "the sidebar, " + when)
+    checker.compare({row["path"]: of_state.get(states[row["path"]]) or ("muted" if row["path"] in ignored else "text" if row["path"] == clicked else "file_name") for row in rows},
+                    {row["path"]: texts[row["y"]][0]["color"] if texts[row["y"]] else None for row in rows}, against="git status", coloured=sum(state != "same" for state in states.values()))
+
+    folder = checker.session.program + "/icons"
+    theme = icon_theme(folder)
+    checker.about = ("icons", "the sidebar, " + when)
+    checker.compare({row["path"]: ("arrow_down.svg" if row["open"] else "arrow_right.svg") if row["folder"] else icon_of(os.path.basename(row["path"]), theme) for row in rows},
+                    {row["path"]: icons[row["y"]] for row in rows}, against="the icon theme")
+    checker.compare([], sorted(name for name in set(icons.values()) if not os.path.exists(folder + "/" + name)), against="the icons on the disk", icons=len(icons))
+
+
+def check_icons(checker):
+    if not checker.state["rows"]:
+        checker.about = ("names", "the sidebar")
+        return checker.result("not_tested", reason="the project is empty")
+
+    watch_rows(checker)
+    compare_sidebar(checker, "when the project opens", None)
+    clicked = None
+
+    # Those with a change in them show more colours.
+    for _ in range(2):
+        closed = [row for row in checker.state["rows"][:15] if row["folder"] and not row["open"] and row["git"] != "ignored"]
+
+        if closed:
+            clicked = min(closed, key=lambda row: row["git"] == "same")["path"]
+            checker.do({"do": "click", "row": clicked})
+
+    if clicked:
+        compare_sidebar(checker, "after folders were clicked", clicked)
