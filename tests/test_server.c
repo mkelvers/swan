@@ -1,5 +1,7 @@
 #include "examples.h"
 
+#include "editor/text/unicode.h"
+#include "editor/text/walk.h"
 #include "fake_server.h"
 #include "language/server/messages.h"
 #include "language/server/positions.h"
@@ -86,6 +88,105 @@ static void test_positions(void) {
     buffer_free(text);
 }
 
+static size_t plain_units(const Buffer *text, size_t start, size_t end, size_t unit_limit, size_t *reached) {
+    char *bytes = malloc(end - start + 1);
+    buffer_read(text, start, end - start, bytes);
+    size_t units = 0;
+    size_t size;
+    size_t i = 0;
+
+    for (; i < end - start; i += size) {
+        size_t more = unicode_decode(bytes + i, end - start - i, &size) > 0xFFFF ? 2 : 1;
+
+        if (units + more > unit_limit) {
+            break;
+        }
+
+        units += more;
+    }
+
+    free(bytes);
+    *reached = start + i;
+
+    return units;
+}
+
+static void check_position(const Buffer *text, size_t offset, size_t extra_units) {
+    size_t line = buffer_line_at(text, offset);
+    size_t start = buffer_line_start(text, line);
+    size_t reached;
+    size_t units = plain_units(text, start, offset, SIZE_MAX, &reached);
+    Position position = position_at(text, offset);
+    CHECK(position.line == line && position.unit == units);
+
+    position.unit += extra_units;
+    plain_units(text, start, buffer_line_end(text, line), position.unit, &reached);
+    CHECK(position_offset(text, position) == reached);
+}
+
+static void test_position_before_split_character(void) {
+    enum { LENGTH = 6000 };
+    char *bytes = malloc(LENGTH);
+    memset(bytes, 'x', LENGTH);
+    Buffer *text = buffer_new(bytes, LENGTH);
+
+    // Wherever a walk stopped to remember a place, the character before it can still change.
+    for (size_t offset = 4080; offset < 4110; offset++) {
+        buffer_replace(text, offset, offset, "\xE2", 1);
+        check_position(text, LENGTH, 0);
+        buffer_replace(text, offset + 1, offset + 1, "\x82\xAC", 2);
+        check_position(text, LENGTH, 0);
+        buffer_replace(text, offset, offset + 3, "", 0);
+    }
+
+    buffer_free(text);
+}
+
+static void test_long_lines(uint64_t seed) {
+    enum { PARTS = 6000, LONGEST_PART = 12 };
+    static const char *const parts[] = {"a", "plain text ", "\t", "\xC3\xA6", "\xE6\xBC\xA2", "\xF0\x9F\x98\x80",
+                                        "e\xCC\x81", "\r", "\xF0\x9F", "\x98", "\xE2", "\xFF"};
+    uint64_t random = seed * 0x9E3779B97F4A7C15u + 3;
+    char *bytes = malloc(PARTS * LONGEST_PART);
+    size_t filled = 0;
+
+    for (size_t i = 0; i < PARTS; i++) {
+        const char *part = i % 2500 == 2499 ? "\n" : parts[random_number(&random) % (sizeof parts / sizeof *parts)];
+        memcpy(bytes + filled, part, strlen(part));
+        filled += strlen(part);
+    }
+
+    Buffer *text = buffer_new(bytes, filled);
+    Buffer *before = buffer_copy(text);
+
+    for (int step = 0; step < 60; step++) {
+        size_t offset = random_number(&random) % (buffer_length(text) + 1);
+
+        if (step % 3 == 0) {
+            const char *part = step % 15 == 0 ? "\n" : parts[random_number(&random) % (sizeof parts / sizeof *parts)];
+            size_t removed = random_number(&random) % 5;
+            size_t rest = buffer_length(text) - offset;
+            buffer_replace(text, offset, offset + (removed < rest ? removed : rest), part, strlen(part));
+        } else if (step % 20 == 19) {
+            buffer_restore(text, before);
+        } else if (step % 20 == 7) {
+            buffer_free(before);
+            before = buffer_copy(text);
+        }
+
+        // Drawing remembers columns along the same lines.
+        size_t length = buffer_length(text);
+        offset = random_number(&random) % (length + 1);
+        walk_to_offset(text, buffer_line_at(text, offset), offset, 4);
+        check_position(text, offset, random_number(&random) % 3);
+        check_position(text, random_number(&random) % (length + 1), random_number(&random) % 3);
+        check_position(before, random_number(&random) % (buffer_length(before) + 1), 1);
+    }
+
+    buffer_free(text);
+    buffer_free(before);
+}
+
 static void test_conversation(void) {
     Buffer *text = text_of("int a;\n");
     Server *server = server_open(NULL, "/work/my code/a.c", text);
@@ -114,6 +215,15 @@ static void test_conversation(void) {
     server_saved(server);
     sent = take_sent();
     CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "textDocument/didSave"));
+    free_sent(&sent);
+
+    // Two tabs can have the same path, and share the document that the server has.
+    Buffer *other = text_of("int b;\n");
+    server_update(server, other);
+    buffer_free(other);
+    server_update(server, text);
+    sent = take_sent();
+    CHECK(sent.count == 2 && is_call(sent_at(&sent, 1), "textDocument/didChange"));
     free_sent(&sent);
 
     // Every question from the server gets an answer.
@@ -653,8 +763,8 @@ static void test_there_and_back(void) {
 
 static void test_uses(void) {
     static const char method[] = "textDocument/documentHighlight";
-    static const char uses[] = "[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}},"
-                               "{\"range\":{\"start\":{\"line\":1,\"character\":2},\"end\":{\"line\":1,\"character\":3}}},"
+    static const char uses[] = "[{\"range\":{\"start\":{\"line\":1,\"character\":2},\"end\":{\"line\":1,\"character\":3}}},"
+                               "{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}},"
                                "{\"range\":{\"start\":{\"line\":1,\"character\":0},\"end\":{\"line\":0,\"character\":0}}},{},7]";
     Buffer *text = text_of("a;\n  a;\n");
     Server *server = server_open(NULL, "/a.c", text);
@@ -958,6 +1068,7 @@ int main(int count, char **arguments) {
     if (first == 0) {
         test_inbox();
         test_positions();
+        test_position_before_split_character();
         test_conversation();
         test_problems();
         test_pulled_problems();
@@ -976,6 +1087,7 @@ int main(int count, char **arguments) {
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         test_edits(seed);
+        test_long_lines(seed);
     }
 
     printf("server: passed, seeds %llu to %llu\n", (unsigned long long)first, (unsigned long long)(first + rounds - 1));

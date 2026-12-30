@@ -1,11 +1,19 @@
 #include "draw.h"
 
+#include "editor/text/allocate.h"
 #include "editor/text/unicode.h"
 #include "editor/text/walk.h"
 #include "scroll.h"
 
 #include <math.h>
 #include <string.h>
+
+// A line on screen. Finding its left edge can take a walk through the whole line, so that happens once for each frame.
+typedef struct {
+    size_t start;
+    size_t end;
+    Place left; // A little before the edge.
+} Shown;
 
 typedef struct {
     Frame *frame;
@@ -18,6 +26,9 @@ typedef struct {
     float left;
     float start;
     float end;
+    const Shown *shown; // From the first line to the last one.
+    size_t first;
+    size_t last;
 } Row;
 
 static float column_x(const Row *row, size_t column) {
@@ -27,6 +38,64 @@ static float column_x(const Row *row, size_t column) {
 static size_t column_at(const Row *row, float x) {
     // A float is too coarse to divide in, far along a very long line.
     return x > row->left ? (size_t)(((double)x - (double)row->left) / (double)row->view->font.cell_width) : 0;
+}
+
+static Shown show_line(const Row *row, size_t line) {
+    // What is one column wide even without text, such as an underline, must not reach the edge from before it.
+    enum { ROOM = 2 };
+    const Buffer *buffer = row->editor->buffer;
+    size_t start = buffer_line_start(buffer, line);
+    size_t column = column_at(row, row->start);
+    bool scrolled = column > ROOM;
+
+    return (Shown){start, buffer_line_end(buffer, line),
+                   scrolled ? walk_to_column(buffer, line, column - ROOM, row->editor->tab_width) : (Place){start, 0}};
+}
+
+static const Shown *shown_line(const Row *row, size_t line) {
+    return &row->shown[line - row->first];
+}
+
+// The line of an offset, or the nearest one on screen.
+static size_t line_of(const Row *row, size_t offset) {
+    size_t low = row->first;
+    size_t high = row->last;
+
+    while (low < high) {
+        size_t middle = high - (high - low) / 2;
+
+        if (shown_line(row, middle)->start <= offset) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+
+    return low;
+}
+
+// Goes on to an offset, or to the right edge.
+static Place walk_on(const Row *row, Place place, size_t offset) {
+    while (place.offset < offset && column_x(row, place.column) < row->end) {
+        char cluster[CLUSTER_LIMIT];
+        size_t size = walk_cluster(row->editor->buffer, place.offset, cluster);
+
+        if (place.offset + size > offset) {
+            break;
+        }
+
+        place.column += walk_columns(cluster, size, place.column, row->editor->tab_width);
+        place.offset += size;
+    }
+
+    return place;
+}
+
+// Goes on from the last place if it is on the way.
+static Place walk_from(const Row *row, const Shown *shown, Place last, size_t offset) {
+    bool on_the_way = last.offset >= shown->left.offset && last.offset <= offset;
+
+    return walk_on(row, on_the_way ? last : shown->left, offset);
 }
 
 static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
@@ -107,28 +176,32 @@ static uint32_t text_color(const Row *row, size_t line, size_t line_start, size_
                                   : row->theme->kinds[syntax_kind_at(listed->syntax, listed->start + column)];
 }
 
-static size_t draw_text(const Row *row, size_t line, float y) {
+static size_t draw_text(const Row *row, size_t line, const Shown *shown, float y) {
     const Buffer *buffer = row->editor->buffer;
     size_t head = row->editor->selections[0].head;
-    size_t start = buffer_line_start(buffer, line);
-    size_t end = buffer_line_end(buffer, line);
-    bool composing = row->editor->composition.length > 0 && buffer_line_at(buffer, head) == line;
-    Place place = walk_to_column(buffer, line, composing ? 0 : column_at(row, row->start), row->editor->tab_width);
+    bool composing = row->editor->composition.length > 0 && head >= shown->start && head <= shown->end;
+    size_t first = composing ? 0 : column_at(row, row->start);
+    Place place = composing ? (Place){shown->start, 0} : shown->left;
 
-    while (place.offset <= end && column_x(row, place.column) < row->end) {
+    while (place.offset <= shown->end && column_x(row, place.column) < row->end) {
         if (composing && place.offset == head) {
             place.column = draw_composition(row, y, place.column);
             composing = false;
         }
 
-        if (place.offset == end) {
+        if (place.offset == shown->end) {
             break;
         }
 
         char cluster[CLUSTER_LIMIT];
         size_t size = walk_cluster(buffer, place.offset, cluster);
         size_t columns = walk_columns(cluster, size, place.column, row->editor->tab_width);
-        draw_cluster(row, y, place.column, columns, cluster, size, text_color(row, line, start, place.offset));
+
+        if (place.column + columns > first) {
+            uint32_t color = text_color(row, line, shown->start, place.offset);
+            draw_cluster(row, y, place.column, columns, cluster, size, color);
+        }
+
         place.offset += size;
         place.column += columns;
     }
@@ -145,34 +218,34 @@ static void draw_columns(const Row *row, float y, size_t from, size_t to, uint32
     }
 }
 
-static void draw_range(const Row *row, size_t line, float y, size_t start, size_t end, uint32_t color) {
-    const Buffer *buffer = row->editor->buffer;
-    size_t line_start = buffer_line_start(buffer, line);
-    size_t line_end = buffer_line_end(buffer, line);
-    bool continues = end > line_end && line + 1 < buffer_line_count(buffer);
+// Returns where it begins, for the next range to go on from.
+static Place draw_range(const Row *row, size_t line, Place last, size_t start, size_t end, uint32_t color) {
+    const Shown *shown = shown_line(row, line);
+    bool continues = end > shown->end && line + 1 < buffer_line_count(row->editor->buffer);
 
-    if (end <= line_start || start > line_end || (start == line_end && !continues)) {
-        return;
+    if (end <= shown->start || start > shown->end || (start == shown->end && !continues)) {
+        return last;
     }
 
-    int tab_width = row->editor->tab_width;
-    size_t from = start > line_start ? walk_to_offset(buffer, line, start, tab_width).column : 0;
-    size_t to = walk_to_offset(buffer, line, end < line_end ? end : line_end, tab_width).column + continues;
-    draw_columns(row, y, from, to, color);
+    Place from = walk_from(row, shown, last, start);
+    Place to = walk_on(row, from, end < shown->end ? end : shown->end);
+    draw_columns(row, view_line_top(row->view, line), from.column, to.column + continues, color);
+
+    return from;
 }
 
-static void draw_link_line(const Row *row, size_t first, size_t last) {
-    const Buffer *buffer = row->editor->buffer;
-    size_t line = buffer_line_at(buffer, row->link->start);
+static void draw_link_line(const Row *row) {
+    size_t line = line_of(row, row->link->start);
+    const Shown *shown = shown_line(row, line);
 
-    if (line < first || line > last) {
+    if (row->link->start < shown->start || row->link->start > shown->end) {
         return;
     }
 
-    size_t from = walk_to_offset(buffer, line, row->link->start, row->editor->tab_width).column;
-    size_t to = walk_to_offset(buffer, line, row->link->end, row->editor->tab_width).column;
-    float left = fmaxf(column_x(row, from), row->start);
-    float right = fminf(column_x(row, to), row->end);
+    Place from = walk_on(row, shown->left, row->link->start);
+    Place to = walk_on(row, from, row->link->end);
+    float left = fmaxf(column_x(row, from.column), row->start);
+    float right = fminf(column_x(row, to.column), row->end);
 
     if (right > left) {
         float y = view_line_top(row->view, line) + row->view->font.line_height - 2;
@@ -184,24 +257,23 @@ static uint32_t severity_color(const Theme *theme, Severity severity) {
     return severity == PROBLEM_ERROR ? theme->error : severity == PROBLEM_WARNING ? theme->warning : theme->muted;
 }
 
-static void draw_wave(const Row *row, size_t line, float y, const Problem *problem) {
-    const Buffer *buffer = row->editor->buffer;
-    size_t line_start = buffer_line_start(buffer, line);
-    size_t line_end = buffer_line_end(buffer, line);
-    size_t start = problem->start > line_start ? problem->start : line_start;
-    size_t end = problem->end < line_end ? problem->end : line_end;
+// Returns where it begins, for the next problem to go on from.
+static Place draw_wave(const Row *row, size_t line, Place last, const Problem *problem) {
+    const Shown *shown = shown_line(row, line);
+    size_t start = problem->start > shown->start ? problem->start : shown->start;
+    size_t end = problem->end < shown->end ? problem->end : shown->end;
 
     // What goes on over several lines isn't underlined where a line has no text.
-    if (end < start || (end == start && problem->start < line_start)) {
-        return;
+    if (end < start || (end == start && problem->start < shown->start)) {
+        return last;
     }
 
-    size_t from = walk_to_offset(buffer, line, start, row->editor->tab_width).column;
-    size_t to = walk_to_offset(buffer, line, end, row->editor->tab_width).column;
-    float left = fmaxf(column_x(row, from), row->start);
-    float right = fminf(column_x(row, to > from ? to : from + 1), row->end);
+    Place from = walk_from(row, shown, last, start);
+    Place to = walk_on(row, from, end);
+    float left = fmaxf(column_x(row, from.column), row->start);
+    float right = fminf(column_x(row, to.column > from.column ? to.column : from.column + 1), row->end);
     float step = 1 / row->view->scale;
-    float bottom = y + row->view->font.line_height - 1;
+    float bottom = view_line_top(row->view, line) + row->view->font.line_height - 1;
     uint32_t color = severity_color(row->theme, problem->severity);
 
     for (float x = left; x < right; x += step) {
@@ -209,15 +281,18 @@ static void draw_wave(const Row *row, size_t line, float y, const Problem *probl
         float height = phase < 2 ? phase : 4 - phase;
         frame_rectangle(row->frame, x, view_snap(row->view, (double)(bottom - 1 - height)), step, 1, color);
     }
+
+    return from;
 }
 
-static void draw_problems(const Row *row, size_t first, size_t last, DrawOptions options) {
-    const Buffer *buffer = row->editor->buffer;
-    size_t top = buffer_line_start(buffer, first);
-    size_t bottom = buffer_line_end(buffer, last);
+static void draw_problems(const Row *row, DrawOptions options) {
+    size_t top = shown_line(row, row->first)->start;
+    size_t bottom = shown_line(row, row->last)->end;
 
     // Where they overlap, the worst one has to stay visible.
     for (int severity = PROBLEM_HINT; severity >= PROBLEM_ERROR; severity--) {
+        Place last = {0};
+
         for (size_t i = 0; i < options.problem_count && options.problems[i].start <= bottom; i++) {
             const Problem *problem = &options.problems[i];
 
@@ -225,20 +300,17 @@ static void draw_problems(const Row *row, size_t first, size_t last, DrawOptions
                 continue;
             }
 
-            size_t line = problem->start > top ? buffer_line_at(buffer, problem->start) : first;
-            size_t end = problem->end < bottom ? buffer_line_at(buffer, problem->end) : last;
+            size_t end = line_of(row, problem->end);
 
-            for (; line <= end; line++) {
-                draw_wave(row, line, view_line_top(row->view, line), problem);
+            for (size_t line = line_of(row, problem->start); line <= end; line++) {
+                last = draw_wave(row, line, last, problem);
             }
         }
     }
 }
 
 // The worst problem that starts on a line.
-static const Problem *problem_on(const Buffer *buffer, size_t line, DrawOptions options) {
-    size_t start = buffer_line_start(buffer, line);
-    size_t end = buffer_line_end(buffer, line);
+static const Problem *problem_on(const Shown *shown, DrawOptions options) {
     size_t low = 0;
     size_t high = options.problem_count;
     const Problem *worst = NULL;
@@ -246,14 +318,14 @@ static const Problem *problem_on(const Buffer *buffer, size_t line, DrawOptions 
     while (low < high) {
         size_t middle = (low + high) / 2;
 
-        if (options.problems[middle].start < start) {
+        if (options.problems[middle].start < shown->start) {
             low = middle + 1;
         } else {
             high = middle;
         }
     }
 
-    for (; low < options.problem_count && options.problems[low].start <= end; low++) {
+    for (; low < options.problem_count && options.problems[low].start <= shown->end; low++) {
         const Problem *problem = &options.problems[low];
         worst = !worst || problem->severity < worst->severity ? problem : worst;
     }
@@ -310,43 +382,23 @@ static void draw_line_number(const Row *row, size_t number, float y, float text_
     }
 }
 
-// Goes on to an offset, or to the right edge.
-static Place walk_on(const Row *row, Place place, size_t offset) {
-    while (place.offset < offset && column_x(row, place.column) < row->end) {
-        char cluster[CLUSTER_LIMIT];
-        size_t size = walk_cluster(row->editor->buffer, place.offset, cluster);
-
-        if (place.offset + size > offset) {
-            break;
-        }
-
-        place.column += walk_columns(cluster, size, place.column, row->editor->tab_width);
-        place.offset += size;
-    }
-
-    return place;
-}
-
-static void draw_matches(const Row *row, size_t first, size_t last, DrawOptions options) {
+static void draw_matches(const Row *row, DrawOptions options) {
     const Buffer *buffer = row->editor->buffer;
-    int tab_width = row->editor->tab_width;
     // Where matches could overlap, the ones to show depend on where the search begins. Beginning well before what is
     // visible, at multiples of a step, keeps them from changing at each move sideways. A match can have three times as
     // many bytes as the query.
     size_t step = 1024 + 3 * options.query_length;
-    size_t column = column_at(row, row->start);
-    size_t next = buffer_line_start(buffer, first);
 
-    for (size_t line = first; options.query_length > 0 && line <= last; line++) {
-        size_t offset = next;
-        size_t end = buffer_line_end(buffer, line);
-        next = walk_next(buffer, end);
-        Place place = column > 0 ? walk_to_column(buffer, line, column, tab_width) : (Place){offset, 0};
+    for (size_t line = row->first; options.query_length > 0 && line <= row->last; line++) {
+        const Shown *shown = shown_line(row, line);
+        size_t offset = shown->start;
+        size_t end = shown->end;
+        Place place = shown->left;
 
         if (end - offset > step) {
             size_t steps = (place.offset - offset) / step;
             offset += steps > 1 ? (steps - 1) * step : 0;
-            end = walk_next(buffer, walk_to_column(buffer, line, column_at(row, row->end), tab_width).offset);
+            end = walk_next(buffer, walk_on(row, place, end).offset);
         }
 
         float y = view_line_top(row->view, line);
@@ -470,7 +522,9 @@ static void draw_old_lines(const Row *row, View *view, const OpenChange *open) {
             break;
         }
 
-        size_t reached = draw_text(&old_row, open->change.old_start + i, y);
+        size_t line = open->change.old_start + i;
+        Shown shown = show_line(&old_row, line);
+        size_t reached = draw_text(&old_row, line, &shown, y);
         view->widest = reached > view->widest ? reached : view->widest;
     }
 }
@@ -508,7 +562,18 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
     float text_left = view_text_left(view, editor);
     float line_height = view->font.line_height;
     float left = text_left - (float)view->scroll_x;
-    Row row = {frame, view, theme, editor, options.syntax, options.lines, options.link, left, text_left, view->width};
+    Row row = {
+        .frame = frame,
+        .view = view,
+        .theme = theme,
+        .editor = editor,
+        .syntax = options.syntax,
+        .lines = options.lines,
+        .link = options.link,
+        .left = left,
+        .start = text_left,
+        .end = view->width,
+    };
 
     double top = fmax(0, view->scroll_y - (double)VIEW_TOP);
     size_t last_line = buffer_line_count(buffer) - 1;
@@ -517,6 +582,16 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
     size_t last = view_line_in(view, first_row + (size_t)(view->height / line_height) + 1);
     first = first > last_line ? last_line : first;
     last = last > last_line ? last_line : last;
+
+    Shown *shown = allocate((last - first + 1) * sizeof *shown);
+
+    for (size_t line = first; line <= last; line++) {
+        shown[line - first] = show_line(&row, line);
+    }
+
+    row.shown = shown;
+    row.first = first;
+    row.last = last;
 
     size_t current = buffer_line_at(buffer, selection->head);
     bool selecting = selection->anchor != selection->head;
@@ -527,37 +602,35 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
 
     draw_states(frame, view, theme, options, first, last, view->width);
 
-    size_t in_sight = buffer_line_start(buffer, first);
-    size_t below = last < last_line ? buffer_line_start(buffer, last + 1) : SIZE_MAX;
+    Place place = {0};
 
     for (size_t i = 0; i < options.use_count; i++) {
         const Use *use = &options.uses[i];
 
-        // A list of references can have many thousands of uses, and finding the line of each takes too long.
-        if (use->start >= in_sight && use->start < below) {
-            size_t line = buffer_line_at(buffer, use->start);
-            draw_range(&row, line, view_line_top(view, line), use->start, use->end, theme->same_name);
+        if (use->start >= shown[0].start && use->start <= shown[last - first].end) {
+            place = draw_range(&row, line_of(&row, use->start), place, use->start, use->end, theme->same_name);
         }
     }
 
-    draw_matches(&row, first, last, options);
+    draw_matches(&row, options);
 
-    const Problem *message = options.message_visible && !selecting ? problem_on(buffer, current, options) : NULL;
+    bool visible_message = options.message_visible && !selecting && current >= first && current <= last;
+    const Problem *message = visible_message ? problem_on(&shown[current - first], options) : NULL;
 
     for (size_t line = first; line <= last; line++) {
         float y = view_line_top(view, line);
 
         if (selecting) {
-            draw_range(&row, line, y, selection_start(selection), selection_end(selection), theme->selection);
+            draw_range(&row, line, (Place){0}, selection_start(selection), selection_end(selection), theme->selection);
         }
 
-        size_t reached = draw_text(&row, line, y);
+        size_t reached = draw_text(&row, line, &shown[line - first], y);
 
         if (message && line == current) {
             draw_message(&row, y, reached, message);
         }
 
-        size_t length = buffer_line_end(buffer, line) - buffer_line_start(buffer, line);
+        size_t length = shown[line - first].end - shown[line - first].start;
         view->widest = reached > view->widest ? reached : view->widest;
         view->widest = length > view->widest ? length : view->widest;
     }
@@ -566,10 +639,10 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         draw_old_lines(&row, view, options.open_change);
     }
 
-    draw_problems(&row, first, last, options);
+    draw_problems(&row, options);
 
     if (options.link) {
-        draw_link_line(&row, first, last);
+        draw_link_line(&row);
     }
 
     // Text scrolled sideways must not show under the line numbers.
@@ -586,7 +659,7 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
     }
 
     for (size_t line = first; line <= last; line++) {
-        const Problem *problem = problem_on(buffer, line, options);
+        const Problem *problem = problem_on(&shown[line - first], options);
         bool strong = options.lines ? options.lines[line].strong : line == current;
         uint32_t color = strong ? theme->text : theme->muted;
         color = options.lines && options.lines[line].state == LINE_ADDED ? theme->added : color;
@@ -607,6 +680,8 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         draw_change_map(frame, view, editor, theme, handle, options);
         frame_rectangle(frame, handle.x + 4, handle.y + 2, handle.width - 6, handle.height - 4, theme->scrollbar);
     }
+
+    free(shown);
 }
 
 Box find_bar_box(const View *view) {
@@ -652,10 +727,22 @@ void draw_field(Frame *frame, const View *view, const Editor *field, const Theme
     View inner = field_view(view, field, text);
     const Selection *selection = &field->selections[0];
     float cell = view->font.cell_width;
-    Row row = {frame, &inner, theme, field, NULL, NULL, NULL, text.x - (float)inner.scroll_x, text.x, text.x + text.width};
+    Row row = {
+        .frame = frame,
+        .view = &inner,
+        .theme = theme,
+        .editor = field,
+        .left = text.x - (float)inner.scroll_x,
+        .start = text.x,
+        .end = text.x + text.width,
+    };
+    Shown shown = show_line(&row, 0);
+    row.shown = &shown;
 
     if (selection->anchor != selection->head) {
-        draw_range(&row, 0, text.y, selection_start(selection), selection_end(selection), theme->selection);
+        Place from = walk_on(&row, shown.left, selection_start(selection));
+        Place to = walk_on(&row, from, selection_end(selection));
+        draw_columns(&row, text.y, from.column, to.column, theme->selection);
     }
 
     if (buffer_length(field->buffer) == 0 && field->composition.length == 0) {
@@ -664,7 +751,7 @@ void draw_field(Frame *frame, const View *view, const Editor *field, const Theme
         }
     }
 
-    draw_text(&row, 0, text.y);
+    draw_text(&row, 0, &shown, text.y);
 
     if (cursor_visible) {
         size_t column = walk_to_offset(field->buffer, 0, selection->head, field->tab_width).column;

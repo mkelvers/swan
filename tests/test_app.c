@@ -3,10 +3,12 @@
 #include "actions/action.h"
 #include "app.h"
 #include "documents/tabs.h"
+#include "editor/text/walk.h"
 #include "fake_server.h"
 #include "language/information.h"
 #include "settings/applying.h"
 #include "sides.h"
+#include "view/draw.h"
 #include "view/file_icons.h"
 #include "view/scroll.h"
 #include "view/theme.h"
@@ -4374,6 +4376,42 @@ static size_t cursor_offset(void) {
     return context.base + context.selection_start;
 }
 
+// How many pieces the underlines of the mistakes are drawn in.
+static size_t underlined(void) {
+    const Frame *frame = app_draw();
+    size_t steps = 0;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+        steps += item->height == 1 && item->width < 1 && item->color == theme_for(false)->error;
+    }
+
+    return steps;
+}
+
+static void test_problems_on_long_line(void) {
+    char text[3001];
+    memset(text, 'x', sizeof text - 1);
+    text[sizeof text - 1] = 0;
+    fake_file("/a.c", text);
+    start("/a.c");
+    begin_server("{\"textDocumentSync\":2}");
+    const SaidProblem apart[] = {{0, 1000, 1010, 1, "near"}, {0, 2000, 2010, 1, "far"}, {0}};
+    say_problems("file:///a.c", 1, apart);
+    CHECK(underlined() == 0);
+    CHECK(app_key(KEY_F8, 0) && underlined() > 0);
+    CHECK(app_key(KEY_F8, 0) && underlined() > 0);
+    app_command(COMMAND_DOCUMENT_END);
+    CHECK(underlined() == 0);
+
+    // One that begins before what is in sight and ends after it.
+    const SaidProblem across[] = {{0, 10, 2990, 1, "across"}, {0}};
+    say_problems("file:///a.c", 1, across);
+    app.left.view.scroll_x /= 2;
+    CHECK(underlined() > 0);
+    stop();
+}
+
 static void test_problems(void) {
     fake_file("/a.c", "int a = one;\nint b = two;\n");
     start("/a.c");
@@ -6617,6 +6655,234 @@ static void fuzz_server(uint64_t seed) {
     stop();
 }
 
+typedef struct {
+    uint64_t text;
+    uint32_t pixels[200][1200];
+} Picture;
+
+static uint64_t fnv(uint64_t hash, const void *data, size_t length) {
+    const unsigned char *bytes = data;
+
+    for (size_t i = 0; i < length; i++) {
+        hash = (hash ^ bytes[i]) * 1099511628211u;
+    }
+
+    return hash;
+}
+
+// Everything on screen between the line numbers and the right edge, moved to where it is without scrolling.
+static void take_picture(Picture *picture, const Frame *frame, const View *view, float text_left, double from,
+                         double to) {
+    memset(picture, 0, sizeof *picture);
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+        double left = (double)(item->x - text_left) + view->scroll_x;
+        double right = left + (double)item->width;
+
+        // The line numbers and what hides the text under them don't move.
+        if (item->x < text_left && item->x + item->width <= text_left) {
+            continue;
+        }
+
+        if (item->text_length > 0) {
+            if (right > from && left < to) {
+                double numbers[] = {left, (double)item->y, (double)item->width};
+                picture->text = fnv(picture->text, numbers, sizeof numbers);
+                picture->text = fnv(picture->text, frame->text + item->text, item->text_length);
+                picture->text = fnv(picture->text, &item->color, sizeof item->color);
+            }
+
+            continue;
+        }
+
+        for (int y = (int)item->y; y < (int)(item->y + item->height) && y < 200; y++) {
+            for (int x = (int)(2 * (fmax(left, from) - from)); x < (int)(2 * (fmin(right, to) - from)); x++) {
+                if (y >= 0) {
+                    picture->pixels[y][x] = item->color;
+                }
+            }
+        }
+    }
+}
+
+static size_t near_edge(const Editor *editor, size_t line, size_t column, uint64_t *random) {
+    size_t length = buffer_length(editor->buffer);
+    size_t beside = column + random_number(random) % 7;
+    size_t offset = walk_to_column(editor->buffer, line, beside > 3 ? beside - 3 : 0, editor->tab_width).offset;
+
+    // Servers can also mean a place inside a character.
+    offset += random_number(random) % 4 == 0;
+
+    return offset < length ? offset : length;
+}
+
+enum { SIDEWAYS_LINES = 8, SIDEWAYS_COLUMNS = 3000 };
+typedef struct {
+    bool columns[SIDEWAYS_LINES + 1][SIDEWAYS_COLUMNS];
+} Marked;
+
+typedef enum { USED, UNDERLINED, SELECTED } Mark;
+
+// The columns that a range marks. An underline is never narrower than one column, and a selected newline takes one.
+static void mark(Marked *marked, const Editor *editor, size_t start, size_t end, Mark kind) {
+    const Buffer *buffer = editor->buffer;
+
+    for (size_t line = buffer_line_at(buffer, start); line <= buffer_line_at(buffer, end); line++) {
+        size_t line_start = buffer_line_start(buffer, line);
+        size_t line_end = buffer_line_end(buffer, line);
+        size_t first = start > line_start ? start : line_start;
+        size_t last = end < line_end ? end : line_end;
+
+        bool newline = kind == SELECTED && end > line_end;
+
+        if (first > last || (first == last && !newline && (kind != UNDERLINED || start < line_start))) {
+            continue;
+        }
+
+        size_t from = walk_to_offset(buffer, line, first, editor->tab_width).column;
+        size_t to = walk_to_offset(buffer, line, last, editor->tab_width).column;
+        to += newline || (kind == UNDERLINED && to == from);
+        CHECK(to <= SIDEWAYS_COLUMNS);
+        memset(marked->columns[line] + from, true, to - from);
+    }
+}
+
+static void check_marked(const Marked *marked, const Frame *frame, const View *view, float text_left, Mark kind) {
+    uint32_t color = kind == SELECTED ? theme_for(false)->selection : theme_for(false)->same_name;
+    static Marked drawn;
+    memset(&drawn, 0, sizeof drawn);
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+
+        if (kind == UNDERLINED ? item->height == 1 && item->width < 1 : item->color == color) {
+            size_t line = (size_t)((item->y - VIEW_TOP) / view->font.line_height);
+            size_t from = (size_t)((item->x - text_left) / view->font.cell_width);
+            size_t to = (size_t)ceil((double)((item->x + item->width - text_left) / view->font.cell_width));
+            memset(drawn.columns[line] + from, true, to - from);
+        }
+    }
+
+    CHECK(memcmp(&drawn, marked, sizeof drawn) == 0);
+}
+
+static int by_start(const void *a, const void *b) {
+    size_t x = ((const Problem *)a)->start;
+    size_t y = ((const Problem *)b)->start;
+
+    return (x > y) - (x < y);
+}
+
+// A view that is scrolled sideways has to show what one shows that is wide enough for all of the text.
+static void fuzz_sideways(uint64_t seed) {
+    enum { LINES = SIDEWAYS_LINES, PARTS = 90, LONGEST_PART = 26, PROBLEMS = 40, USES = 12, SHOWN = 50 };
+    static const char *const parts[] = {"a", "b", "ab", " ", "plain words ", "\t", "\xC3\xA6", "\xE6\xBC\xA2",
+                                        "\xF0\x9F\x98\x80", "e\xCC\x81", "\xE2\x80\x8B", "\xFF", "\xF0\x9F",
+                                        "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9"};
+    uint64_t random = seed * 0x9E3779B97F4A7C15u + 21;
+    char *bytes = malloc(LINES * PARTS * LONGEST_PART);
+    size_t filled = 0;
+
+    for (size_t line = 0; line < LINES; line++) {
+        size_t count = random_number(&random) % PARTS;
+
+        for (size_t i = 0; i < count; i++) {
+            const char *part = parts[random_number(&random) % (sizeof parts / sizeof *parts)];
+            memcpy(bytes + filled, part, strlen(part));
+            filled += strlen(part);
+        }
+
+        bytes[filled++] = '\n';
+    }
+
+    Editor editor;
+    editor_open(&editor, bytes, filled);
+    size_t length = buffer_length(editor.buffer);
+    const Theme *theme = theme_for(false);
+    Frame frame = {0};
+
+    for (int round = 0; round < 12; round++) {
+        View view = {.height = 200, .scale = 2, .font = {.cell_width = 8, .line_height = 18}};
+        float text_left = view_text_left(&view, &editor);
+        size_t column = random_number(&random) % 4 ? random_number(&random) % 160 : 0;
+        double from = (double)column * 8 + (double)(random_number(&random) % 16) / 2;
+        double to = from + SHOWN * 8;
+        size_t right = column + SHOWN;
+        Problem problems[PROBLEMS];
+        Use uses[USES];
+
+        for (size_t i = 0; i < PROBLEMS + USES; i++) {
+            size_t line = random_number(&random) % LINES;
+            size_t start = near_edge(&editor, line, random_number(&random) % 2 ? column : right, &random);
+            start = random_number(&random) % 8 ? start : buffer_line_start(editor.buffer, line);
+            size_t sizes[] = {0, 1, 3, random_number(&random) % 60, random_number(&random) % 900};
+            size_t end = start + sizes[random_number(&random) % 5];
+            end = end < length ? end : length;
+
+            if (i < PROBLEMS) {
+                Severity severity = (Severity)(PROBLEM_ERROR + random_number(&random) % 4);
+                problems[i] = (Problem){.start = start, .end = end, .severity = severity, .message = ""};
+            } else {
+                size_t line_end = buffer_line_end(editor.buffer, buffer_line_at(editor.buffer, start));
+                uses[i - PROBLEMS] = (Use){.start = start, .end = end < line_end ? end : line_end};
+            }
+        }
+
+        qsort(problems, PROBLEMS, sizeof *problems, by_start);
+        size_t head = near_edge(&editor, random_number(&random) % LINES, column, &random);
+        size_t anchor = near_edge(&editor, random_number(&random) % LINES, right, &random);
+        editor_select(&editor, random_number(&random) % 3 ? anchor : head, head);
+        Match link = {uses[0].start, uses[0].end};
+        DrawOptions options = {
+            .query = "ab",
+            .query_length = random_number(&random) % 2 ? 2 : 0,
+            .problems = problems,
+            .problem_count = random_number(&random) % (PROBLEMS + 1),
+            .uses = uses,
+            .use_count = random_number(&random) % (USES + 1),
+            .link = random_number(&random) % 2 && link.end > link.start ? &link : NULL,
+        };
+
+        view.width = text_left + 30000;
+        frame_begin(&frame, 0);
+        draw_editor(&frame, &view, &editor, theme, options);
+        static Marked marked;
+        memset(&marked, 0, sizeof marked);
+
+        for (size_t i = 0; i < options.problem_count; i++) {
+            mark(&marked, &editor, problems[i].start, problems[i].end, UNDERLINED);
+        }
+
+        check_marked(&marked, &frame, &view, text_left, UNDERLINED);
+        memset(&marked, 0, sizeof marked);
+
+        for (size_t i = 0; i < options.use_count; i++) {
+            mark(&marked, &editor, uses[i].start, uses[i].end, USED);
+        }
+
+        check_marked(&marked, &frame, &view, text_left, USED);
+        memset(&marked, 0, sizeof marked);
+        const Selection *selection = &editor.selections[0];
+        mark(&marked, &editor, selection_start(selection), selection_end(selection), SELECTED);
+        check_marked(&marked, &frame, &view, text_left, SELECTED);
+        static Picture wanted;
+        static Picture picture;
+        take_picture(&wanted, &frame, &view, text_left, from, to);
+        size_t drawn = frame.count;
+        view.width = text_left + SHOWN * 8;
+        view.scroll_x = from;
+        frame_begin(&frame, 0);
+        draw_editor(&frame, &view, &editor, theme, options);
+        take_picture(&picture, &frame, &view, text_left, from, to);
+        CHECK(memcmp(&picture, &wanted, sizeof picture) == 0);
+        CHECK(frame.count <= drawn);
+    }
+
+    frame_free(&frame);
+    editor_close(&editor);
+}
+
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
@@ -6698,6 +6964,7 @@ int main(int count, char **arguments) {
     test_colors();
     test_idle();
     test_problems();
+    test_problems_on_long_line();
     test_suggestions();
     test_suggestions_in_header();
     test_suggested_values();
@@ -6731,6 +6998,10 @@ int main(int count, char **arguments) {
         fuzz_sidebar(seed);
         fuzz_server(seed);
         fuzz_markdown(seed);
+
+        if (seed % 4 == 0) {
+            fuzz_sideways(seed);
+        }
     }
 
     printf("app: passed, seeds %llu to %llu\n", (unsigned long long)first, (unsigned long long)(first + rounds - 1));
