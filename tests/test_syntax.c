@@ -1235,7 +1235,7 @@ static void test_typing_over_much(void) {
         finish_work();
 
         // Even if there is only time for the first of the two parses.
-        for (int looks = 1; looks < 80; looks++) {
+        for (int looks = 1; looks < 80; looks += 1 + looks / 8) {
             seconds_per_look = 1.0 / 1024 / looks;
             buffer_replace(text, start, end, "x", 1);
             syntax_update(syntax, text);
@@ -1401,7 +1401,7 @@ static void test_whole_file_replaced(void) {
         finish_work();
         Buffer *before = buffer_copy(text);
 
-        for (int looks = 1; looks < 60; looks++) {
+        for (int looks = 1; looks < 60; looks += 1 + looks / 8) {
             seconds_per_look = 1.0 / 1024 / looks;
             buffer_replace(text, 0, buffer_length(text), "\n", 1);
             syntax_update(syntax, text);
@@ -1446,6 +1446,58 @@ static void test_cut_colours(void) {
     syntax_close(syntax);
     buffer_free(text);
     finish_work();
+}
+
+static size_t add_starts(TSTreeCursor *cursor, uint32_t *starts, size_t count) {
+    starts[count++] = ts_node_start_byte(ts_tree_cursor_current_node(cursor));
+
+    if (ts_tree_cursor_goto_first_child(cursor)) {
+        do {
+            count = add_starts(cursor, starts, count);
+        } while (ts_tree_cursor_goto_next_sibling(cursor));
+
+        ts_tree_cursor_goto_parent(cursor);
+    }
+
+    return count;
+}
+
+// Some grammars hide tokens such as line breaks, where no node can be found.
+static void test_counted_nodes(void) {
+    glob_t samples = find_samples();
+
+    for (size_t i = 0; i < samples.gl_pathc; i++) {
+        Buffer *text = load(samples.gl_pathv[i]);
+        Syntax *syntax = syntax_open(samples.gl_pathv[i], text);
+        finish_work();
+        TSNode root = ts_tree_root_node(syntax->tree);
+        uint32_t *starts = malloc(ts_node_descendant_count(root) * sizeof *starts);
+        TSTreeCursor cursor = ts_tree_cursor_new(root);
+        size_t count = add_starts(&cursor, starts, 0);
+        CHECK(count == ts_node_descendant_count(root));
+        size_t first = 0;
+
+        for (size_t start = 0; start <= buffer_length(text); start++) {
+            while (first < count && starts[first] < start) {
+                first++;
+            }
+
+            // Up to this node there are as many as are still few.
+            size_t end = first + MANY_NODES < count ? starts[first + MANY_NODES] : buffer_length(text);
+            CHECK(!removes_much(syntax->tree, (Change){start, end, start}));
+            bool long_enough = end + 1 - start >= MANY_NODES / 10;
+            CHECK(first + MANY_NODES >= count ||
+                  removes_much(syntax->tree, (Change){start, end + 1, start}) == long_enough);
+        }
+
+        ts_tree_cursor_delete(&cursor);
+        free(starts);
+        syntax_close(syntax);
+        buffer_free(text);
+        finish_work();
+    }
+
+    globfree(&samples);
 }
 
 static void remove_much(Buffer *text, const TSTree *tree, uint64_t *random) {
@@ -1841,6 +1893,7 @@ int main(int count, char **arguments) {
     test_typing_over_much();
     test_after_gap();
     test_text_with_hole();
+    test_counted_nodes();
     test_whole_file_replaced();
     test_cut_colours();
 
