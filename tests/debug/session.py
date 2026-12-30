@@ -1,6 +1,6 @@
 """Runs swan-debug in a process of its own, keeps everything that it says, and explains how it ended."""
 
-import collections, ctypes, fcntl, glob, hashlib, json, os, queue, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
+import collections, ctypes, fcntl, glob, hashlib, json, os, queue, re, select, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
@@ -743,6 +743,67 @@ class Session:
 
         return path if path.startswith("/") or not path else os.path.normpath(self.project + "/" + path)
 
+    def send(self, message):
+        try:
+            self.child.stdin.write(json.dumps(message, ensure_ascii=False).encode("utf-8", "surrogateescape") + b"\n")
+        except BrokenPipeError:
+            pass  # How it ended is found while waiting.
+
+    def do(self, message, answers=()):
+        """Sends one input and waits until Swan is done with it. Returns the event that says how it went."""
+        self.inputs.write(json.dumps(message) + "\n")
+
+        for answer in answers:
+            self.inputs.write(json.dumps({"do": "answer", "text": answer}) + "\n")
+
+        self.inputs.flush()
+        self.last = message
+        self.said = None
+        what = message.get("do")
+
+        try:
+            if what in ("kill", "restart"):
+                return self.restart(message, answers)
+            elif not self.child:
+                return self.not_done("Swan has quit")
+            elif what == "quit":
+                return self.quit(answers)
+            elif what == "write":
+                return self.write(message, answers)
+            elif what == "shell":
+                return self.shell(message, answers)
+            elif what == "signal":
+                return self.send_signal(message, answers)
+            elif what == "wait":
+                return self.wait_event(message)
+
+            self.send(self.resolved(message))
+        except KeyError as error:
+            return self.not_done("it needs %s" % error)
+        except (AttributeError, TypeError, ValueError, OSError) as error:
+            return self.not_done(str(error))
+
+        return self.wait_done(answers)
+
+    def not_done(self, why):
+        return self.log.add("input.done", {"code": "failed", "message": why}, input=None, do=self.last.get("do"), settled=True)
+
+    def resolved(self, message):
+        what = message.get("do")
+        message = dict(message)
+
+        for name in ("path", "to"):
+            if isinstance(message.get(name), str):
+                message[name] = self.resolve(message[name])
+
+        if what in ("open", "drop") and "paths" in message:
+            message["paths"] = [self.resolve(path) for path in message["paths"]]
+
+        if what in ("ask", "say", "stand_in"):
+            message = json.loads(json.dumps(message).replace("$PROJECT", self.project))
+
+        return message
+
     def close(self):
         self.stop_child()
 
@@ -790,6 +851,57 @@ class Session:
             if start and born(pid) == start:
                 os.kill(pid, signal.SIGKILL)
 
+    def wait_done(self, answers=()):
+        """Reads events until the input is done."""
+        self.events = []
+        answers = list(answers)
+        self.done = None
+        self.answers = answers
+
+        while self.done is None:
+            if not self.listen(0.2):
+                return {"ok": True, "do": "quit"}
+
+        end = time.time() + 10
+
+        while self.done.get("quits") and self.listen(0.1):
+            if time.time() > end:
+                self.fail("hang", "it didn't end within 10 seconds", stacks=stack_of(self.child.pid))
+
+        return self.done
+
+    def listen(self, seconds):
+        """Returns False once the child has left as it should."""
+        if stopping.is_set():
+            sys.exit(1)
+
+        ready, _, _ = select.select([self.reader, self.child.stdout], [], [], seconds)
+
+        if self.child.stdout in ready:
+            data = os.read(self.child.stdout.fileno(), 1 << 16)
+            self.printed += data
+            lines = self.printed.split(b"\n")
+            self.printed = lines.pop()
+
+            for line in lines:
+                self.print_line(line.decode("utf-8", "replace"))
+
+        if self.reader in ready:
+            data = self.reader.read()
+
+            if data:
+                lines = (self.buffer + data).split(b"\n")
+                self.buffer = lines.pop()
+
+                for line in lines:
+                    self.hear(line)
+            else:
+                return self.child_ended()
+
+        self.watch_limits()
+
+        return True
+
     def print_line(self, text):
         if WALLED.search(text):
             return
@@ -800,6 +912,53 @@ class Session:
             self.said = text
 
         self.log.add("log.printed", text=text)
+
+    def hear(self, line):
+        if not line:
+            return
+
+        try:
+            event = json.loads(line)
+        except ValueError:
+            self.log.add("run.broken_line", {"code": "half_written", "message": "it ended in the middle of an event"},
+                         text=line.decode("utf-8", "replace")[-2000:])
+            return
+
+        if "stopped" in event:
+            self.explain(event["stopped"], event["signal"])
+
+        if event["kind"] == "state.full":
+            self.see_state(event)
+            return
+
+        self.log.heard(line + b"\n", event)
+        self.events.append(event)
+        kind = event["kind"]
+
+        if kind == "input.done":
+            self.done = event
+            self.read_server_errors()
+        elif kind == "process.started":
+            self.meet_family()
+            self.server = event["pid"] if event["pid"] in self.family else None
+        elif kind == "process.ended":
+            self.read_server_errors(event["process"])
+        elif kind == "server.received" and event["method"] == "textDocument/publishDiagnostics" and "body" in event:
+            self.diagnostics[event["body"]["params"]["uri"]] = event["body"]["params"]["diagnostics"]
+        elif kind == "server.received" and event["answers"] == "initialize" and "body" in event:
+            self.offered = (event["body"].get("result") or {}).get("capabilities", {})
+        elif kind == "dialog.ask":
+            self.answer(event)
+        elif kind == "run.started" and not event["ok"]:
+            self.fail("not_isolated", event["error"]["message"])
+
+    def answer(self, event):
+        if not self.answers:
+            self.fail("unanswered", "Swan asked something that no input answers: %s" % event["title"], question=event["title"],
+                      detail=event["detail"], buttons=event["buttons"])
+
+        text = self.answers.pop(0)
+        self.send({"do": "answer", "text": self.resolve(text) if event["title"] in ("open", "save") and text else text})
 
     def watch_limits(self):
         if not self.child:
