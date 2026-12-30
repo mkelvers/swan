@@ -464,7 +464,7 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         return true;
     }
 
-    if (!file && strncmp(path, "/swan/recipes/", 14) == 0) {
+    if (!file && (strncmp(path, "/swan/recipes/", 14) == 0 || strncmp(path, "/swan/themes/", 13) == 0)) {
         char real[256];
         snprintf(real, sizeof real, "build/%s", path + strlen("/swan/"));
         *bytes = access(real, F_OK) == 0 ? read_file(real, length) : NULL;
@@ -795,9 +795,8 @@ static int print_attributes(const char *paths, size_t length, char **output, siz
 
 int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
                     size_t *output_length) {
-    if (strcmp(arguments[0], "env") == 0) {
-        while (strcmp(*++arguments, "git") != 0) {
-        }
+    while (strchr(arguments[0], '=')) {
+        arguments++;
     }
 
     CHECK(strcmp(arguments[0], "git") == 0 && !fake.programs_missing);
@@ -840,7 +839,7 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
     }
 
     if (has_argument(arguments, "--git-path")) {
-        return print(".git/objects\n.git/index\n\n", '\n', output, output_length);
+        return print(".git/objects\n--//\n.git/index\n--//\n\n", '\n', output, output_length);
     }
 
     if (has_argument(arguments, "status")) {

@@ -22,7 +22,7 @@ char *index_copy(const char *index) {
     // Git only writes once it has made this itself.
     char *lock = path_in(folder, "index.lock");
     // Git knows by the time of the index which files could have changed right after it.
-    bool made = platform_make_folder(lock) && (platform_stamp(index).file == 0 || platform_clone(index, copy));
+    bool made = platform_make_folder(lock) && platform_clone(index, copy);
     free(lock);
     free(folder);
 

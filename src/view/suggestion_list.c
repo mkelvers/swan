@@ -77,7 +77,7 @@ void draw_suggestions(Frame *frame, const View *view, const Theme *theme, Box bo
     bool bar = list->count > list->rows;
     float inside = box.width - 2 * across - (bar ? across : 0);
     size_t room = inside < cell ? 0 : (size_t)(inside / cell + 0.01f);
-    frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->raised);
+    frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->panel);
 
     for (size_t i = 0; i < list->rows; i++) {
         const Suggestion *suggestion = &suggestions[list->shown[list->top + i]];

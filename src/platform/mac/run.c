@@ -15,14 +15,14 @@ extern char **environ;
 
 // Git sets variables such as GIT_DIR for the editor it opens. They would point other git commands at that
 // project. It must not ask for a password either, because nobody would see the question.
-static char **environment_without_git(void) {
+static char **environment_without_git(const char *const *added, size_t added_count) {
     size_t count = 0;
 
     while (environ[count]) {
         count++;
     }
 
-    char **kept = allocate((count + 3) * sizeof *kept);
+    char **kept = allocate((count + added_count + 3) * sizeof *kept);
     size_t length = 0;
 
     for (size_t i = 0; i < count; i++) {
@@ -34,6 +34,11 @@ static char **environment_without_git(void) {
     kept[length++] = "GIT_TERMINAL_PROMPT=0";
     // Git would fetch objects that are missing, with a program that the repository can choose.
     kept[length++] = "GIT_NO_LAZY_FETCH=1";
+
+    for (size_t i = 0; i < added_count; i++) {
+        kept[length++] = (char *)added[i];
+    }
+
     kept[length] = NULL;
 
     return kept;
@@ -78,7 +83,15 @@ bool platform_has_program(const char *name) {
 }
 
 static int run(const char *const *arguments, const posix_spawn_file_actions_t *actions) {
-    char **environment = environment_without_git();
+    size_t settings = 0;
+
+    // The path of a program can have the sign too.
+    while (arguments[settings] && arguments[settings][strcspn(arguments[settings], "/=")] == '=') {
+        settings++;
+    }
+
+    char **environment = environment_without_git(arguments, settings);
+    arguments += settings;
     pid_t child;
     int result = posix_spawnp(&child, arguments[0], actions, NULL, (char *const *)arguments, environment);
     free(environment);
