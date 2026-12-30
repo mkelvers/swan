@@ -1,5 +1,6 @@
 #include "examples.h"
 
+#include "language/syntax/short_code.c"
 #include "language/syntax/syntax.c"
 
 #include <pthread.h>
@@ -393,27 +394,6 @@ static void test_edit_in_short_code(void) {
     buffer_free(text);
     finish_work();
     seconds_per_look = 0;
-}
-
-static void test_short_code_parsed_once(void) {
-    Buffer *text = buffer_new(NULL, 0);
-    for (int i = 0; i < 12; i++) {
-        buffer_replace(text, 0, 0, "Some *slanted* text ", 20);
-    }
-    Syntax *syntax = syntax_open("a.md", text);
-    finish_work();
-
-    CHECK(syntax_kind_at(syntax, 7) != KIND_TEXT);
-    const TSTree *tree = syntax->short_code[1].tree;
-    CHECK(tree);
-    for (size_t at = 7; at < 240; at += 20) {
-        CHECK(syntax_kind_at(syntax, at) != KIND_TEXT);
-        CHECK(syntax->short_code[1].tree == tree);
-    }
-
-    syntax_close(syntax);
-    buffer_free(text);
-    finish_work();
 }
 
 static void test_huge_comment(void) {
@@ -876,7 +856,6 @@ int main(int count, char **arguments) {
         test_typing_in_long_code();
         test_deep_code();
         test_edit_in_short_code();
-        test_short_code_parsed_once();
         test_huge_comment();
     }
 

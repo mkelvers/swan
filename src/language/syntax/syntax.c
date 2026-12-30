@@ -58,6 +58,7 @@ void syntax_close(Syntax *syntax) {
     buffer_free(syntax->parsed);
     ts_parser_delete(syntax->code_parser);
     forget_blocks(syntax);
+    forget_short_code(syntax);
     free(syntax->matches);
     free(syntax);
 }
