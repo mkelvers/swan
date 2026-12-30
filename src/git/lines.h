@@ -11,4 +11,5 @@ typedef struct {
 } LineChange;
 // The caller frees them. They are in order. A line that only ends differently differs too.
 LineChange *lines_compare(const char *old, size_t old_length, const char *text, size_t length, size_t *count);
-size_t lines_follow(const LineChange *changes, size_t count, size_t line);
+// Returns the line in the new text.
+size_t lines_follow(const LineChange *changes, size_t count, size_t old_line);
