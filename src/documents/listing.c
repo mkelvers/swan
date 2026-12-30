@@ -59,7 +59,7 @@ struct Listing {
     char *text;
     size_t length;
     size_t capacity;
-    ReadingAgain *reading; // NULL if it isn't running.
+    ReadingAgain *reading;
     size_t read_again_bytes;
     size_t first_source_shown;
     size_t last_source_shown;
@@ -348,12 +348,10 @@ static bool same_target(const Listing *list, size_t a, size_t b) {
            !list->lines[a].name && !list->lines[b].name;
 }
 
-// Returns the first line for this line of a source, or else for the one before it, which can be the name of the source.
 static size_t line_for(const Listing *list, size_t source, size_t line) {
     size_t name = list->sources[source].name;
     size_t next = source + 1;
 
-    // A source that is only there for its old lines has no name.
     while (next < list->source_count && list->sources[next].name <= name) {
         next++;
     }
@@ -399,7 +397,6 @@ static size_t line_again(const Listing *old, size_t line, const Listing *list) {
         return line < last ? line : last;
     }
 
-    // Removed lines all lead to the line after them.
     size_t first = known;
 
     while (first > 0 && same_target(old, first - 1, known)) {
@@ -509,7 +506,6 @@ void renew_listing(Listing *list) {
         return;
     }
 
-    // Somebody at the very top of the changes wants to see new ones there.
     bool stays = view->scroll_y > 0 || list->kind == LISTING_USES;
     size_t new_top = stays ? line_again(old, top, list) : 0;
     bool selects = selection.anchor != selection.head;
@@ -530,7 +526,6 @@ void mark_listing(bool more) {
     platform_redraw();
 }
 
-// Returns the first use on the line if there is none at the offset.
 static const Use *use_near(const Listing *list, size_t offset) {
     const Buffer *text = app.left.editor.buffer;
     size_t line = buffer_line_at(text, offset);
@@ -666,7 +661,6 @@ static void read_texts(void *context) {
         char error[ERROR_LIMIT];
         LoadedFile file;
 
-        // A new file can be too large to read for nothing.
         if (!same_stamp(platform_stamp(reading->files[i].path), reading->files[i].stamp) ||
             !document_load(reading->files[i].path, &file, error)) {
             continue;

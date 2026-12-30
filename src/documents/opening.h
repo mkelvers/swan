@@ -6,7 +6,6 @@
 // These block until the user has answered. Tabs can close meanwhile.
 void tell(const char *title, const char *detail);
 void tell_unopened(const char *path, const char *error);
-// Returns the index of the button.
 int ask_about(const char *title, const char *const *names, size_t count, const char *detail,
               const char *const *buttons, int button_count);
 // Takes the bytes and the path, for the current tab.

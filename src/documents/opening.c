@@ -96,7 +96,6 @@ void close_unneeded_server(void) {
 }
 
 static bool servers_started;
-// More than 1 if the system asks for more files while an error is shown.
 static size_t openings;
 
 void show_language(void) {
@@ -310,7 +309,6 @@ static char *text_to_follow(const Buffer *buffer, size_t *length) {
 }
 
 static void follow_lines(const Buffer *old, const Buffer *now, size_t *lines, size_t line_count) {
-    // Reading so much would hold up the window.
     if (buffer_length(old) > FOLLOW_LIMIT || buffer_length(now) > FOLLOW_LIMIT) {
         return;
     }

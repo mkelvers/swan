@@ -24,7 +24,7 @@ typedef enum {
 static struct {
     Closing waiting;
     uint64_t tab;    // 0 for all.
-    char *folder;    // NULL unless a workspace opens afterwards.
+    char *folder;
     bool asking;
     bool failed;
 } closing;
@@ -145,7 +145,6 @@ static bool may_close(Closing what, uint64_t only, const char *folder) {
     if (saves && what != CLOSE_NOTHING) {
         wait_for(what, only, folder);
 
-        // Files can be saved already if a dialog was open for another one.
         if (!any_saving(only)) {
             after_saving(true);
         }
@@ -197,7 +196,6 @@ void after_saving(bool succeeded) {
     char *folder = closing.folder;
     closing.folder = NULL;
 
-    // More may have been typed while the file was being saved.
     if (may_close(what, only, folder)) {
         close_now(what, only, folder);
     }

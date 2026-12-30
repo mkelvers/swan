@@ -141,7 +141,6 @@ static float held_past_edge(void) {
         return held_at() - dragged_left();
     }
 
-    // The tab itself is always past an edge, so the mouse has to be at one.
     float x = bar.drag_x - app.left.x;
 
     return x < EDGE_WIDTH ? x - EDGE_WIDTH : fmaxf(0, x - (bar_width() - EDGE_WIDTH));
@@ -187,7 +186,6 @@ bool scroll_dragged_tab(void) {
 
     float over = held_past_edge();
 
-    // Less than a pixel is only rounding.
     if (fabsf(over) < 1) {
         return false;
     }

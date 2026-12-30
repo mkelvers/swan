@@ -10,13 +10,13 @@
 #define SIZE_LIMIT ((size_t)16 * 1024 * 1024)
 
 typedef struct {
-    Buffer *text; // NULL if there is none to compare with.
+    Buffer *text;
     Endings endings;
     bool known;
 } Committed;
 
 static struct {
-    char *path; // NULL if the current tab has no marks.
+    char *path;
     uint64_t revision;
     Committed committed;
     bool outdated;

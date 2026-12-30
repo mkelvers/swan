@@ -10,14 +10,14 @@ typedef struct {
     uint64_t id;
     Side side; // Only while another tab is current. That of the current tab is app.left.
     Listing *listing; // NULL if it is a file.
-    OldLines *old_lines; // NULL if no change is open.
+    OldLines *old_lines;
     uint64_t saved;
     bool half_written;
     bool byte_order_mark;
-    SaveJob *save; // NULL unless it is being saved.
+    SaveJob *save;
     bool save_again;
     bool save_again_as;
-    RecoveryJob *recovery; // NULL unless its recovery file is being written.
+    RecoveryJob *recovery;
     char *recovery_path;
     bool recovery_on_disk;
     uint64_t recovery_revision;
@@ -31,9 +31,7 @@ Tab *tab_at(size_t index);
 Tab *current_tab(void);
 // NULL if the current tab is a file, or if there is no tab.
 Listing *current_listing(void);
-// NULL if the tab was closed.
 Tab *tab_with(uint64_t id);
-// NULL if no tab has the file.
 Tab *tab_of(const char *path);
 // While it is on, tab_of asks the disk only once which file each tab has, so nothing else may run on the main thread.
 // Returns whether it was on.

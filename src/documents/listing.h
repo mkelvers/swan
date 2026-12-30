@@ -27,7 +27,6 @@ size_t listing_add_source(Listing *list, const char *path, Buffer *text, FileSta
 void listing_add_line(Listing *list, ListedLine line, Target target);
 void listing_add_words(Listing *list, const char *words);
 void listing_add_name(Listing *list, size_t source, LineState state);
-// Returns where the line begins in the text of the list.
 size_t listing_add_code(Listing *list, size_t source, size_t line, ListedLine look, Target target);
 // Add them in the order of the text.
 void listing_add_use(Listing *list, Use use);

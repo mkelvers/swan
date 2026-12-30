@@ -156,7 +156,6 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
 
     *total += length + file->old.length;
     bool converts = text && converts_endings(file->endings, text, length);
-    // Only for comparing, because the editor shows what is on the disk.
     char *unified = converts ? memcpy(allocate(length), text, length) : NULL;
     size_t unified_length = converts ? unify_endings(unified, length) : length;
     const char *now_text = unified ? unified : text ? text : "";
@@ -177,7 +176,6 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
 }
 
 static void find_changes(void *context) {
-    // Measured here, because the main thread can be busy when the list is ready.
     double start = platform_time();
     Comparison comparison;
     job.result = compare_files(job.folder, job.since, &comparison);
