@@ -3866,6 +3866,30 @@ static void test_reloading_half_written(void) {
     stop();
 }
 
+static void test_failing_save_as(void) {
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    start("/a.txt");
+    fake.writes_fail = true;
+    fake_choose("/b.txt");
+    app_command(COMMAND_SAVE_AS);
+    fake_finish_work();
+    CHECK(strstr(fake.last_question, "Couldn’t save “b.txt”") && fake.modified && text_is("a"));
+    fake_wait(5);
+    CHECK(strstr(fake_contents("/recovery/1"), "/b.txta"));
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 1);
+
+    type("my ");
+    app_command(COMMAND_UNDO);
+    CHECK(text_is("a") && fake.modified);
+    fake.writes_fail = false;
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(!fake.modified && strcmp(fake_contents("/b.txt"), "a") == 0 && !fake_contents("/recovery/1"));
+    stop();
+}
+
 static void test_recovery_after_save_as(void) {
     fake_file("/a.txt", "a");
     fake_file("/b.txt", "b");
@@ -8320,6 +8344,7 @@ int main(int count, char **arguments) {
     test_failing_shared();
     test_failing_shared_while_recovering();
     test_reloading_half_written();
+    test_failing_save_as();
     test_recovery_after_save_as();
     test_recovering_tabs();
     test_encodings();
