@@ -30,6 +30,11 @@ void describe_colors(Json *json, Syntax *syntax, const char *path, size_t length
     json_text(json, "language", language ? language->name : NULL);
     json_text(json, "status", status);
     json_open(json, "kinds", '[');
+#ifdef SHORT_CODE_BYTES // An older checkout never waits for short code.
+    // How much of it still waits depends on how busy the computer is. This looks up again what does.
+    kept.arrived++;
+    kept.needed = true;
+#endif
     size_t start = 0;
     Kind kind = syntax_kind_at(syntax, 0);
 
@@ -47,5 +52,8 @@ void describe_colors(Json *json, Syntax *syntax, const char *path, size_t length
         }
     }
 
+#ifdef SHORT_CODE_BYTES
+    kept.needed = false;
+#endif
     json_close(json, ']');
 }
