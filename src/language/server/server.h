@@ -65,7 +65,7 @@ void server_rest(Server *server);
 bool server_exists(const char *path, const Buffer *text);
 bool server_has_project(const Server *server);
 bool server_wants_headers(const Server *server);
-// Takes options for a C compiler, such as -I/folder.
+// The options are those of a C compiler, such as -I/folder.
 void server_use_headers(Server *server, const char *const *options, size_t count);
 // Has clangd read these files before anybody asks about them, once for as long as it runs. It needs no texts.
 void server_read_ahead(Server *server, const ServerFile *files, size_t count);
@@ -80,8 +80,8 @@ bool server_triggers(const Server *server, char typed);
 const Suggestion *server_suggestions(const Server *server, size_t *count, bool *incomplete);
 TextEdit server_edit_now(const Server *server, const Suggestion *suggestion, size_t index);
 void server_forget_suggestions(Server *server);
-// These return false if the server can't help. After an edit in between, the answer never comes. The text is NULL if there is
-// nothing to say, and so is the path if there is no definition.
+// These return false if the server can't help. After an edit in between, the answer never comes. The text is NULL if
+// there is nothing to say, and so is the path if there is no definition.
 bool server_describe(Server *server, const char *path, size_t offset,
                      void (*answered)(const char *text, bool markdown));
 bool server_define(Server *server, const char *path, size_t offset, DefinitionAnswer answered);
@@ -94,11 +94,11 @@ bool server_find_references(Server *server, const char *path, size_t offset, Ref
 // Answers after the server has read what server_search_in gives it. The search goes on while the server rests, but ends
 // without another answer when a file is opened, edited or asked about.
 bool server_search_references(Server *server, const char *path, size_t offset, ReferenceSearch search);
-// The server reads each file only once, until it changes. More means that others will follow. Returns false if the search
-// has ended.
+// The server reads each file only once, until it changes. More means that others will follow. Returns false if the
+// search has ended.
 bool server_search_in(Server *server, const ServerFile *files, size_t count, bool more);
-// Call it again and again while the search goes on. It answers with what is known by now, and gives up on files that the
-// server hasn't read for a long time, as some never say that they have. Returns false if the search has ended.
+// Call it again and again while the search goes on. It answers with what is known by now, and gives up on files that
+// the server hasn't read for a long time, as some never say that they have. Returns false if the search has ended.
 bool server_hurry_search(Server *server);
 bool server_is_defining(const Server *server);
 bool server_is_searching(const Server *server);

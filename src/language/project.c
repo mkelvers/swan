@@ -319,6 +319,7 @@ static bool has_word(const char *text, size_t length, const char *word) {
         size_t end = i;
         bool number = text[i] >= '0' && text[i] <= '9';
 
+        // In 1'000, the ' begins no character.
         while (end < length && (in_word(text[end]) || (number && text[end] == '\''))) {
             end++;
         }
@@ -603,6 +604,7 @@ static char *folder_now(bool *deep) {
     }
 
     free(folder);
+    // This can be the home folder, which is too large to search.
     *deep = false;
     size_t length = (size_t)(name_of(path) - path);
 
@@ -617,8 +619,8 @@ static void share_headers(void) {
         if (strcmp(folder, project.folder) == 0) {
             server_use_headers(app.server, (const char *const *)project.headers.items, project.headers.count);
 
-            // Indexing 10,000 files took clangd 25 seconds and 1 GB of memory. In a large project every file waits until
-            // it matters.
+            // Indexing 10,000 files took clangd 25 seconds and 1 GB of memory. In a large project every file waits
+            // until it matters.
             if (project.file_count <= AHEAD_LIMIT) {
                 server_read_ahead(app.server, project.files, project.file_count);
             }

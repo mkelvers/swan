@@ -38,7 +38,7 @@ typedef struct {
     DownloadKind kind;
     const char *place;
     const char *file; // {version} stands for the version, as in the program.
-    const char *version;
+    const char *version; // Only given for DOWNLOAD_FIXED, as is the checksum.
     const char *checksum;
     const char *program;
     bool needs_node;
@@ -49,11 +49,14 @@ Language *languages_all(size_t *count);
 Language *language_for(const char *path);
 Language *language_called(const char *name);
 bool language_source(const Language *language, GrammarSource *source);
+// NULL after the last one.
 const char *language_setting(const Language *language, const char *name, int index);
 const char *language_id(const Language *language);
+// NULL if the language has none.
 const char *language_server(const Language *language);
 // NULL if only a download will do.
 const char *language_server_program(const Language *language);
+// NULL after the last one.
 const char *language_server_argument(const Language *language, int index);
 // Returns false unless everything about the download is given.
 bool language_server_source(const Language *language, ServerSource *source);

@@ -13,6 +13,7 @@ void free_command(ServerCommand *command);
 bool server_is_own(const Language *language);
 ServerSource node_source(void);
 bool is_downloaded(const ServerSource *source);
+// NULL if it isn't there.
 char *downloaded_program(const ServerSource *source);
 // The version is new, and NULL if there is none or if it failed, which the error says.
 typedef void (*DownloadAnswer)(const ServerSource *source, const char *version, const char *error);

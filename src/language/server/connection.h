@@ -17,7 +17,7 @@ typedef enum {
 typedef struct ProblemsJob ProblemsJob;
 typedef struct {
     const Language *language;
-    char *path;
+    char *path; // NULL if no file is open.
     char *uri;
     Buffer *text;
     int version;

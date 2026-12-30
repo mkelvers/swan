@@ -13,7 +13,8 @@ typedef struct {
     const char *filter;
     const char *order;
     Kind kind;
-    // The first edit is at the cursor. The others are elsewhere, such as an import at the top.
+    // The first edit is at the cursor. Their places are in the text that was asked about, and server_edit_now gives
+    // those of now.
     TextEdit *edits;
     size_t edit_count;
     // In the first edit, after it was made.

@@ -99,6 +99,7 @@ void start_program(Server *server) {
     if (server->process) {
         send_initialize(server, &command);
     } else if (found || !language_server_source(server->language, &source)) {
+        // A missing server that can be downloaded is no problem, because Swan installs it.
         char problem[ERROR_LIMIT];
         snprintf(problem, sizeof problem, "Couldn't start its language server, %s.", language_server(server->language));
         language_report(server->language, problem);

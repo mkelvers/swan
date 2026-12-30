@@ -12,7 +12,8 @@ void close_popup(void);
 bool has_popup(void);
 bool is_asking(void);
 bool over_popup(float x, float y);
-// Between a word and its popup, nothing else under the mouse may open one.
+// True if what is under the mouse may not open a popup. Between a word and the popup that the mouse opened for it, it
+// may.
 bool popup_blocks(float x, float y);
 // Closes it only a moment later, and only if the mouse opened it.
 void move_near_popup(float x, float y);

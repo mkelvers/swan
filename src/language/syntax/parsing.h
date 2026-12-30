@@ -92,7 +92,7 @@ extern KeptCode kept;
 struct Syntax {
     TSParser *parser;
     TSTree *tree;
-    Buffer *text;
+    Buffer *text; // The one that the tree belongs to. newest_text gives the current one.
     Buffer *newest; // NULL if it is the same.
     Change gap;
     Buffer *parsed; // The text that the tree was made from, before the edits since then.
@@ -121,8 +121,8 @@ void move_tree(TSTree *tree, const Buffer *before, const Buffer *after);
 TSPoint point_at(const Buffer *text, size_t offset);
 void edit_tree(TSTree *tree, const Buffer *before, const Buffer *after, Change change);
 const Buffer *newest_text(const Syntax *syntax);
-// The tree is of the text before. It isn't moved if much was removed, as that would take long, but keeps that text with a
-// gap in it. Returns false if the texts are the same.
+// The tree is of the text before. It isn't moved if much was removed, as that would take long, but keeps that text with
+// a gap in it. Returns false if the texts are the same.
 bool follow_text(Syntax *syntax, const Buffer *before, const Buffer *after);
 bool edit_beside_gap(Syntax *syntax, const Buffer *text);
 Syntax *open_code(Syntax *around, const Language *language, const Buffer *text, int depth);

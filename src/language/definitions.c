@@ -28,7 +28,7 @@ typedef struct {
 static struct {
     size_t offset;
     size_t from;
-    Position listed_from;
+    Position listed_from; // Not an offset, because another program can change the text before the list is ready.
     char *path;
     Position start;
     Position end;

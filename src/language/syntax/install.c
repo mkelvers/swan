@@ -65,6 +65,7 @@ static bool copy_rules(const char *source, const char *top, const char *folder) 
         from = path_join(top, "queries/" RULES_FILE);
     }
 
+    // Not every grammar has rules, so a missing file is no failure.
     bool succeeded = platform_stamp(from).file == 0 || copy(from, to);
     free(from);
     free(to);
