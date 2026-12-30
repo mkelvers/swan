@@ -4,13 +4,13 @@
 // Moving a tree takes up to 1.5 ms if this much was removed, and a second for a huge file.
 #define LARGE_REMOVAL (BLOCK_BYTES * 2)
 
-static TSPoint point_at(const Buffer *text, size_t offset) {
+TSPoint point_at(const Buffer *text, size_t offset) {
     size_t line = buffer_line_at(text, offset);
 
     return (TSPoint){(uint32_t)line, (uint32_t)(offset - buffer_line_start(text, line))};
 }
 
-static void edit_tree(TSTree *tree, const Buffer *before, const Buffer *after, Change change) {
+void edit_tree(TSTree *tree, const Buffer *before, const Buffer *after, Change change) {
     TSInputEdit edit = {
         .start_byte = (uint32_t)change.start,
         .old_end_byte = (uint32_t)change.old_end,
@@ -22,7 +22,7 @@ static void edit_tree(TSTree *tree, const Buffer *before, const Buffer *after, C
     ts_tree_edit(tree, &edit);
 }
 
-void move_tree(TSTree *tree, const Buffer *before, const Buffer *after) {
+static void move_tree(TSTree *tree, const Buffer *before, const Buffer *after) {
     Change change;
 
     if (buffer_difference(before, after, &change)) {
