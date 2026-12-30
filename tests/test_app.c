@@ -5364,6 +5364,11 @@ static void test_colors_of_many_files(void) {
     find_uses(0);
     fake_finish_work();
     CHECK(tab_count() == 2);
+    uint32_t at_once = color_of('Z');
+    CHECK(color_of('Z') == at_once);
+    app_close_tab();
+    find_uses(0);
+    fake_finish_work();
     fake.look_seconds = 0.005;
     uint32_t plain = color_of(';');
     fake_finish_work();
