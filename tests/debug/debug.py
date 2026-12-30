@@ -183,7 +183,7 @@ def checkers_for(folder, languages, arguments, log, only, small, case=None):
     return [Checker(name, function, changing if changes else project, log, True, not changes) for name, function, changes in CHECKS if not only or name in only]
 
 
-def run_checkers(checkers, arguments, log, **about):
+def run_checkers(checkers, arguments, log, unmade=(), **about):
     """Runs them, each failure once more, and sums it all up with the failures first."""
     started = time.time()
     source = os.path.realpath(arguments.source)
@@ -204,7 +204,7 @@ def run_checkers(checkers, arguments, log, **about):
             for checker, answer in zip(broken, pool.map(explain_in_turns, broken)):
                 say({**answer, "check": checker.name})
 
-    results = [result for checker in checkers for result in checker.results]
+    results = [*unmade, *(result for checker in checkers for result in checker.results)]
 
     for what, reason in NEEDS_THE_APP.items():
         results.append(log.add("check.not_tested", case=None, check=what, target=None, reason=reason, needs_the_app=True))
@@ -266,17 +266,21 @@ def cases(arguments):
 
     folder, log = new_log()
     arguments.memory = arguments.memory or PLACE_MB
-    checkers = []
+    checkers, unmade = [], []
 
     try:
         for i, name in enumerate(chosen):
             make, languages, only, *_ = CASES[name]
             project = "%s/case%d" % (folder, i)
             os.mkdir(project)
-            make(project)
-            checkers += checkers_for(project, languages.split(","), arguments, log, only.split(","), None, name)
 
-        return run_checkers(checkers, arguments, log, checkout=os.path.realpath(arguments.source), cases=chosen)
+            try:
+                make(project)
+                checkers += checkers_for(project, languages.split(","), arguments, log, only.split(","), None, name)
+            except (OSError, subprocess.CalledProcessError) as error:
+                unmade.append(log.add("check.not_tested", case=name, check=only, target=None, reason="its project can't be made: %s" % error))
+
+        return run_checkers(checkers, arguments, log, unmade, checkout=os.path.realpath(arguments.source), cases=chosen)
     finally:
         for name in os.listdir(folder):
             if name.startswith("case"):
@@ -415,6 +419,8 @@ def main():
             parser.error("%s doesn't exist" % path)
         elif name in ("folder", "run", "source") and not os.path.isdir(path):
             parser.error("%s isn't a folder" % path)
+        elif name == "source" and not os.path.isdir(path + "/src"):
+            parser.error("%s isn't a checkout of Swan" % path)
         elif name == "run" and not os.path.exists(path + "/run.json"):
             parser.error("%s isn't the folder of a run" % path)
         elif name == "run":
