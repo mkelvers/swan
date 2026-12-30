@@ -526,6 +526,15 @@ static void test_short_code_forgotten(void) {
     finish_work();
     seconds_per_look = PARSE_SECONDS * 0.8;
     CHECK(draw_paragraphs(syntax, text, 0, IN_SIGHT) < IN_SIGHT);
+
+    // The rest is left to the background, also when a part of it is done.
+    if (!threaded) {
+        CHECK(finish_one() && waiting);
+        double before = now;
+        draw_paragraphs(syntax, text, 0, IN_SIGHT);
+        CHECK(now == before);
+    }
+
     settle(syntax, text, 0, IN_SIGHT);
     CHECK(kept.bytes > SHORT_CODE_BYTES * 2);
 
