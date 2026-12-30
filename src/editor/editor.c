@@ -105,7 +105,15 @@ void editor_select(Editor *editor, size_t anchor, size_t head) {
 static Moment current_moment(const Editor *editor) {
     const Selection *selection = &editor->selections[0];
 
-    return (Moment){buffer_copy(editor->buffer), selection->anchor, selection->head, editor->revision};
+    return (Moment){
+        .text = buffer_copy(editor->buffer),
+        .anchor = selection->anchor,
+        .head = selection->head,
+        .revision = editor->revision,
+        .newline = editor->newline,
+        .tab_width = editor->tab_width,
+        .indent_with_tabs = editor->indent_with_tabs,
+    };
 }
 
 void editor_checkpoint(Editor *editor, EditKind kind, size_t offset) {
@@ -215,6 +223,9 @@ static void go_to(Editor *editor, Moment moment) {
     buffer_free(moment.text);
     editor_select(editor, moment.anchor, moment.head);
     editor->revision = moment.revision;
+    editor->newline = moment.newline;
+    editor->tab_width = moment.tab_width;
+    editor->indent_with_tabs = moment.indent_with_tabs;
 }
 
 void editor_undo(Editor *editor) {
