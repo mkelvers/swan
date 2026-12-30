@@ -10,6 +10,16 @@ LARGE = 3000  # Files.
 KEPT_SECONDS = 3 * 24 * 3600
 libc = ctypes.CDLL(None, use_errno=True)
 
+# What happens so often that only the log has it, unless it fails.
+QUIET = {"file.stamp", "file.is_folder", "file.resolve", "file.compose", "file.list", "file.read", "place.config",
+         "place.data", "place.resource", "place.temporary", "program.look", "program.filter", "job.started", "job.done",
+         "timer.set", "timer.fired", "window.font", "window.drawn", "app.call", "state.private", "main.busy",
+         "clipboard.has_files", "recovery.orphan", "input.received", "state.first", "server.printed"}
+MOST_CHANGES = 40  # In one event of the output.
+SAME = 5  # How many events of one kind a single input shows.
+# Whose failure is an answer like any other.
+QUESTIONS = {"file.stamp", "file.resolve", "program.look", "recovery.orphan"}
+
 
 # Found before a run that could change it.
 GIT = shutil.which("git")
@@ -456,3 +466,71 @@ def open_folders(folder):
             open_folders(entry.path)
         elif entry.stat(follow_symlinks=False).st_flags:
             os.chflags(entry.path, 0, follow_symlinks=False)
+
+
+def say(event):
+    try:
+        print(json.dumps(event, ensure_ascii=False), flush=True)
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())  # Such as head, which has seen enough. The run still has to clean up.
+
+
+class Log:
+    """The file has every event. Its reader gets those that matter, and how many were left out."""
+
+    def __init__(self, path, show):
+        self.file = open(path, "ab", buffering=0)
+        self.show = show
+        self.left_out = collections.Counter()
+        self.failed = collections.Counter()
+        self.counts = collections.Counter()
+        self.seq = 0
+        self.extra = 0
+        self.recent = collections.deque(maxlen=40)
+        self.servers = []
+        self.shown = collections.Counter()
+
+    def heard(self, line, event):
+        self.file.write(line)
+        self.seq = event["seq"]
+        self.extra = 0
+        self.keep(event)
+
+    def keep(self, event):
+        kind = event["kind"]
+        self.counts[kind] += 1
+
+        if kind not in ("state.private", "app.call"):
+            self.recent.append(event)
+
+        if kind.startswith("process."):
+            self.servers.append(event)
+
+        same = kind, event.get("method")
+        self.shown[same] += 1
+
+        if kind == "input.received":
+            self.shown.clear()
+
+        if self.show == "all" or (self.show == "events" and self.shown[same] <= SAME and (kind not in QUIET or (not event["ok"] and kind not in QUESTIONS))):
+            if len(event.get("changes", ())) > MOST_CHANGES:
+                event = {**event, "changes": event["changes"][:MOST_CHANGES], "only_in_log": len(event["changes"]) - MOST_CHANGES}
+
+            say(event)
+        else:
+            self.left_out[kind] += 1
+
+            if not event["ok"]:
+                self.failed[kind] += 1
+
+    def add(self, kind, error=None, cause=None, show=False, **fields):
+        self.extra += 1
+        event = {"seq": round(self.seq + self.extra / 10000, 4), "t": None, "kind": kind, "cause": cause, "thread": "supervisor",
+                 "source": None, "in": None, "ok": not error, "ms": None, "error": error, **fields}
+        self.file.write(json.dumps(event, ensure_ascii=False).encode("utf-8", "replace") + b"\n")
+        self.keep(event)
+
+        if show and self.show == "none":
+            say(event)
+
+        return event
