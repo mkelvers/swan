@@ -25,6 +25,7 @@ FileStamp seen_platform_stamp(const char *path) {
     add_reason(&event, stamp.file != 0, errno, "platform_stamp");
     json_text(&event.fields, "path", path);
     json_number(&event.fields, "size", (double)stamp.size);
+    json_flag(&event.fields, "shared", stamp.shared);
     event_end(&event);
 
     return stamp;
@@ -147,7 +148,7 @@ bool seen_platform_write(const char *path, WriteKind kind, const char *prefix, s
     bool ok = platform_write(path, kind, prefix, prefix_length, text, stamp, error);
     changed();
     json_text(&event.fields, "path", path);
-    json_text(&event.fields, "for", kind == WRITE_DOCUMENT ? "document" : "recovery");
+    json_text(&event.fields, "for", kind == WRITE_DOCUMENT ? "document" : kind == WRITE_SHARED ? "shared document" : "recovery");
     json_number(&event.fields, "bytes", (double)(prefix_length + buffer_length(text)));
 
     if (!ok) {

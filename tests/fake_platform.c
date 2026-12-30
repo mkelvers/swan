@@ -123,7 +123,7 @@ static void store(const char *path, char *bytes, size_t length) {
     file->target[0] = 0;
     file->bytes = bytes;
     file->length = length;
-    file->stamp = (FileStamp){next_stamp, (int64_t)length, next_stamp};
+    file->stamp = (FileStamp){.file = next_stamp, .size = (int64_t)length, .modified = next_stamp};
     next_stamp++;
 }
 
@@ -390,7 +390,9 @@ FileStamp platform_stamp(const char *path) {
     }
 
     if (file || !platform_is_folder(path)) {
-        return file ? file->stamp : (FileStamp){0};
+        FileStamp stamp = file ? file->stamp : (FileStamp){0};
+        stamp.shared = file && fake.shared && strcmp(fake.shared, path) == 0;
+        return stamp;
     }
 
     char folder[256];
@@ -530,7 +532,7 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
 
 bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length, const Buffer *text,
                     FileStamp *stamp, char error[ERROR_LIMIT]) {
-    if (fake.writes_fail && kind == WRITE_DOCUMENT) {
+    if ((fake.writes_fail && kind <= WRITE_SHARED) || (fake.copies_fail && kind == WRITE_COPY)) {
         snprintf(error, ERROR_LIMIT, "The disk is full.");
         return false;
     }
@@ -539,8 +541,26 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
     char *bytes = calloc(length + 1, 1);
     memcpy(bytes, prefix, prefix_length);
     buffer_read(text, 0, buffer_length(text), bytes + prefix_length);
-    store(path, bytes, length);
+
+    if (kind == WRITE_SHARED) {
+        void (*happens)(void) = fake.before_shared;
+        fake.shared_writes++;
+        fake.before_shared = NULL;
+
+        if (happens) {
+            happens();
+        }
+    }
+
+    bool stops = kind == WRITE_SHARED && fake.shared_fails;
+    bytes[stops ? length / 2 : length] = 0;
+    store(path, bytes, stops ? length / 2 : length);
     *stamp = platform_stamp(path);
+
+    if (stops) {
+        snprintf(error, ERROR_LIMIT, "The disk is full.");
+        return false;
+    }
 
     return true;
 }
