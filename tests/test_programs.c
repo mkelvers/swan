@@ -310,6 +310,47 @@ static void test_clangd_project(void) {
     buffer_free(text);
 }
 
+static size_t use_count;
+
+static void count_references(ReferenceList list, bool private) {
+    use_count = list.count;
+    replied = true;
+    free_references(&list);
+}
+
+// By itself, clangd stops at 1,000 and says nothing about the rest.
+static void test_clangd_many(void) {
+    enum { USES = 1500 };
+    static const char begin[] = "int many;\nint sum(void) {\n    return 0";
+    static const char use[] = "\n        + many";
+    static const char end[] = ";\n}\n";
+    size_t length = sizeof begin - 1 + USES * (sizeof use - 1) + sizeof end - 1;
+    char *code = malloc(length + 1);
+    CHECK(code);
+    char *next = stpcpy(code, begin);
+
+    for (int i = 0; i < USES; i++) {
+        next = stpcpy(next, use);
+    }
+
+    strcpy(next, end);
+    // Through a link, clangd would name the file twice.
+    CHECK(realpath(getenv("HOME"), open_path) && strlen(open_path) + sizeof "/many.c" <= sizeof open_path);
+    strcat(open_path, "/many.c");
+    Buffer *text = buffer_new(code, length);
+    server = server_open(NULL, open_path, text);
+    replied = false;
+
+    // The server has to start first.
+    for (int i = 0; i < 100 && !server_find_references(server, open_path, 4, count_references); i++) {
+        wait_for(has_reply, 0.1);
+    }
+
+    CHECK(wait_for(has_reply, 20) && use_count == USES + 1);
+    server_close(server);
+    buffer_free(text);
+}
+
 // The same without anything that tells clangd which files there are.
 static void test_clangd_alone(void) {
     static const char code[] = "#include \"in/one.h\"\nint one(void) { return 1; }\n";
@@ -787,7 +828,7 @@ int main(int count, char **arguments) {
     } tests[] = {
         {"found", test_programs_found},     {"programs", test_programs},   {"clangd", test_clangd},
         {"project", test_clangd_project},   {"alone", test_clangd_alone},  {"objc", test_clangd_objc},
-        {"headers", test_clangd_headers},
+        {"headers", test_clangd_headers},   {"many", test_clangd_many},
     };
     enum { TESTS = sizeof tests / sizeof *tests };
     CHECK(count > 1);
