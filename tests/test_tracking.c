@@ -814,9 +814,11 @@ static void test_quiet_looks_at_other_indexes(void) {
 static void test_paths_through_link(void) {
     make_repository("led to");
     CHECK(symlink("led to/folder", in_folder("leads")) == 0);
-    char *objects = git_path(in_folder("leads"), "objects");
-    CHECK(objects && strcmp(objects, in_folder("led to/folder/../.git/objects")) == 0);
-    free(objects);
+    GitPlace place;
+    CHECK(git_open(in_folder("leads"), &place) && strcmp(place.prefix, "folder/") == 0);
+    CHECK(strcmp(place.objects, in_folder("led to/folder/../.git/objects")) == 0);
+    CHECK(strcmp(place.index, in_folder("led to/folder/../.git/index")) == 0);
+    git_close(&place);
     COMMIT("led to");
     make_changes("led to");
     check_quiet("leads", "led to/.git", SINCE_COMMIT, "*changed.c");

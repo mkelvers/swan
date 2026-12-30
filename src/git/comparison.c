@@ -187,8 +187,8 @@ static size_t inner_start(const char *folder) {
 }
 
 // What Git has of those is not what was in the file.
-static void leave_out_converted(const char *folder, Entries *entries) {
-    size_t start = inner_start(folder);
+static void leave_out_converted(const GitPlace *place, Entries *entries) {
+    size_t start = inner_start(place->folder);
     char *paths = NULL;
     size_t length = 0;
     size_t capacity = 0;
@@ -206,7 +206,7 @@ static void leave_out_converted(const char *folder, Entries *entries) {
         length += size;
     }
 
-    bool *converted = find_conversions(folder, paths, length, entries->count);
+    bool *converted = find_conversions(place, paths, length, entries->count);
 
     for (size_t i = 0; i < entries->count; i++) {
         Entry *entry = &entries->entries[i];
@@ -323,11 +323,11 @@ static int by_name(const void *a, const void *b) {
 }
 
 // Marks what Git prints the paths of as different.
-static bool mark_different(const char *folder, const char *index, const char *const *question, Entries *entries) {
+static bool mark_different(const GitPlace *place, const char *copy, const char *const *question, Entries *entries) {
     char *output;
     size_t length;
 
-    if (git_ask_unfiltered(folder, index, question, &output, &length) != 0) {
+    if (git_ask_unfiltered(place, copy, question, &output, &length) != 0) {
         free(output);
         return false;
     }
@@ -339,7 +339,7 @@ static bool mark_different(const char *folder, const char *index, const char *co
     }
 
     const char **names = allocate((count + 1) * sizeof *names);
-    size_t start = inner_start(folder);
+    size_t start = inner_start(place->folder);
     count = 0;
 
     for (const char *name = output; name < output + length; name += strlen(name) + 1) {
@@ -362,12 +362,12 @@ static bool mark_different(const char *folder, const char *index, const char *co
 
 // A file is the same if the index has it as the commit does, and the disk as the index does. Git knows both without the
 // old text.
-static bool leave_out_same(const char *folder, const char *index, const char *commit, Entries *entries) {
+static bool leave_out_same(const GitPlace *place, const char *copy, const char *commit, Entries *entries) {
     const char *const staged[] = {"-c", "diff.autoRefreshIndex=false", "diff", "--cached", "--name-only", "-z",
                                   "--no-renames", "--no-ext-diff", "--relative", commit, "--", ".", NULL};
     const char *const modified[] = {"ls-files", "-z", "--modified", "--", ".", NULL};
 
-    if (!mark_different(folder, index, staged, entries) || !mark_different(folder, index, modified, entries)) {
+    if (!mark_different(place, copy, staged, entries) || !mark_different(place, copy, modified, entries)) {
         return false;
     }
 
@@ -386,29 +386,29 @@ static bool leave_out_same(const char *folder, const char *index, const char *co
     return true;
 }
 
-static bool find_changed(const char *folder, const char *index, const char *commit, Entries *entries) {
+static bool find_changed(const GitPlace *place, const char *copy, const char *commit, Entries *entries) {
     const char *const question[] = {"-c", "diff.autoRefreshIndex=false", "diff", "--raw", "-z", "--no-abbrev",
                                     "--no-renames", "--no-ext-diff", "--relative", "--ignore-submodules=dirty", commit,
                                     "--", ".", NULL};
     char *output;
     size_t length;
-    bool complete = git_ask_unfiltered(folder, index, question + 2, &output, &length) == 0;
+    bool complete = git_ask_unfiltered(place, copy, question + 2, &output, &length) == 0;
     bool found = complete;
 
     // To leave out a file that only has a new time, Git reads its old text, and gives up when it doesn't have it. With
     // the setting it lists them all.
     if (!complete) {
         free(output);
-        found = git_ask_unfiltered(folder, index, question, &output, &length) == 0;
+        found = git_ask_unfiltered(place, copy, question, &output, &length) == 0;
     }
 
     if (found) {
-        read_changed(entries, folder, output, length);
+        read_changed(entries, place->folder, output, length);
     }
 
     free(output);
 
-    return found && (complete || leave_out_same(folder, index, commit, entries));
+    return found && (complete || leave_out_same(place, copy, commit, entries));
 }
 
 CompareResult compare_files(const char *folder, Since since, Comparison *comparison) {
@@ -419,31 +419,31 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
         return NO_REPOSITORY;
     }
 
-    char *index = git_path(folder, "index");
-    CompareResult result = index ? find_start(folder, since, &commit, &comparison->branch) : NO_REPOSITORY;
-    char *copy = result == COMPARED ? index_copy(index) : NULL;
+    GitPlace place;
+    bool opened = git_open(folder, &place);
+    CompareResult result = opened ? find_start(folder, since, &commit, &comparison->branch) : NO_REPOSITORY;
+    char *copy = result == COMPARED ? index_copy(place.index) : NULL;
 
     if (result == COMPARED && !copy) {
         // Git can't read it either.
-        result = is_unreadable(index) ? NO_REPOSITORY : NO_COPY;
+        result = is_unreadable(place.index) ? NO_REPOSITORY : NO_COPY;
     }
 
-    free(index);
-
     if (!copy) {
+        git_close(&place);
         free(commit);
         return result;
     }
 
     const char *const fresh[] = {"ls-files", "-z", "--others", "--exclude-standard", "--", ".", NULL};
     Entries entries = {0};
-    bool compared = find_changed(folder, copy, commit, &entries);
+    bool compared = find_changed(&place, copy, commit, &entries);
     index_copy_delete(copy);
 
     if (compared) {
         char *output;
         size_t length;
-        compared = git_ask_index(folder, NULL, fresh, "", 0, &output, &length) == 0;
+        compared = git_ask_index(&place, NULL, fresh, "", 0, &output, &length) == 0;
 
         if (compared) {
             read_new(&entries, folder, output, length);
@@ -457,10 +457,11 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
     if (entries.count > 0) {
         qsort(entries.entries, entries.count, sizeof *entries.entries, by_path);
         join_same(&entries);
-        leave_out_converted(folder, &entries);
+        leave_out_converted(&place, &entries);
         read_old_texts(folder, &entries);
     }
 
+    git_close(&place);
     comparison->files = allocate(entries.count * sizeof *comparison->files);
     comparison->count = entries.count;
 

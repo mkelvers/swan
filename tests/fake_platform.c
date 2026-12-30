@@ -839,12 +839,8 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
         return fake.committed ? 0 : 128;
     }
 
-    if (has_argument(arguments, "--show-prefix")) {
-        return print("\n", '\n', output, output_length);
-    }
-
     if (has_argument(arguments, "--git-path")) {
-        return print(".git/index\n", '\n', output, output_length);
+        return print(".git/objects\n.git/index\n\n", '\n', output, output_length);
     }
 
     if (has_argument(arguments, "status")) {
