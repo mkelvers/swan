@@ -50,6 +50,16 @@ bool seen_platform_is_folder(const char *path) {
     return folder;
 }
 
+bool seen_platform_is_link(const char *path) {
+    Event event = event_begin("file.is_link");
+    bool link = platform_is_link(path);
+    json_text(&event.fields, "path", path);
+    json_flag(&event.fields, "link", link);
+    event_end(&event);
+
+    return link;
+}
+
 static char *path_event(const char *kind, const char *name, const char *path, char *result, const char *function) {
     Event event = event_begin(kind);
     event_lost(&event, result, function);
