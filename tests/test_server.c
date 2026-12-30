@@ -874,6 +874,217 @@ static void test_references(void) {
     fake_reset();
 }
 
+static int loads;
+static SearchState search_state;
+
+static char *load(const char *path, size_t *length, FileStamp *stamp) {
+    loads++;
+    *length = 2;
+    *stamp = (FileStamp){.size = 2};
+
+    return *path ? strdup("a;") : NULL;
+}
+
+static void searched(const Reference *places, size_t count, SearchState state) {
+    found_references(places, count, false);
+    search_state = state;
+}
+
+typedef struct {
+    size_t indexed;
+    size_t opened;
+    size_t closed;
+    size_t asked; // About each question the server hears twice.
+    char last[32]; // The last file that was opened.
+} Told;
+
+// Answers what Swan asks to know which work of the index is its own.
+static Told hear(void) {
+    Told told = {0};
+    Sent sent = take_sent();
+    int fence = 0;
+
+    for (size_t i = 0; i < sent.count; i++) {
+        yyjson_val *message = sent_at(&sent, i);
+        told.indexed += yyjson_obj_size(at(message, "params.settings.compilationDatabaseChanges"));
+        told.closed += is_call(message, "textDocument/didClose");
+        told.asked += is_call(message, "textDocument/references");
+        fence = is_call(message, "workspace/symbol") ? request_id(message) : fence;
+
+        if (is_call(message, "textDocument/didOpen")) {
+            told.opened++;
+            snprintf(told.last, sizeof told.last, "%s", yyjson_get_str(at(message, "params.textDocument.uri")));
+        }
+    }
+
+    // Each file that is opened comes with its own options.
+    told.indexed -= fence ? told.opened : told.indexed;
+    free_sent(&sent);
+
+    if (fence) {
+        char answer[64];
+        snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":[]}", fence);
+        say(answer);
+    }
+
+    return told;
+}
+
+static void index_says(const char *kind) {
+    char message[256];
+    snprintf(message, sizeof message, "{\"method\":\"$/progress\",\"params\":{\"token\":\"backgroundIndexProgress\","
+             "\"value\":{\"kind\":\"%s\"}}}", kind);
+    say(message);
+}
+
+static void has_read(const char *uri) {
+    static const SaidProblem none[] = {{0}};
+    say_problems(uri, 1, none);
+}
+
+static const char some_place[] = "[{\"uri\":\"file:///b.c\",\"range\":{\"start\":{\"line\":0,\"character\":0},"
+                                 "\"end\":{\"line\":0,\"character\":1}}}]";
+
+static bool answer_with(SearchState state) {
+    *heard = 0;
+    bool asked = say_references(some_place, some_place, false);
+
+    return asked && strcmp(heard, "1: /b.c:0:0") == 0 && search_state == state;
+}
+
+static ServerFile *many_files(size_t count, FileStamp stamp) {
+    ServerFile *files = calloc(count, sizeof *files);
+
+    for (size_t i = 0; i < count; i++) {
+        char *path = malloc(16);
+        snprintf(path, 16, "/f%03zu.c", i);
+        files[i] = (ServerFile){path, stamp};
+    }
+
+    return files;
+}
+
+static void free_files(ServerFile *files, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        free((char *)files[i].path);
+    }
+
+    free(files);
+}
+
+static void test_searching(void) {
+    static const char offers[] = "{\"textDocumentSync\":2,\"referencesProvider\":{}}";
+    static const ReferenceSearch by = {load, searched};
+    enum { FILES = 250, WINDOW = 8 };
+    const FileStamp old = {.size = 1};
+    const FileStamp new = {.size = 2};
+    ServerFile *files = many_files(FILES, old);
+    ServerFile *changed = many_files(FILES, new);
+    Buffer *text = text_of("a;\n");
+    Server *server = server_open(NULL, "/a.c", text);
+    CHECK(!server_search_references(server, "/a.c", 0, by) && !server_search_in(server, files, 1, false));
+    CHECK(!server_hurry_search(server) && !server_hurry_search(NULL) && !server_search_in(NULL, files, 1, false));
+    begin_server(offers);
+    hear();
+
+    // The index reads a part of them at a time, and what is known by then can be seen on the way.
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files, FILES, true));
+    Told told = hear();
+    CHECK(told.indexed > 0 && told.indexed < FILES && told.opened == 0 && told.asked == 0);
+    size_t indexed = told.indexed;
+    index_says("report");
+    CHECK(server_hurry_search(server) && answer_with(SEARCH_GOES_ON));
+
+    for (int i = 0; i < FILES && indexed < FILES; i++) {
+        index_says("end");
+        told = hear();
+        indexed += told.indexed;
+        CHECK(told.indexed > 0 && told.asked == 0);
+    }
+
+    CHECK(indexed == FILES);
+    index_says("end");
+    CHECK(answer_with(SEARCH_GOES_ON) && server_search_in(server, NULL, 0, false) && answer_with(SEARCH_DONE));
+    CHECK(!server_hurry_search(server) && !server_search_in(server, files, 1, false) && loads == 0);
+
+    // It knows them from then on. Only the changed ones are opened, few at once, as the index would miss the change.
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files, FILES, false));
+    CHECK(answer_with(SEARCH_DONE));
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, changed, 20, false));
+    told = hear();
+    CHECK(told.opened == WINDOW && told.indexed == 0 && told.closed == 0);
+
+    for (int i = 0; i < 20; i++) {
+        char uri[32];
+        CHECK(!say_references("[]", "[]", false));
+        snprintf(uri, sizeof uri, "file:///f%03d.c", i);
+        has_read(uri);
+
+        if (i < 19) {
+            told = hear();
+            CHECK(told.closed == 1 && told.opened == (i < 20 - WINDOW) && told.asked == 0);
+        }
+    }
+
+    CHECK(loads == 20 && answer_with(SEARCH_DONE));
+
+    // One that the server never tells about holds up neither what is known, nor the end.
+    ServerFile silent[] = {{"/f030.c", new}, {"/f031.c", new}};
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, silent, 2, false));
+    CHECK(server_hurry_search(server) && answer_with(SEARCH_GOES_ON));
+    has_read("file:///f031.c");
+    CHECK(hear().closed == 1);
+    fake_wait(30);
+    CHECK(server_hurry_search(server) && answer_with(SEARCH_GAVE_UP) && !server_hurry_search(server));
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, silent, 2, false));
+    told = hear();
+    CHECK(told.opened == 1 && strcmp(told.last, "file:///f030.c") == 0);
+    server_forget_definition(server);
+    CHECK(hear().closed == 1 && !server_hurry_search(server));
+
+    // It goes on while another file is open, or none, but not after an edit.
+    ServerFile next[] = {{"/f040.c", new}};
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, next, 1, false));
+    hear();
+    server_rest(server);
+    CHECK(hear().closed == 0);
+    has_read("file:///f040.c");
+    CHECK(answer_with(SEARCH_DONE));
+    CHECK(server_open(server, "/a.c", text) == server);
+    hear();
+    next[0].path = "/f041.c";
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, next, 1, false));
+    hear();
+    change(server, text, 0, 1, "b");
+    CHECK(hear().closed == 1 && !server_hurry_search(server));
+    server_close(server);
+
+    // With an index that is off, it opens them after a while.
+    server = server_open(NULL, "/a.c", text);
+    begin_server(offers);
+    hear();
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files, 3, false));
+    told = hear();
+    CHECK(told.indexed == 3 && server_hurry_search(server));
+    CHECK(answer_with(SEARCH_GOES_ON));
+    fake_wait(30);
+    CHECK(server_hurry_search(server) && hear().opened == 3);
+
+    for (int i = 0; i < 3; i++) {
+        char uri[32];
+        snprintf(uri, sizeof uri, "file:///f%03d.c", i);
+        has_read(uri);
+    }
+
+    answer_with(SEARCH_DONE);
+    server_forget_definition(server);
+    server_close(server);
+    free_files(files, FILES);
+    free_files(changed, FILES);
+    buffer_free(text);
+    fake_reset();
+}
+
 static void test_resting(void) {
     enum { LARGE = 16 * 1024 * 1024 + 1 };
     char *bytes = calloc(LARGE + 1, 1);
@@ -1082,6 +1293,7 @@ int main(int count, char **arguments) {
             test_trouble();
         test_uses();
         test_references();
+        test_searching();
     test_resting();
     }
 
