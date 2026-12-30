@@ -133,3 +133,29 @@ def check_outside_changes(checker):
     compare_rows(checker, "after it renamed the file")
     checker.do({"do": "shell", "run": "rm -r swan-debug"})
     compare_rows(checker, "after it deleted the folder")
+
+
+def check_file_actions(checker):
+    """The same by hand: a new file, undo and redo, another name, and delete."""
+    before = set(os.listdir(checker.project))
+
+    def compare_new(what, expected):
+        checker.about = ("file actions", what)
+        checker.compare(expected, sorted(set(os.listdir(checker.project)) - before), against="the disk")
+        compare_rows(checker, "after " + what)
+
+    checker.do({"do": "action", "name": "sidebar: new file"})
+    checker.do({"do": "type", "text": "swan-debug.txt\n"})
+    compare_new("a new file", ["swan-debug.txt"])
+    checker.do({"do": "action", "name": "sidebar: undo"})
+    compare_new("undo", [])
+    checker.do({"do": "action", "name": "sidebar: redo"})
+    compare_new("redo", ["swan-debug.txt"])
+    checker.do({"do": "right_click", "row": "swan-debug.txt"})
+    checker.do({"do": "click", "on": "Rename"})
+    checker.do({"do": "command", "name": "select_all"})
+    checker.do({"do": "type", "text": "swan-debug-2.txt\n"})
+    compare_new("another name", ["swan-debug-2.txt"])
+    checker.do({"do": "right_click", "row": "swan-debug-2.txt"})
+    checker.do({"do": "click", "on": "Delete"}, ["Delete"])
+    compare_new("delete", [])

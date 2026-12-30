@@ -1,6 +1,6 @@
 """Each compares what Swan says with an answer that Swan has no part in."""
 
-from checks.sidebar import check_outside_changes, check_sidebar
+from checks.sidebar import check_file_actions, check_outside_changes, check_sidebar
 
 # What no run of this program can show, so that a pass doesn't seem to cover it.
 NEEDS_THE_APP = {
@@ -16,5 +16,5 @@ NEEDS_THE_APP = {
 }
 # Each with whether it changes files. Those that don't read the project where it is.
 CHECKS = [
-    ("sidebar", check_sidebar, False), ("outside changes", check_outside_changes, True),
+    ("sidebar", check_sidebar, False), ("outside changes", check_outside_changes, True), ("file actions", check_file_actions, True),
 ]
