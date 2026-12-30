@@ -46,8 +46,7 @@ static bool read_attributes(const char *const *values, Endings *endings) {
     return strcmp(values[EOL], "lf") == 0 || strcmp(values[EOL], "crlf") == 0;
 }
 
-// For files without attributes.
-static Endings usual_endings(const char *folder) {
+static Endings endings_without_attributes(const char *folder) {
     const char *const question[] = {"config", "--type=bool", "--get", "core.autocrlf", NULL};
     char *output;
     size_t length;
@@ -90,7 +89,7 @@ Conversion *find_conversions(const GitPlace *place, const char *paths, size_t le
             continue;
         }
 
-        usual = asked ? usual : usual_endings(place->folder);
+        usual = asked ? usual : endings_without_attributes(place->folder);
         asked = true;
         conversions[i].endings = usual;
     }
