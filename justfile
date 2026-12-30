@@ -10,13 +10,11 @@ yyjson := "build/sources/yyjson-" + yyjson_rev
 libraries := tree_sitter + ".o " + tomlc17 + ".o " + yyjson + ".o"
 library_headers := "-isystem " + tree_sitter + "/lib/include -isystem " + tomlc17 + "/src -isystem " + yyjson + "/src"
 tree_sitter_flags := "-I" + tree_sitter + "/lib/include -I" + tree_sitter + "/lib/src"
-# Swan needs only standard JSON from memory.
 yyjson_flags := "-DYYJSON_DISABLE_UTILS=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_INCR_READER=1 -DYYJSON_DISABLE_FILE=1"
 
 mac := "-mmacosx-version-min=14.0"
 mac_libraries := "-liconv"
 frameworks := "-framework AppKit -framework CoreServices -framework Metal -framework QuartzCore -framework CoreText"
-# What the build writes is in build/generated/.
 own_headers := "-Isrc -Ibuild"
 cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter " + own_headers + " " + mac + " " + library_headers
 memory_checks := "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
@@ -32,17 +30,15 @@ editor := text + " src/editor/*.c"
 core := "src/*.c src/actions/*.c src/actions/*/*.c src/view/*.c src/documents/*.c src/git/*.c src/sidebar/*.c src/settings/*.c src/language/*.c src/editor/*.c " + server
 mac_files := "src/platform/mac/*.c"
 mac_view := mac_files + " src/platform/mac/menus.m src/platform/mac/watching.m src/platform/mac/trash.m src/platform/mac/window/*.m"
-# The tests with a platform of their own load real languages too.
 fake_platform := "src/platform/mac/system.c tests/fake_platform.c"
-# The test includes the other files of syntax, to look at what they keep to themselves.
+# tests/test_syntax.c includes the other files of syntax itself.
 syntax_test := text + " src/language/syntax/languages.c src/language/syntax/rules.c src/language/syntax/coloring.c src/platform/mac/system.c tests/test_syntax.c"
 
 app := "build/Swan.app"
-# How many files are compiled at once. Many more make other apps stutter.
+# Many more make other apps stutter.
 jobs := "5"
-# This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
+# Lower ones, such as the utility class, only get the slow cores.
 low_priority := "nice -n 10"
-# What Swan reads while it runs. The tests find them in build/ too.
 resources := "build/icons build/recipes build/shaders build/themes build/keys"
 
 # Build Swan.app
@@ -82,8 +78,7 @@ run-tests: compile-tests
     #!/bin/sh
     set -eu
     run() { xargs -P $1 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _; }
-    # These mostly wait for the system. The first one needs the most memory at its end, so the second one should be done
-    # by then.
+    # The first one needs the most memory at its end, when the second one should be done.
     {
         echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
         echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
@@ -92,7 +87,7 @@ run-tests: compile-tests
         echo "tests/debug/fits.sh '{{cflags}}'"
     } | run 2 &
     waiting=$!
-    # These need much memory, so no more than two of them run at once.
+    # More than two of these at once need too much memory.
     {
         echo "build/mac_view characters"
         for seed in 0 25 50 75 100 125 150 175; do
@@ -198,12 +193,11 @@ compile-tests: compile-libraries make-settings
     mac_view | {{memory_checks}} -fobjc-arc | {{core}} {{mac_view}} tests/test_mac_view.m {{libraries}} {{frameworks}} -framework Carbon
     END
 
-# The tests use the languages that Swan itself installs from resources/languages/languages.toml.
 [private]
 install-languages: data compile-libraries (compile "install_languages" memory_checks syntax mac_files "tests/install_languages.c" libraries)
     #!/bin/sh
     set -eu
-    # Making them takes much longer than all tests, so a new worktree takes those of another one.
+    # Making them takes much longer than all tests.
     made_from=$({ cat resources/languages/languages.toml src/language/syntax/install.c; clang --version; } | md5)
     shared="$(getconf DARWIN_USER_TEMP_DIR)swan-languages-$made_from.tar"
     if [ ! -d build/languages ] && [ -f "$shared" ]; then
@@ -227,7 +221,7 @@ library url rev file flags="":
     set -eu
     source=build/sources/{{file_name(url)}}-{{rev}}
     if [ ! -d $source ]; then
-        # Inside a git hook, GIT_DIR and friends would point these commands at Swan.
+        # Inside a hook, GIT_DIR and others would point these commands at Swan.
         unset $(git rev-parse --local-env-vars)
         mkdir -p build/sources
         fetched=$(mktemp -d build/sources/fetching-XXXXXX)
@@ -243,7 +237,7 @@ library url rev file flags="":
         clang -std=gnu17 -O2 -w {{mac}} {{flags}} -c $source/{{file}} -o $source.o
     fi
 
-# Writes what the files in resources/settings/ describe. Another run may be reading it, so every file is replaced at once.
+# Another run may be reading these files, so each one is replaced at once.
 [private]
 make-settings: compile-libraries
     #!/bin/sh
@@ -258,8 +252,7 @@ make-settings: compile-libraries
     done
     mv "$made/"* build/generated/
 
-# Puts what Swan reads while it runs where the app and the tests find it. Apple's command line tools can't compile the
-# shaders, so Swan does it when it starts.
+# Apple's command line tools can't compile the shaders, so Swan does it when it starts.
 [private]
 data:
     #!/bin/sh
@@ -274,7 +267,6 @@ data:
     cp -R resources/languages/ build/recipes/
     cp -R src/platform/mac/shaders/ build/shaders/
 
-# Puts the icons for files where the app and the tests find them.
 [private]
 file-icons:
     #!/bin/sh
@@ -294,7 +286,7 @@ file-icons:
     cp $source/LICENSE $source/dist/material-icons.json $source/icons/*.svg resources/icons/* build/icons/
     rm build/icons/folder*.svg
 
-# macOS scales these down itself. Given its own small sizes, it frames them in grey.
+# Given sizes below 128, macOS frames them in grey.
 [private]
 icon:
     #!/bin/sh
