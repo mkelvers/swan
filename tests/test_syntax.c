@@ -538,8 +538,7 @@ static void change_first(Syntax *syntax, Buffer *text, int number) {
     syntax_update(syntax, text);
 }
 
-// Returns how many paragraphs had their colours.
-static int draw_paragraphs(Syntax *syntax, const Buffer *text, int first, int count) {
+static int draw_and_count_coloured(Syntax *syntax, const Buffer *text, int first, int count) {
     int colored = 0;
 
     for (int i = first; i < first + count; i++) {
@@ -558,18 +557,18 @@ static int draw_both(Syntax *a, const Buffer *a_text, Syntax *b, const Buffer *b
         colored += syntax_kind_at(a, buffer_line_start(a_text, i * 2) + 8) != KIND_TEXT;
     }
 
-    return colored + draw_paragraphs(b, b_text, 0, (int)buffer_line_count(b_text) / 2);
+    return colored + draw_and_count_coloured(b, b_text, 0, (int)buffer_line_count(b_text) / 2);
 }
 
 // What is in sight can be more than fits, so its colours take a few frames.
 static void settle(Syntax *syntax, const Buffer *text, int first, int count) {
     for (int i = 0; i < 4; i++) {
-        draw_paragraphs(syntax, text, first, count);
+        draw_and_count_coloured(syntax, text, first, count);
         finish_work();
     }
 
     redraws = 0;
-    CHECK(draw_paragraphs(syntax, text, first, count) == count);
+    CHECK(draw_and_count_coloured(syntax, text, first, count) == count);
     finish_work();
     CHECK(redraws == 0);
 }
@@ -581,12 +580,12 @@ static void test_short_code_forgotten(void) {
     Syntax *syntax = syntax_open("a.md", text);
     finish_work();
     seconds_per_look = PARSE_SECONDS * 0.8;
-    CHECK(draw_paragraphs(syntax, text, 0, IN_SIGHT) < IN_SIGHT);
+    CHECK(draw_and_count_coloured(syntax, text, 0, IN_SIGHT) < IN_SIGHT);
 
     if (!threaded) {
         CHECK(finish_one() && waiting);
         double before = now;
-        draw_paragraphs(syntax, text, 0, IN_SIGHT);
+        draw_and_count_coloured(syntax, text, 0, IN_SIGHT);
         CHECK(now == before);
     }
 
@@ -595,7 +594,7 @@ static void test_short_code_forgotten(void) {
 
     for (int i = 0; i < 20; i++) {
         change_first(syntax, text, i);
-        CHECK(draw_paragraphs(syntax, text, 0, IN_SIGHT) == IN_SIGHT);
+        CHECK(draw_and_count_coloured(syntax, text, 0, IN_SIGHT) == IN_SIGHT);
         finish_work();
     }
 
@@ -605,11 +604,11 @@ static void test_short_code_forgotten(void) {
 
     // The colours at the top are still known, but not what they were made of.
     size_t forgotten = kept.forgotten;
-    CHECK(forgotten > 0 && draw_paragraphs(syntax, text, 0, IN_SIGHT) == IN_SIGHT);
+    CHECK(forgotten > 0 && draw_and_count_coloured(syntax, text, 0, IN_SIGHT) == IN_SIGHT);
     finish_work();
     settle(syntax, text, 0, IN_SIGHT);
     change_first(syntax, text, 0);
-    CHECK(draw_paragraphs(syntax, text, 0, IN_SIGHT) == IN_SIGHT);
+    CHECK(draw_and_count_coloured(syntax, text, 0, IN_SIGHT) == IN_SIGHT);
 
     for (int first = 0; first < COUNT; first += 5) {
         settle(syntax, text, first, 5);
@@ -618,25 +617,25 @@ static void test_short_code_forgotten(void) {
 
     for (int i = 1; i < 300; i++) {
         change_first(syntax, text, i);
-        draw_paragraphs(syntax, text, 0, 5);
+        draw_and_count_coloured(syntax, text, 0, 5);
         CHECK(kept.bytes < MOST);
     }
 
     settle(syntax, text, 0, IN_SIGHT);
 
     for (int first = 0; first < 100; first += 25) {
-        draw_paragraphs(syntax, text, first, IN_SIGHT);
+        draw_and_count_coloured(syntax, text, first, IN_SIGHT);
         finish_work();
         background_count = 0;
-        draw_paragraphs(syntax, text, first, IN_SIGHT);
+        draw_and_count_coloured(syntax, text, first, IN_SIGHT);
         CHECK(background_count == 0);
     }
 
     change_first(syntax, text, 0);
-    CHECK(draw_paragraphs(syntax, text, 75, IN_SIGHT) == IN_SIGHT);
+    CHECK(draw_and_count_coloured(syntax, text, 75, IN_SIGHT) == IN_SIGHT);
 
     for (int first = 0; first < COUNT; first += 50) {
-        draw_paragraphs(syntax, text, first, 50);
+        draw_and_count_coloured(syntax, text, first, 50);
     }
 
     seconds_per_look = 0;
@@ -663,7 +662,7 @@ static void test_short_code_of_files(void) {
             CHECK(kept.bytes < MOST);
         }
 
-        draw_paragraphs(files[i], texts[i], 0, IN_SIGHT);
+        draw_and_count_coloured(files[i], texts[i], 0, IN_SIGHT);
         finish_work();
         settle(files[i], texts[i], 0, IN_SIGHT);
     }
@@ -672,13 +671,13 @@ static void test_short_code_of_files(void) {
         Syntax *file = files[i % FILES];
         const Buffer *text = texts[i % FILES];
         double before = now;
-        CHECK(draw_paragraphs(file, text, 0, IN_SIGHT) == IN_SIGHT && now == before);
+        CHECK(draw_and_count_coloured(file, text, 0, IN_SIGHT) == IN_SIGHT && now == before);
 
         // A key can come before the background is done.
         if (i < FILES) {
             seconds_per_look = 0;
             change_first(file, texts[i % FILES], FILES + i);
-            CHECK(draw_paragraphs(file, text, 0, IN_SIGHT) == IN_SIGHT);
+            CHECK(draw_and_count_coloured(file, text, 0, IN_SIGHT) == IN_SIGHT);
             seconds_per_look = PARSE_SECONDS * 0.8;
         }
 
@@ -715,7 +714,7 @@ static void test_short_code_beside_other(void) {
 
     for (int i = 0; kept.added - before < SHORT_CODE_BYTES * 2 / 3; i++) {
         change_first(syntax, text, i);
-        draw_paragraphs(syntax, text, 0, IN_SIGHT);
+        draw_and_count_coloured(syntax, text, 0, IN_SIGHT);
     }
 
     draw_both(old, old_text, syntax, text);
@@ -747,11 +746,11 @@ static void test_colours_stay(void) {
     settle(syntax, text, 0, 50);
     settle(syntax, text, 100, 50);
     size_t count = syntax->block_count;
-    CHECK(draw_paragraphs(syntax, text, 0, 50) == 50 && syntax->block_count == count);
+    CHECK(draw_and_count_coloured(syntax, text, 0, 50) == 50 && syntax->block_count == count);
     forget_short_code();
     seconds_per_look = 1;
     syntax_update(syntax, text);
-    CHECK(draw_paragraphs(syntax, text, 0, 50) == 50);
+    CHECK(draw_and_count_coloured(syntax, text, 0, 50) == 50);
     CHECK(syntax_kind_at(plain, 0) != KIND_TEXT && plain->block_count == 1);
     seconds_per_look = 0;
     finish_work();
@@ -864,6 +863,7 @@ static void test_short_code_kept(void) {
     syntax = syntax_open("a.md", before);
     finish_work();
     seconds_per_look = PARSE_SECONDS * 0.8;
+    // The file can close before the background is done.
     check_paragraphs(syntax, before, false);
     syntax_close(syntax);
     seconds_per_look = 0;

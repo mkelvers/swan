@@ -1525,6 +1525,7 @@ static void test_copying_files(void) {
     CHECK(text_is("my own e"));
     command_click("b");
 
+    // A copy can finish after its workspace has closed.
     app_command(COMMAND_PASTE);
     fake_answer(DONT_SAVE);
     run_action("workspace: close");
@@ -2197,6 +2198,7 @@ static void test_line_marks(void) {
     app_command(COMMAND_DOCUMENT_END);
     CHECK(bar_at(LINES - 1) == theme->changed && count_map(theme->added) == 1);
 
+    // The marks can be ready after their tab has closed.
     type("x");
     app_draw();
     fake_answer(DONT_SAVE);
