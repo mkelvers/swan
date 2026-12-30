@@ -11,10 +11,12 @@ float sidebar_space(void);
 void restart_sidebar(void);
 // Reads them again in the background.
 void refresh_sidebar(void);
-// Blocks, for a change of the user whose rows are needed right after.
-void refresh_sidebar_now(void);
-// Before a refresh, after a file or a folder has moved.
+// After the user's own changes on the disk, so that their rows are there at once. Follow the last one with
+// sidebar_changed.
+void add_to_sidebar(const char *path);
+void remove_from_sidebar(const char *const *paths, size_t count);
 void move_in_sidebar(const char *from, const char *to);
+void sidebar_changed(void);
 // Opens the folders that they are in, and selects them.
 void show_in_sidebar(const char *const *paths, size_t count);
 // Where the first selected row is, or SIZE_MAX. Selecting that place later selects what has come there since.
