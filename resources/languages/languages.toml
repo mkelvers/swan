@@ -144,7 +144,7 @@ program = "extension/node_modules/bash-language-server/out/cli.js"
 node = true
 
 [server.clangd]
-run = ["clangd"]
+run = ["clangd", "--limit-references=0"]
 
 [server.clangd.download]
 github = "clangd/clangd"
