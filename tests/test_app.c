@@ -6609,8 +6609,8 @@ static void test_index_links_inside(void) {
     begin_server(finds_references);
     fake_finish_work();
     Sent sent = take_sent();
-    CHECK(has_option(&sent, "/w/src/a.c", "-I/w/include") && has_option(&sent, "/w/src/a.c", "-I/w/lib"));
-    CHECK(has_option(&sent, "/w/src/a.c", "-I/w/build/include") && !has_option(&sent, "/w/src/a.c", "-I/w/lib/y"));
+    CHECK(has_option(&sent, "/w/src/a.c", "-idirafter/w/include") && has_option(&sent, "/w/src/a.c", "-idirafter/w/lib"));
+    CHECK(has_option(&sent, "/w/src/a.c", "-idirafter/w/build/include") && !has_option(&sent, "/w/src/a.c", "-idirafter/w/lib/y"));
     CHECK(has_option(&sent, "/w/src/deep/one.h", "-c") && !has_option(&sent, "/w/include/own/a.c", "-xc"));
     CHECK(!has_option(&sent, "/w/again/a.c", "-xc") && !has_option(&sent, "/w/lib/x/two/a.c", "-xc"));
     free_sent(&sent);
@@ -7208,7 +7208,7 @@ static void test_headers_behind_links(void) {
     fake_finish_work();
     Sent sent = take_sent();
     CHECK(comes_before(&sent, "\"-I/w/include\"", "\"-I/w/vendor/x\""));
-    CHECK(has_option(&sent, "/w/app/a.c", "-I/w/z") && has_option(&sent, "/w/app/a.c", "-iquote/w/gen/out"));
+    CHECK(has_option(&sent, "/w/app/a.c", "-idirafter/w/z") && has_option(&sent, "/w/app/a.c", "-iquote/w/gen/out"));
     CHECK(!has_option(&sent, "/w/gen/x.h", "-c"));
     free_sent(&sent);
     stop();
