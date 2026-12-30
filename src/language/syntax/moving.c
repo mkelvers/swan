@@ -43,7 +43,8 @@ static bool removes_much(const TSTree *tree, Change change) {
     TSNode root = ts_tree_root_node(tree);
     uint32_t count = ts_node_descendant_count(root);
 
-    if (count <= MANY_NODES || change.old_end - change.start < MANY_NODES / 10) {
+    // Even in dense code, a byte has no more than two or three nodes, and counting is slow in very deep trees.
+    if (count <= MANY_NODES || change.old_end - change.start < MANY_NODES / 4) {
         return false;
     }
 
