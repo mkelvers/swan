@@ -215,7 +215,7 @@ static void check_tree(Syntax *syntax, const Buffer *text) {
     ts_parser_delete(parser);
     free(bytes);
 
-    // With more parts than it keeps, looking at one can close another.
+    // With more parts than Swan keeps, looking at one can close another.
     if (syntax->part_count == PART_LIMIT) {
         return;
     }
@@ -342,7 +342,6 @@ static void test_strings_and_comments(const char *path, const Example *examples,
     buffer_free(text);
 }
 
-// Colours are kept for as many pieces of long lines, and for as much text of short ones, as there is room for.
 static void test_kept_blocks(void) {
     static const char part[] = "int a = f(\"b\", 1); /* c */ ";
     size_t size = sizeof part - 1;
@@ -366,7 +365,7 @@ static void test_kept_blocks(void) {
     }
 }
 
-// Otherwise a frame would look up more of the long lines than what is in sight.
+// If the short line shared a block with long ones, a frame would look up more of the long lines than what is in sight.
 static void test_short_line_between_long(void) {
     static const char comment[] = "/* c */\n";
     Buffer *text = buffer_new(NULL, 0);
@@ -398,7 +397,6 @@ static void test_edit_in_short_code(void) {
     finish_work();
     seconds_per_look = 1;
 
-    // It has its new colours at once, although the parse of the file isn't ready.
     for (int i = 0; i < 4; i++) {
         CHECK((syntax_kind_at(syntax, 7) == KIND_TEXT) == i % 2);
         buffer_replace(text, 5, 6, i % 2 ? "*" : " ", 1);
@@ -446,7 +444,7 @@ static void test_same_short_code(void) {
     syntax_kind_at(syntax, 0);
     finish_work();
 
-    // The same text has an attribute, or ends the tag if the > is a part of the code.
+    // In a quotation, > isn't a part of the code. Elsewhere it ends the tag, so the same text isn't an attribute.
     Kind quoted = syntax_kind_at(syntax, (size_t)(strchr(file, 'a') - file));
     CHECK(quoted != syntax_kind_at(syntax, (size_t)(strrchr(file, 'a') - file)));
     CHECK(count_short_code() == 3);
@@ -485,7 +483,7 @@ static void change_first(Syntax *syntax, Buffer *text, int number) {
     syntax_update(syntax, text);
 }
 
-// Returns how many of them had their colours.
+// Returns how many paragraphs had their colours.
 static int draw_paragraphs(Syntax *syntax, const Buffer *text, int first, int count) {
     int colored = 0;
 
@@ -508,7 +506,7 @@ static int draw_both(Syntax *a, const Buffer *a_text, Syntax *b, const Buffer *b
     return colored + draw_paragraphs(b, b_text, 0, (int)buffer_line_count(b_text) / 2);
 }
 
-// What is in sight can be more than fits. It has its colours after a few frames, and then nothing is left to do.
+// What is in sight can be more than fits, so its colours take a few frames.
 static void settle(Syntax *syntax, const Buffer *text, int first, int count) {
     for (int i = 0; i < 4; i++) {
         draw_paragraphs(syntax, text, first, count);
@@ -530,7 +528,6 @@ static void test_short_code_forgotten(void) {
     seconds_per_look = PARSE_SECONDS * 0.8;
     CHECK(draw_paragraphs(syntax, text, 0, IN_SIGHT) < IN_SIGHT);
 
-    // The rest is left to the background, also when a part of it is done.
     if (!threaded) {
         CHECK(finish_one() && waiting);
         double before = now;
@@ -570,7 +567,6 @@ static void test_short_code_forgotten(void) {
         CHECK(kept.bytes < MOST);
     }
 
-    // Most of what is in sight was there before the view moved.
     settle(syntax, text, 0, IN_SIGHT);
 
     for (int first = 0; first < 100; first += 25) {
@@ -584,7 +580,6 @@ static void test_short_code_forgotten(void) {
     change_first(syntax, text, 0);
     CHECK(draw_paragraphs(syntax, text, 75, IN_SIGHT) == IN_SIGHT);
 
-    // The background can be far behind.
     for (int first = 0; first < COUNT; first += 50) {
         draw_paragraphs(syntax, text, first, 50);
     }
@@ -595,7 +590,6 @@ static void test_short_code_forgotten(void) {
     buffer_free(text);
 }
 
-// Many open files keep no more than one, and one that comes into sight again has its colours at once.
 static void test_short_code_of_files(void) {
     enum { FILES = 6, COUNT = 900, IN_SIGHT = 50, MOST = SHORT_CODE_BYTES + BLOCK_LINES * 200 };
     Buffer *texts[FILES];
@@ -646,7 +640,7 @@ static void test_short_code_of_files(void) {
     seconds_per_look = 0;
 }
 
-// An old text beside the one you type in never changes, and must not keep all that you typed.
+// The old text never changes, and must not keep all that is typed beside it.
 static void test_short_code_beside_other(void) {
     enum { IN_SIGHT = 50, MOST = SHORT_CODE_BYTES * 2 + BLOCK_LINES * 200 };
     Buffer *old_text = paragraphs(0, IN_SIGHT);
@@ -662,7 +656,6 @@ static void test_short_code_beside_other(void) {
         CHECK(draw_both(old, old_text, syntax, text) == IN_SIGHT * 2 && kept.bytes < MOST);
     }
 
-    // What is in sight again is needed from then on, however long ago it was used.
     size_t before = kept.added;
 
     for (int i = 0; kept.added - before < SHORT_CODE_BYTES * 2 / 3; i++) {
@@ -686,7 +679,7 @@ static void test_short_code_beside_other(void) {
     buffer_free(text);
 }
 
-// Going to another tab updates a file that hasn't changed, and code in one language never waits for any other.
+// Going to another tab updates a file that hasn't changed.
 static void test_colours_stay(void) {
     Buffer *text = paragraphs(0, 300);
     Buffer *plain_text = buffer_new(NULL, 0);
@@ -713,7 +706,6 @@ static void test_colours_stay(void) {
     buffer_free(plain_text);
 }
 
-// Swan knows that it is in a string, even if many keys come before the next frame.
 static void test_typing_in_short_code(void) {
     enum { INSIDE = 19 };
     Buffer *text = buffer_new(NULL, 0);
@@ -779,7 +771,6 @@ static void test_short_code_in_long(void) {
     finish_work();
 }
 
-// Each paragraph is parsed once, whatever happens around it, and what takes long in the background.
 static void test_short_code_kept(void) {
     enum { COUNT = 40, SIZE = 25 };
     Buffer *text = buffer_new(NULL, 0);
@@ -814,7 +805,6 @@ static void test_short_code_kept(void) {
 
     syntax_close(syntax);
 
-    // Closing it doesn't wait for the background.
     forget_short_code();
     syntax = syntax_open("a.md", before);
     finish_work();
@@ -856,7 +846,6 @@ static void test_redraws_when_ready(void) {
     finish_work();
     CHECK(redraws > 0 && syntax_kind_at(syntax, 0) == KIND_KEYWORD);
 
-    // Until the new parse is ready, the old colours move along with the text.
     buffer_replace(text, 0, 0, "\n\n", 2);
     syntax_update(syntax, text);
     CHECK(syntax->job && syntax_kind_at(syntax, 1) == KIND_TEXT && syntax_kind_at(syntax, 2) == KIND_KEYWORD);
@@ -880,7 +869,6 @@ static void draw(Syntax *syntax, const Buffer *text) {
     }
 }
 
-// Code that is too long to be parsed while drawing gets its colours a moment later, and keeps them after that.
 static void test_long_code(void) {
     static const char begin[] = "<p class=\"a\">b</p>\n<script>\n";
     static const char middle[] = "</script>\n<script>\nlet other;\n</script>\n<style>\n";
@@ -910,7 +898,6 @@ static void test_long_code(void) {
     check_tree(syntax, text);
     CHECK(syntax->part_count == 2);
 
-    // They move along with an edit before them, and with one inside, until the new parse is ready.
     size_t places[] = {0, 2 + sizeof begin - 1 + 13};
 
     for (size_t i = 0; i < 2; i++) {
@@ -923,7 +910,6 @@ static void test_long_code(void) {
         CHECK(syntax->part_count == 2);
     }
 
-    // Closing stops the parses of the parts too.
     buffer_replace(text, places[1], places[1], "let c;", 6);
     syntax_update(syntax, text);
     finish_work();
@@ -934,7 +920,6 @@ static void test_long_code(void) {
     seconds_per_look = 0;
 }
 
-// Drawing can finish the parse of a part at once, instead of in the background.
 static void test_typing_in_long_code(void) {
     static const char begin[] = "<script>\n";
     Buffer *text = buffer_new(NULL, 0);
@@ -962,7 +947,6 @@ static void test_typing_in_long_code(void) {
     finish_work();
 }
 
-// Code in a list or in Markdown in Markdown must not go on for ever.
 static void test_deep_code(void) {
     static const char code[] = "````md\n```md\n~~~md\n~~~~html\n<script>let a;</script>\n~~~~\n~~~\n```\n````\n";
     Buffer *text = buffer_new(memcpy(malloc(sizeof code), code, sizeof code), sizeof code - 1);
@@ -985,7 +969,7 @@ static void test_edits_during_a_parse(void) {
         const char *opened;
         const char *parsed;
         const char *parsing;
-        const char *after; // Or NULL to undo everything at once.
+        const char *after; // NULL undoes everything at once.
         bool stops;
     } cases[] = {
         {"int a;", "int a;", "int a;(", "int a;", true},
@@ -1023,7 +1007,6 @@ static void test_edits_during_a_parse(void) {
         finish_one();
         CHECK((redraws == 0) == cases[i].stops);
 
-        // Making the same change again doesn't stop the next parse too.
         change_all(syntax, text, cases[i].parsing);
         finish_one();
         CHECK(redraws > 0);
@@ -1061,7 +1044,6 @@ static void test_undo_of_one_unparsed_edit(void) {
     seconds_per_look = 0;
 }
 
-// Each step back is an older text, but only the first of them undoes what is being parsed.
 static void test_undo_held_down(void) {
     static const char *const texts[] = {"int a;", "int b;", "int c;"};
     Buffer *steps[3];
@@ -1104,7 +1086,7 @@ static void move_by_hand(Syntax *syntax, const Buffer *text) {
     forget_blocks(syntax);
 }
 
-// Until the new parse is ready, the colours around the gap are those of a tree that was moved along with each edit.
+// `moved` has a tree that was moved along with each edit, which is right until the new parse is ready.
 static void check_around_gap(Syntax *syntax, Syntax *moved, const Buffer *text) {
     size_t length = buffer_length(text);
     // The rules can read what was cut as it is now or as it was. A string can go on for lines, but only its spaces differ.
@@ -1128,7 +1110,6 @@ static void type_at(Syntax *syntax, Buffer *text, size_t offset, const char *typ
 // More nodes than MANY_NODES in any code here.
 enum { MUCH = 4 * MANY_NODES };
 
-// What is typed right after a large deletion belongs to what is on both sides of it.
 static void test_typing_at_gap(void) {
     enum { START = 17, REMOVED = 5 + 2 * MUCH };
     Buffer *text = buffer_new(NULL, 0);
@@ -1146,7 +1127,6 @@ static void test_typing_at_gap(void) {
     syntax_update(syntax, text);
     CHECK(syntax->newest && syntax->gap.new_end == syntax->gap.start);
 
-    // Typing on doesn't stop the parse.
     size_t place = syntax->gap.start;
     type_at(syntax, text, place, "d");
     redraws = 0;
@@ -1163,7 +1143,7 @@ static void test_typing_at_gap(void) {
     CHECK(syntax->newest && syntax_kind_at(syntax, place) == KIND_STRING && !syntax_may_pair(syntax, place + 1, '('));
     CHECK(syntax_may_pair(syntax, buffer_length(text), '('));
 
-    // Without its end it holds what is typed there, and without its beginning it doesn't.
+    // Without its end the string holds what is typed there, and without its beginning it doesn't.
     for (int i = 0; i < 2; i++) {
         size_t start = i ? 8 : START + 5;
         size_t end = i ? START + 5 + REMOVED : buffer_length(before);
@@ -1187,7 +1167,6 @@ static void test_typing_at_gap(void) {
     seconds_per_look = 0;
 }
 
-// A key typed over a large selection knows at once whether it is in a comment, as the tree is parsed around what is gone.
 static void test_typing_over_much(void) {
     static const struct {
         const char *path;
@@ -1234,7 +1213,7 @@ static void test_typing_over_much(void) {
         syntax_update(syntax, text);
         finish_work();
 
-        // Even if there is only time for the first of the two parses.
+        // With few looks, there is only time for the first of the two parses.
         for (int looks = 1; looks < 80; looks += 1 + looks / 8) {
             seconds_per_look = 1.0 / 1024 / looks;
             buffer_replace(text, start, end, "x", 1);
@@ -1262,7 +1241,6 @@ static void test_typing_over_much(void) {
     CHECK(halfway > 0);
 }
 
-// Everything after a large deletion goes by where it is now.
 static void test_after_gap(void) {
     static const struct {
         const char *path;
@@ -1295,7 +1273,6 @@ static void test_after_gap(void) {
         size_t place = (size_t)(strstr(bytes, files[i].place) - bytes);
         CHECK(syntax->newest && syntax_may_pair(syntax, place, files[i].open) == files[i].pairs);
 
-        // A small edit there leaves the gap as it is, and large ones make it reach over both.
         size_t end = syntax->gap.new_end;
         type_at(syntax, text, buffer_length(text), "\n");
         CHECK(syntax->newest && syntax->gap.new_end == end);
@@ -1347,7 +1324,6 @@ static void test_after_gap(void) {
     finish_work();
     check_tree(syntax, text);
 
-    // Each keeps its own tree when it moves to where the other was.
     for (int i = 0; i < 45; i++) {
         buffer_replace(text, 0, 0, "<p>ab</p>\n\n\n\n", 13);
     }
@@ -1424,7 +1400,6 @@ static void test_whole_file_replaced(void) {
     }
 }
 
-// Of two colours that end up at the same place, the one inside stays on top.
 static void test_cut_colours(void) {
     Buffer *text = buffer_new(NULL, 0);
     replace_all(text, "a `code` b\n", 11);
@@ -1482,7 +1457,7 @@ static void test_counted_nodes(void) {
                 first++;
             }
 
-            // Up to this node there are as many as are still few.
+            // As many nodes as MANY_NODES still counts as few.
             size_t end = first + MANY_NODES < count ? starts[first + MANY_NODES] : buffer_length(text);
             CHECK(!removes_much(syntax->tree, (Change){start, end, start}));
             bool long_enough = end + 1 - start >= MANY_NODES / 4;
@@ -1624,7 +1599,6 @@ static void fuzz_gap(uint64_t seed) {
     globfree(&samples);
 }
 
-// Paragraphs that are split, joined, moved, quoted and put back have the colours of a file that is opened like that.
 static void fuzz_paragraphs(uint64_t seed) {
     static const char *const parts[] = {
         "Some *slanted* and **bold** text", "a `span` and [a link][name]", "[name]: https://example.com \"*Title*\"",
@@ -1736,7 +1710,6 @@ static void test_too_big(bool most_parts) {
     syntax_update(syntax, text);
     check_tree(syntax, text);
 
-    // It grows too big, and shrinks again, while a parse runs.
     for (int shrinks = 0; shrinks < 2; shrinks++) {
         seconds_per_look = 1;
         replace_all(text, big, sizeof big - 1);
@@ -1757,7 +1730,6 @@ static void test_too_big(bool most_parts) {
 
     check_tree(syntax, text);
 
-    // What replaces much of it can be longer.
     replace_all(text, big, sizeof big - 1);
     syntax_update(syntax, text);
     finish_work();
