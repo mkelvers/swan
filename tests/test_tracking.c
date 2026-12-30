@@ -627,7 +627,11 @@ static void test_endings(uint64_t rounds) {
     static const char *const settings[] = {NULL, "false", "input", "true"};
     enum { KINDS = sizeof kinds / sizeof *kinds, EACH = 6, FILES = KINDS * EACH, LIMIT = 64 };
     static char names[FILES][32];
-    static char committed[FILES][LIMIT];
+    // The texts of the main branch, the current one and one that is being merged into it.
+    enum { MAIN, OURS, THEIRS, SIDES };
+    static const char *const branches[] = {"main", "ours", "theirs"};
+    static char committed[SIDES][FILES][LIMIT];
+    static bool there[SIDES][FILES];
     static char disk[FILES][LIMIT];
     uint64_t random = 11;
 
@@ -635,7 +639,7 @@ static void test_endings(uint64_t rounds) {
         char place[32];
         char path[64];
         snprintf(place, sizeof place, "endings%llu", (unsigned long long)round);
-        GIT(".", "init", "--quiet", in_folder(place));
+        GIT(".", "init", "--quiet", "--initial-branch=main", in_folder(place));
         // The endings are committed as they are here.
         GIT(place, "config", "core.autocrlf", "false");
 
@@ -644,22 +648,48 @@ static void test_endings(uint64_t rounds) {
             snprintf(names[i], sizeof names[i], "%zu.%s", i, kinds[i % KINDS]);
             snprintf(path, sizeof path, "%s/%s", place, names[i]);
             const char *model = models[random_number(&random) % 5];
-            random_lines(&random, model, committed[i]);
             random_lines(&random, random_number(&random) % 3 ? model : "aXc", disk[i]);
-            write_text(path, committed[i]);
+            // Only one of the two branches can delete it.
+            uint64_t deletes = random_number(&random) % 8;
+
+            for (int side = MAIN; side < SIDES; side++) {
+                there[side][i] = side == MAIN || deletes != (uint64_t)side;
+                random_lines(&random, random_number(&random) % 3 ? model : "aYc", committed[side][i]);
+            }
         }
 
-        COMMIT(place);
+        for (int side = MAIN; side < SIDES; side++) {
+            if (side != MAIN) {
+                GIT(place, "checkout", "--quiet", "-b", branches[side], "main");
+            }
+
+            for (size_t i = 0; i < FILES; i++) {
+                snprintf(path, sizeof path, "%s/%s", place, names[i]);
+
+                if (there[side][i]) {
+                    write_text(path, committed[side][i]);
+                } else {
+                    CHECK(unlink(in_folder(path)) == 0);
+                }
+            }
+
+            COMMIT(place);
+        }
+
+        // It fails, as there are conflicts.
+        GIT(place, "checkout", "--quiet", "ours");
+        platform_run((const char *const[]){"git", "-C", in_folder(place), "-c", "user.name=test", "-c",
+                                           "user.email=test@example.com", "merge", "--quiet", "--no-commit", "theirs", NULL});
 
         // What was added for the next commit decides whether Git guesses.
-        for (size_t i = 0; i < FILES; i += 1 + random_number(&random) % 3) {
+        for (size_t i = 0; i < FILES; i += 1 + random_number(&random) % 5) {
             char added[LIMIT];
             random_lines(&random, "abc", added);
             snprintf(path, sizeof path, "%s/%s", place, names[i]);
             write_text(path, added);
+            GIT(place, "add", names[i]);
         }
 
-        GIT(place, "add", "--all");
         const char *setting = settings[round % 4];
 
         if (setting) {
@@ -678,44 +708,61 @@ static void test_endings(uint64_t rounds) {
             CHECK(utimes(in_folder(path), (struct timeval[2]){{1000000000, 0}, {1000000000, 0}}) == 0);
         }
 
-        char *output;
-        size_t length;
-        CHECK(git_ask(in_folder(place), (const char *const[]){"diff", "-U100", "--no-prefix", "--dst-prefix=b/", "HEAD", NULL}, "", 0,
-                      &output, &length) == 0);
-        Comparison since;
-        CHECK(compare_files(in_folder(place), SINCE_COMMIT, &since) == COMPARED);
+        for (int side = OURS; side >= MAIN; side--) {
+            const char *const question[] = {"diff", "-U100", "--no-renames", "--no-prefix", "--dst-prefix=b/",
+                                            branches[side], NULL};
+            char *output;
+            size_t length;
+            CHECK(git_ask(in_folder(place), question, "", 0, &output, &length) == 0);
+            Comparison since;
+            CHECK(compare_files(in_folder(place), side == MAIN ? SINCE_BRANCH : SINCE_COMMIT, &since) == COMPARED);
+            // The bars only compare with the last commit.
+            GIT(place, "symbolic-ref", "HEAD", side == MAIN ? "refs/heads/main" : "refs/heads/ours");
 
-        for (size_t i = 0; i < FILES; i++) {
-            char old[LIMIT * 2];
-            char text[LIMIT * 2];
-            snprintf(path, sizeof path, "%s/%s", place, names[i]);
-            const ComparedFile *file = compared(&since, path);
-            bool differs = git_texts(names[i], output, old, text);
-            CHECK(differs == (file != NULL));
+            for (size_t i = 0; i < FILES; i++) {
+                char old[LIMIT * 2];
+                char text[LIMIT * 2];
+                snprintf(path, sizeof path, "%s/%s", place, names[i]);
+                const char *before = committed[side][i];
+                const ComparedFile *file = compared(&since, path);
+                Endings endings = ENDINGS_KEPT;
+                // The bars ask about each file alone, which takes long.
+                bool asks = there[side][i] && i % 5 == round % 5;
 
-            if (file) {
-                CHECK(!file->opaque && was(file, committed[i]) && finds_changes(file->endings, old, disk[i]));
-                CHECK(strcmp(old, committed[i]) == 0);
-                char *shown = strdup(disk[i]);
-                size_t shown_length = strlen(shown);
-                bool converted = converts_endings(file->endings, shown, shown_length);
-                shown_length = converted ? unify_endings(shown, shown_length) : shown_length;
-                CHECK(shown_length == strlen(text) && memcmp(shown, text, shown_length) == 0);
-                free(shown);
+                if (asks) {
+                    char *own;
+                    CHECK(committed_text(in_folder(path), &own, &length, &endings) && strcmp(own, before) == 0);
+                    CHECK(!file || endings == file->endings);
+                    free(own);
+                }
+
+                snprintf(old, sizeof old, "diff --git %s b/%s\ndeleted file", names[i], names[i]);
+
+                // Without the file in the commit or the index, Git has nothing to compare.
+                if (!there[side][i] || strstr(output, old)) {
+                    continue;
+                }
+
+                bool differs = git_texts(names[i], output, old, text);
+
+                CHECK(differs == (file != NULL));
+                CHECK(!asks || finds_changes(endings, before, disk[i]) == differs);
+
+                if (file) {
+                    CHECK(!file->opaque && was(file, before) && finds_changes(file->endings, old, disk[i]));
+                    CHECK(strcmp(old, before) == 0);
+                    char *shown = strdup(disk[i]);
+                    size_t shown_length = strlen(shown);
+                    bool converted = converts_endings(file->endings, shown, shown_length);
+                    shown_length = converted ? unify_endings(shown, shown_length) : shown_length;
+                    CHECK(shown_length == strlen(text) && memcmp(shown, text, shown_length) == 0);
+                    free(shown);
+                }
             }
 
-            // The bars ask about each file alone, which takes long.
-            if (i % 5 == round % 5) {
-                char *own;
-                Endings endings;
-                CHECK(committed_text(in_folder(path), &own, &length, &endings) && strcmp(own, committed[i]) == 0);
-                CHECK(finds_changes(endings, committed[i], disk[i]) == differs && (!file || endings == file->endings));
-                free(own);
-            }
+            comparison_free(&since);
+            free(output);
         }
-
-        comparison_free(&since);
-        free(output);
     }
 }
 
