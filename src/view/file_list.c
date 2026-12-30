@@ -75,6 +75,7 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
     if (row.selected) {
         frame_rectangle(frame, 0, y, width - 1, height, theme->selection);
     } else if (row.current) {
+        // Not width - 1, so that it covers the line beside the list.
         frame_rectangle(frame, 0, y, width, height, theme->background);
     } else if (row.under_mouse) {
         frame_rectangle(frame, 0, y, width - 1, height, (theme->border & 0xFFFFFF00) | 0x80);

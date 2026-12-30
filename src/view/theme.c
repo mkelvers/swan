@@ -68,7 +68,7 @@ static bool is_known(const char *section, const char *name) {
     return false;
 }
 
-// The line is 0 if there is none to point at. Always returns false.
+// The line is 0 if there is none to point at.
 static bool complain(char problem[ERROR_LIMIT], int line, const char *section, const char *name, const char *what) {
     char place[32] = "";
 

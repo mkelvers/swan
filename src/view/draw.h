@@ -22,6 +22,8 @@ typedef struct {
     bool name;
     LineState state;
 } ListedLine;
+// The text and its syntax are the old ones. The view needs a gap of `change.old_count` rows above the line
+// `change.start`.
 typedef struct {
     LineChange change;
     const Buffer *text;

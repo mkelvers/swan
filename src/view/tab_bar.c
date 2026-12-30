@@ -37,6 +37,7 @@ void draw_tab(Frame *frame, const View *view, const Theme *theme, float x, const
     float height = tab_bar_height(view);
 
     if (state.current) {
+        // It covers the line below the bar too.
         frame_rectangle(frame, x, 0, width, height, theme->background);
     }
 

@@ -57,6 +57,7 @@ static const char *find(const Table *table, const char *name, size_t length) {
     while (first < last) {
         size_t middle = first + (last - first) / 2;
 
+        // This doesn't stop at a match, because the entry that was added first counts.
         if (compare(name, length, table->entries[middle].name) <= 0) {
             last = middle;
         } else {

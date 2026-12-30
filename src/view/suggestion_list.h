@@ -5,7 +5,7 @@
 #include "layout.h"
 #include "theme.h"
 
-// In all of these, the anchor is the first character of the word.
+// The anchor is the first character of the word.
 size_t suggestion_rows(const View *view, Box anchor);
 Box suggestion_box(const View *view, Box anchor, const Suggestion *suggestions, const SuggestionList *list);
 // Returns an index into list->shown.
