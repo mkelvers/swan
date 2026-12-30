@@ -9,11 +9,22 @@ typedef struct {
     size_t owned_count;
 } Arguments;
 
-int git_ask(const char *folder, const char *const *arguments, const char *input, size_t length, char **output,
-            size_t *output_length) {
+static char *setting_of(const char *name, const char *value) {
+    size_t size = strlen(name) + strlen(value) + 2;
+    char *setting = allocate(size);
+    snprintf(setting, size, "%s=%s", name, value);
+
+    return setting;
+}
+
+static int ask(const char *folder, const char *index, const char *const *arguments, const char *input, size_t length,
+               char **output, size_t *output_length) {
+    char *setting = index ? setting_of("GIT_INDEX_FILE", index) : NULL;
     // Without the locks, it can't get in the way of a Git that someone else runs at the same time.
-    const char *const start[] = {"git", "-c", "core.fsmonitor=false", "--no-optional-locks", "-C", folder};
-    size_t used = sizeof start / sizeof *start;
+    const char *const whole[] = {"env", setting, "git", "-c", "core.fsmonitor=false", "--no-optional-locks",
+                                 "-C", folder};
+    const char *const *start = index ? whole : whole + 2;
+    size_t used = sizeof whole / sizeof *whole - (size_t)(start - whole);
     size_t count = 0;
 
     while (arguments[count]) {
@@ -21,12 +32,18 @@ int git_ask(const char *folder, const char *const *arguments, const char *input,
     }
 
     const char **all = allocate((used + count + 1) * sizeof *all);
-    memcpy(all, start, sizeof start);
+    memcpy(all, start, used * sizeof *all);
     memcpy(all + used, arguments, (count + 1) * sizeof *all);
     int result = platform_filter(all, input, length, output, output_length);
     free(all);
+    free(setting);
 
     return result;
+}
+
+int git_ask(const char *folder, const char *const *arguments, const char *input, size_t length, char **output,
+            size_t *output_length) {
+    return ask(folder, NULL, arguments, input, length, output, output_length);
 }
 
 char *git_line(const char *folder, const char *const *arguments) {
@@ -46,9 +63,7 @@ char *git_line(const char *folder, const char *const *arguments) {
 }
 
 static void add_setting(Arguments *arguments, const char *name, const char *value) {
-    size_t size = strlen(name) + strlen(value) + 2;
-    char *setting = allocate(size);
-    snprintf(setting, size, "%s=%s", name, value);
+    char *setting = setting_of(name, value);
     arguments->items[arguments->count++] = "-c";
     arguments->items[arguments->count++] = setting;
     arguments->owned[arguments->owned_count++] = setting;
@@ -103,7 +118,8 @@ static bool leave_out_filters(const char *folder, Arguments *arguments) {
     return safe;
 }
 
-int git_ask_unfiltered(const char *folder, const char *const *arguments, char **output, size_t *length) {
+int git_ask_unfiltered(const char *folder, const char *index, const char *const *arguments, char **output,
+                       size_t *length) {
     Arguments all = {0};
     int result = -1;
     *output = NULL;
@@ -118,7 +134,7 @@ int git_ask_unfiltered(const char *folder, const char *const *arguments, char **
 
         all.items = reallocate(all.items, (all.count + count + 1) * sizeof *all.items);
         memcpy(all.items + all.count, arguments, (count + 1) * sizeof *all.items);
-        result = git_ask(folder, all.items, "", 0, output, length);
+        result = ask(folder, index, all.items, "", 0, output, length);
     }
 
     for (size_t i = 0; i < all.owned_count; i++) {

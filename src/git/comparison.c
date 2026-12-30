@@ -310,7 +310,7 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
     char *output;
     size_t length;
     Entries entries = {0};
-    bool compared = git_ask_unfiltered(folder, changed, &output, &length) == 0;
+    bool compared = git_ask_unfiltered(folder, NULL, changed, &output, &length) == 0;
 
     if (compared) {
         read_changed(&entries, folder, output, length);

@@ -73,7 +73,7 @@ GitChanges *changes_find(const char *folder) {
     char *output = NULL;
     size_t length;
 
-    if (!prefix || git_ask_unfiltered(folder, status, &output, &length) != 0) {
+    if (!prefix || git_ask_unfiltered(folder, NULL, status, &output, &length) != 0) {
         free(prefix);
         free(output);
         return NULL;
