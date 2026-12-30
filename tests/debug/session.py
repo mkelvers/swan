@@ -80,6 +80,9 @@ def closed_in(source):
     closed = []
     shut = lambda path, how: not may_read_link(path) if os.path.islink(path) else not os.access(path, how)
 
+    if shut(source, os.R_OK | os.X_OK if os.path.isdir(source) else os.R_OK):
+        return [source]
+
     for root, folders, files in os.walk(source):
         found = [name for name in folders if shut(os.path.join(root, name), os.R_OK | os.X_OK)]
         folders[:] = [name for name in folders if name not in found]
@@ -146,20 +149,28 @@ def made_here(folder):
 
 
 def clone_without(source, target, left_out):
-    first, _, rest = left_out.partition("/")
+    """The paths in it that are left out can be thousands, each in a folder that has more."""
+    inside = collections.defaultdict(list)
+
+    for path in left_out:
+        first, _, rest = path.partition("/")
+        inside[first].append(rest)
+
     os.mkdir(target)
 
     for name in os.listdir(source):
-        if os.path.islink(source + "/" + name):
+        if "" in inside.get(name, ()):
+            continue
+        elif os.path.islink(source + "/" + name):
             os.symlink(os.readlink(source + "/" + name), target + "/" + name)
-        elif name != first:
+        elif name in inside:
+            clone_without(source + "/" + name, target + "/" + name, inside[name])
+        else:
             clone(source + "/" + name, target + "/" + name)
-        elif rest:
-            clone_without(source + "/" + name, target + "/" + name, rest)
 
 
-def clone_project(source, target):
-    left_out = made_here(source)
+def clone_project(source, target, left_out=()):
+    left_out = [path for path in (made_here(source), *left_out) if path]
 
     if left_out:
         clone_without(source, target, left_out)
@@ -171,37 +182,20 @@ def clone_project(source, target):
         copy_git(source, target)
 
 
-def clone_known(source, target, names):
-    """Only the files with these names, and Git."""
-    for name in names:
-        path, copy = source + "/" + name, target + "/" + name
-        os.makedirs(os.path.dirname(copy), exist_ok=True)
-
-        if os.path.islink(path):
-            os.symlink(os.readlink(path), copy)
-        elif os.path.exists(path):  # Git also lists one that was deleted.
-            clone(path, copy)
-
-    if identity(source + "/.git"):
-        clone(source + "/.git", target + "/.git")
-    else:
-        copy_git(source, target)
-
-
 def part_from_swan(folder):
     """What is copied into the folder isn't in the repository of Swan. Git gives up at a file like this, and Swan drops every variable that could tell Git."""
     with open(folder + "/.git", "w") as file:
         file.write("not a repository\n")
 
 
-def is_large(folder):
+def is_large(folder, left_out=()):
     """Whether copying it for every run would keep the whole computer busy with its files."""
     count = 0
-    left_out = os.path.join(folder, made_here(folder) or ".git")
+    left_out = {os.path.join(folder, path) for path in (made_here(folder) or ".git", *left_out)}
 
     for root, folders, files in os.walk(folder):
-        folders[:] = [name for name in folders if name != ".git" and os.path.join(root, name) != left_out]
-        count += len(files)
+        folders[:] = [name for name in folders if name != ".git" and os.path.join(root, name) not in left_out]
+        count += sum(os.path.join(root, name) not in left_out for name in files)
 
         if count > LARGE:
             return True

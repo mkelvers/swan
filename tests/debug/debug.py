@@ -9,7 +9,7 @@ from checker import Checker
 from checks import CHECKS, NEEDS_THE_APP
 from project import git, names_in, Project
 from selftest import selftest
-from session import build, CHECKED, clone, clone_known, Failed, FAST, forget_old, GIT, is_large, languages_in, languages_of, LARGE, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, remove, REPOSITORY, RUNS, say, seconds_waited, Session, stop, turn, UNWATCHED, usual_memory
+from session import build, CHECKED, clone, clone_project, Failed, FAST, forget_old, GIT, is_large, languages_in, languages_of, LARGE, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, remove, REPOSITORY, RUNS, say, seconds_waited, Session, stop, turn, UNWATCHED, usual_memory
 
 
 class BadScript(Exception):
@@ -250,14 +250,12 @@ def check(arguments):
 
     try:
         if os.path.exists(project + "/.git") and is_large(project):
-            names = names_in(git(project, "ls-files", "-z", "-co", "--exclude-standard"))
-            whole = lambda name: os.path.isdir(project + "/" + name) and not os.path.islink(project + "/" + name)  # A repository inside this one.
-
             # What builds leave behind can be most of the files, and Swan reads all code in it for a language server.
-            if 0 < len(names) <= LARGE and not any(map(whole, names)):
+            ignored = [name.rstrip("/") for name in names_in(git(project, "ls-files", "-z", "-oi", "--exclude-standard", "--directory"))]
+
+            if not is_large(project, ignored):
                 checked = folder + "/known"
-                os.mkdir(checked)
-                clone_known(project, checked, names)
+                clone_project(project, checked, ignored)
                 untested.append(log.add("check.not_tested", case=None, check="ignored files", target=None, reason="with what Git ignores, the project has more than %d files" % LARGE))
 
         arguments.memory = arguments.memory or usual_memory(project)
