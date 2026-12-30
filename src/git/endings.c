@@ -26,7 +26,6 @@ static bool looks_like_text(const char *text, size_t length, bool *has_pairs) {
         }
     }
 
-    // DOS ended files with this one.
     others -= length > 0 && text[length - 1] == 0x1A;
 
     return printable / 128 >= others;

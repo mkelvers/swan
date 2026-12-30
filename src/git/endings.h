@@ -5,8 +5,8 @@
 
 typedef enum {
     ENDINGS_KEPT,
-    ENDINGS_GUESSED,   // They are converted if the file looks like text.
-    ENDINGS_CONVERTED, // Each "\r\n" is "\n" to Git.
+    ENDINGS_GUESSED,
+    ENDINGS_CONVERTED,
 } Endings;
 // `text` is what Git has of the file now. Git doesn't guess for one that already has "\r\n" there.
 Endings settle_endings(Endings endings, const char *text, size_t length);

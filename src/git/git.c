@@ -66,7 +66,6 @@ char *git_line(const char *folder, const char *const *arguments) {
 // Git repeats what it doesn't know. No path has two slashes in a row, but one can have line breaks.
 #define END_OF_PATH "--//"
 
-// Takes the path from the start of an answer.
 static char *take_path(const char *folder, const char **answer) {
     const char *found = *answer;
     const char *end = strstr(found, "\n" END_OF_PATH "\n");
@@ -85,7 +84,6 @@ static char *take_path(const char *folder, const char **answer) {
 }
 
 bool git_open(const char *folder, GitPlace *place) {
-    // Each command takes a while to start, so this asks for everything at once.
     char *answer = git_line(folder, (const char *const[]){"rev-parse", "--git-path", "objects", END_OF_PATH,
                                                           "--git-path", "index", END_OF_PATH, "--show-prefix", NULL});
     // A path can begin with “..”, which older ones would take from the folder that a link is in.

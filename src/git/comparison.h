@@ -6,31 +6,31 @@
 #include <stddef.h>
 
 typedef struct {
-    char *text; // NULL if there is none, or if it isn't shown. A byte order mark is left out.
+    char *text; // NULL if it isn't shown either. A byte order mark is left out.
     size_t length;
     bool there;
 } OldText;
 typedef struct {
     char *path;
     OldText old;
-    Endings endings; // Of the text on the disk.
+    Endings endings;
     bool gone;
     bool opaque; // A link, a repository, large, converted, or without a text in Git. Its texts can't be compared.
 } ComparedFile;
 typedef struct {
     ComparedFile *files; // In the order of strcmp.
     size_t count;
-    char *branch; // The main one. NULL for SINCE_COMMIT.
+    char *branch;
 } Comparison;
 typedef enum {
-    SINCE_COMMIT, // The last one.
-    SINCE_BRANCH, // The one where the current branch left the main one.
+    SINCE_COMMIT,
+    SINCE_BRANCH,
 } Since;
 typedef enum {
     COMPARED,
     NO_REPOSITORY,
     NO_MAIN_BRANCH,
-    NO_COPY, // Of the index, which Git needs.
+    NO_COPY,
 } CompareResult;
 // Also counts new files that Git doesn't have yet, but none that it ignores. It waits for Git, so call it in the
 // background.

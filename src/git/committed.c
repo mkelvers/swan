@@ -44,7 +44,6 @@ bool committed_text(const char *path, char **text, size_t *length, Endings *endi
     size_t size = strlen(composed) + sizeof "HEAD:./";
     char *object = allocate(size);
     snprintf(object, size, "HEAD:./%s", composed);
-    // The root of the disk keeps its slash.
     name[name == real] = 0;
     GitPlace place;
     bool opened = git_open(real, &place);
