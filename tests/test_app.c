@@ -3444,7 +3444,7 @@ static void match_columns(const unsigned char *text, size_t length, const unsign
     for (size_t i = 0; i < length; i++) {
         size_t same = 0;
 
-        while (i >= match_end && same < query_length && i + same < length &&
+        while (same < query_length && i + same < length &&
                symbols[text[i + same]].letter == symbols[query[same]].letter) {
             same++;
         }
@@ -3489,10 +3489,12 @@ static void fuzz_matches(uint64_t seed) {
     static char bytes[LINES * (LONGEST * 3 + 1)];
     uint64_t state = seed * 2654435761u + 88172645463325252ull;
     size_t size = 0;
+    // With few of them, nearly all matches overlap.
+    size_t variety = 1 + random_number(&state) % (sizeof symbols / sizeof *symbols);
 
     for (size_t line = 0; line < LINES; line++) {
         for (size_t i = 0; i < lengths[line]; i++) {
-            text[line][i] = (unsigned char)(random_number(&state) % (sizeof symbols / sizeof *symbols));
+            text[line][i] = (unsigned char)(random_number(&state) % variety);
         }
 
         size += write_symbols(text[line], lengths[line], bytes + size);
