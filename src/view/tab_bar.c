@@ -27,7 +27,7 @@ bool on_tab_close(const View *view, float width, float x) {
 
 void draw_tab_bar(Frame *frame, const View *view, const Theme *theme, float width) {
     float height = tab_bar_height(view);
-    frame_rectangle(frame, 0, 0, width, height, theme->raised);
+    frame_rectangle(frame, 0, 0, width, height, theme->panel);
     frame_rectangle(frame, 0, height - 1, width, 1, theme->border);
 }
 
