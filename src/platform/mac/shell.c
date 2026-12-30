@@ -16,7 +16,7 @@ static struct {
     size_t length;
 } shell;
 
-// What else the shell prints comes before it.
+// A shell can print other things before the variables.
 static void use_path(char *text) {
     char *path = NULL;
 

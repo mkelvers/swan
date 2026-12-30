@@ -127,7 +127,7 @@ static bool copy_bytes(int from, int to) {
 }
 
 bool platform_copy_file(const char *from, const char *to) {
-    // Without this flag, opening a named pipe would wait forever.
+    // Without O_NONBLOCK, opening a named pipe would wait forever.
     int file = open(from, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
 
     if (file < 0) {

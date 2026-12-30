@@ -80,7 +80,7 @@ static bool is_ascii(const char *text) {
 }
 
 char *platform_compose(const char *path) {
-    // Git converts paths in the same way.
+    // Git converts paths with UTF-8-MAC too.
     iconv_t converter = is_ascii(path) ? (iconv_t)-1 : iconv_open("UTF-8", "UTF-8-MAC");
 
     if (converter == (iconv_t)-1) {
@@ -92,7 +92,7 @@ char *platform_compose(const char *path) {
     char *composed = allocate(room + 1);
     char *in = (char *)path;
     char *out = composed;
-    // It holds back the last letter, in case an accent follows.
+    // iconv holds back the last letter, in case an accent follows.
     bool converted = iconv(converter, &in, &left, &out, &room) != (size_t)-1 &&
                      iconv(converter, NULL, NULL, &out, &room) != (size_t)-1;
     iconv_close(converter);
@@ -172,7 +172,7 @@ bool platform_list(const char *path, FolderEntry **entries, size_t *count, char 
 }
 
 bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *stamp, char error[ERROR_LIMIT]) {
-    // Without this flag, opening a named pipe would wait forever.
+    // Without O_NONBLOCK, opening a named pipe would wait forever.
     int file = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     struct stat status;
 
@@ -250,7 +250,7 @@ static bool write_all(int file, const char *bytes, size_t length) {
 }
 
 static bool write_text(int file, const Buffer *text) {
-    // Pieces can be tiny after many edits, so gather them into larger writes.
+    // Pieces can be tiny after many edits, and a write for each would be slow.
     enum { GATHER = 256 * 1024 };
     char *gathered = allocate(GATHER);
     size_t offset = 0;
@@ -293,7 +293,7 @@ static void sync_folder(const char *path) {
 
 bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length, const Buffer *text,
                     FileStamp *stamp, char error[ERROR_LIMIT]) {
-    // Follow links, so that saving changes the file and not the link to it.
+    // Without this, saving would replace a link and not change the file.
     char target[PATH_MAX];
     struct stat existing;
     bool replaces = realpath(path, target) != NULL && stat(target, &existing) == 0;
@@ -308,16 +308,14 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
         return false;
     }
 
-    // Write beside the target, then swap it in. A rename is all or nothing, so an
-    // interruption at any point leaves either the old file or the new one.
+    // A rename is all or nothing, so an interruption at any point leaves either the old file or the new one.
     static atomic_uint counter;
     char temporary[PATH_MAX];
     const char *slash = strrchr(target, '/');
     int folder_length = slash ? (int)(slash - target) + 1 : 0;
     int file;
 
-    // An earlier run with the same process number may have been killed and left a
-    // file with this name. It can't be known to be ours, so take the next name.
+    // An earlier run with the same process number may have been killed and left a file with this name.
     do {
         unsigned number = atomic_fetch_add(&counter, 1);
         int written = kind == WRITE_RECOVERY
@@ -338,8 +336,7 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
         return false;
     }
 
-    // Permissions, tags and other attributes move over to the new file. This comes
-    // first because it would otherwise also bring back the old modification time.
+    // This comes before the text, because it would otherwise bring back the old modification time.
     bool succeeded = true;
 
     if (replaces && kind == WRITE_DOCUMENT) {
@@ -350,7 +347,7 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
             close(source);
         }
 
-        // Only root can give a file away. For anyone else it stays their own.
+        // Only root can give a file away, so this may fail.
         (void)fchown(file, existing.st_uid, existing.st_gid);
         succeeded = fchmod(file, existing.st_mode & 07777) == 0;
     }
