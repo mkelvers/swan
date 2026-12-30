@@ -1,6 +1,7 @@
 #include "releases.h"
 
 #include "editor/text/allocate.h"
+#include "fetch.h"
 #include "platform/platform.h"
 
 #include <string.h>
@@ -221,23 +222,19 @@ char *checksum_in(const char *list, const char *file) {
     return NULL;
 }
 
-bool fetch(const char *url, const char *file) {
-    // A server that stops sending would otherwise keep the download open for ever.
-    const char *const arguments[] = {"curl",          "--fail",        "--silent", "--location",   "--globoff",
-                                     "--connect-timeout", "30",        "--speed-time", "60",       "--speed-limit",
-                                     "1000",          "--output",      file,       "--url",        url, NULL};
-
-    return platform_run(arguments);
-}
-
-// Returns NULL if it can't be read.
-static char *fetch_text(const char *url, const char *temporary, size_t *length) {
+// Returns NULL with an owned reason if it can't be read.
+static char *fetch_text(const char *url, const char *temporary, size_t *length, char **reason) {
     char *file = path_join(temporary, "answer");
     char *bytes = NULL;
     FileStamp stamp;
     char error[ERROR_LIMIT];
+    *reason = fetch(url, file);
 
-    if (!fetch(url, file) || !platform_read(file, &bytes, length, &stamp, error)) {
+    if (!*reason && !platform_read(file, &bytes, length, &stamp, error)) {
+        *reason = duplicate(error);
+    }
+
+    if (*reason) {
         free(file);
         return NULL;
     }
@@ -269,18 +266,23 @@ static char *site_of(const ServerSource *source) {
     return NULL;
 }
 
-static void fetch_checksum(const ServerSource *source, const char *temporary, Release *release) {
+// Returns an owned reason if it couldn't.
+static char *fetch_checksum(const ServerSource *source, const char *temporary, Release *release) {
     char *list_url = source->kind == DOWNLOAD_NODE ? together(NODE_SITE "v", release->version, "/SHASUMS256.txt")
                                                    : duplicate(release->checksum);
     size_t length;
-    char *list = fetch_text(list_url, temporary, &length);
+    char *reason;
+    char *list = fetch_text(list_url, temporary, &length, &reason);
     free(release->checksum);
     release->checksum = list ? checksum_in(list, strrchr(release->url, '/') + 1) : NULL;
     free(list_url);
     free(list);
+
+    return reason;
 }
 
-bool find_release(const ServerSource *source, const char *temporary, Release *release) {
+char *find_release(const ServerSource *source, const char *temporary, Release *release) {
+    char *reason = NULL;
     *release = (Release){0};
 
     if (source->kind == DOWNLOAD_FIXED) {
@@ -290,22 +292,22 @@ bool find_release(const ServerSource *source, const char *temporary, Release *re
     } else {
         char *site = site_of(source);
         size_t length;
-        char *text = fetch_text(site, temporary, &length);
+        char *text = fetch_text(site, temporary, &length, &reason);
         *release = text ? read_release(source, text, length) : (Release){0};
         free(site);
         free(text);
         bool separate = source->kind == DOWNLOAD_NODE || (source->kind == DOWNLOAD_EXTENSION && release->checksum);
 
         if (separate && release->version && release->url) {
-            fetch_checksum(source, temporary, release);
+            reason = fetch_checksum(source, temporary, release);
         }
     }
 
     if (release->version && release->url && (release->checksum || source->kind == DOWNLOAD_GO)) {
-        return true;
+        return NULL;
     }
 
     free_release(release);
 
-    return false;
+    return reason ? reason : duplicate("There is no complete download of it.");
 }
