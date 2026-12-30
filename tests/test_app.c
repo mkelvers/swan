@@ -4072,6 +4072,42 @@ static size_t cursor_offset(void) {
     return context.base + context.selection_start;
 }
 
+// How many pieces the underlines of the mistakes are drawn in.
+static size_t underlined(void) {
+    const Frame *frame = app_draw();
+    size_t steps = 0;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        const DrawItem *item = &frame->items[i];
+        steps += item->height == 1 && item->width < 1 && item->color == theme_for(false)->danger;
+    }
+
+    return steps;
+}
+
+static void test_problems_on_long_line(void) {
+    char text[3001];
+    memset(text, 'x', sizeof text - 1);
+    text[sizeof text - 1] = 0;
+    fake_file("/a.c", text);
+    start("/a.c");
+    begin_server("{\"textDocumentSync\":2}");
+    const SaidProblem apart[] = {{0, 1000, 1010, 1, "near"}, {0, 2000, 2010, 1, "far"}, {0}};
+    say_problems("file:///a.c", 1, apart);
+    CHECK(underlined() == 0);
+    CHECK(app_key(KEY_F8, 0) && underlined() > 0);
+    CHECK(app_key(KEY_F8, 0) && underlined() > 0);
+    app_command(COMMAND_DOCUMENT_END);
+    CHECK(underlined() == 0);
+
+    // One that begins before what is in sight and ends after it.
+    const SaidProblem across[] = {{0, 10, 2990, 1, "across"}, {0}};
+    say_problems("file:///a.c", 1, across);
+    app.left.view.scroll_x /= 2;
+    CHECK(underlined() > 0);
+    stop();
+}
+
 static void test_problems(void) {
     fake_file("/a.c", "int a = one;\nint b = two;\n");
     start("/a.c");
@@ -6025,6 +6061,7 @@ int main(int count, char **arguments) {
     test_colors();
     test_idle();
     test_problems();
+    test_problems_on_long_line();
     test_suggestions();
     test_suggestions_in_header();
     test_suggested_values();
