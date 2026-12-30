@@ -1,11 +1,14 @@
 """swan-debug: tests Swan without opening it. See docs/internals/debugging.md."""
 
-import argparse, json, os, select, shutil, signal, sys, tempfile, time
+import argparse, collections, concurrent.futures, fnmatch, json, os, re, select, shutil, signal, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
+from checker import Checker
+from checks import CHECKS, NEEDS_THE_APP
+from project import git, names_in, Project
 from selftest import selftest
-from session import clone, Failed, forget_old, languages_of, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, REPOSITORY, RUNS, say, Session, stop, UNWATCHED
+from session import build, CHECKED, clone, Failed, FAST, forget_old, GIT, languages_in, languages_of, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, REPOSITORY, RUNS, say, Session, stop, turn, UNWATCHED, usual_memory
 
 
 class BadScript(Exception):
@@ -108,6 +111,10 @@ def replay(folder, show="none", line=None):
         session.close()
 
 
+def explain_in_turns(checker):
+    return explain_replay(checker.living, checker.failure, turn)
+
+
 def same_failure(one, other):
     # A main thread that is too slow is somewhere else each time.
     of = lambda failure: (failure["error"]["code"], failure.get("question"), failure["error"]["code"] != "hang" and failure.get("function"))
@@ -146,12 +153,101 @@ def report_left_out(log):
         say({"kind": "run.left_out", "counts": dict(log.left_out), "failed": dict(log.failed), "log": log.file.name})
 
 
+def languages_used(project, source):
+    """The languages of its files, and those that can be inside them."""
+    known = languages_of(source)
+    names = names_in(git(project, "ls-files", "-z", "-co", "--exclude-standard"))
+
+    if not names:
+        names = [name for root, folders, files in os.walk(project) for name in files]
+
+    names = {os.path.basename(name) for name in names}
+    found = [language for language, details in known.items()
+             if any(fnmatch.filter(names, pattern) for pattern in details["files"])]
+
+    for language in found:
+        rules = open("%s/queries/%s/highlights.scm" % (languages_in(source), language)).read()
+        found += [inside for inside in re.findall(r"@code\.(\w+)", rules) + known[language]["needs"] if inside not in found and inside in known]
+
+    return list(dict.fromkeys(found))
+
+
+def checkers_for(folder, languages, arguments, log, only, small, case=None):
+    source = os.path.realpath(arguments.source)
+    options = options_of(arguments)
+    options["languages"] = languages
+    options["without_server"] = missing_servers(source, languages)
+    project = Project(folder, options, files=arguments.files, seed=arguments.seed, case=case)
+    changing = project.small(small)
+    return [Checker(name, function, changing if changes else project, log, True, not changes) for name, function, changes in CHECKS if not only or name in only]
+
+
+def run_checkers(checkers, arguments, log, **about):
+    """Runs them, each failure once more, and sums it all up with the failures first."""
+    started = time.time()
+    source = os.path.realpath(arguments.source)
+    jobs = min(arguments.jobs or 2, MOST_MB // max(arguments.memory, PLACE_MB))
+    limits = {"at_once": jobs, "memory_mb": jobs * arguments.memory}
+    say(log.add("check.started", checks=len(checkers), **limits, **about))
+
+    build(source, CHECKED)
+
+    if any(checker.timing for checker in checkers):
+        build(source, FAST)
+
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        list(pool.map(Checker.run, checkers))
+        broken = [checker for checker in checkers if checker.failure]
+
+        if not arguments.no_replay:
+            for checker, answer in zip(broken, pool.map(explain_in_turns, broken)):
+                say({**answer, "check": checker.name})
+
+    results = [result for checker in checkers for result in checker.results]
+
+    for what, reason in NEEDS_THE_APP.items():
+        results.append(log.add("check.not_tested", case=None, check=what, target=None, reason=reason, needs_the_app=True))
+
+    of = lambda status: [result for result in results if result["kind"] == "check." + status]
+    could_not = [result for result in of("not_tested") if not result.get("needs_the_app")]
+    pick = lambda result, names: {name: result[name] for name in names if result.get(name) is not None}
+    summary = {"kind": "check.summary", "ok": not of("failed"), "failed": len(of("failed")), "passed": len(of("passed")), "not_tested": len(of("not_tested")),
+               "failures": [pick(result, ("case", "check", "target", "expected", "found", "where", "reason", "log", "at_seq")) for result in of("failed")],
+               "not_tested_here": [pick(result, ("case", "check", "target", "reason", "trace")) for result in could_not],
+               "needs_the_real_app": {result["check"]: result["reason"] for result in of("not_tested") if result.get("needs_the_app")},
+               "passed_checks": dict(collections.Counter(result["check"] for result in of("passed"))), **about, **limits,
+               "seconds": round(time.time() - started, 1), "log": log.file.name}
+    log.add("check.summary", **{name: value for name, value in summary.items() if name not in ("kind", "ok")})
+    say(summary)
+
+    return 1 if of("failed") else 4 if could_not else 0
+
+
 def new_log():
     os.makedirs(RUNS, exist_ok=True)
     folder = tempfile.mkdtemp(prefix="check-", dir=RUNS)
     part_from_swan(folder)
 
     return folder, Log(folder + "/events.jsonl", "none")
+
+
+def check(arguments):
+    project = os.path.realpath(arguments.folder)
+    ask = lambda *question: subprocess.run([GIT, "-C", project, *question], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace").stdout.strip()
+
+    if not os.path.exists(project + "/.git") and ask("ls-files", "--error-unmatch", "."):
+        sys.exit("this is a part of a repository, so give the whole one: %s" % ask("rev-parse", "--show-toplevel"))
+
+    folder, log = new_log()
+    languages = languages_used(project, os.path.realpath(arguments.source)) if arguments.languages == "auto" else arguments.languages.split(",")
+    os.mkdir(folder + "/small")
+    arguments.memory = arguments.memory or usual_memory(project)
+    checkers = checkers_for(project, languages, arguments, log, arguments.only and arguments.only.split(","), folder + "/small")
+
+    try:
+        return run_checkers(checkers, arguments, log, project=project, languages=languages)
+    finally:
+        shutil.rmtree(folder + "/small")
 
 
 def run(arguments):
@@ -255,6 +351,14 @@ def main():
     one.add_argument("--timing", action="store_true", help="an optimized program that only records how long each input takes")
     one.add_argument("--all", action="store_true", help="also show what only the log has otherwise")
 
+    all = add("check", "runs every check on a project and sums them up", check)
+    all.add_argument("folder")
+    all.add_argument("--only", help="names of checks, separated by commas")
+    all.add_argument("--files", type=int, default=10, help="how many files to look at")
+    all.add_argument("--jobs", type=int, choices=(1, 2), help="how many checks run at once, each with a Swan of its own, but only 1 if it may use more than %d MB" % PLACE_MB)
+    all.add_argument("--seed", type=int, default=1)
+    all.set_defaults(languages="auto")
+
     again = commands.add_parser("replay", help="does what an earlier run did, on a new copy of its project")
     again.add_argument("run", help="the folder of the run, as in run.replayed")
     again.set_defaults(function=replay_again)
@@ -283,6 +387,9 @@ def main():
 
     if getattr(arguments, "memory", None) and not 0 < arguments.memory <= MOST_MB:
         parser.error("a run can have %d MB at most" % MOST_MB)
+
+    if arguments.command == "check" and arguments.only and set(arguments.only.split(",")) - {name for name, _, _ in CHECKS}:
+        parser.error("the checks are " + ", ".join(name for name, _, _ in CHECKS))
 
     if unknown:
         parser.error("there is no language called %s" % ", ".join(sorted(unknown)))
