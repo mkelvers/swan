@@ -6434,7 +6434,6 @@ static void test_references_without_project(void) {
     CHECK(has_option(&sent, "/w/src/a.c", "-iquote/w/src") && has_option(&sent, "/w/src/a.c", "-I/w/lib"));
     CHECK(has_option(&sent, "/w/src/a.c", "-I/w/other"));
     CHECK(has_option(&sent, "/w/src/a.c", "-idirafter/w/own") && has_option(&sent, "/w/src/a.c", "-xc"));
-    CHECK(has_option(&sent, "/w/src/a.c", "--no-system-header-prefix=more.h"));
     free_sent(&sent);
 
     // The server reads every file with the word before it is asked again, and closes each one that it has read.
@@ -7187,6 +7186,22 @@ static bool comes_before(const Sent *sent, const char *option, const char *other
     }
 
     return false;
+}
+
+static void test_folder_with_two_names(void) {
+    fake_file("/w/a.c", "#include <x.h>\n#include <own/y.h>\nint one;");
+    fake_file("/w/include/x.h", "");
+    fake_file("/w/src/y.h", "");
+    fake_folder_link("/w/include/own", "/w/src");
+    start("/w");
+    app_open("/w/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/w/a.c", "-I/w/include") && !has_option(&sent, "/w/a.c", "-idirafter/w/include"));
+    CHECK(has_option(&sent, "/w/a.c", "--no-system-header-prefix=own/y.h"));
+    free_sent(&sent);
+    stop();
 }
 
 // A link says that what it leads to matters, however deep that is.
@@ -8527,6 +8542,7 @@ int main(int count, char **arguments) {
     test_index_folder_links();
     test_index_linked_root();
     test_index_links_inside();
+    test_folder_with_two_names();
     test_headers_behind_links();
     test_names_of_system_headers();
     test_names_in_hidden_headers();

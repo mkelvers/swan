@@ -602,6 +602,33 @@ static void find_header(Search *search, const char *quoted, bool ignored, size_t
     free_strings(&found);
 }
 
+static bool is_searched_first(const Strings *headers, const char *folder) {
+    for (size_t i = 0; i < headers->count; i++) {
+        if (strncmp(headers->items[i], "-I", 2) == 0 && strcmp(headers->items[i] + 2, folder) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Clang searches a folder with both options last.
+static void keep_first_places(Strings *headers) {
+    const char *last = "-idirafter";
+    Strings kept = {0};
+
+    for (size_t i = 0; i < headers->count; i++) {
+        const char *option = headers->items[i];
+
+        if (strncmp(option, last, strlen(last)) != 0 || !is_searched_first(headers, option + strlen(last))) {
+            add(&kept, duplicate(option));
+        }
+    }
+
+    free_strings(headers);
+    *headers = kept;
+}
+
 static void find_headers(Search *search) {
     qsort(search->other_names.items, search->other_names.count, sizeof(char *), by_name);
     find_hiding(search);
@@ -624,6 +651,7 @@ static void find_headers(Search *search) {
 
     qsort(search->headers.items, search->headers.count, sizeof(char *), by_depth);
     keep_different(&search->headers);
+    keep_first_places(&search->headers);
 }
 
 static void add_file(ServerFile **files, size_t *count, const char *path, FileStamp stamp) {
