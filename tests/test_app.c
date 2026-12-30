@@ -5022,14 +5022,19 @@ static void define_on(size_t line) {
     app_command(COMMAND_DEFINE);
 }
 
-static void answer_uses(size_t line) {
+static bool answer_references(size_t line) {
     SaidPlace said[] = {{"/w/b.c", line, 0, 3}, {"/w/link.c", 0, 0, 3}, {"/w/a.c", line, 4, 7}, {0}};
     char all[PLACES_LIMIT];
     char uses[PLACES_LIMIT];
     list_places(all, said);
     said[2] = (SaidPlace){0};
+
+    return say_references(all, list_places(uses, said), false);
+}
+
+static void answer_uses(size_t line) {
     answer_definition("/w/a.c", line, 4);
-    CHECK(say_references(all, list_places(uses, said), false));
+    CHECK(answer_references(line));
 }
 
 static void find_uses(size_t line) {
@@ -5101,8 +5106,47 @@ static void test_waiting_for_references(void) {
     fake_answer(DONT_SAVE);
     stop();
 
+    // What leaves the user in place doesn't end the wait.
+    for (int step = 0; step < 3; step++) {
+        start_with_uses();
+        define_on(0);
+
+        for (int i = 0; i < 3; i++) {
+            if (i == step) {
+                app_command(COMMAND_COPY);
+                app_command(COMMAND_ZOOM_IN);
+                app_command(COMMAND_SAVE);
+                CHECK(!app_key('q', MODIFIER_CONTROL));
+                app_scroll(0, -10);
+                app_mouse_move(500, 300);
+            }
+
+            if (i == 0) {
+                answer_definition("/w/a.c", 0, 4);
+            } else if (i == 1) {
+                CHECK(answer_references(0));
+            }
+        }
+
+        fake_finish_work();
+        CHECK(current_listing() && tab_count() == 2);
+        stop();
+    }
+
+    // So can another save, which then asks for a path.
+    start_with_uses();
+    type("//");
+    app_command(COMMAND_SAVE);
+    app_command(COMMAND_SAVE_AS);
+    find_uses(0);
+    fake_choose(NULL);
+    fake_finish_work();
+    CHECK(!current_listing() && tab_count() == 1);
+    stop();
+
     enum {
         OPEN,
+        OPEN_AGAIN,
         OPEN_AND_RETURN,
         FROM_LIST,
         NEW,
@@ -5120,19 +5164,32 @@ static void test_waiting_for_references(void) {
         WORKSPACE,
         CASES
     };
+    enum { DEFINING, FINDING, LISTING, STEPS };
 
-    for (int i = 0; i < CASES; i++) {
+    for (int i = 0; i < CASES * STEPS; i++) {
+        int step = i % STEPS;
         start_with_uses();
         find_uses(1);
         fake_finish_work();
         CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0);
         app_open("/w/b.c");
         app_open("/w/a.c");
-        find_uses(0);
+        define_on(0);
 
-        switch (i) {
+        if (step > DEFINING) {
+            answer_definition("/w/a.c", 0, 4);
+        }
+
+        if (step > FINDING) {
+            CHECK(answer_references(0));
+        }
+
+        switch (i / STEPS) {
         case OPEN:
             app_open("/w/b.c");
+            break;
+        case OPEN_AGAIN:
+            app_open("/w/a.c");
             break;
         case OPEN_AND_RETURN:
             app_open("/w/b.c");
@@ -5195,10 +5252,20 @@ static void test_waiting_for_references(void) {
         size_t tabs = tab_count();
         const Tab *tab = current_tab();
         const Editor *editor = focused();
+        size_t cursor = tab ? cursor_offset() : 0;
+
+        if (step == DEFINING && server_runs()) {
+            answer_definition("/w/a.c", 0, 4);
+        }
+
+        if (step < LISTING && server_runs()) {
+            answer_references(0);
+        }
+
         fake_finish_work();
 
-        if (tab_count() != tabs || current_tab() != tab || focused() != editor) {
-            fprintf(stderr, "case %d\n", i);
+        if (tab_count() != tabs || current_tab() != tab || focused() != editor || (tab && cursor_offset() != cursor)) {
+            fprintf(stderr, "case %d, step %d\n", i / STEPS, step);
             CHECK(false);
         }
 
