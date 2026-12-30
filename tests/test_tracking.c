@@ -571,11 +571,12 @@ static void read_kept(const char *name, char *kept, size_t size) {
     size_t length = 0;
 
     for (FTSENT *file; (file = fts_read(files));) {
-        // Reading a split index is enough to give the part that is shared a new time.
+        // Git gives an object that it needs again a new time, and the shared part of a split index when it reads it.
         const struct timespec none = {0};
-        bool shared = strncmp(file->fts_name, "sharedindex.", strlen("sharedindex.")) == 0;
+        bool renewed = file->fts_info == FTS_F &&
+                       (strstr(file->fts_path, "/objects/") || strstr(file->fts_path, "/sharedindex."));
         const struct stat *status = file->fts_statp;
-        struct timespec modified = shared ? none : status->st_mtimespec;
+        struct timespec modified = renewed ? none : status->st_mtimespec;
         length += (size_t)snprintf(kept + length, size - length, "%s %llu %lld %ld.%09ld\n", file->fts_path,
                                    status->st_ino, status->st_size, modified.tv_sec, modified.tv_nsec);
         CHECK(length < size);
@@ -667,7 +668,11 @@ static void check_quiet(const char *name, const char *git_folder, Since since, c
     }
 
     read_kept(git_folder, after, sizeof after);
-    CHECK(strcmp(before, after) == 0);
+
+    if (strcmp(before, after) != 0) {
+        fprintf(stderr, "%s: found\n%sinstead of\n%s", name, after, before);
+        CHECK(!"the same");
+    }
 }
 
 // Another Git may need the index at any time, so looking for changes neither writes to it nor locks it.
@@ -737,6 +742,10 @@ static void test_quiet_looks_at_other_indexes(void) {
     free(sparse);
     make_changes("sparse");
     check_quiet("sparse", "sparse/.git", SINCE_COMMIT, CHANGES);
+    // Git needs the whole index again for this one.
+    write_at(LATER, "sparse", "left out/a.c", "new");
+    check_quiet("sparse", "sparse/.git", SINCE_COMMIT,
+                "*changed.c *folder/changed.c -gone.c *left out/a.c +new.c *staged.c");
 
     // Git would add the folders of a whole index as objects, to make it a sparse one.
     make_repository("narrow");
@@ -764,6 +773,11 @@ static void test_quiet_looks_at_other_indexes(void) {
     free(unmerged);
     save_same(LATER, "conflict");
     check_quiet("conflict", "conflict/.git", SINCE_COMMIT, "*changed.c");
+
+    make_repository("a \"b\":\\c");
+    COMMIT("a \"b\":\\c");
+    make_changes("a \"b\":\\c");
+    check_quiet("a \"b\":\\c", "a \"b\":\\c/.git", SINCE_COMMIT, CHANGES);
 
     make_repository("led");
     COMMIT("led");
