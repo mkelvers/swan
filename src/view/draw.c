@@ -554,6 +554,13 @@ static void draw_restore(Frame *frame, const View *view, const Theme *theme, con
     }
 }
 
+static void draw_more(const Row *row, float y) {
+    for (size_t i = 0; i < 3; i++) {
+        frame_character(row->frame, column_x(row, i), y, row->view->font.cell_width, row->view->font.line_height,
+                        row->theme->muted, ".", 1);
+    }
+}
+
 static bool is_new(const OpenChange *open, size_t line) {
     return open && line >= open->change.start && line < open->change.start + open->change.count;
 }
@@ -635,6 +642,10 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         size_t length = shown[line - first].end - shown[line - first].start;
         view->widest = reached > view->widest ? reached : view->widest;
         view->widest = length > view->widest ? length : view->widest;
+    }
+
+    if (options.more && last == last_line) {
+        draw_more(&row, view_line_top(view, last) + line_height);
     }
 
     if (options.open_change) {

@@ -161,19 +161,49 @@ static void found_uses(const Use *uses, size_t count) {
     }
 }
 
-static void found_references(const Reference *places, size_t count, bool private) {
-    replied = count == 4;
+static void found_references(ReferenceList list, bool private) {
+    replied = list.count == 4;
     *reply = 0;
 
-    for (size_t i = 0; i < count; i++) {
+    for (size_t i = 0; i < list.count; i++) {
+        const Reference *place = &list.places[i];
         size_t length = strlen(reply);
-        snprintf(reply + length, sizeof reply - length, "%s%s:%zu ", strrchr(places[i].path, '/') + 1,
-                 places[i].declaration ? "!" : "", places[i].start.line);
+        snprintf(reply + length, sizeof reply - length, "%s%s:%zu ", strrchr(place->path, '/') + 1,
+                 place->declaration ? "!" : "", place->start.line);
     }
+
+    free_references(&list);
 }
 
 static bool has_reply(void) {
     return replied;
+}
+
+static char *load(const char *path, size_t *length, FileStamp *stamp) {
+    *stamp = platform_stamp(path);
+
+    return read_file(path, length);
+}
+
+static void searched(ReferenceList list, SearchState state) {
+    if (state == SEARCH_DONE) {
+        found_references(list, false);
+        replied = true;
+    } else {
+        free_references(&list);
+    }
+}
+
+// The server has to start first.
+static void search_in(size_t offset, const ServerFile *files, size_t count) {
+    replied = false;
+
+    for (int i = 0; i < 100 && !server_search_references(server, open_path, offset, (ReferenceSearch){load, searched});
+         i++) {
+        wait_for(has_reply, 0.1);
+    }
+
+    CHECK(server_search_in(server, files, count, false) && wait_for(has_reply, 20));
 }
 
 // Uses the real server that comes with the developer tools.
@@ -280,6 +310,47 @@ static void test_clangd_project(void) {
     buffer_free(text);
 }
 
+static size_t use_count;
+
+static void count_references(ReferenceList list, bool private) {
+    use_count = list.count;
+    replied = true;
+    free_references(&list);
+}
+
+// By itself, clangd stops at 1,000 and says nothing about the rest.
+static void test_clangd_many(void) {
+    enum { USES = 1500 };
+    static const char begin[] = "int many;\nint sum(void) {\n    return 0";
+    static const char use[] = "\n        + many";
+    static const char end[] = ";\n}\n";
+    size_t length = sizeof begin - 1 + USES * (sizeof use - 1) + sizeof end - 1;
+    char *code = malloc(length + 1);
+    CHECK(code);
+    char *next = stpcpy(code, begin);
+
+    for (int i = 0; i < USES; i++) {
+        next = stpcpy(next, use);
+    }
+
+    strcpy(next, end);
+    // Through a link, clangd would name the file twice.
+    CHECK(realpath(getenv("HOME"), open_path) && strlen(open_path) + sizeof "/many.c" <= sizeof open_path);
+    strcat(open_path, "/many.c");
+    Buffer *text = buffer_new(code, length);
+    server = server_open(NULL, open_path, text);
+    replied = false;
+
+    // The server has to start first.
+    for (int i = 0; i < 100 && !server_find_references(server, open_path, 4, count_references); i++) {
+        wait_for(has_reply, 0.1);
+    }
+
+    CHECK(wait_for(has_reply, 20) && use_count == USES + 1);
+    server_close(server);
+    buffer_free(text);
+}
+
 // The same without anything that tells clangd which files there are.
 static void test_clangd_alone(void) {
     static const char code[] = "#include \"in/one.h\"\nint one(void) { return 1; }\n";
@@ -306,22 +377,23 @@ static void test_clangd_alone(void) {
     CHECK(server_wants_headers(server));
     server_use_headers(server, (const char *const[]){option}, 1);
     size_t one = (size_t)(strstr(code, "one(") - code);
-    const ServerFile files[] = {{header_path, header, sizeof header - 1, platform_stamp(header_path)},
-                                {other_path, other, sizeof other - 1, platform_stamp(other_path)}};
-    replied = false;
+    const ServerFile files[] = {{header_path, platform_stamp(header_path)}, {other_path, platform_stamp(other_path)}};
+    search_in(one, files, 2);
+    CHECK(strcmp(reply, "one.h!:1 one.c!:1 two.c:2 two.c:2 ") == 0);
 
-    // It only has to start first. Then the first answer is complete.
-    for (int i = 0; i < 100 && !server_search_references(server, open_path, one, files, 2, found_references); i++) {
-        wait_for(has_reply, 0.1);
-    }
-
-    CHECK(wait_for(has_reply, 20) && strcmp(reply, "one.h!:1 one.c!:1 two.c:2 two.c:2 ") == 0);
+    // A changed file is read again.
+    write_text(folder, "two.c", "#include <in/one.h>\n\n\nint two(void) { return one(); }\n");
+    const ServerFile changed[] = {files[0], {other_path, platform_stamp(other_path)}};
+    search_in(one, changed, 2);
+    CHECK(strcmp(reply, "one.h!:1 one.c!:1 two.c:3 ") == 0);
+    write_text(folder, "two.c", other);
     server_close(server);
 
     // It can also read them before it is asked, and then knows them without opening any.
     server = server_open(NULL, open_path, text);
     server_use_headers(server, (const char *const[]){option}, 1);
-    server_read_ahead(server, files, 2);
+    const ServerFile again[] = {files[0], {other_path, platform_stamp(other_path)}};
+    server_read_ahead(server, again, 2);
     replied = false;
 
     for (int i = 0; i < 200 && !replied; i++) {
@@ -330,6 +402,19 @@ static void test_clangd_alone(void) {
     }
 
     CHECK(replied && strcmp(reply, "one.h!:1 one.c!:1 two.c:2 two.c:2 ") == 0);
+    server_close(server);
+
+    // Once the folder of the header is known, a file that was read without it is read again.
+    char three_path[PATH_MAX];
+    snprintf(three_path, sizeof three_path, "%s/three.c", folder);
+    write_text(folder, "three.c", "#include <in/one.h>\n\nint three(void) { return one() + one(); }\n");
+    const ServerFile lost[] = {{three_path, platform_stamp(three_path)}};
+    server = server_open(NULL, open_path, text);
+    server_use_headers(server, NULL, 0);
+    search_in(one, lost, 1);
+    server_use_headers(server, (const char *const[]){option}, 1);
+    search_in(one, lost, 1);
+    CHECK(strstr(reply, "three.c:2 three.c:2 "));
     server_close(server);
     buffer_free(text);
 }
@@ -449,11 +534,10 @@ static void test_clangd_headers(void) {
     char header_path[PATH_MAX];
     snprintf(header_path, sizeof header_path, "%s/view.h", folder);
     open_header(folder, "use.m");
-    const ServerFile files[] = {{header_path, view, sizeof view - 1, platform_stamp(header_path)}};
+    const ServerFile files[] = {{header_path, platform_stamp(header_path)}};
     size_t shared = (size_t)(strstr(use, "shared") - use);
-    replied = false;
-    CHECK(server_search_references(server, open_path, shared, files, 1, found_references));
-    CHECK(wait_for(has_reply, 20) && strcmp(reply, "use.m!:1 use.m:2 use.m:2 view.h!:4 ") == 0);
+    search_in(shared, files, 1);
+    CHECK(strcmp(reply, "use.m!:1 use.m:2 use.m:2 view.h!:4 ") == 0);
     server_close(server);
 }
 
@@ -744,7 +828,7 @@ int main(int count, char **arguments) {
     } tests[] = {
         {"found", test_programs_found},     {"programs", test_programs},   {"clangd", test_clangd},
         {"project", test_clangd_project},   {"alone", test_clangd_alone},  {"objc", test_clangd_objc},
-        {"headers", test_clangd_headers},
+        {"headers", test_clangd_headers},   {"many", test_clangd_many},
     };
     enum { TESTS = sizeof tests / sizeof *tests };
     CHECK(count > 1);

@@ -806,13 +806,16 @@ static void test_uses(void) {
     fake_reset();
 }
 
-static void found_references(const Reference *places, size_t count, bool private) {
-    size_t length = (size_t)snprintf(heard, sizeof heard, "%s%zu:", private ? "private " : "", count);
+static void found_references(ReferenceList list, bool private) {
+    size_t length = (size_t)snprintf(heard, sizeof heard, "%s%zu:", private ? "private " : "", list.count);
 
-    for (size_t i = 0; i < count; i++) {
-        length += (size_t)snprintf(heard + length, sizeof heard - length, " %s%s:%zu:%zu", places[i].path,
-                                   places[i].declaration ? "!" : "", places[i].start.line, places[i].start.unit);
+    for (size_t i = 0; i < list.count; i++) {
+        const Reference *place = &list.places[i];
+        length += (size_t)snprintf(heard + length, sizeof heard - length, " %s%s:%zu:%zu", place->path,
+                                   place->declaration ? "!" : "", place->start.line, place->start.unit);
     }
+
+    free_references(&list);
 }
 
 static void test_references(void) {
@@ -867,6 +870,7 @@ static void test_references(void) {
             say(answer);
         }
 
+        fake_finish_work();
         CHECK(strcmp(heard, symbols[i][1]) == 0);
     }
 
@@ -882,6 +886,476 @@ static void test_references(void) {
     CHECK(!server_find_references(server, "/a.c", 0, found_references));
     server_close(server);
     CHECK(!server_find_references(NULL, "/a.c", 0, found_references));
+    buffer_free(text);
+    fake_reset();
+}
+
+static void count_references(ReferenceList list, bool private) {
+    size_t length = strlen(heard);
+    snprintf(heard + length, sizeof heard - length, " %zu in %zu", list.count, list.path_count);
+    free_references(&list);
+}
+
+// Nothing overtakes an answer that takes long to read.
+static void test_large_answers(void) {
+    enum { COUNT = 5000 };
+    static const char offers[] = "{\"textDocumentSync\":2,\"referencesProvider\":{},\"hoverProvider\":true}";
+    size_t size = COUNT * 128;
+    char *uses = malloc(size);
+    size_t length = 0;
+
+    for (int i = 0; i < COUNT; i++) {
+        length += (size_t)snprintf(uses + length, size - length,
+                                   "%s{\"uri\":\"file:///b.c\",\"range\":{\"start\":{\"line\":%d,\"character\":0},"
+                                   "\"end\":{\"line\":%d,\"character\":1}}}%s",
+                                   i ? "," : "[", i, i, i == COUNT - 1 ? "]" : "");
+    }
+
+    Buffer *text = text_of("a;\n");
+
+    for (int step = 0; step < 7; step++) {
+        // Both answers were read, and only have to be put in order.
+        bool was_read = step > 3;
+        int stop = was_read ? step - 3 : step;
+        Server *server = server_open(NULL, "/a.c", text);
+        begin_server(offers);
+        Sent sent = take_sent();
+        free_sent(&sent);
+        *heard = 0;
+        CHECK(server_find_references(server, "/a.c", 0, count_references));
+        sent = take_sent();
+        int first = request_id(sent_at(&sent, 1));
+        free_sent(&sent);
+        CHECK(server_describe(server, "/a.c", 0, described));
+
+        for (int i = 0; i < 2; i++) {
+            char *answer = malloc(length + 64);
+            snprintf(answer, length + 64, "{\"id\":%d,\"result\":%s}", first + i, uses);
+            say(answer);
+            free(answer);
+        }
+
+        CHECK(say_result("textDocument/hover", "{\"contents\":\"late\"}") && *heard == 0);
+
+        CHECK(!was_read || (fake_finish_one() && fake_finish_one() && strcmp(heard, "late") == 0));
+
+        if (stop == 1) {
+            change(server, text, 0, 1, was_read ? "c" : "b");
+        } else if (stop == 2) {
+            fake_program_end();
+        } else if (stop == 3) {
+            server_close(server);
+        }
+
+        fake_finish_work();
+        CHECK(strcmp(heard, was_read ? "late" : stop ? "" : "late 5000 in 1") == 0);
+
+        if (stop < 3) {
+            server_close(server);
+        }
+    }
+
+    buffer_free(text);
+    free(uses);
+    fake_reset();
+}
+
+static int loads;
+static SearchState search_state;
+static bool index_is_off;
+static bool loading_fails;
+
+static char *load(const char *path, size_t *length, FileStamp *stamp) {
+    loads++;
+
+    if (loading_fails) {
+        return NULL;
+    }
+
+    *length = 2;
+    *stamp = strncmp(path, "/f", 2) == 0 ? (FileStamp){.size = 2} : platform_stamp(path);
+
+    return strdup("a;");
+}
+
+static void searched(ReferenceList list, SearchState state) {
+    found_references(list, false);
+    search_state = state;
+}
+
+typedef struct {
+    size_t indexed;
+    size_t opened;
+    size_t closed;
+    size_t asked; // About each question the server hears twice.
+    int questions[2];
+    char last[32]; // The last file that was opened.
+} Told;
+
+// clangd asks for the progress first, as soon as it hears of new files.
+static void index_starts(void) {
+    if (!index_is_off) {
+        say("{\"id\":1,\"method\":\"window/workDoneProgress/create\",\"params\":{\"token\":\"backgroundIndexProgress\"}}");
+    }
+}
+
+static void index_says(const char *kind) {
+    char message[256];
+    snprintf(message, sizeof message, "{\"method\":\"$/progress\",\"params\":{\"token\":\"backgroundIndexProgress\","
+             "\"value\":{\"kind\":\"%s\"}}}", kind);
+    say(message);
+    fake_finish_work();
+}
+
+static void answer_fence(int fence) {
+    char answer[64];
+    snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":[]}", fence);
+    say(answer);
+}
+
+// Answers what Swan asks to know which work of the index is its own.
+static Told hear(void) {
+    Told told = {0};
+    fake_finish_work();
+    Sent sent = take_sent();
+    int fence = 0;
+
+    for (size_t i = 0; i < sent.count; i++) {
+        yyjson_val *message = sent_at(&sent, i);
+        told.indexed += yyjson_obj_size(at(message, "params.settings.compilationDatabaseChanges"));
+        told.closed += is_call(message, "textDocument/didClose");
+
+        if (is_call(message, "textDocument/references")) {
+            told.questions[told.asked++ % 2] = request_id(message);
+        }
+
+        fence = is_call(message, "workspace/symbol") ? request_id(message) : fence;
+
+        if (is_call(message, "textDocument/didOpen")) {
+            told.opened++;
+            snprintf(told.last, sizeof told.last, "%s", yyjson_get_str(at(message, "params.textDocument.uri")));
+        }
+    }
+
+    // Each file that is opened comes with its own options.
+    told.indexed -= fence ? told.opened : told.indexed;
+    free_sent(&sent);
+
+    if (fence) {
+        index_starts();
+        answer_fence(fence);
+    }
+
+    return told;
+}
+
+// Answers the same when the index has nothing left to do.
+static void hear_early(void) {
+    index_is_off = true;
+    hear();
+    index_is_off = false;
+}
+
+static void has_read(const char *uri) {
+    static const SaidProblem none[] = {{0}};
+    say_problems(uri, 1, none);
+}
+
+static const char some_place[] = "[{\"uri\":\"file:///b.c\",\"range\":{\"start\":{\"line\":0,\"character\":0},"
+                                 "\"end\":{\"line\":0,\"character\":1}}}]";
+
+static void answer_heard(Told told) {
+    for (int i = 0; i < 2 && told.asked > 0; i++) {
+        char answer[512];
+        snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":%s}", told.questions[i], some_place);
+        say(answer);
+    }
+
+    fake_finish_work();
+}
+
+static bool answer_with(SearchState state) {
+    fake_finish_work();
+    *heard = 0;
+    bool asked = say_references(some_place, some_place, false);
+
+    return asked && strcmp(heard, "1: /b.c:0:0") == 0 && search_state == state;
+}
+
+static ServerFile *many_files(size_t count, FileStamp stamp) {
+    ServerFile *files = calloc(count, sizeof *files);
+
+    for (size_t i = 0; i < count; i++) {
+        char *path = malloc(16);
+        snprintf(path, 16, "/f%03zu.c", i);
+        files[i] = (ServerFile){path, stamp};
+        fake_file(path, "a;");
+    }
+
+    return files;
+}
+
+static void free_files(ServerFile *files, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        free((char *)files[i].path);
+    }
+
+    free(files);
+}
+
+static void test_searching(void) {
+    static const char offers[] = "{\"textDocumentSync\":2,\"referencesProvider\":{}}";
+    static const ReferenceSearch by = {load, searched};
+    enum { FILES = 250, WINDOW = 8 };
+    const FileStamp old = {.size = 1};
+    const FileStamp new = {.size = 2};
+    ServerFile *files = many_files(FILES, old);
+    ServerFile *changed = many_files(FILES, new);
+    Buffer *text = text_of("a;\n");
+    Server *server = server_open(NULL, "/a.c", text);
+    CHECK(!server_search_references(server, "/a.c", 0, by) && !server_search_in(server, files, 1, false));
+    CHECK(!server_hurry_search(server) && !server_hurry_search(NULL) && !server_search_in(NULL, files, 1, false));
+    begin_server(offers);
+    hear();
+
+    // The index reads a part of them at a time, and what is known by then can be seen on the way.
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files, FILES, true));
+    Told told = hear();
+    CHECK(told.indexed > 0 && told.indexed < FILES && told.opened == 0 && told.asked == 0);
+    size_t indexed = told.indexed;
+    index_says("report");
+    CHECK(server_hurry_search(server) && answer_with(SEARCH_GOES_ON));
+
+    for (int i = 0; i < FILES && indexed < FILES; i++) {
+        index_says("end");
+        told = hear();
+        indexed += told.indexed;
+        CHECK(told.indexed > 0 && told.asked == 0);
+    }
+
+    CHECK(indexed == FILES);
+    index_says("end");
+    CHECK(answer_with(SEARCH_GOES_ON) && server_search_in(server, NULL, 0, false) && answer_with(SEARCH_DONE));
+    CHECK(!server_hurry_search(server) && !server_search_in(server, files, 1, false) && loads == 0);
+
+    // It knows them from then on. Only the changed ones are opened, few at once, as the index would miss the change.
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files, FILES, false));
+    CHECK(answer_with(SEARCH_DONE));
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, changed, 20, false));
+    told = hear();
+    CHECK(told.opened == WINDOW && told.indexed == 0 && told.closed == 0);
+
+    for (int i = 0; i < 20; i++) {
+        char uri[32];
+        CHECK(!say_references("[]", "[]", false));
+        snprintf(uri, sizeof uri, "file:///f%03d.c", i);
+        has_read(uri);
+
+        if (i < 19) {
+            told = hear();
+            CHECK(told.closed == 1 && told.opened == (i < 20 - WINDOW) && told.asked == 0);
+        }
+    }
+
+    CHECK(loads == 20 && answer_with(SEARCH_DONE));
+
+    // One that the server never tells about holds up neither what is known, nor the end.
+    ServerFile silent[] = {{"/f030.c", new}, {"/f031.c", new}};
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, silent, 2, false));
+    CHECK(server_hurry_search(server) && answer_with(SEARCH_GOES_ON));
+    has_read("file:///f031.c");
+    CHECK(hear().closed == 1);
+    fake_wait(30);
+    CHECK(server_hurry_search(server) && answer_with(SEARCH_GAVE_UP) && !server_hurry_search(server));
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, silent, 2, false));
+    told = hear();
+    CHECK(told.opened == 1 && strcmp(told.last, "file:///f030.c") == 0);
+    server_forget_definition(server);
+    CHECK(hear().closed == 1 && !server_hurry_search(server));
+
+    // One that can't be read anymore can have uses, and one that is gone has none.
+    ServerFile unreadable[] = {{"/f050.c", new}};
+    loading_fails = true;
+    platform_delete("/f050.c");
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, unreadable, 1, false));
+    CHECK(answer_with(SEARCH_DONE));
+    fake_file("/f050.c", "a;");
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, unreadable, 1, false));
+    CHECK(answer_with(SEARCH_GAVE_UP));
+
+    // The server can still name one that is gone. It has the text of the open one, which isn't on the disk either.
+    static const char places[] = "[{\"uri\":\"file:///a.c\",\"range\":{\"start\":{\"line\":0,\"character\":0},"
+                                 "\"end\":{\"line\":0,\"character\":1}}},"
+                                 "{\"uri\":\"file:///gone.c\",\"range\":{\"start\":{\"line\":0,\"character\":0},"
+                                 "\"end\":{\"line\":0,\"character\":1}}}]";
+    ServerFile gone[] = {{"/gone.c", new}};
+
+    for (int i = 0; i < 2; i++) {
+        CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, gone, 1, false));
+
+        if (i == 0) {
+            hear();
+            index_says("end");
+        } else {
+            server_rest(server);
+            fake_finish_work();
+        }
+
+        *heard = 0;
+        CHECK(say_references(places, places, false) && strcmp(heard, "1: /a.c:0:0") == 0);
+        CHECK(search_state == SEARCH_DONE);
+    }
+
+    CHECK(server_open(server, "/a.c", text) == server);
+    hear();
+
+    // The index says nothing about one that it can't read. It is tried again as soon as somebody looks for it.
+    static ServerFile hidden[][2] = {{{"/a1.c", {.file = 1}}, {"/unreadable.c", {.file = 1}}},
+                                     {{"/a2.c", {.file = 1}}, {"/in/locked.c", {.file = 1}}},
+                                     {{"/a3.c", {.file = 1}}, {"/moved.c", {.file = 1}}}};
+
+    for (int i = 0; i < 3; i++) {
+        const char *path = hidden[i][1].path;
+        fake_file(hidden[i][0].path, "a;");
+        CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, hidden[i], 2, false));
+        fake_file(i < 2 ? path : "/elsewhere.c", "a;");
+        fake.unreadable = i == 0 ? path : NULL;
+        fake.locked = i == 1 ? "/in" : NULL;
+        CHECK(hear().indexed == 2);
+        index_says("end");
+        CHECK(answer_with(i < 2 ? SEARCH_GAVE_UP : SEARCH_DONE));
+        fake.unreadable = NULL;
+        fake.locked = NULL;
+        fake_file(path, "a;");
+        loading_fails = false;
+        CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, hidden[i], 2, false));
+        told = hear();
+        CHECK(told.opened == 1 && told.indexed == 0 && strcmp(told.last + strlen("file://"), path) == 0);
+        has_read(told.last);
+        CHECK(answer_with(SEARCH_DONE));
+        loading_fails = true;
+    }
+
+    loading_fails = false;
+
+    // It goes on while another file is open, or none, but not after an edit.
+    ServerFile next[] = {{"/f040.c", new}};
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, next, 1, false));
+    hear();
+    server_rest(server);
+    CHECK(hear().closed == 0);
+    has_read("file:///f040.c");
+    CHECK(answer_with(SEARCH_DONE));
+    CHECK(server_open(server, "/a.c", text) == server);
+    hear();
+    next[0].path = "/f041.c";
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, next, 1, false));
+    hear();
+    change(server, text, 0, 1, "b");
+    CHECK(hear().closed == 1 && !server_hurry_search(server));
+    server_close(server);
+
+    // With an index that is off, it opens them after a while.
+    index_is_off = true;
+    server = server_open(NULL, "/a.c", text);
+    begin_server(offers);
+    hear();
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files, 3, false));
+    told = hear();
+    CHECK(told.indexed == 3 && server_hurry_search(server));
+    CHECK(answer_with(SEARCH_GOES_ON));
+    fake_wait(30);
+    CHECK(server_hurry_search(server));
+    told = hear();
+    CHECK(told.opened == 3);
+    answer_heard(told);
+
+    for (int i = 0; i < 3; i++) {
+        char uri[32];
+        snprintf(uri, sizeof uri, "file:///f%03d.c", i);
+        has_read(uri);
+    }
+
+    CHECK(answer_with(SEARCH_DONE));
+    server_close(server);
+    index_is_off = false;
+
+    // One that is only slow gets the next files again.
+    server = server_open(NULL, "/a.c", text);
+    begin_server(offers);
+    hear();
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files, 1, true));
+    CHECK(hear().indexed == 1);
+    index_says("report");
+    fake_wait(30);
+    CHECK(server_hurry_search(server));
+    told = hear();
+    CHECK(told.opened == 1);
+    answer_heard(told);
+    has_read("file:///f000.c");
+    CHECK(answer_with(SEARCH_GOES_ON));
+    CHECK(server_search_in(server, files + 1, 1, false));
+    told = hear();
+    CHECK(told.indexed == 1 && told.opened == 0);
+
+    // It can be done before it answers what was asked after the files.
+    index_says("end");
+    CHECK(answer_with(SEARCH_DONE));
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files + 2, 1, false));
+    index_starts();
+    index_says("begin");
+    index_says("end");
+    hear_early();
+    CHECK(answer_with(SEARCH_DONE));
+
+    // With other options, the index wouldn't read them again.
+    server_use_headers(server, (const char *const[]){"-I/in"}, 1);
+    hear();
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files, 3, false));
+    told = hear();
+    CHECK(told.opened == 3 && told.indexed == 0);
+
+    // A file that changes on the way is read again before the end.
+    server_forget_definition(server);
+    hear();
+    fake_file("/b.c", "a;");
+    ServerFile moving[] = {{"/b.c", platform_stamp("/b.c")}};
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, moving, 1, false));
+    CHECK(hear().indexed == 1);
+    index_says("end");
+    fake_file("/b.c", "\na;");
+    *heard = 0;
+    CHECK(say_references(some_place, some_place, false) && strcmp(heard, "0:") == 0 && search_state == SEARCH_GOES_ON);
+    told = hear();
+    CHECK(told.opened == 1 && strcmp(told.last, "file:///b.c") == 0);
+    has_read("file:///b.c");
+    CHECK(answer_with(SEARCH_DONE));
+
+    // Another project can come while the index still reads for the last search.
+    CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, files + 3, 40, false));
+    CHECK(hear().indexed == 40);
+    server = server_open(server, "/other/a.c", text);
+    server_read_ahead(server, changed + 150, 40);
+    told = hear();
+    CHECK(told.indexed >= 80);
+    index_says("end");
+    CHECK(server_search_references(server, "/other/a.c", 0, by) && server_search_in(server, changed + 150, 40, false));
+    CHECK(answer_with(SEARCH_DONE));
+
+    // What is done in the background can end after the search, and after the server.
+    CHECK(server_search_references(server, "/other/a.c", 0, by) && server_search_in(server, files + 150, 9, false));
+    server_forget_definition(server);
+    CHECK(hear().opened == 0);
+    CHECK(server_search_references(server, "/other/a.c", 0, by) && server_search_in(server, files + 100, 9, false));
+    CHECK(hear().indexed == 9);
+    fake.busy = true;
+    index_says("end");
+    CHECK(server_search_in(server, files + 160, 9, false));
+    server_close(server);
+    fake.busy = false;
+    fake_finish_work();
+    free_files(files, FILES);
+    free_files(changed, FILES);
     buffer_free(text);
     fake_reset();
 }
@@ -1094,6 +1568,8 @@ int main(int count, char **arguments) {
             test_trouble();
         test_uses();
         test_references();
+        test_large_answers();
+        test_searching();
     test_resting();
     }
 

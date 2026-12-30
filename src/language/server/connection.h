@@ -29,27 +29,53 @@ typedef struct {
     DefinitionAnswer answered;
 } DefinitionQuestion;
 
-typedef struct {
-    Reference *places;
-    size_t count;
-} ReferenceList;
+typedef struct ReadingJob ReadingJob; // A message that is too large to read on the main thread.
+typedef struct PlacesJob PlacesJob;
+typedef struct CheckJob CheckJob;
+typedef struct LoadJob LoadJob;
 typedef struct {
     char *path;
-    FileStamp stamp;
-    bool outdated; // Its headers may be in other places since.
+    FileStamp stamp; // Zero if nobody knows which text the server has.
+    bool outdated;   // Its headers may be in other places since.
 } ReadFile;
 typedef struct {
     int private_request;
     bool private;
     int requests[2]; // 0 if no answer is expected.
-    ReferenceList found[2];
-    Document *files; // Open only until the answer comes.
-    size_t file_count;
-    FileStamp *stamps; // Of the files.
-    size_t unread;
+    yyjson_doc *answers[2]; // Until both are there.
+    PlacesJob *job;         // Reads them. NULL if it isn't running.
     size_t offset;
     ReferenceAnswer answered;
 } ReferenceQuestion;
+typedef struct {
+    Document document;
+    FileStamp stamp;
+} OpenFile;
+typedef struct {
+    bool going; // The question is asked again until every file has been read.
+    ReferenceSearch by;
+    Document about;  // The file that was asked about, once it isn't the edited one any more. Open until the end.
+    ReadFile *files; // Still to be read, from the next one on.
+    size_t file_count;
+    size_t file_capacity;
+    size_t next;
+    bool more;      // Others will follow.
+    OpenFile *open; // The server is reading these.
+    size_t open_count;
+    LoadJob *loading; // The text of one of them, which the server gets then. NULL if it isn't running.
+    bool indexing; // And those that are read ahead.
+    double moved;  // When it last read something.
+    bool news;     // Since the last question.
+    bool hurried;
+    bool gave_up;  // On some of the files.
+    bool complete; // Everything was read when it was asked.
+} Search;
+
+typedef enum {
+    INDEX_SILENT, // It can be off.
+    INDEX_BUSY,
+    INDEX_IDLE,
+} IndexState;
 
 struct Server {
     const Language *language;
@@ -66,6 +92,7 @@ struct Server {
     PlatformProcess *process; // NULL if it couldn't start or gave up.
     int starts;
     Inbox inbox;
+    ReadingJob *reading; // What came after its message has to wait. NULL if it isn't running.
     bool receiving;
     bool closed; // By what an answer led to, so receive has to free it.
     bool ready;
@@ -101,13 +128,17 @@ struct Server {
     DefinitionQuestion define;
     DefinitionQuestion link;
     ReferenceQuestion references;
-    ReadFile *read; // What the server knows although it is closed.
+    Search search;
+    ReadFile *read; // What the server knows although it is closed, in the order of the paths.
     size_t read_count;
-    ReadFile *ahead; // What it reads before anybody asks.
+    ReadFile *ahead; // What it reads for its index, without opening it.
     size_t ahead_count;
     bool reads_ahead;
     int ahead_request; // 0 if no answer is expected.
     bool ahead_begun;
+    CheckJob *checking; // Whether it could read them. NULL if it isn't running.
+    IndexState index;
+    bool index_fails;
     int uses_request;
     bool uses_waiting; // Until the server is ready.
     size_t uses_offset;
@@ -116,6 +147,7 @@ struct Server {
 };
 
 void start_program(Server *server);
+void forget_inbox(Server *server);
 // The command is the one that started it.
 void send_initialize(Server *server, const ServerCommand *command);
 PlatformProcess *start_command(const Language *language, const ServerCommand *command, const char *folder,

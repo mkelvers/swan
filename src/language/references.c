@@ -8,16 +8,17 @@
 #include <stdatomic.h>
 #include <string.h>
 
-enum { LINES_AROUND = 2 };
+// A common name in Linux is in 350 MB of files.
+enum { LINES_AROUND = 2, FILES_AT_ONCE = 256, TEXT_LIMIT = 64 * 1024 * 1024 };
 
 // It has what it works with to itself.
 typedef struct {
     Listing *list;
-    Reference *places; // Those in the same file share its path.
-    size_t count;
-    char *path; // Of the current file.
+    ReferenceList places;
+    char *path; // Of the file that the server was asked from.
     FileStamp stamp;
     Buffer *text;
+    size_t text_kept; // For the colors.
     void (*ready)(Listing *list);
     atomic_bool cancelled;
 } Job;
@@ -119,7 +120,7 @@ static Buffer *current_text(const Job *job) {
     return buffer_new(bytes, length);
 }
 
-// The server knows the unsaved changes of the current file only.
+// The server knows the unsaved changes of the file that it was asked from only.
 static Buffer *text_of(const Job *job, const char *path, char error[ERROR_LIMIT]) {
     LoadedFile file;
 
@@ -131,7 +132,7 @@ static Buffer *text_of(const Job *job, const char *path, char error[ERROR_LIMIT]
         return NULL;
     }
 
-    // A link can lead to the current file.
+    // A link can lead to that file.
     if (exists(job->stamp) && same_stamp(job->stamp, file.stamp)) {
         free(file.bytes);
         return current_text(job);
@@ -153,12 +154,18 @@ static void read_file(void *context, size_t index) {
     file->error = file->text ? NULL : duplicate(error);
 }
 
-static void add_file(Listing *list, const File *file) {
+static void add_file(Job *job, const File *file) {
+    Listing *list = job->list;
     size_t source = listing_add_source(list, file->places->path, file->text);
     listing_add_name(list, source, LINE_SAME);
 
     if (file->text) {
         add_places(list, source, file->text, file->places, file->count);
+        job->text_kept += buffer_length(file->text);
+
+        if (job->text_kept > TEXT_LIMIT) {
+            listing_forget_text(list, source);
+        }
     } else {
         add_unreadable(list, source, file->places, file->count, file->error);
     }
@@ -175,55 +182,46 @@ static size_t count_in_file(const Reference *places, size_t count) {
     return same;
 }
 
+static void leave_out_declarations(ReferenceList *list) {
+    size_t kept = 0;
+
+    for (size_t i = 0; i < list->count; i++) {
+        if (!list->places[i].declaration) {
+            list->places[kept++] = list->places[i];
+        }
+    }
+
+    list->count = kept;
+}
+
 static void list_places(void *context) {
     Job *job = context;
+    ReferenceList *list = &job->places;
     job->stamp = platform_stamp(job->path);
-    File *files = allocate(job->count * sizeof *files);
-    size_t count = 0;
+    File files[FILES_AT_ONCE];
+    leave_out_declarations(list);
 
-    for (size_t i = 0; i < job->count; i += files[count++].count) {
-        files[count] = (File){.places = job->places + i, .count = count_in_file(job->places + i, job->count - i)};
-    }
+    for (size_t next = 0; next < list->count && !atomic_load(&job->cancelled);) {
+        size_t count = 0;
 
-    platform_each(read_file, &(Reading){job, files}, count);
-
-    for (size_t i = 0; i < count; i++) {
-        if (atomic_load(&job->cancelled)) {
-            buffer_free(files[i].text);
-        } else {
-            add_file(job->list, &files[i]);
+        for (; count < FILES_AT_ONCE && next < list->count; next += files[count++].count) {
+            const Reference *places = list->places + next;
+            files[count] = (File){.places = places, .count = count_in_file(places, list->count - next)};
         }
 
-        free(files[i].error);
-    }
+        platform_each(read_file, &(Reading){job, files}, count);
 
-    free(files);
-}
+        for (size_t i = 0; i < count; i++) {
+            if (files[i].text || files[i].error) {
+                add_file(job, &files[i]);
+            }
 
-static void copy_places(Job *job, const Reference *places, size_t count) {
-    job->places = allocate(count * sizeof *job->places);
-
-    for (size_t i = 0; i < count; i++) {
-        if (places[i].declaration) {
-            continue;
+            free(files[i].error);
         }
-
-        const Reference *last = job->count > 0 ? &job->places[job->count - 1] : NULL;
-        Reference place = places[i];
-        place.path = last && strcmp(last->path, place.path) == 0 ? last->path : duplicate(place.path);
-        job->places[job->count++] = place;
-    }
-}
-
-static void free_job(Job *job) {
-    for (size_t i = 0; i < job->count; i += count_in_file(job->places + i, job->count - i)) {
-        free(job->places[i].path);
     }
 
-    free(job->places);
-    free(job->path);
-    buffer_free(job->text);
-    free(job);
+    listing_finish(job->list);
+    free_references(list);
 }
 
 static void places_listed(void *context) {
@@ -236,19 +234,22 @@ static void places_listed(void *context) {
         listing_free(job->list);
     }
 
-    free_job(job);
+    free(job->path);
+    buffer_free(job->text);
+    free(job);
 }
 
-void list_references(const char *name, const Reference *places, size_t count, void (*ready)(Listing *list)) {
+void list_references(const char *name, const char *path, const Buffer *text, ReferenceList places,
+                     void (*ready)(Listing *list)) {
     forget_reference_list();
     Job *job = allocate(sizeof *job);
     *job = (Job){
         .list = listing_new(LISTING_USES, name, workspace_folder()),
-        .path = duplicate(app.left.path),
-        .text = buffer_copy(app.left.editor.buffer),
+        .places = places,
+        .path = duplicate(path),
+        .text = buffer_copy(text),
         .ready = ready,
     };
-    copy_places(job, places, count);
     latest = job;
     platform_background(list_places, places_listed, job);
 }
@@ -258,4 +259,8 @@ void forget_reference_list(void) {
         atomic_store(&latest->cancelled, true);
         latest = NULL;
     }
+}
+
+bool is_listing_references(void) {
+    return latest;
 }

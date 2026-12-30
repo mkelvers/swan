@@ -44,14 +44,13 @@ void add_position(yyjson_mut_doc *message, yyjson_mut_val *object, const char *n
     yyjson_mut_obj_add_uint(message, value, "character", position.unit);
 }
 
-void send_message(Server *server, yyjson_mut_doc *message) {
+static WrittenMessage write_message(yyjson_mut_doc *message) {
     size_t length;
     char *body = yyjson_mut_write(message, 0, &length);
     yyjson_mut_doc_free(message);
 
     if (!body) {
-        language_report(server->language, "Couldn't write a message for its language server.");
-        return;
+        return (WrittenMessage){0};
     }
 
     char header[64];
@@ -60,7 +59,20 @@ void send_message(Server *server, yyjson_mut_doc *message) {
     memcpy(bytes, header, size);
     memcpy(bytes + size, body, length);
     free(body);
-    platform_send(server->process, bytes, size + length);
+
+    return (WrittenMessage){bytes, size + length};
+}
+
+static void send_written(Server *server, WrittenMessage message) {
+    if (message.bytes) {
+        platform_send(server->process, message.bytes, message.length);
+    } else {
+        language_report(server->language, "Couldn't write a message for its language server.");
+    }
+}
+
+void send_message(Server *server, yyjson_mut_doc *message) {
+    send_written(server, write_message(message));
 }
 
 int send_request(Server *server, yyjson_mut_doc *message) {
@@ -111,18 +123,27 @@ void send_command(Server *server, char *path) {
     send_commands(server, &(ReadFile){.path = path}, 1);
 }
 
-void send_opened(Server *server, const Document *opened) {
-    if (server->knows_headers) {
-        send_command(server, opened->path);
-    }
-
+WrittenMessage write_opened(const Document *opened) {
     yyjson_mut_val *parameters;
     yyjson_mut_val *document;
     yyjson_mut_doc *message = new_document_call(opened, "textDocument/didOpen", &parameters, &document);
     yyjson_mut_obj_add_str(message, document, "languageId", language_id(opened->language));
     yyjson_mut_obj_add_int(message, document, "version", opened->version);
     add_text(message, document, opened->text, 0, buffer_length(opened->text));
-    send_message(server, message);
+
+    return write_message(message);
+}
+
+void send_written_opened(Server *server, const Document *opened, WrittenMessage message) {
+    if (server->knows_headers) {
+        send_command(server, opened->path);
+    }
+
+    send_written(server, message);
+}
+
+void send_opened(Server *server, const Document *opened) {
+    send_written_opened(server, opened, write_opened(opened));
 }
 
 void send_changed(Server *server, const Buffer *text, Change change) {

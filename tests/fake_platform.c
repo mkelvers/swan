@@ -170,6 +170,11 @@ bool fake_finish_one(void) {
     return true;
 }
 
+void fake_finish_begun(void) {
+    for (size_t i = job_count; i > 0 && fake_finish_one(); i--) {
+    }
+}
+
 void fake_finish_work(void) {
     while (fake_finish_one()) {
     }
@@ -352,8 +357,29 @@ static const char *server_file(const char *path) {
     return !there ? NULL : strstr(path, ".versions") ? "1\n\n" : "";
 }
 
+static const char *inside_folder(const char *folder, const char *path) {
+    size_t length = strlen(folder);
+    length -= length > 0 && folder[length - 1] == '/';
+
+    return strncmp(path, folder, length) == 0 && path[length] == '/' ? path + length + 1 : NULL;
+}
+
+static bool is_locked(const char *path) {
+    const char *rest = fake.locked ? inside_folder(fake.locked, path) : NULL;
+
+    return rest && *rest;
+}
+
+bool platform_is_missing(const char *path) {
+    return !is_locked(path) && platform_stamp(path).file == 0;
+}
+
 FileStamp platform_stamp(const char *path) {
     FakeFile *file = file_at(path);
+
+    if (is_locked(path)) {
+        return (FileStamp){0};
+    }
 
     if (!file && server_file(path)) {
         return (FileStamp){.file = 1};
@@ -379,17 +405,14 @@ FileStamp platform_stamp(const char *path) {
 }
 
 // Returns what comes after the folder in the path of something in it, or NULL.
-static const char *inside_folder(const char *folder, const char *path) {
-    size_t length = strlen(folder);
-    length -= length > 0 && folder[length - 1] == '/';
-
-    return strncmp(path, folder, length) == 0 && path[length] == '/' ? path + length + 1 : NULL;
-}
-
 char *platform_resolve(const char *path) {
     char target[256];
     follow_folders(path, target);
     FakeFile *file = file_at(target);
+
+    if (is_locked(target)) {
+        return NULL;
+    }
 
     return strdup(file && file->target[0] ? file->target : target);
 }
@@ -492,8 +515,8 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         return true;
     }
 
-    if (!file) {
-        snprintf(error, ERROR_LIMIT, "No such file.");
+    if (!file || is_locked(path) || (fake.unreadable && strcmp(fake.unreadable, path) == 0)) {
+        snprintf(error, ERROR_LIMIT, file ? "You aren't allowed to." : "No such file.");
         return false;
     }
 

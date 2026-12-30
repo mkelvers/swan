@@ -37,10 +37,30 @@ Syntax *open_code(Syntax *around, const Language *language, const Buffer *text, 
     return syntax;
 }
 
+void syntax_let_go(Syntax *syntax) {
+    if (!syntax) {
+        return;
+    }
+
+    for (size_t i = 0; i < syntax->part_count; i++) {
+        syntax_let_go(syntax->parts[i].syntax);
+    }
+
+    stop_parsing(syntax);
+    buffer_free(syntax->text);
+    buffer_free(syntax->newest);
+    buffer_free(syntax->parsed);
+    syntax->text = NULL;
+    syntax->newest = NULL;
+    syntax->parsed = NULL;
+}
+
 void syntax_close(Syntax *syntax) {
     if (!syntax) {
         return;
     }
+
+    syntax_let_go(syntax);
 
     for (size_t i = 0; i < syntax->part_count; i++) {
         syntax_close(syntax->parts[i].syntax);
@@ -52,11 +72,8 @@ void syntax_close(Syntax *syntax) {
         }
     }
 
-    stop_parsing(syntax);
+    ts_parser_delete(syntax->parser);
     delete_tree(syntax->tree);
-    buffer_free(syntax->text);
-    buffer_free(syntax->newest);
-    buffer_free(syntax->parsed);
     forget_blocks(syntax);
     free(syntax->blocks);
     free(syntax->matches);

@@ -14,6 +14,7 @@
 typedef struct {
     char *path;
     Buffer *text;
+    size_t name; // The line with its name.
     Syntax *syntax;
     bool colored; // Only files that were in sight are.
 } Source;
@@ -34,10 +35,11 @@ struct Listing {
     size_t use_count;
     size_t use_capacity;
     size_t highest_number;
-    // Taken by the editor of the tab.
+    bool more;
     char *text;
     size_t length;
     size_t capacity;
+    Buffer *shown; // The text once the list is finished, until the editor of the tab takes it.
 };
 
 Listing *listing_new(ListingKind kind, const char *name, const char *folder) {
@@ -47,10 +49,8 @@ Listing *listing_new(ListingKind kind, const char *name, const char *folder) {
     return list;
 }
 
-void listing_free(Listing *list) {
-    if (!list) {
-        return;
-    }
+static void free_list(void *context) {
+    Listing *list = context;
 
     for (size_t i = 0; i < list->source_count; i++) {
         syntax_close(list->sources[i].syntax);
@@ -64,9 +64,34 @@ void listing_free(Listing *list) {
     free(list->codes);
     free(list->uses);
     free(list->text);
+    buffer_free(list->shown);
     free(list->name);
     free(list->folder);
     free(list);
+}
+
+static void nothing_to_do(void *list) {
+    (void)list;
+}
+
+void listing_free(Listing *list) {
+    if (!list) {
+        return;
+    }
+
+    // The languages share the text of their files, which only the main thread may let go of then.
+    for (size_t i = 0; i < list->source_count; i++) {
+        Source *source = &list->sources[i];
+
+        if (source->colored) {
+            syntax_let_go(source->syntax);
+            buffer_free(source->text);
+            source->text = NULL;
+        }
+    }
+
+    // The colors of 400 files take 14 ms, and the texts of 10,000 files 12 ms.
+    platform_background(free_list, nothing_to_do, list);
 }
 
 ListingKind listing_kind(const Listing *list) {
@@ -150,6 +175,7 @@ void listing_add_name(Listing *list, size_t source, LineState state) {
     const char *rest = list->folder ? rest_of_path(list->folder, path) : NULL;
     path = rest && *rest == '/' ? rest + 1 : path;
     listing_add_gap(list);
+    list->sources[source].name = list->line_count;
     listing_add_line(list, (ListedLine){.muted = (size_t)(name_of(path) - path), .name = true, .state = state},
                      target);
     listing_add_words(list, path);
@@ -178,6 +204,21 @@ void listing_add_use(Listing *list, Use use) {
     }
 
     list->uses[list->use_count++] = use;
+}
+
+void listing_forget_text(Listing *list, size_t source) {
+    buffer_free(list->sources[source].text);
+    list->sources[source].text = NULL;
+}
+
+void listing_finish(Listing *list) {
+    // Every text has a line.
+    if (list->line_count == 0) {
+        listing_add_line(list, (ListedLine){0}, (Target){.source = NOWHERE});
+    }
+
+    list->shown = buffer_new(list->text, list->length);
+    list->text = NULL;
 }
 
 static bool same_folder(const char *a, const char *b) {
@@ -218,21 +259,14 @@ static void select_line(size_t line) {
     platform_redraw();
 }
 
-// Every text has a line.
-static void fill_empty(Listing *list) {
-    if (list->line_count == 0) {
-        listing_add_line(list, (ListedLine){0}, (Target){.source = NOWHERE});
-    }
-}
-
 static void put_in_tab(Listing *list) {
     Tab *tab = current_tab();
     listing_free(tab->listing);
     editor_close(&app.left.editor);
     tab->listing = list;
 
-    editor_open(&app.left.editor, list->text, list->length);
-    list->text = NULL;
+    editor_open_buffer(&app.left.editor, list->shown);
+    list->shown = NULL;
     app.left.editor.read_only = true;
     tab->saved = app.left.editor.revision;
     app.left.view.widest = 0;
@@ -240,7 +274,6 @@ static void put_in_tab(Listing *list) {
 }
 
 void show_listing(Listing *list) {
-    fill_empty(list);
     Tab *tab = tab_for(list);
 
     if (tab) {
@@ -259,15 +292,64 @@ void show_listing(Listing *list) {
     restart_blink();
 }
 
-static bool leads_to(const Listing *list, size_t line, const char *path) {
-    size_t source = list->targets[line].source;
+// The files are in the order of their paths. Without this one it is the next one, or else the number of files.
+static size_t source_from(const Listing *list, const char *path) {
+    size_t low = 0;
+    size_t high = list->source_count;
 
-    return source != NOWHERE && strcmp(list->sources[source].path, path) == 0;
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+
+        if (strcmp(list->sources[middle].path, path) < 0) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+
+    return low;
 }
 
 static bool same_target(const Listing *list, size_t a, size_t b) {
     return list->targets[a].source == list->targets[b].source && list->targets[a].line == list->targets[b].line &&
            !list->lines[a].name && !list->lines[b].name;
+}
+
+// The first line for this line of a source, or else for the one before it, which can be the name of the source.
+static size_t line_for(const Listing *list, size_t source, size_t line) {
+    size_t name = list->sources[source].name;
+    size_t next = source + 1;
+
+    // One that is only there for its old lines has no name.
+    while (next < list->source_count && list->sources[next].name <= name) {
+        next++;
+    }
+
+    size_t low = name + 1;
+    size_t high = next < list->source_count ? list->sources[next].name : list->line_count;
+
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+        size_t known = middle;
+
+        while (known > low && list->targets[known].source == NOWHERE) {
+            known--;
+        }
+
+        if (list->targets[known].source == NOWHERE || list->targets[known].line <= line) {
+            low = middle + 1;
+        } else {
+            high = known;
+        }
+    }
+
+    size_t found = low - 1;
+
+    while (found > name && (list->targets[found].source == NOWHERE || same_target(list, found - 1, found))) {
+        found--;
+    }
+
+    return found;
 }
 
 // The line that leads to the same place in another version of the list.
@@ -293,23 +375,17 @@ static size_t line_again(const Listing *old, size_t line, const Listing *list) {
     }
 
     const char *path = old->sources[target.source].path;
-    size_t found = SIZE_MAX;
+    size_t source = source_from(list, path);
 
-    for (size_t i = 0; i < list->line_count; i++) {
-        if (!leads_to(list, i, path)) {
-            continue;
-        }
-
-        if (list->lines[i].name) {
-            found = i;
-        } else if (!old->lines[known].name && list->targets[i].line <= target.line && !same_target(list, i, found)) {
-            found = i;
-        }
+    if (source == list->source_count) {
+        return last;
     }
 
-    if (found == SIZE_MAX) {
-        return line < last ? line : last;
+    if (strcmp(list->sources[source].path, path) != 0) {
+        return list->sources[source].name;
     }
+
+    size_t found = old->lines[known].name ? list->sources[source].name : line_for(list, source, target.line);
 
     for (size_t i = first; i < known && found < last && same_target(list, found, found + 1); i++) {
         found++;
@@ -321,10 +397,9 @@ static size_t line_again(const Listing *old, size_t line, const Listing *list) {
 }
 
 static bool same_list(const Listing *old, const Listing *list) {
-    const Buffer *text = app.left.editor.buffer;
+    Change change;
 
-    if (old->line_count != list->line_count || buffer_length(text) != list->length ||
-        strcmp(old->name, list->name) != 0) {
+    if (old->line_count != list->line_count || strcmp(old->name, list->name) != 0) {
         return false;
     }
 
@@ -338,12 +413,7 @@ static bool same_list(const Listing *old, const Listing *list) {
         }
     }
 
-    char *shown = allocate(list->length);
-    buffer_read(text, 0, list->length, shown);
-    bool same = list->length == 0 || memcmp(shown, list->text, list->length) == 0;
-    free(shown);
-
-    return same;
+    return !buffer_difference(app.left.editor.buffer, list->shown, &change);
 }
 
 // Opening the languages again would show all of it without colors for a moment. Both have their files in the same order.
@@ -376,40 +446,70 @@ static void keep_colors(Listing *old, Listing *list) {
     }
 }
 
+// The offset of the same character in another version of the list.
+static size_t offset_again(const Listing *old, size_t offset, const Listing *list) {
+    Position position = position_at(app.left.editor.buffer, offset);
+    position.line = line_again(old, position.line, list);
+
+    return position_offset(list->shown, position);
+}
+
 void renew_listing(Listing *list) {
     Listing *old = current_listing();
     View *view = &app.left.view;
-    fill_empty(list);
+    Selection selection = app.left.editor.selections[0];
+    double line_height = (double)view->font.line_height;
+    size_t top = (size_t)(view->scroll_y / line_height);
 
-    if (same_list(old, list)) {
+    // Comparing hundreds of thousands of uses takes too long, and replacing them is just as good.
+    if (list->kind != LISTING_USES && same_list(old, list)) {
         listing_free(list);
         return;
     }
 
-    double line_height = (double)view->font.line_height;
-    size_t top = (size_t)(view->scroll_y / line_height);
-    size_t new_top = view->scroll_y > 0 ? line_again(old, top, list) : 0;
-    size_t line = line_again(old, buffer_line_at(app.left.editor.buffer, app.left.editor.selections[0].head), list);
+    // Somebody at the very top of the changes wants to see new ones there.
+    bool stays = view->scroll_y > 0 || list->kind == LISTING_USES;
+    size_t new_top = stays ? line_again(old, top, list) : 0;
+    bool selects = selection.anchor != selection.head;
+    selection.head = offset_again(old, selection.head, list);
+    selection.anchor = selects ? offset_again(old, selection.anchor, list) : selection.head;
     keep_colors(old, list);
     put_in_tab(list);
     view->scroll_y += ((double)new_top - (double)top) * line_height;
     scroll_by(view, &app.left.editor, 0, 0);
-    select_line(line);
+    editor_select(&app.left.editor, selection.anchor, selection.head);
+    find_starts_at(selection_start(&selection));
     update_title();
+    platform_redraw();
+}
+
+void mark_listing(bool more) {
+    current_listing()->more = more;
+    platform_redraw();
 }
 
 // The use at the offset, or else the first one on its line.
 static const Use *use_near(const Listing *list, size_t offset) {
     const Buffer *text = app.left.editor.buffer;
     size_t line = buffer_line_at(text, offset);
+    size_t start = buffer_line_start(text, line);
+    size_t end = buffer_line_end(text, line);
+    size_t low = 0;
+    size_t high = list->use_count;
     const Use *found = NULL;
 
-    for (size_t i = 0; i < list->use_count; i++) {
-        const Use *use = &list->uses[i];
+    while (low < high) {
+        size_t middle = (low + high) / 2;
 
-        if (buffer_line_at(text, use->start) == line && (!found || (offset >= use->start && offset < use->end))) {
-            found = use;
+        if (list->uses[middle].start < start) {
+            low = middle + 1;
+        } else {
+            high = middle;
         }
+    }
+
+    for (const Use *use = list->uses + low; use < list->uses + list->use_count && use->start < end; use++) {
+        found = !found || (offset >= use->start && offset < use->end) ? use : found;
     }
 
     return found;
@@ -493,7 +593,7 @@ void prepare_listing(DrawOptions *options) {
 
         Source *source = &list->sources[list->codes[i]];
 
-        if (!source->colored) {
+        if (!source->colored && source->text) {
             source->syntax = syntax_open(source->path, source->text);
             source->colored = true;
         }
@@ -505,4 +605,5 @@ void prepare_listing(DrawOptions *options) {
     options->uses = list->uses;
     options->use_count = list->use_count;
     options->cursor_visible = false;
+    options->more = list->more;
 }

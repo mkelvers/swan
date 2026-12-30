@@ -19,7 +19,7 @@ static bool threaded;
 static Work *waiting;
 static Work *finished;
 static int running;
-static int background_count;
+static atomic_int background_count;
 static int valid_count;
 static int part_count;
 static int redraws;
@@ -1772,6 +1772,16 @@ static void test_too_big(bool most_parts) {
     buffer_free(text);
 }
 
+static void close_in_background(void *syntax) {
+    syntax_close(syntax);
+}
+
+static void close_elsewhere(Syntax *syntax) {
+    syntax_let_go(syntax);
+    CHECK(!syntax->text && !syntax->newest && !syntax->parsed);
+    platform_background(close_in_background, nothing_to_do, syntax);
+}
+
 static void test_close_while_parsing(void) {
     seconds_per_look = 1;
 
@@ -1781,10 +1791,27 @@ static void test_close_while_parsing(void) {
         CHECK(syntax->job && !syntax->tree);
         buffer_replace(text, 0, 0, "x", 1);
         syntax_update(syntax, text);
-        syntax_close(syntax);
+
+        if (i % 2) {
+            syntax_close(syntax);
+        } else {
+            close_elsewhere(syntax);
+        }
+
         buffer_free(text);
     }
 
+    Buffer *text = load("src/app.c");
+    seconds_per_look = 0;
+    Syntax *syntax = syntax_open("a.c", text);
+    finish_work();
+    seconds_per_look = 1;
+    uint64_t random = 1;
+    remove_much(text, syntax->tree, &random);
+    syntax_update(syntax, text);
+    CHECK(syntax->newest && syntax->job);
+    close_elsewhere(syntax);
+    buffer_free(text);
     finish_work();
     seconds_per_look = 0;
 }
@@ -1862,7 +1889,7 @@ static void fuzz(uint64_t seed) {
         }
     }
 
-    syntax_close(syntax);
+    close_elsewhere(syntax);
 
     for (size_t i = 0; i < COPIES; i++) {
         buffer_free(copies[i]);

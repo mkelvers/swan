@@ -61,6 +61,12 @@ FileStamp platform_stamp(const char *path) {
     return stat(path, &status) == 0 ? stamp_of(&status) : (FileStamp){0};
 }
 
+bool platform_is_missing(const char *path) {
+    struct stat status;
+
+    return stat(path, &status) != 0 && (errno == ENOENT || errno == ENOTDIR || errno == ELOOP);
+}
+
 char *platform_resolve(const char *path) {
     return realpath(path, NULL);
 }

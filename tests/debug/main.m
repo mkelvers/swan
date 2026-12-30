@@ -191,13 +191,22 @@ static bool server_starts(void) {
     return app.server && app.server->process && !app.server->ready;
 }
 
+static bool server_reads(void) {
+#if __has_include("language/server/search.h")
+    return server_is_searching(app.server);
+#else
+    // An older checkout.
+    return app.server && app.server->references.unread > 0;
+#endif
+}
+
 // What Swan still waits for, or NULL.
 static const char *busy_with(void) {
     return pending.quit                             ? NULL
            : pending.jobs > 0                       ? "background work"
            : pending.requests > 0                   ? "an answer of the language server"
            : server_starts()                        ? "the start of the language server"
-           : app.server && app.server->references.unread > 0 ? "files that the language server reads"
+           : server_reads()                         ? "files that the language server reads"
            : pending.progress > 0                   ? "the language server, which says it is working"
            : next_timer() >= 0                      ? "a timer"
            : pending.dirty                          ? "drawing"

@@ -7,9 +7,11 @@
 
 #include "app.h"
 #include "documents/changes.h"
+#include "documents/listing.h"
 #include "documents/tabs.h"
 #include "git/committed.h"
 #include "git/comparison.h"
+#include "language/references.h"
 #include "sides.h"
 #include "sidebar/tracking.h"
 #include "view/draw.h"
@@ -716,6 +718,81 @@ static void test_line_marks(NSString *folder) {
     [window_view() syncWithWindow];
 }
 
+static Listing *made;
+
+static void take_list(Listing *list) {
+    made = list;
+}
+
+// The files where the name is, in the order of their names.
+static Listing *list_uses(NSString *project, size_t first, size_t count) {
+    static const char *const names[] = {"boiler.c", "burner.c", "engine.c", "kettle.c", "whistle.c"};
+    static const char name[] = "open_valve";
+    ReferenceList list = {
+        .places = calloc(count * 4, sizeof(Reference)), .paths = calloc(count, sizeof(char *)), .path_count = count,
+    };
+
+    for (size_t i = 0; i < count; i++) {
+        NSString *path = [project stringByAppendingPathComponent:@(names[first + i])];
+        NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+        list.paths[i] = strdup(path.fileSystemRepresentation);
+        size_t line = 0;
+
+        for (NSString *row in [text componentsSeparatedByString:@"\n"]) {
+            NSUInteger start = [row rangeOfString:@(name)].location;
+
+            if (start != NSNotFound) {
+                CHECK(list.count < count * 4);
+                Position from = {line, start};
+                Position to = {line, start + sizeof name - 1};
+                list.places[list.count++] = (Reference){list.paths[i], from, to, false};
+            }
+
+            line++;
+        }
+    }
+
+    made = NULL;
+    Buffer *notes = buffer_new(NULL, 0);
+    list_references(name, [project stringByAppendingPathComponent:@"notes.txt"].fileSystemRepresentation, notes, list,
+                    take_list);
+    CHECK(soon(^bool { return made; }));
+    buffer_free(notes);
+
+    return made;
+}
+
+static void test_growing_list(NSString *folder) {
+    NSString *project = [folder stringByAppendingPathComponent:@"uses"];
+    change(project, "mkdir \"$1\" && cd \"$1\" && for name in boiler burner engine kettle whistle; do printf '"
+                    "#include \"valve.h\"\n\nvoid start_%s(Valve *valve, int pressure) {\n    int limit = 40;\n\n"
+                    "    if (pressure > limit) {\n        open_valve(valve, pressure - limit); // Lets the steam out.\n"
+                    "    }\n}\n\nvoid stop_%s(Valve *valve) {\n    open_valve(valve, 0);\n}\n' $name $name > $name.c; done && "
+                    "touch notes.txt");
+    app_open(project.fileSystemRepresentation);
+    app_open([project stringByAppendingPathComponent:@"notes.txt"].fileSystemRepresentation);
+    [window_view() syncWithWindow];
+    app_resize(700, 620, 2);
+    show_listing(list_uses(project, 2, 2));
+    mark_listing(true);
+    app_command(COMMAND_DOWN);
+    app_mouse_leave();
+    write_picture([folder stringByAppendingPathComponent:@"uses unfinished light.png"], 700, 620, false);
+    write_picture([folder stringByAppendingPathComponent:@"uses unfinished dark.png"], 700, 620, true);
+    float height = app_cursor_box().y;
+    renew_listing(list_uses(project, 0, 5));
+    mark_listing(false);
+    app_draw();
+    CHECK(app_cursor_box().y == height && app.left.view.scroll_y > 0);
+    write_picture([folder stringByAppendingPathComponent:@"uses in place light.png"], 700, 620, false);
+    write_picture([folder stringByAppendingPathComponent:@"uses in place dark.png"], 700, 620, true);
+    app_command(COMMAND_DOCUMENT_END);
+    write_picture([folder stringByAppendingPathComponent:@"uses finished light.png"], 700, 620, false);
+    write_picture([folder stringByAppendingPathComponent:@"uses finished dark.png"], 700, 620, true);
+    app_open(folder.fileSystemRepresentation);
+    [window_view() syncWithWindow];
+}
+
 static NSPasteboard *own_clipboard;
 
 static NSPasteboard *give_own_clipboard(id self, SEL selector) {
@@ -1263,6 +1340,7 @@ int main(int count, char **arguments) {
         test_file_icons(folder);
         test_sidebar(folder);
         test_line_marks(folder);
+        test_growing_list(folder);
         test_watching(folder);
         test_unnoticed_looks(folder);
         test_looks_settle(folder);

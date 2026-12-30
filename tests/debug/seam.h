@@ -9,7 +9,7 @@
 
 // What still has to happen before Swan is done with an input.
 typedef struct {
-    int jobs;
+    _Atomic int jobs; // One can begin another.
     int requests;
     int progress;
     bool dirty;
