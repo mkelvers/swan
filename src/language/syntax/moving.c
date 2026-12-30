@@ -33,22 +33,39 @@ void move_tree(TSTree *tree, const Buffer *before, const Buffer *after) {
     }
 }
 
-static uint32_t nodes_before(const TSTree *tree, size_t offset) {
-    TSTreeCursor cursor = ts_tree_cursor_new(ts_tree_root_node(tree));
+static size_t node_start(TSTreeCursor *cursor, uint32_t number) {
+    ts_tree_cursor_goto_descendant(cursor, number);
 
-    while (ts_tree_cursor_goto_first_child_for_byte(&cursor, (uint32_t)offset) >= 0) {
-    }
-
-    uint32_t inside = ts_node_descendant_count(ts_tree_cursor_current_node(&cursor)) - 1;
-    uint32_t count = ts_tree_cursor_current_descendant_index(&cursor) + inside;
-    ts_tree_cursor_delete(&cursor);
-
-    return count;
+    return ts_node_start_byte(ts_tree_cursor_current_node(cursor));
 }
 
 static bool removes_much(const TSTree *tree, Change change) {
-    return change.old_end > change.start &&
-           nodes_before(tree, change.old_end) > nodes_before(tree, change.start) + MANY_NODES;
+    TSNode root = ts_tree_root_node(tree);
+    uint32_t count = ts_node_descendant_count(root);
+
+    if (count <= MANY_NODES || change.old_end - change.start < MANY_NODES / 10) {
+        return false;
+    }
+
+    // Nodes are numbered in the order in which they start.
+    TSTreeCursor cursor = ts_tree_cursor_new(root);
+    uint32_t first = 0;
+    uint32_t end = count - MANY_NODES;
+
+    while (first < end) {
+        uint32_t middle = first + (end - first) / 2;
+
+        if (node_start(&cursor, middle) < change.start) {
+            first = middle + 1;
+        } else {
+            end = middle;
+        }
+    }
+
+    bool much = first + MANY_NODES < count && node_start(&cursor, first + MANY_NODES) < change.old_end;
+    ts_tree_cursor_delete(&cursor);
+
+    return much;
 }
 
 static size_t place_after(size_t place, Change change) {
