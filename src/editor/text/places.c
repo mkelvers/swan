@@ -5,8 +5,8 @@
 #include <stdbool.h>
 #include <string.h>
 
-// All lines of a tall screen should fit, or each frame walks through them again. The history has a copy for every step, so
-// that only has the longer ones of the lines used last, with a few places of each.
+// All lines of a tall screen should fit, or each frame walks through them again. The history has a copy for every step,
+// so that only has the longer ones of the lines used last, with a few places of each.
 enum {
     LINE_LIMIT = 256,
     COPY_LINES = 64,
@@ -118,8 +118,8 @@ static size_t count_until(const Set *set, size_t offset, size_t column) {
     return low;
 }
 
-// The first place in each part of the line, the last one, and those around the view. As the parts depend only on the length,
-// doing it again after undo doesn't lose any more.
+// The first place in each part of the line, the last one, and those around the view. As the parts depend only on the
+// length, doing it again after undo doesn't lose any more.
 static Set *few_of(Set *set) {
     if (set->few && set->few->recent == set->recent) {
         return set->few;

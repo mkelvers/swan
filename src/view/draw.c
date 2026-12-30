@@ -149,7 +149,7 @@ static uint32_t state_color(const Theme *theme, LineState state) {
     case LINE_CHANGED:
         return theme->changed;
     case LINE_REMOVED:
-        return theme->danger;
+        return theme->deleted;
     }
 
     return theme->text;
@@ -253,7 +253,7 @@ static void draw_link_line(const Row *row) {
 }
 
 static uint32_t severity_color(const Theme *theme, Severity severity) {
-    return severity == PROBLEM_ERROR ? theme->danger : severity == PROBLEM_WARNING ? theme->warning : theme->muted;
+    return severity == PROBLEM_ERROR ? theme->error : severity == PROBLEM_WARNING ? theme->warning : theme->muted;
 }
 
 // Returns where it begins, for the next problem to go on from.
@@ -407,14 +407,14 @@ static void draw_matches(const Row *row, DrawOptions options) {
             place = walk_on(row, place, match.start);
             size_t from = place.column;
             place = walk_on(row, place, match.end);
-            draw_columns(row, y, from, place.column, row->theme->match);
+            draw_columns(row, y, from, place.column, row->theme->search_result);
             offset = match.end;
         }
     }
 }
 
 static uint32_t change_color(const Theme *theme, const LineChange *change) {
-    return change->count == 0 ? theme->danger : change->old_count == 0 ? theme->added : theme->changed;
+    return change->count == 0 ? theme->deleted : change->old_count == 0 ? theme->added : theme->changed;
 }
 
 static float gap_height(const View *view) {
@@ -441,7 +441,7 @@ static void draw_changes(Frame *frame, const View *view, const Theme *theme, Dra
 
         if (change->count == 0 && !open) {
             // Between the lines where the old ones were.
-            frame_rectangle(frame, 0, top - GAP_HEIGHT / 2, GAP_WIDTH, GAP_HEIGHT, theme->danger);
+            frame_rectangle(frame, 0, top - GAP_HEIGHT / 2, GAP_WIDTH, GAP_HEIGHT, theme->deleted);
             continue;
         }
 
@@ -543,7 +543,7 @@ Box restore_button(const View *view, const LineChange *change) {
 static void draw_restore(Frame *frame, const View *view, const Theme *theme, const OpenChange *open) {
     Box box = restore_button(view, &open->change);
     float x = box.x + (box.width - (float)(sizeof restore_label - 1) * view->font.cell_width) / 2;
-    frame_rectangle(frame, box.x, box.y, box.width, box.height, open->pointed ? theme->border : theme->raised);
+    frame_rectangle(frame, box.x, box.y, box.width, box.height, open->pointed ? theme->border : theme->panel);
 
     for (size_t i = 0; restore_label[i]; i++) {
         frame_character(frame, view_snap(view, (double)x + (double)i * (double)view->font.cell_width), box.y,
@@ -607,7 +607,7 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         const Use *use = &options.uses[i];
 
         if (use->start >= shown[0].start && use->start <= shown[last - first].end) {
-            place = draw_range(&row, line_of(&row, use->start), place, use->start, use->end, theme->use);
+            place = draw_range(&row, line_of(&row, use->start), place, use->start, use->end, theme->same_name);
         }
     }
 
@@ -780,11 +780,11 @@ void draw_find_bar(Frame *frame, const View *view, const Editor *field, const Th
     float label_left = box.x + box.width - 12 - (float)(sizeof missing_label - 1) * cell;
     uint32_t edge = state.focused ? theme->accent : theme->border;
     frame_rectangle(frame, box.x - 1, box.y - 1, box.width + 2, box.height + 2, edge);
-    frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->raised);
+    frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->panel);
     draw_field(frame, view, field, theme, find_text_box(view), "Find", state.focused && state.cursor_visible);
 
     for (size_t i = 0; state.missing && i < sizeof missing_label - 1; i++) {
         frame_character(frame, view_snap(view, (double)(label_left + (float)i * cell)), y, cell,
-                        view->font.line_height, theme->danger, missing_label + i, 1);
+                        view->font.line_height, theme->error, missing_label + i, 1);
     }
 }

@@ -29,6 +29,7 @@
 #include "sidebar/sidebar.h"
 #include "typing.h"
 #include "view/file_icons.h"
+#include "view/theme.h"
 #include "workspace.h"
 
 #include <stdlib.h>
@@ -85,6 +86,7 @@ static void programs_found(void) {
 }
 
 void app_start(const char *const *paths, size_t count) {
+    start_themes();
     set_active(true);
     app.font_size = (float)setting_at(SETTING_FONT_SIZE)->initial;
     app.width = 800;
