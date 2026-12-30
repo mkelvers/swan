@@ -134,16 +134,20 @@ static Place walk_to_start(const Row *row, const Shown *shown, Place place, size
         place = next;
     }
 
-    return past_composition(shown, place);
+    // A range that starts earlier has what is composed inside it.
+    return offset < shown->composed.offset ? place : past_composition(shown, place);
 }
 
-// Goes on to where a range ends, or to the right edge. A part of a character can't be marked, so that is all of it.
+// Goes on to where a range ends, or to the end of the line or the right edge. A part of a character can't be marked, so
+// that is all of it.
 static Place walk_to_end(const Row *row, const Shown *shown, Place place, size_t offset) {
-    while (place.offset < offset && column_x(row, place.column) < row->end) {
+    size_t end = offset < shown->end ? offset : shown->end;
+
+    while (place.offset < end && column_x(row, place.column) < row->end) {
         place = walk_over_next(row, past_composition(shown, place));
     }
 
-    return place;
+    return place.offset < offset ? past_composition(shown, place) : place;
 }
 
 // Goes on from the last place if it is on the way.
@@ -279,7 +283,7 @@ static Place draw_range(const Row *row, size_t line, Place last, size_t start, s
     }
 
     Place from = walk_from(row, shown, last, start);
-    Place to = walk_to_end(row, shown, from, end < shown->end ? end : shown->end);
+    Place to = walk_to_end(row, shown, from, end);
     draw_columns(row, view_line_top(row->view, line), from.column, to.column + continues, color);
 
     return from;
@@ -311,16 +315,19 @@ static uint32_t severity_color(const Theme *theme, Severity severity) {
 // Returns where it begins, for the next problem to go on from.
 static Place draw_wave(const Row *row, size_t line, Place last, const Problem *problem) {
     const Shown *shown = shown_line(row, line);
-    size_t start = problem->start > shown->start ? problem->start : shown->start;
-    size_t end = problem->end < shown->end ? problem->end : shown->end;
 
-    // What goes on over several lines isn't underlined where a line has no text.
-    if (end < start || (end == start && problem->start < shown->start)) {
+    if (problem->start > shown->end) {
         return last;
     }
 
-    Place from = walk_from(row, shown, last, start);
-    Place to = walk_to_end(row, shown, from, end);
+    Place from = walk_from(row, shown, last, problem->start);
+    Place to = walk_to_end(row, shown, from, problem->end);
+
+    // What goes on over several lines isn't underlined where a line has no text.
+    if (to.column == from.column && problem->start < shown->start) {
+        return last;
+    }
+
     float left = fmaxf(column_x(row, from.column), row->start);
     float right = fminf(column_x(row, to.column > from.column ? to.column : from.column + 1), row->end);
     float step = 1 / row->view->scale;
@@ -433,25 +440,8 @@ static void draw_line_number(const Row *row, size_t number, float y, float text_
     }
 }
 
-// Finds the next match, with all that overlap it. So what is marked doesn't depend on where the search begins, which
-// changes while scrolling sideways.
-static bool find_overlapping(const Buffer *buffer, DrawOptions options, size_t from, size_t limit, Match *match) {
-    if (!find_first(buffer, options.query, options.query_length, from, limit, match)) {
-        return false;
-    }
-
-    Match last = *match;
-
-    while (match->end < limit &&
-           find_last(buffer, options.query, options.query_length, last.start + 1, match->end, &last)) {
-        match->end = last.end;
-    }
-
-    return true;
-}
-
 static void draw_matches(const Row *row, DrawOptions options) {
-    enum { LONG_LINE = 1024 };
+    enum { LONG_LINE = 256 };
     const Buffer *buffer = row->editor->buffer;
     // Other cases of its letters can have three times as many bytes.
     size_t longest_match = 3 * options.query_length;
@@ -460,22 +450,17 @@ static void draw_matches(const Row *row, DrawOptions options) {
         const Shown *shown = shown_line(row, line);
         size_t end = shown->end;
         Place place = shown->left;
-        size_t offset = place.offset;
-        size_t before = offset - shown->start > longest_match ? offset - longest_match : shown->start;
-        Match match;
-
-        // Of those that begin before the edge, the last one reaches the furthest.
-        if (find_last(buffer, options.query, options.query_length, before, offset, &match)) {
-            offset = match.start;
-        }
+        bool cut = place.offset - shown->start > longest_match;
+        size_t offset = cut ? place.offset - longest_match : shown->start;
 
         if (end - offset > LONG_LINE) {
             end = walk_next(buffer, walk_to_start(row, shown, place, end).offset);
         }
 
         float y = view_line_top(row->view, line);
+        Match match;
 
-        while (find_overlapping(buffer, options, offset, end, &match)) {
+        while (find_covered(buffer, options.query, options.query_length, offset, end, &match)) {
             place = walk_to_start(row, shown, place, match.start);
             size_t from = place.column;
             place = walk_to_end(row, shown, place, match.end);

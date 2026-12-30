@@ -7310,6 +7310,16 @@ static int by_start(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
+static size_t count_characters(const Frame *frame) {
+    size_t count = 0;
+
+    for (size_t i = 0; i < frame->count; i++) {
+        count += frame->items[i].text_length > 0;
+    }
+
+    return count;
+}
+
 // A view that is scrolled sideways has to show what one shows that is wide enough for all of the text.
 static void fuzz_sideways(uint64_t seed) {
     enum { LINES = SIDEWAYS_LINES, PARTS = 90, LONGEST_PART = 26, PROBLEMS = 40, USES = 12, SHOWN = 50 };
@@ -7393,11 +7403,11 @@ static void fuzz_sideways(uint64_t seed) {
         // What is composed is there as well as the text around it, unless that is inside a character.
         Place cursor = walk_to_offset(editor.buffer, buffer_line_at(editor.buffer, head), head, editor.tab_width);
         bool shows = *composition && cursor.offset == head;
-        size_t text_alone = frame.count;
+        size_t text_alone = count_characters(&frame);
         editor_compose(&editor, composition, strlen(composition), strlen(composition));
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
-        CHECK(frame.count >= text_alone + shows);
+        CHECK(count_characters(&frame) >= text_alone + shows);
         size_t added = shows ? strlen(composition) : 0;
         Buffer *copy = buffer_copy(editor.buffer);
         buffer_replace(copy, head, head, composition, added);
