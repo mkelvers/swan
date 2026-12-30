@@ -107,7 +107,7 @@ static void add_tabs(Json *json) {
         json_flag(json, "listing", tab->listing);
         json_flag(json, "modified", is_modified(tab));
         json_flag(json, "coloured", side->syntax);
-        json_flag(json, "saving", tab->save);
+        json_flag(json, "saving", is_being_saved(tab));
         json_flag(json, "recovery_on_disk", tab->recovery_on_disk);
         json_flag(json, "recovery_current", tab->recovery_on_disk && tab->recovery_revision == side->editor.revision);
         json_flag(json, "byte_order_mark", tab->byte_order_mark);
