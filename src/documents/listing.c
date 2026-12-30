@@ -297,8 +297,8 @@ void show_listing(Listing *list) {
     restart_blink();
 }
 
-// The files are in the order of their paths. Returns NULL if it isn't there.
-static const Source *source_at(const Listing *list, const char *path) {
+// The files are in the order of their paths. Without this one it is the next one, or else the number of files.
+static size_t source_from(const Listing *list, const char *path) {
     size_t low = 0;
     size_t high = list->source_count;
 
@@ -312,7 +312,7 @@ static const Source *source_at(const Listing *list, const char *path) {
         }
     }
 
-    return low < list->source_count && strcmp(list->sources[low].path, path) == 0 ? &list->sources[low] : NULL;
+    return low;
 }
 
 static bool same_target(const Listing *list, size_t a, size_t b) {
@@ -342,17 +342,29 @@ static size_t line_again(const Listing *old, size_t line, const Listing *list) {
         first--;
     }
 
-    const Source *source = source_at(list, old->sources[target.source].path);
+    const char *path = old->sources[target.source].path;
+    size_t source = source_from(list, path);
 
-    if (!source) {
-        return line < last ? line : last;
+    if (source == list->source_count) {
+        return last;
     }
 
-    size_t found = source->name;
+    size_t found = list->sources[source].name;
+
+    if (strcmp(list->sources[source].path, path) != 0) {
+        return found;
+    }
 
     for (size_t i = found + 1; !old->lines[known].name && i <= last && !list->lines[i].name; i++) {
-        bool leads = list->targets[i].source != NOWHERE && list->targets[i].line <= target.line;
-        found = leads && !same_target(list, i, found) ? i : found;
+        if (list->targets[i].source == NOWHERE) {
+            continue;
+        }
+
+        if (list->targets[i].line > target.line) {
+            break;
+        }
+
+        found = same_target(list, i, found) ? found : i;
     }
 
     for (size_t i = first; i < known && found < last && same_target(list, found, found + 1); i++) {
