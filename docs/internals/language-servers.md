@@ -53,7 +53,7 @@ Builds leave copies and generated code behind, sometimes far more than the proje
 
 The scan can't know about flags such as `-D`. A project that needs those still needs a `compile_commands.json`. With one of those or a `.clangd`, Swan leaves everything to clangd. The scan also ignores symlinks that lead out of the project.
 
-clangd's index keeps files by their real names, and drops without a word what it read by the name of a link. So Swan resolves every link before it tells clangd about a file, also if the project itself was opened through one. The name of a link only counts for an `#include` that goes through it, such as `<own/a.h>` with `include/own` leading to `src`. A file that you open through a link is known by both names, and the list of uses leaves out the other one.
+clangd's index resolves links to folders, and drops without a word what it read by the name of one. So Swan resolves the folder of each file before it tells clangd about it, also if the project itself was opened through a link. A link to a single file keeps its name, as clangd takes it for a file of its own. It can include headers beside it that aren't beside what it leads to. The folders for `#include` keep the shortest name that leads to them, because a link near the top says that a header deep down matters. A folder can have more names, such as `include/own` for `src`, and `<own/a.h>` is looked for by all of them. A file that you open through a link is known by both names, and the list of uses leaves out the other one.
 
 ## Finding uses
 
