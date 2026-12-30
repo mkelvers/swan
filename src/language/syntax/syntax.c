@@ -97,14 +97,15 @@ static bool comes_back(const Syntax *syntax) {
 }
 
 void syntax_update(Syntax *syntax, const Buffer *text) {
-    Change change;
-
-    if (!syntax || (syntax->tree && !buffer_difference(newest_text(syntax), text, &change))) {
+    if (!syntax) {
         return;
     }
 
-    if (!edit_beside_gap(syntax, text)) {
-        follow_text(syntax, syntax->text, text);
+    bool had_gap = syntax->newest;
+    bool changed = edit_beside_gap(syntax, text) || follow_text(syntax, syntax->text, text);
+
+    if (syntax->tree && !changed && !had_gap) {
+        return;
     }
 
     forget_blocks(syntax);
