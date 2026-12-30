@@ -3,6 +3,7 @@
 #include "conversions.h"
 #include "editor/text/allocate.h"
 #include "git.h"
+#include "index.h"
 
 #include <inttypes.h>
 
@@ -288,7 +289,7 @@ static void read_old_texts(const char *folder, Entries *entries) {
     free(output);
 }
 
-CompareResult compare_files(const char *folder, Since since, IndexCopy *copy, Comparison *comparison) {
+CompareResult compare_files(const char *folder, Since since, Comparison *comparison) {
     *comparison = (Comparison){0};
     char *commit = NULL;
 
@@ -296,23 +297,24 @@ CompareResult compare_files(const char *folder, Since since, IndexCopy *copy, Co
         return NO_REPOSITORY;
     }
 
-    char *index = index_copy_renew(copy, folder);
+    char *index = index_find(folder);
     CompareResult result = index ? find_start(folder, since, &commit, &comparison->branch) : NO_REPOSITORY;
+    char *copy = result == COMPARED ? index_copy(index) : NULL;
+    free(index);
 
-    if (result != COMPARED) {
-        free(index);
-        return result;
+    if (!copy) {
+        free(commit);
+        return result == COMPARED ? NO_COPY : result;
     }
 
-    // When the index is split, Git would add another part to the repository, even for a copy.
-    const char *const changed[] = {"-c", "core.splitIndex=false", "diff", "--raw", "-z", "--no-abbrev", "--no-renames",
-                                   "--no-ext-diff", "--relative", "--ignore-submodules=dirty", commit, "--", ".", NULL};
+    const char *const changed[] = {"diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-ext-diff", "--relative",
+                                   "--ignore-submodules=dirty", commit, "--", ".", NULL};
     const char *const fresh[] = {"ls-files", "-z", "--others", "--exclude-standard", "--", ".", NULL};
     char *output;
     size_t length;
     Entries entries = {0};
-    bool compared = git_ask_unfiltered(folder, index, changed, &output, &length) == 0;
-    free(index);
+    bool compared = git_ask_unfiltered(folder, copy, changed, &output, &length) == 0;
+    index_copy_delete(copy);
 
     if (compared) {
         read_changed(&entries, folder, output, length);

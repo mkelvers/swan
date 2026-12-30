@@ -1,7 +1,6 @@
 #include "closing.h"
 
 #include "app.h"
-#include "changes.h"
 #include "editor/text/allocate.h"
 #include "opening.h"
 #include "recovering.h"
@@ -234,13 +233,8 @@ bool app_close_tab(void) {
 
 bool app_may_close(void) {
     save_zoom();
-    bool closes = may_close(CLOSE_WINDOW, 0, NULL);
 
-    if (closes) {
-        leave_changes();
-    }
-
-    return closes;
+    return may_close(CLOSE_WINDOW, 0, NULL);
 }
 
 void stop_closing(void) {

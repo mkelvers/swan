@@ -8,6 +8,4 @@ void show_changes(Since since);
 void follow_changes(void);
 // Lists the changes again if they are in sight. Call it when a file or the last commit may have changed.
 void refresh_changes(void);
-// Call it before Swan quits. Nothing of it stays on the disk.
-void leave_changes(void);
 void stop_changes(void);
