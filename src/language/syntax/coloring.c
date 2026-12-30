@@ -6,12 +6,18 @@
 
 #include <string.h>
 
-void forget_blocks(Syntax *syntax) {
-    for (size_t i = 0; i < syntax->block_count; i++) {
-        free(syntax->blocks[i].kinds);
-    }
+static void forget_oldest_block(Syntax *syntax) {
+    Block *block = &syntax->blocks[syntax->oldest_block];
+    syntax->oldest_block = (syntax->oldest_block + 1) % BLOCK_LIMIT;
+    syntax->block_count--;
+    syntax->block_bytes -= block->end - block->start;
+    free(block->kinds);
+}
 
-    syntax->block_count = 0;
+void forget_blocks(Syntax *syntax) {
+    while (syntax->block_count > 0) {
+        forget_oldest_block(syntax);
+    }
 }
 
 static bool is_uppercase(const Buffer *text, size_t start, size_t end) {
@@ -71,57 +77,15 @@ typedef struct {
 
 static void add_layer(Syntax *syntax, Layer layer, size_t start, size_t end);
 
-static TSPoint point_within(TSPoint point, TSPoint start) {
-    return (TSPoint){point.row - start.row, point.row == start.row ? point.column - start.column : point.column};
-}
-
-// What is in a node of code isn't code, such as the > at the start of each line in a quotation.
-static void leave_out_children(TSParser *parser, TSNode node) {
-    uint32_t count = ts_node_named_child_count(node);
-
-    if (count == 0) {
-        ts_parser_set_included_ranges(parser, NULL, 0);
-        return;
-    }
-
-    TSRange *ranges = allocate((count + 1) * sizeof *ranges);
-    uint32_t base = ts_node_start_byte(node);
-    TSPoint origin = ts_node_start_point(node);
-    TSRange range = {0};
-    uint32_t kept = 0;
-
-    for (uint32_t i = 0; i <= count; i++) {
-        TSNode child = i < count ? ts_node_named_child(node, i) : node;
-        range.end_byte = (i < count ? ts_node_start_byte(child) : ts_node_end_byte(node)) - base;
-        range.end_point = point_within(i < count ? ts_node_start_point(child) : ts_node_end_point(node), origin);
-
-        if (range.end_byte > range.start_byte) {
-            ranges[kept++] = range;
-        }
-
-        range.start_byte = ts_node_end_byte(child) - base;
-        range.start_point = point_within(ts_node_end_point(child), origin);
-    }
-
-    ts_parser_set_included_ranges(parser, ranges, kept);
-    free(ranges);
-}
-
 static void add_short_code(Syntax *syntax, Layer around, const Language *language, TSNode node, size_t start,
                            size_t end) {
-    if (!syntax->code_parser) {
-        syntax->code_parser = ts_parser_new();
-    }
-
-    char text[LONG_LINE_BYTES];
     size_t base = around.base + ts_node_start_byte(node);
-    size_t length = ts_node_end_byte(node) - ts_node_start_byte(node);
-    buffer_read(syntax->text, base, length, text);
-    ts_parser_set_language(syntax->code_parser, language->grammar);
-    leave_out_children(syntax->code_parser, node);
-    TSTree *tree = ts_parser_parse_string(syntax->code_parser, NULL, text, (uint32_t)length);
-    add_layer(syntax, (Layer){language, tree, base, around.depth + 1}, start, end);
-    ts_tree_delete(tree);
+    TSTree *tree = tree_of_short_code(syntax, language, node, base);
+
+    if (tree) {
+        add_layer(syntax, (Layer){language, tree, base, around.depth + 1}, start, end);
+        ts_tree_delete(tree);
+    }
 }
 
 static Syntax *part_of(Syntax *syntax, const Language *language, size_t start, size_t end, int depth) {
@@ -192,7 +156,7 @@ static void add_code(Syntax *syntax, Layer around, const TSQueryMatch *match, TS
 
     add_match(syntax, (Match){from, to, match->pattern_index, CODE, around.depth, language});
 
-    // The short ones are parsed while drawing, so that they have their colours at once.
+    // The short ones can be parsed while drawing, so that they have their colours at once.
     if (to - from <= LONG_LINE_BYTES) {
         add_short_code(syntax, around, language, capture.node, start, end);
     } else {
@@ -267,21 +231,56 @@ size_t find_matches(Syntax *syntax, size_t start, size_t end) {
     return syntax->match_count;
 }
 
+static size_t start_of(const Buffer *text, size_t line) {
+    return line < buffer_line_count(text) ? buffer_line_start(text, line) : buffer_length(text);
+}
+
+static bool is_long(const Buffer *text, size_t line) {
+    return start_of(text, line + 1) - start_of(text, line) > PIECE_BYTES * 2;
+}
+
 static Block new_block(Syntax *syntax, size_t offset) {
     const Buffer *text = syntax->text;
-    size_t line = buffer_line_at(text, offset) / BLOCK_LINES * BLOCK_LINES;
-    size_t next = line + BLOCK_LINES;
-    size_t start = buffer_line_start(text, line);
-    size_t end = next < buffer_line_count(text) ? buffer_line_start(text, next) : buffer_length(text);
+    size_t line = buffer_line_at(text, offset);
+    bool in_pieces = is_long(text, line);
+    size_t first = in_pieces ? line : line / BLOCK_LINES * BLOCK_LINES;
+    size_t next = in_pieces ? line + 1 : first + BLOCK_LINES;
+    size_t piece = in_pieces ? PIECE_BYTES : BLOCK_BYTES;
 
-    if (end - start > BLOCK_BYTES) {
-        start += (offset - start) / LONG_LINE_BYTES * LONG_LINE_BYTES;
-        end = end - start < LONG_LINE_BYTES ? end : start + LONG_LINE_BYTES;
+    if (!in_pieces && start_of(text, next) - start_of(text, first) > BLOCK_BYTES) {
+        size_t group = first;
+        size_t after = next;
+        piece = LONG_LINE_BYTES;
+
+        // Without the long lines around it, of which much less may be in sight.
+        for (first = line; first > group && !is_long(text, first - 1);) {
+            first--;
+        }
+
+        for (next = line + 1; next < after && !is_long(text, next);) {
+            next++;
+        }
     }
 
-    Block block = {start, end, allocate(end - start)};
+    size_t start = start_of(text, first);
+    size_t end = start_of(text, next);
+    start += (offset - start) / piece * piece;
+    end = end - start < piece ? end : start + piece;
+    Block block = {
+        .start = start,
+        .end = end,
+        .kinds = allocate(end - start),
+        .arrived = kept.arrived,
+        .added = kept.added,
+        .since = kept.uses,
+    };
     memset(block.kinds, KIND_TEXT, end - start);
+    show_short_code(block.since);
+    kept.missing = false;
     size_t count = find_matches(syntax, start, end);
+    block.waiting = kept.missing;
+    block.colored = !block.waiting;
+    block.since = kept.uses == block.since ? SIZE_MAX : block.since;
 
     for (size_t i = 0; i < count; i++) {
         Match match = syntax->matches[i];
@@ -296,35 +295,78 @@ static Block new_block(Syntax *syntax, size_t offset) {
     return block;
 }
 
+static bool has_short_code(const Block *block) {
+    if (block->since == SIZE_MAX) {
+        return true;
+    }
+
+    // One that stays in sight keeps all code that was used after it, such as what you type beside it.
+    bool old = kept.added - block->added > SHORT_CODE_BYTES;
+
+    return !old && block->since >= kept.forgotten && (!block->waiting || block->arrived == kept.arrived);
+}
+
+static Block *find_block(Syntax *syntax, size_t offset) {
+    for (size_t i = 0; i < syntax->block_count; i++) {
+        size_t index = (syntax->latest_block + i) % syntax->block_count;
+        Block *block = &syntax->blocks[(syntax->oldest_block + index) % BLOCK_LIMIT];
+
+        if (offset >= block->start && offset < block->end) {
+            syntax->latest_block = index;
+            return block;
+        }
+    }
+
+    return NULL;
+}
+
 Kind syntax_kind_at(Syntax *syntax, size_t offset) {
     if (!syntax || !syntax->tree || offset >= buffer_length(syntax->text)) {
         return KIND_TEXT;
     }
 
-    size_t index;
+    if (!syntax->blocks) {
+        syntax->blocks = allocate(BLOCK_LIMIT * sizeof *syntax->blocks);
+    }
 
-    for (size_t i = 0; i < syntax->block_count; i++) {
-        index = (syntax->latest_block + i) % syntax->block_count;
-        const Block *block = &syntax->blocks[index];
+    Block *found = find_block(syntax, offset);
+    unsigned char *kinds = NULL;
 
-        if (offset >= block->start && offset < block->end) {
-            syntax->latest_block = index;
-            return (Kind)block->kinds[offset - block->start];
+    if (found && has_short_code(found)) {
+        show_short_code(found->since);
+        return (Kind)found->kinds[offset - found->start];
+    }
+
+    if (found) {
+        syntax->block_bytes -= found->end - found->start;
+        found->end = found->start;
+
+        if (found->colored) {
+            kinds = found->kinds;
+            found->kinds = NULL;
         }
     }
 
     // This can finish the parse of a part, which forgets every block.
+    kept.can_wait = found;
     Block block = new_block(syntax, offset);
+    size_t size = block.end - block.start;
 
-    if (syntax->block_count < BLOCK_LIMIT) {
-        index = syntax->block_count++;
-    } else {
-        index = (syntax->latest_block + 1) % BLOCK_LIMIT;
-        free(syntax->blocks[index].kinds);
+    if (block.waiting && kinds) {
+        memcpy(block.kinds, kinds, size);
+        block.colored = true;
     }
 
-    syntax->blocks[index] = block;
-    syntax->latest_block = index;
+    free(kinds);
+
+    while (syntax->block_count == BLOCK_LIMIT ||
+           (syntax->block_count > 0 && syntax->block_bytes + size > BLOCKS_BYTES)) {
+        forget_oldest_block(syntax);
+    }
+
+    syntax->latest_block = syntax->block_count++;
+    syntax->blocks[(syntax->oldest_block + syntax->latest_block) % BLOCK_LIMIT] = block;
+    syntax->block_bytes += size;
 
     return (Kind)block.kinds[offset - block.start];
 }

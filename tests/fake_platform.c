@@ -700,7 +700,7 @@ void platform_after(double seconds, void (*callback)(void *), void *context) {
 }
 
 double platform_time(void) {
-    return now;
+    return now += fake.look_seconds;
 }
 
 PlatformWatch *platform_watch(const char *folder, void (*changed)(void *context, const char *path), void *context) {

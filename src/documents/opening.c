@@ -127,11 +127,12 @@ void open_language(void) {
 }
 
 void language_installed(void) {
-    if (app.left.syntax) {
-        // It can have code in the new language.
-        syntax_update(app.left.syntax, app.left.editor.buffer);
-    } else {
+    if (!app.left.syntax) {
         open_syntax();
+    }
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        syntax_language_installed(side_of(tab_at(i))->syntax);
     }
 
     platform_redraw();
