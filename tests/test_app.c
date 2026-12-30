@@ -3700,7 +3700,6 @@ static void test_installed_language(void) {
     stop();
 }
 
-// Of a tab that is in sight again only later, and of the lines from before an open change.
 static void test_installed_language_in_changes(void) {
     static const char *const names[] = {"javascript", "markdown"};
 
