@@ -70,13 +70,15 @@ static Buffer *read_committed(const char *path, Endings *endings) {
     return buffer_new(text, length);
 }
 
-static LineChange *compare(const Buffer *old, const Buffer *now, size_t *count) {
+static LineChange *compare(const Buffer *old, Endings endings, const Buffer *now, size_t *count, bool *converted) {
     size_t old_length = buffer_length(old);
     size_t length = buffer_length(now);
     char *old_text = allocate(old_length);
     char *text = allocate(length);
     buffer_read(old, 0, old_length, old_text);
     buffer_read(now, 0, length, text);
+    *converted = converts_endings(endings, text, length);
+    length = *converted ? unify_endings(text, length) : length;
     LineChange *list = lines_compare(old_text, old_length, text, length, count);
     free(old_text);
     free(text);
@@ -95,7 +97,8 @@ static void find_marks(void *context) {
     }
 
     if (job.committed.text) {
-        job.list = compare(job.committed.text, job.text, &job.count);
+        bool converted;
+        job.list = compare(job.committed.text, job.committed.endings, job.text, &job.count, &converted);
     }
 }
 
@@ -192,11 +195,12 @@ Marks visible_marks(void) {
                    .ready = marks.ready};
 }
 
-LineChange *compare_with(const Buffer *old, size_t *count) {
+LineChange *compare_with(const Buffer *old, Endings endings, size_t *count, bool *converted) {
     const Buffer *text = app.left.editor.buffer;
     *count = 0;
+    *converted = false;
 
-    return buffer_length(text) <= SIZE_LIMIT ? compare(old, text, count) : NULL;
+    return buffer_length(text) <= SIZE_LIMIT ? compare(old, endings, text, count, converted) : NULL;
 }
 
 void stop_marking(void) {
