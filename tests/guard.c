@@ -10,7 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/proc.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -29,17 +31,81 @@ static void find_temporary(char path[PATH_MAX], const char *name) {
     }
 }
 
+static bool has_open(pid_t process, const struct stat *file) {
+    struct proc_fdinfo files[256];
+    int bytes = proc_pidinfo(process, PROC_PIDLISTFDS, 0, files, sizeof files);
+    for (int i = 0; i < bytes / (int)sizeof *files; i++) {
+        struct vnode_fdinfo info;
+        if (files[i].proc_fdtype == PROX_FDTYPE_VNODE &&
+            proc_pidfdinfo(process, files[i].proc_fd, PROC_PIDFDVNODEINFO, &info, sizeof info) == sizeof info &&
+            info.pvi.vi_stat.vst_ino == file->st_ino && info.pvi.vi_stat.vst_dev == (uint32_t)file->st_dev) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool is_guard(pid_t process, struct proc_bsdinfo *info) {
+    return proc_pidinfo(process, PROC_PIDTBSDINFO, 0, info, sizeof *info) == sizeof *info &&
+           strcmp(info->pbi_comm, "guard") == 0;
+}
+
+// The processes themselves are the queue, so one that is killed leaves nothing behind. It includes the guards of older
+// branches, which don't keep to it.
+static bool is_next(const struct stat *lock) {
+    struct proc_bsdinfo own;
+    pid_t processes[4096];
+    int bytes = proc_listpids(PROC_UID_ONLY, getuid(), processes, sizeof processes);
+    if (bytes <= 0 || bytes == sizeof processes ||
+        proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &own, sizeof own) != sizeof own) {
+        errx(1, "cannot list all processes");
+    }
+
+    for (size_t i = 0; i < bytes / sizeof(pid_t); i++) {
+        struct proc_bsdinfo other;
+        struct proc_bsdinfo parent;
+        // A keeper is a child of its guard.
+        if (!is_guard(processes[i], &other) || other.pbi_status == SSTOP || is_guard((pid_t)other.pbi_ppid, &parent)) {
+            continue;
+        }
+
+        bool earlier = other.pbi_start_tvsec != own.pbi_start_tvsec    ? other.pbi_start_tvsec < own.pbi_start_tvsec
+                       : other.pbi_start_tvusec != own.pbi_start_tvusec ? other.pbi_start_tvusec < own.pbi_start_tvusec
+                                                                        : other.pbi_pid < own.pbi_pid;
+        pid_t child;
+        // One with a child has the lock already.
+        if (earlier && proc_listpids(PROC_PPID_ONLY, other.pbi_pid, &child, sizeof child) <= 0 &&
+            has_open(processes[i], lock)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void look_around(int reason) {
+    (void)reason;
+}
+
 static void take_lock(pid_t parent) {
     char path[PATH_MAX];
     find_temporary(path, "swan-tests.lock");
 
     int file = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (file < 0) {
+    struct stat lock;
+    if (file < 0 || fstat(file, &lock) < 0) {
         err(1, "cannot open %s", path);
     }
 
-    for (bool told = false; flock(file, LOCK_EX | LOCK_NB) < 0;) {
-        if (errno != EWOULDBLOCK) {
+    // Older guards try twice a second. The first in line gets the lock before them, because it waits in the kernel.
+    sigaction(SIGALRM, &(struct sigaction){.sa_handler = look_around}, NULL);
+    setitimer(ITIMER_REAL, &(struct itimerval){{0, 250000}, {0, 250000}}, NULL);
+
+    for (bool told = false, next = false;;) {
+        next = next || is_next(&lock);
+        if (next && flock(file, LOCK_EX | (told ? 0 : LOCK_NB)) == 0) {
+            break;
+        }
+        if (next && errno != EWOULDBLOCK && errno != EINTR) {
             err(1, "cannot lock %s", path);
         }
         if (getppid() != parent) {
@@ -48,9 +114,12 @@ static void take_lock(pid_t parent) {
         if (!told) {
             warnx("waiting for another Swan check to end");
             told = true;
+        } else if (!next) {
+            pause();
         }
-        usleep(500000);
     }
+
+    setitimer(ITIMER_REAL, &(struct itimerval){0}, NULL);
 }
 
 static void remove_scratch(char *path) {
@@ -178,19 +247,46 @@ static int watch(pid_t child, pid_t parent, size_t limit) {
     return 128 + interrupted;
 }
 
-static void cleanup(pid_t child) {
+static void cleanup(pid_t group) {
     // The command can exit while its children still own the process group.
-    killpg(child, SIGTERM);
+    killpg(group, SIGTERM);
     for (int i = 0; i < 20; i++) {
-        waitpid(child, NULL, WNOHANG);
-        if (killpg(child, 0) < 0 && errno == ESRCH) {
+        if (killpg(group, 0) < 0 && errno == ESRCH) {
             return;
         }
         usleep(50000);
     }
-    killpg(child, SIGKILL);
-    while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {
+    killpg(group, SIGKILL);
+}
+
+// Cleans up once the guard ends, also if it was killed. The keeper has the lock too, so the next check waits for it.
+static int start_keeper(char *scratch) {
+    int ends[2];
+    if (pipe(ends) < 0 || fcntl(ends[1], F_SETFD, FD_CLOEXEC) < 0) {
+        err(1, "pipe");
     }
+    pid_t keeper = fork();
+    if (keeper < 0) {
+        err(1, "fork");
+    }
+    if (keeper > 0) {
+        close(ends[0]);
+        return ends[1];
+    }
+
+    // What stops the guard must not stop this.
+    setpgid(0, 0);
+    close(ends[1]);
+    pid_t group;
+    bool started = read(ends[0], &group, sizeof group) == sizeof group;
+    char byte;
+    while (read(ends[0], &byte, 1) < 0 && errno == EINTR) {
+    }
+    if (started) {
+        cleanup(group);
+    }
+    remove_scratch(scratch);
+    _exit(0);
 }
 
 static unsigned number(const char *text) {
@@ -213,14 +309,19 @@ int main(int count, char **args) {
     check_running();
     char scratch[PATH_MAX];
     make_scratch(scratch);
+    int keeper = start_keeper(scratch);
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
     signal(SIGHUP, stop);
     signal(SIGALRM, stop);
     alarm(seconds);
     pid_t child = start(args + 3);
+    if (write(keeper, &child, sizeof child) != sizeof child) {
+        err(1, "cannot tell the keeper");
+    }
     int result = watch(child, parent, limit);
-    cleanup(child);
-    remove_scratch(scratch);
+    close(keeper);
+    while (waitpid(-1, NULL, 0) > 0 || errno == EINTR) {
+    }
     return result;
 }
