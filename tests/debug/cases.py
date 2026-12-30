@@ -79,6 +79,14 @@ def mixed_line_endings(folder):
     write(folder, "mixed.txt", b"a\r\nb\r\nchanged\r\nd\r\ne\r\n")
 
 
+def longer_names_in_git(folder):
+    subprocess.run(["git", "-C", folder, "init", "-q", "--object-format=sha256"], check=True)
+    write(folder, "notes.txt", "one\ntwo\nthree\n")
+    write(folder, "same.txt", "one\n")
+    commit(folder)
+    write(folder, "notes.txt", "one\nchanged\nthree\n")
+
+
 CASES = {
     # What it is about: the project, the languages and the checks that could see it. Then how the reason starts if a check rightly can't say anything.
     "typing in a long script inside a page": (embedded_code, "html,javascript,css", "editing,colours"),
@@ -90,4 +98,5 @@ CASES = {
     "copying text that isn't UTF-8": (damaged_text, "c", "editing"),
     "thousands of changed files": (many_changes, "c", "speed"),
     "restoring a line with another line ending": (mixed_line_endings, "c", "line marks"),
+    "a repository with SHA-256 names": (longer_names_in_git, "c", "sidebar,line marks,changes list"),
 }
