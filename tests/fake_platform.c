@@ -170,6 +170,13 @@ bool fake_finish_one(void) {
     job_count--;
     memmove(jobs, jobs + 1, job_count * sizeof *jobs);
     job.work(job.context);
+
+    if (fake.before_shown) {
+        void (*happens)(void) = fake.before_shown;
+        fake.before_shown = NULL;
+        happens();
+    }
+
     now += fake.show_seconds;
     job.done(job.context);
 

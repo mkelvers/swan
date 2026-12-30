@@ -1244,6 +1244,7 @@ static void test_sidebar_changes(void) {
     fake_file("/project/d/four.txt", "4");
     CHECK(is_listed("one.txt") && !is_listed("d"));
     app_set_active(true);
+    fake_finish_work();
     CHECK(!is_listed("one.txt") && !is_listed("three.txt") && is_listed("two.txt") && is_listed("new.txt"));
     CHECK(is_above("d", "c") && !is_listed("four.txt") && is_highlighted("new.txt"));
 
@@ -1251,12 +1252,14 @@ static void test_sidebar_changes(void) {
     size_t open = tab_count();
     platform_delete("/project/z.txt");
     click_name("z.txt");
+    fake_finish_work();
     CHECK(tab_count() == open && !is_listed("z.txt") && strstr(fake.last_question, "Couldn’t open “z.txt”"));
 
     // One that is a folder by now isn't opened as a workspace.
     platform_delete("/project/c");
     fake_file("/project/c/three.txt", "3");
     click_name("c");
+    fake_finish_work();
     CHECK(tab_count() == open && strcmp(workspace_folder(), "/project") == 0 && is_above("c", "d"));
     click_name("c");
     CHECK(is_listed("three.txt"));
@@ -1277,9 +1280,11 @@ static void test_sidebar_changes(void) {
     CHECK(is_listed("four.txt"));
     fake.unreadable = "/project/d";
     app_set_active(true);
+    fake_finish_work();
     CHECK(!is_listed("four.txt") && is_listed("d") && fake.questions == questions + 1);
     platform_delete("/project/d/four.txt");
     click_name("d");
+    fake_finish_work();
     CHECK(fake.questions == questions + 2 && !is_listed("d"));
 
     // The same goes for the workspace itself.
@@ -1288,6 +1293,7 @@ static void test_sidebar_changes(void) {
     CHECK(fake.questions == questions + 3 && !is_listed("a"));
     fake.unreadable = NULL;
     app_set_active(true);
+    fake_finish_work();
     CHECK(is_listed("a"));
     stop();
 }
@@ -1586,6 +1592,7 @@ static void test_deleting_files(void) {
     // Whoever goes on typing while it runs keeps the cursor.
     fake_file("/project/d.txt", "d");
     app_set_active(true);
+    fake_finish_work();
     click_name("c.txt");
     type("my ");
     command_click("d.txt");
@@ -1738,6 +1745,7 @@ static void test_menu(void) {
     CHECK(!is_there("/project/a/one.txt") && !is_there("/project/b.txt") && drawn_word("Delete").x < 0);
     fake_file("/project/b.txt", "b");
     app_set_active(true);
+    fake_finish_work();
 
     // It fits into a window that is lower than it is, and closes with it.
     right_click("b.txt");
@@ -1803,6 +1811,7 @@ static void test_naming_files(void) {
     fake_file("/project/a/late.txt", "");
     app_set_active(false);
     app_set_active(true);
+    fake_finish_work();
     CHECK(is_red() && listed("late.txt").x >= 0 && fake.questions == files);
 
     // Going away drops it. So does an empty name.
@@ -1851,6 +1860,7 @@ static void test_naming_files(void) {
     platform_delete("/project/a/late.txt");
     platform_delete("/project/a/hello.c");
     app_set_active(true);
+    fake_finish_work();
     CHECK(!is_listed("lost") && !is_listed("a"));
     type("x");
     CHECK(text_is("xint a;") || text_is("int a;x"));
@@ -2389,6 +2399,123 @@ static void test_watching(void) {
     stop();
 }
 
+static void test_refreshing_in_background(void) {
+    fake_file("/project/a/one.txt", "");
+    fake_file("/project/b.txt", "b");
+    fake_file("/project/old.o", "");
+    fake.ignored = "./old.o";
+    start("/project");
+    fake_wait(5);
+    CHECK(is_grey("old.o"));
+
+    // The window doesn't wait for the list, which shows as it was until then.
+    int lists = fake.lists;
+    fake.busy = true;
+    fake_file("/project/new.txt", "");
+    fake_change("/project");
+    fake_wait(2);
+    app_set_active(true);
+    CHECK(fake.lists == lists && !is_listed("new.txt") && is_listed("b.txt"));
+
+    // What is selected meanwhile stays selected.
+    click_name("b.txt");
+    app_command(COMMAND_SIDEBAR);
+    CHECK(is_selected("b.txt"));
+    fake.busy = false;
+    fake_wait(0.01);
+    CHECK(is_listed("new.txt") && is_grey("old.o") && !is_grey("new.txt"));
+    CHECK(is_selected("b.txt") && !is_selected("new.txt"));
+
+    // A folder that is opened meanwhile stays open.
+    fake_wait(5);
+    fake.busy = true;
+    fake_file("/project/newer.txt", "");
+    fake_change("/project");
+    fake_wait(2);
+    click_name("a");
+    CHECK(is_listed("one.txt"));
+    fake.busy = false;
+    fake_wait(0.01);
+    CHECK(is_listed("one.txt") && is_listed("newer.txt"));
+
+    // The rows of a workspace that is gone never show in another one.
+    fake.busy = true;
+    fake_file("/other/c.txt", "");
+    fake_change("/project");
+    fake_wait(2);
+    app_open("/other");
+    fake.busy = false;
+    fake_wait(2);
+    CHECK(is_listed("c.txt") && !is_listed("newer.txt"));
+    fake.busy = true;
+    fake_change("/other");
+    fake_wait(2);
+    run_action("workspace: close");
+    fake.busy = false;
+    fake_wait(2);
+    CHECK(!is_listed("c.txt"));
+    stop();
+}
+
+static void add_late_file(void) {
+    fake_file("/project/late.txt", "");
+    app_set_active(false);
+    app_set_active(true);
+}
+
+static void make_file(void) {
+    right_click("b.txt");
+    choose("New File");
+    type("made.txt");
+    CHECK(app_key(KEY_ENTER, 0));
+}
+
+static void test_changes_before_shown(void) {
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    fake_wait(5);
+
+    // The change came after the folder was read, so it is read once more.
+    app_set_active(false);
+    app_set_active(true);
+    fake.before_shown = add_late_file;
+    CHECK(fake_finish_one() && !fake.before_shown && !is_listed("late.txt"));
+    fake_wait(2);
+    CHECK(is_listed("late.txt"));
+
+    // What was read before the user made a file never hides it.
+    app_set_active(false);
+    app_set_active(true);
+    fake.before_shown = make_file;
+    CHECK(fake_finish_one() && !fake.before_shown && is_listed("made.txt"));
+    fake_finish_work();
+    CHECK(is_listed("made.txt") && is_listed("late.txt"));
+
+    // Git answers while the folder is being read.
+    fake_wait(5);
+    fake.ignored = "./b.txt";
+    fake_change("/project/.git");
+    fake.busy = true;
+    fake_wait(2);
+    app_set_active(false);
+    app_set_active(true);
+    fake.busy = false;
+    int lists = fake.lists;
+
+    while (!is_grey("b.txt")) {
+        CHECK(fake_finish_one());
+    }
+
+    CHECK(fake.lists == lists);
+
+    while (fake.lists == lists) {
+        CHECK(fake_finish_one());
+    }
+
+    CHECK(is_grey("b.txt"));
+    stop();
+}
+
 static void test_long_sidebar(void) {
     char path[128];
 
@@ -2412,6 +2539,7 @@ static void test_long_sidebar(void) {
     // Coming back, opening a file and larger text leave it where it was.
     app_set_active(false);
     app_set_active(true);
+    fake_finish_work();
     CHECK(listed("12.txt").y == y);
     click_name("12.txt");
     CHECK(strcmp(current_path(), "/project/12.txt") == 0 && listed("12.txt").y == y && app.left.view.scroll_y == 0);
@@ -2436,6 +2564,7 @@ static void test_long_sidebar(void) {
     }
 
     app_set_active(true);
+    fake_finish_work();
     CHECK(is_listed("98.txt") && is_listed("99.txt"));
     stop();
 }
@@ -7666,6 +7795,8 @@ int main(int count, char **arguments) {
     test_waiting_for_git();
     test_saving_ignore_rules();
     test_watching();
+    test_refreshing_in_background();
+    test_changes_before_shown();
     test_long_sidebar();
     test_sidebar_width();
     test_zoomed_sidebar();
