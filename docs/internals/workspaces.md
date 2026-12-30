@@ -32,6 +32,8 @@ This follows the watcher of the workspace. A file outside it is only looked at w
 
 The sidebar has to match the disk without reading a whole project. It reads only the workspace folder and the folders you have open in it. It reads them again when they change on disk, after a save, and when Swan becomes active.
 
+Reading and sorting them again happens in the background, because a folder can have tens of thousands of files and an agent can change it all the time. The window only takes over the rows. If you open, close or rename something in the sidebar meanwhile, the result no longer fits, and it reads them once more. What you do to files in the sidebar itself is the exception. It waits for the new rows, because it selects some of them right after.
+
 ### Colours from Git
 
 You open Swan to see what changed, often while another program is still changing it. So each file has the colour of what happened to it since the last commit, and a folder has the colour of what is in it, even while it is closed. Staging makes no difference.
@@ -76,7 +78,7 @@ If the index is sparse, Git can also add objects when it only reads it, and no s
 
 Git can lack the old text of a file, as in a partial clone, and Swan never lets it use the network to get one. `git diff` then fails as a whole, because it reads the old text of each file with a new time to see whether it is the same. So when it fails, Swan asks again with `diff.autoRefreshIndex=false`, which needs no texts but also lists the files that are the same. Those go away with two more questions: what differs between the commit and the index, and between the index and the disk. Neither needs the old texts. While one is missing, a file can still be in the list without a change: if its content was staged or committed and then changed back, if it has a conflict and was changed back, or if it was only saved with other line endings. A commit whose folders are missing, as in a clone with `--filter=tree:0`, gives no list. Hashing the files with `git hash-object` would be wrong for some, because it doesn't look in the index and so changes line endings that Git would leave alone.
 
-All of it is put together in the background. It is asked for again whenever the bars are, but only while the list is in sight, and at most a third of the time goes to Git. A new list keeps the place you were at and the colours it had. Binary files, those above 16 MB, and those that get no bars because Git has another text of them or none, have only their name in it. So do the last ones once all texts together reach 64 MB.
+All of it is put together in the background. It is asked for again whenever the bars are, but only while the list is in sight, and at most a third of the time goes to Git. A new list keeps the place you were at and the colours it had. Links, binary files, those above 16 MB, and those that get no bars because Git has another text of them or none, have only their name in it. So do the last ones once all texts together reach 64 MB.
 
 ### Changing files
 
@@ -99,3 +101,5 @@ The icons are SVG files from [Material Icon Theme](https://github.com/material-e
 Closing a tab, the workspace or the window all goes through `src/documents/closing.c`. It asks once about every file that would lose changes. If a file can't be saved, or you cancel, everything stays open.
 
 Swan also writes each tab with unsaved changes to its own recovery file, and offers them all after a crash.
+
+A save writes a new file and puts it in the place of the old one, so the file is always whole, even if the Mac loses power. A file with several names, called hard links, would lose the link that way, and its other names would keep the old text. VS Code, Zed, Vim, Neovim and Sublime Text all keep the link by default, so Swan writes into such a file instead. That can stop in the middle. So the save first writes a copy of its text in the format of a recovery file, and waits until the disk has it. After a crash, Swan offers it as usual, and says that the file may be damaged. The copy isn't the recovery file of the tab, because typing and undo change or delete that one while the save still runs. If the write stops in the middle, nothing in the tab counts as saved any more, and the copy becomes its recovery file, so there is never an older text beside a newer one. If the copy can't be made, the file is replaced like any other and loses its link, because its text matters more.

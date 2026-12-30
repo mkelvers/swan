@@ -337,6 +337,14 @@ static const char *press(const char *name) {
     return what_was_refused() ? "Swan has no such shortcut, and a run never gives a key to macOS" : NULL;
 }
 
+// NSString leaves out a byte order mark at the start, so there must be something before it.
+static NSString *exact_string(const char *text, size_t length) {
+    NSMutableData *data = [NSMutableData dataWithBytes:" " length:1];
+    [data appendBytes:text length:length];
+
+    return [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] substringFromIndex:1];
+}
+
 static const char *type(yyjson_val *input) {
     const char *text = text_of(input, "text");
     size_t length = text ? yyjson_get_len(yyjson_obj_get(input, "text")) : 0;
@@ -357,8 +365,7 @@ static const char *type(yyjson_val *input) {
         if (!whole && (text[i] == '\n' || text[i] == '\t')) {
             press(text[i] == '\n' ? "enter" : "tab");
         } else {
-            NSString *part = [[NSString alloc] initWithBytes:text + i length:size encoding:NSUTF8StringEncoding];
-            [window_view() insertText:part replacementRange:NSMakeRange(NSNotFound, 0)];
+            [window_view() insertText:exact_string(text + i, size) replacementRange:NSMakeRange(NSNotFound, 0)];
         }
 
         turn_end(turn, "key");

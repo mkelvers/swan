@@ -404,19 +404,23 @@ static void test_comparison(void) {
     CHECK(unlink(in_folder("compared/src/gone.c")) == 0);
     CHECK(symlink("a b.c", in_folder("compared/src/link.c")) == 0);
     GIT("compared", "add", "src/link.c");
+    CHECK(symlink("a b.c", in_folder("compared/src/new link.c")) == 0);
+    CHECK(symlink("nowhere", in_folder("compared/src/new lost link.c")) == 0);
 
     CHECK(compare_files(in_folder("compared"), SINCE_COMMIT, &since) == COMPARED && !since.branch);
-    CHECK(since.count == 6 && was(compared(&since, "compared/src/a b.c"), "two\n"));
+    CHECK(since.count == 8 && was(compared(&since, "compared/src/a b.c"), "two\n"));
     CHECK(was(compared(&since, "compared/src/gone.c"), "gone") && compared(&since, "compared/src/gone.c")->gone);
     CHECK(was(compared(&since, "compared/src/blåbær\n.c"), ""));
     CHECK(was(compared(&since, "compared/src/forgotten.c"), "old"));
     CHECK(!compared(&since, "compared/src/forgotten.c")->gone);
     CHECK(!compared(&since, "compared/src/new.c")->old.there && compared(&since, "compared/src/link.c")->opaque);
+    CHECK(!compared(&since, "compared/src/new.c")->opaque && compared(&since, "compared/src/new link.c")->opaque);
+    CHECK(compared(&since, "compared/src/new lost link.c")->opaque);
     comparison_free(&since);
 
     // A folder inside the repository has only its own files.
     write_text("compared/top.c", "");
-    CHECK(compare_files(in_folder("compared/src"), SINCE_COMMIT, &since) == COMPARED && since.count == 6);
+    CHECK(compare_files(in_folder("compared/src"), SINCE_COMMIT, &since) == COMPARED && since.count == 8);
     comparison_free(&since);
 
     // What the branch has committed counts, but not what the main one has got since.
@@ -827,6 +831,58 @@ static void test_endings(uint64_t rounds) {
             free(outputs[side]);
         }
     }
+}
+
+static void check_large(const char *name, const char *old, const char *added, Endings expected) {
+    enum { LARGE = COMPARED_LIMIT + 1 };
+    char path[64];
+    char inner[64];
+    snprintf(inner, sizeof inner, "%s/e\xCC\x81", name);
+    snprintf(path, sizeof path, "%s/a [b]*.c", inner);
+    GIT(".", "init", "--quiet", in_folder(name));
+    GIT(name, "config", "core.autocrlf", "false");
+    write_text(path, old);
+    COMMIT(name);
+    char *large = malloc(LARGE + 16);
+    size_t length = 0;
+
+    while (length < LARGE) {
+        length += strlen(strcpy(large + length, added));
+    }
+
+    write_text(path, large);
+    free(large);
+    GIT(name, "add", "--all");
+    write_text(path, "one\r\nthree\r\n");
+    GIT(name, "config", "core.autocrlf", "true");
+    Comparison since;
+    CHECK(compare_files(in_folder(inner), SINCE_COMMIT, &since) == COMPARED);
+    const ComparedFile *file = compared(&since, path);
+    CHECK(was(file, old) && file->endings == expected);
+    comparison_free(&since);
+}
+
+// Swan doesn't read these, but how they end decides what Git does with the file.
+static void test_large_texts_in_index(void) {
+    check_large("large pairs", "one\ntwo\n", "one\r\n", ENDINGS_KEPT);
+    check_large("large mixed", "one\ntwo\n", "one\r\ntwo\n", ENDINGS_KEPT);
+    check_large("large lines", "one\r\ntwo\r\n", "one\n", ENDINGS_GUESSED);
+}
+
+static void test_lost_text_in_index(void) {
+    GIT(".", "init", "--quiet", in_folder("lost pairs"));
+    GIT("lost pairs", "config", "core.autocrlf", "false");
+    write_text("lost pairs/a.c", "one\r\ntwo\r\n");
+    COMMIT("lost pairs");
+    write_text("lost pairs/a.c", "one\r\ntwo\r\nthree\r\n");
+    GIT("lost pairs", "add", "a.c");
+    lose_object("lost pairs", ":a.c");
+    write_text("lost pairs/a.c", "one\r\nnew\r\n");
+    GIT("lost pairs", "config", "core.autocrlf", "true");
+    Comparison since;
+    CHECK(compare_files(in_folder("lost pairs"), SINCE_COMMIT, &since) == COMPARED && since.count == 1);
+    CHECK(was(&since.files[0], "one\r\ntwo\r\n") && since.files[0].endings == ENDINGS_KEPT);
+    comparison_free(&since);
 }
 
 // Git fetches a text that it doesn't have, with a program that the repository can choose.
@@ -1375,6 +1431,8 @@ int main(int count, char **arguments) {
     test_large_index();
     test_conversions();
     test_endings(count > 2 ? strtoull(arguments[2], NULL, 10) : 4);
+    test_large_texts_in_index();
+    test_lost_text_in_index();
     test_program_of_repository();
     test_missing_text();
     test_quiet_looks();

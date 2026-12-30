@@ -67,10 +67,17 @@ static int ask(uint64_t only, size_t count) {
     const char *const buttons[3] = {count == 1 ? "Save" : "Save All", "Don’t Save", "Cancel"};
     const char **names = allocate(count * sizeof *names);
     char title[ERROR_LIMIT];
+    const char *detail = "Your changes will be lost if you don’t save them.";
     size_t index = 0;
 
     for (size_t i = 0; i < count; i++) {
-        names[i] = display_name(next_modified(only, &index));
+        Tab *tab = next_modified(only, &index);
+        names[i] = display_name(tab);
+
+        if (tab->half_written) {
+            detail = "A save stopped in the middle, so the text from before is gone too. All of it will be lost if you "
+                     "don’t save it.";
+        }
     }
 
     if (count == 1) {
@@ -79,7 +86,7 @@ static int ask(uint64_t only, size_t count) {
         snprintf(title, sizeof title, "Save changes to %zu files?", count);
     }
 
-    int answer = ask_about(title, names, count, "Your changes will be lost if you don’t save them.", buttons, 3);
+    int answer = ask_about(title, names, count, detail, buttons, 3);
     free(names);
 
     return answer;
@@ -101,6 +108,7 @@ static bool settle(uint64_t only, bool *saves) {
         for (Tab *tab; (tab = next_modified(only, &index));) {
             tab->saved = side_of(tab)->editor.revision;
             drop_recovery(tab);
+            tab->half_written = false;
         }
 
         update_title();
