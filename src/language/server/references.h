@@ -4,7 +4,7 @@
 
 #include <yyjson.h>
 
-// Forgets the question before. Returns false if the server can't help.
+// Forgets the question before.
 bool begin_references(Server *server, const char *path, size_t offset);
 // Asks about the offset of begin_references. The document has to be open.
 void ask_references(Server *server, const Document *about);

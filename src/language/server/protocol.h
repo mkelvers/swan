@@ -11,7 +11,7 @@ yyjson_mut_doc *new_call(const char *method, yyjson_mut_val **parameters);
 yyjson_mut_doc *new_document_call(const Document *about, const char *method, yyjson_mut_val **parameters,
                                   yyjson_mut_val **document);
 void add_position(yyjson_mut_doc *message, yyjson_mut_val *object, const char *name, const Buffer *text, size_t offset);
-// Both take the message. send_request returns the id of the answer.
+// Both take the message.
 void send_message(Server *server, yyjson_mut_doc *message);
 int send_request(Server *server, yyjson_mut_doc *message);
 // Only clangd understands these two.

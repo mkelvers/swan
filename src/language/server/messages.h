@@ -17,6 +17,6 @@ typedef enum {
 void inbox_add(Inbox *inbox, const char *bytes, size_t length);
 // The body stays valid until something is added or the inbox is cleared.
 InboxState inbox_next(Inbox *inbox, const char **body, size_t *length);
-// Returns the bytes that the last body is in, which the caller frees. The inbox keeps what comes after it.
+// The caller frees it. It has the bytes of the last body, and the inbox keeps what comes after them.
 char *inbox_take(Inbox *inbox);
 void inbox_clear(Inbox *inbox);

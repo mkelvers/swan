@@ -84,8 +84,7 @@ static bool is_digit(char letter) {
 
 #define NAME_LETTERS "0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
-// Swan can't move through the places of a snippet, so it keeps the text that they show at first and selects the first
-// place.
+// Swan can't move through the places of a snippet, so only the first one is selected.
 static char *without_snippets(const char *text, size_t *start, size_t *end) {
     char *plain = allocate(strlen(text) + 1);
     size_t length = 0;
@@ -145,8 +144,7 @@ static char *without_snippets(const char *text, size_t *start, size_t *end) {
     return plain;
 }
 
-// A word ends at a -, but a name such as align-content doesn't. What was typed of it before the word has to be the same,
-// and only the rest is still to be compared.
+// A word ends at a -, but a name such as align-content doesn't.
 static const char *rest_of_name(const Buffer *text, size_t start, size_t start_of_word, const char *filter) {
     char typed[64];
     size_t length = start < start_of_word ? start_of_word - start : 0;
@@ -259,7 +257,6 @@ bool server_triggers(const Server *server, char typed) {
     return server && server->edited.path && server->ready && typed && strchr(server->triggers, typed);
 }
 
-// A place at the cursor can stay before what was typed since, or move after it.
 static size_t place_now(const Server *server, size_t place, bool after) {
     size_t length = buffer_length(server->edited.text);
     size_t head = server->answer_offset + length - server->answer_length;

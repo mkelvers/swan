@@ -20,7 +20,7 @@ enum { OPEN_LIMIT = 8 };
 struct LoadJob {
     Server *server; // NULL once it doesn't wait for the text any more.
     char *(*load)(const char *path, size_t *length, FileStamp *stamp);
-    Document document; // Without a text if the file can't be read.
+    Document document;
     FileStamp stamp;
     bool missing;
     WrittenMessage message;
@@ -121,7 +121,6 @@ static void load_file(void *context) {
     }
 }
 
-// Any file if the path is NULL.
 static OpenFile *find_unloaded(Search *search, const char *path) {
     for (size_t i = 0; i < search->open_count; i++) {
         OpenFile *file = &search->open[i];
@@ -241,7 +240,6 @@ static void file_loaded(void *context) {
     free(job);
 }
 
-// The server can tell about a file more often, but then it is closed already.
 void file_was_read(Server *server, const char *path) {
     Search *search = &server->search;
 

@@ -5,17 +5,14 @@
 typedef struct {
     char *version;
     char *url;
-    char *checksum; // Of an extension, first the link to it. Go keeps its own, so there it is NULL.
+    char *checksum; // First a link to it for an extension. NULL for Go, which checks downloads itself.
 } Release;
 // Finds the newest one. It uses the internet, so call it in the background. Returns NULL if it is complete, or else an
 // owned sentence that says why not.
 char *find_release(const ServerSource *source, const char *temporary, Release *release);
 void free_release(Release *release);
-// What a site says about its newest one. The strings are NULL where it says nothing that can be used.
+// A string is NULL where the site says nothing that can be used.
 Release read_release(const ServerSource *source, const char *text, size_t length);
-// The checksum of a file in a list of them, or NULL.
 char *checksum_in(const char *list, const char *file);
-// Puts the text everywhere that the pattern has the mark.
 char *replace_mark(const char *pattern, const char *mark, const char *text);
-// The same for {version}. It leaves the mark if the version is NULL.
 char *with_version(const char *pattern, const char *version);

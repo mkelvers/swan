@@ -12,7 +12,7 @@ enum { CHECK_SECONDS = 24 * 60 * 60 };
 
 typedef struct {
     ServerSource source;
-    char *error; // NULL if it worked.
+    char *error;
     char *version; // NULL if there is no new one.
     DownloadAnswer done;
 } Job;
@@ -21,7 +21,6 @@ typedef struct {
     char *previous;
 } Versions;
 
-// Returns NULL if there is no place for it.
 static char *in_servers(const char *name, const char *between, const char *end) {
     char *data = platform_data_folder();
 
@@ -69,7 +68,6 @@ static char *read_text(const char *path) {
     return text;
 }
 
-// The first line of its file is the version in use, and the second is the one before.
 static Versions read_versions(const ServerSource *source) {
     char *path = in_servers(source->name, ".", "versions");
     char *text = read_text(path);
@@ -98,12 +96,10 @@ static void free_versions(Versions *versions) {
     free(versions->previous);
 }
 
-// Returns NULL if it isn't there.
 static char *program_of(const ServerSource *source, const char *version) {
     char *folder = version ? folder_for(source, version) : NULL;
     char *name = with_version(source->program, version);
     char *program = folder ? path_join(folder, name) : NULL;
-    // What Node runs is no program by itself.
     bool found = program && (source->needs_node ? platform_stamp(program).file != 0 : platform_has_program(program));
     free(folder);
     free(name);
@@ -291,7 +287,6 @@ static bool unpack(const char *url, const char *program, const char *file, const
         }
     }
 
-    // Anything else is the program itself.
     char *path = path_join(folder, program);
     const char *const expand[] = {"gunzip", file, NULL};
     char *expanded = duplicate(file);

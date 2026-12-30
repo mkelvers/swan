@@ -107,7 +107,6 @@ static bool is_workspace(const char *file, const char *rest) {
     return strcmp(strrchr(file, '/'), "/Cargo.toml") == 0 ? is_cargo_workspace(file, rest) : is_there(file, rest);
 }
 
-// The rest is the path from the folder on.
 static bool holds(const Language *language, const char *setting, const char *folder, const char *rest,
                   bool (*counts)(const char *file, const char *rest)) {
     const char *name;

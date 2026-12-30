@@ -99,7 +99,6 @@ void start_program(Server *server) {
     if (server->process) {
         send_initialize(server, &command);
     } else if (found || !language_server_source(server->language, &source)) {
-        // One that is only missing is downloaded.
         char problem[ERROR_LIMIT];
         snprintf(problem, sizeof problem, "Couldn't start its language server, %s.", language_server(server->language));
         language_report(server->language, problem);
@@ -246,7 +245,6 @@ static bool handle(Server *server, yyjson_doc *document) {
             read_progress(server, parameters);
         }
 
-        // It knows more than when it was asked, such as after reading the whole project.
         if (strcmp(method, "workspace/diagnostic/refresh") == 0) {
             ask_problems(server);
         }
@@ -264,7 +262,6 @@ static bool handle(Server *server, yyjson_doc *document) {
         return false;
     }
 
-    // 0 stands for no question.
     int request = yyjson_is_int(id) ? yyjson_get_int(id) : 0;
 
     if (request == 0) {

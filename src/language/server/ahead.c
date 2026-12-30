@@ -102,7 +102,6 @@ static void files_checked(void *context) {
     }
 
     for (size_t i = 0; i < job->count; i++) {
-        // It can have been opened since.
         if (server && find_read(server, job->files[i].path)) {
             read_changed(server, job->files[i].path, job->files[i].stamp);
             doubt_read(server, job->files[i].path);
@@ -166,7 +165,6 @@ void server_read_ahead(Server *server, const ServerFile *files, size_t count) {
     }
 
     server->reads_ahead = true;
-    // A search can have left some that are still being read.
     server->ahead = reallocate(server->ahead, (server->ahead_count + count) * sizeof *server->ahead);
 
     for (size_t i = 0; i < count; i++) {
