@@ -1063,7 +1063,6 @@ static void test_undo_of_one_unparsed_edit(void) {
     seconds_per_look = 0;
 }
 
-// Otherwise a typo could keep a processor core busy for minutes after the last key.
 static void test_parse_reaches_limit(void) {
     Buffer *text = buffer_new(NULL, 0);
     replace_all(text, "int a;", 6);
@@ -1078,7 +1077,6 @@ static void test_parse_reaches_limit(void) {
     syntax_update(syntax, text);
     CHECK(!syntax->job);
 
-    // What was typed meanwhile gets a chance of its own.
     buffer_replace(text, 0, 0, "(", 1);
     syntax_update(syntax, text);
     buffer_replace(text, 0, 0, "\n", 1);
