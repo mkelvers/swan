@@ -70,20 +70,20 @@ void paste_text(Editor *editor) {
 
     Selection *selection = &editor->selections[0];
     bool same_line = copied_line.text && length == copied_line.length && memcmp(text, copied_line.text, length) == 0;
+    size_t matched_length;
+    char *matched = match_newlines(editor, text, length, &matched_length);
+    free(text);
 
     if (same_line && selection->anchor == selection->head && !editor->single_line) {
         size_t head = selection->head;
         size_t start = buffer_line_start(editor->buffer, buffer_line_at(editor->buffer, head));
         editor_checkpoint(editor, EDIT_OTHER, 0);
-        editor_change(editor, start, start, text, length);
-        editor_select(editor, head + length, head + length);
-        free(text);
+        editor_change(editor, start, start, matched, matched_length);
+        editor_select(editor, head + matched_length, head + matched_length);
+        free(matched);
         return;
     }
 
-    size_t matched_length;
-    char *matched = match_newlines(editor, text, length, &matched_length);
     editor_insert(editor, matched, matched_length, EDIT_OTHER);
     free(matched);
-    free(text);
 }
