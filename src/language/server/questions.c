@@ -68,11 +68,29 @@ void read_description(Server *server, yyjson_val *result) {
     free(text);
 }
 
-void read_definition(DefinitionQuestion *question, yyjson_val *result) {
+bool led_to(const Server *server, const char *path) {
+    for (size_t i = 0; i < server->led_count; i++) {
+        if (strcmp(server->led[i], path) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void remember_led(Server *server, const char *path) {
+    if (path && !led_to(server, path)) {
+        server->led = reallocate(server->led, (server->led_count + 1) * sizeof *server->led);
+        server->led[server->led_count++] = duplicate(path);
+    }
+}
+
+void read_definition(Server *server, DefinitionQuestion *question, yyjson_val *result) {
     yyjson_val *place = yyjson_is_arr(result) ? yyjson_arr_get_first(result) : result;
     yyjson_val *range = yyjson_obj_get(place, "range");
     char *path = path_in(yyjson_get_str(yyjson_obj_get(place, "uri")));
     question->request = 0;
+    remember_led(server, path);
     question->answered(path, position_in(yyjson_obj_get(range, "start")), position_in(yyjson_obj_get(range, "end")));
     free(path);
 }

@@ -1119,6 +1119,14 @@ static void test_dropping_files(NSString *folder) {
 
 int main(int count, char **arguments) {
     @autoreleasepool {
+        // These need much memory, so they get a process of their own that ends soon.
+        if (count == 2 && strcmp(arguments[1], "characters") == 0) {
+            test_many_characters();
+            test_too_many_characters();
+            printf("mac view: characters passed\n");
+            return 0;
+        }
+
         CHECK(count > 2);
         NSString *folder = @(arguments[2]);
         NSString *path = [folder stringByAppendingPathComponent:@"sample.c"];
@@ -1135,12 +1143,6 @@ int main(int count, char **arguments) {
         app_open(path.fileSystemRepresentation);
         CHECK(!start_view());
         test_window_draws();
-        @autoreleasepool {
-            test_many_characters();
-        }
-        @autoreleasepool {
-            test_too_many_characters();
-        }
         test_language_loads();
         test_tab_clicks(folder);
         test_undo_during_drag();

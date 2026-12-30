@@ -3366,8 +3366,7 @@ static void match_columns(const unsigned char *text, size_t length, const unsign
     }
 }
 
-static void check_matches(size_t line, const bool *columns, size_t count) {
-    const Frame *frame = app_draw();
+static void check_matches(const Frame *frame, size_t line, const bool *columns, size_t count) {
     const View *view = &app.left.view;
     double cell = (double)view->font.cell_width;
     double left = (double)(app.left.x + view_text_left(view, &app.left.editor)) - view->scroll_x;
@@ -3426,8 +3425,10 @@ static void fuzz_matches(uint64_t seed) {
         }
 
         for (int step = 0; step < 30; step++) {
+            const Frame *frame = app_draw();
+
             for (size_t line = 0; line < LINES; line++) {
-                check_matches(line, columns[line], WIDEST);
+                check_matches(frame, line, columns[line], WIDEST);
             }
 
             // First around the match that it went to, then far away.
@@ -4797,12 +4798,17 @@ static void test_definition_elsewhere(void) {
     fake_file("/two/.clangd", "");
     fake_file("/one/a.c", "int one;\n");
     fake_file("/two/b.c", "int two;\n");
+    fake_file("/two/b.sh", "echo two\n");
     fake_file("/one/n.txt", "words\n");
     start("/one/a.c");
     begin_server(extras);
     app_command(COMMAND_DEFINE);
     answer_definition("/two/b.c", 0, 4);
     CHECK(strcmp(fake.title, "/two/b.c") == 0 && cursor_offset() == 4);
+    CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/one/a.c") == 0 && fake.programs_started == 1);
+    app_command(COMMAND_DEFINE);
+    answer_definition("/two/b.sh", 0, 5);
+    CHECK(strcmp(fake.title, "/two/b.sh") == 0 && cursor_offset() == 5);
     CHECK(fake.programs_started == 2 && fake.programs_stopped == 1 && strcmp(fake.program_folder, "/two") == 0);
     begin_server(extras);
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/one/a.c") == 0 && fake.programs_started == 3);
