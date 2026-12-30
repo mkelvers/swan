@@ -41,12 +41,14 @@ typedef struct {
     int tab_width;
     bool indent_with_tabs;
     bool single_line;
-    bool read_only; // For the user.
+    // Only for the user. editor_insert and editor_compose do nothing then, but editor_change still works.
+    bool read_only;
 } Editor;
+// Takes the bytes.
 void editor_open(Editor *editor, char *bytes, size_t length);
-// It takes the text.
+// Takes the text.
 void editor_open_buffer(Editor *editor, Buffer *text);
-// Finds the line endings and the indentation that the text has.
+// Call it when the whole text has changed. It sets `newline`, `tab_width` and `indent_with_tabs`.
 void editor_detect_style(Editor *editor);
 void editor_close(Editor *editor);
 size_t selection_start(const Selection *selection);

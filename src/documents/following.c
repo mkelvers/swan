@@ -76,7 +76,6 @@ static void move_tab(Tab *tab, const char *to, const char *rest) {
     side->path = allocate(size);
     snprintf(side->path, size, "%s%s", to, rest);
 
-    // The new name can be that of another language.
     if (tab == current_tab()) {
         open_language();
         update_title();

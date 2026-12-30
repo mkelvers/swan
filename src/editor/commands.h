@@ -63,14 +63,12 @@ typedef enum {
     COMMAND_ZOOM_RESET,
     COMMAND_COUNT,
 } Command;
-// The name that people write for it, in the form of an action's. It can't change, as their files have it.
+// People write it in their files, so it can't change.
 const char *command_name(Command command);
-// COMMAND_NONE if there is no such command.
 Command command_named(const char *name);
 static inline bool command_moves(Command command) {
     return command >= COMMAND_LEFT && command <= COMMAND_DOCUMENT_END;
 }
-// Moves in a text or changes it, which any field can do.
 static inline bool command_edits(Command command) {
     return command >= COMMAND_LEFT && command <= COMMAND_PASTE;
 }
