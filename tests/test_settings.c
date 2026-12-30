@@ -95,7 +95,8 @@ static void test_new_file(void) {
     CHECK(reads(text, 13, THEME_SYSTEM));
 
     CHECK(strstr(text, "# font_size: The size of the text, from 8 to 40. The default is 13.\n"));
-    CHECK(strstr(text, "# theme: ") && strstr(text, " It can be \"system\", \"light\" or \"dark\". "));
+    CHECK(strstr(text, "# theme: Light or dark colours. With \"system\", Swan follows the Mac. It can be \"system\", "
+                       "\"light\" or \"dark\". The default is \"system\".\n"));
 
     for (const char *line = text; *line; line = strchr(line, '\n') + 1) {
         CHECK(line[0] == '#' && strchr(line, '\n'));
