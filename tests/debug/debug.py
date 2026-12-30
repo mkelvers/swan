@@ -33,7 +33,7 @@ def lines_of(source):
 
 
 def typed(session):
-    """A run that nobody goes on with would keep its place from the others."""
+    """Gives up if nothing comes for too long, because the run keeps its place from the others."""
     source, rest, data = sys.stdin.fileno(), b"", True
 
     while data:
@@ -52,7 +52,7 @@ def at_once(session, act, *arguments):
 
 
 def follow(session, inputs, run=at_once):
-    """Runs a script. An answer belongs to the input before it, so that one waits for the line after it."""
+    """An answer belongs to the input before it, so that one waits for the line after it."""
     inputs = iter(inputs)
     waiting = next(inputs, None)
     ok = True
@@ -94,7 +94,7 @@ def options_of(arguments):
 
 
 def replay(folder, show="none", line=None):
-    """Runs the inputs of an earlier run again, on a new copy of its project. Returns the failure, or None."""
+    """On a new copy of the project. Returns the failure, or None."""
     options = json.load(open(folder + "/run.json"))
 
     if not os.path.isdir(options["project"]):
@@ -124,7 +124,7 @@ def same_failure(one, other):
 
 
 def explain_replay(session, failure, line=None):
-    """Every failure comes with a command that shows it again, or an honest no."""
+    """Every failure comes with a command that shows it again, or says that there is none."""
     again, second = replay(session.run, line=line)
     command = "just debug replay %s" % os.path.relpath(session.run, REPOSITORY)
 
@@ -155,7 +155,6 @@ def report_left_out(log):
 
 
 def languages_used(project, source):
-    """The languages of its files, and those that can be inside them."""
     known = languages_of(source)
     names = names_in(git(project, "ls-files", "-z", "-co", "--exclude-standard"))
 
@@ -184,7 +183,6 @@ def checkers_for(folder, languages, arguments, log, only, small, case=None):
 
 
 def run_checkers(checkers, arguments, log, unmade=(), **about):
-    """Runs them, each failure once more, and sums it all up with the failures first."""
     started = time.time()
     source = os.path.realpath(arguments.source)
     jobs = min(arguments.jobs or 2, MOST_MB // max(arguments.memory, PLACE_MB))
@@ -323,7 +321,7 @@ def run(arguments):
         session.close()
 
     if failure and not arguments.no_replay:
-        explain_replay(session, failure)  # Only now, because two runs can't have the copy of a large project.
+        explain_replay(session, failure)  # Not earlier, because two runs can't have the copy of a large project.
 
     report_left_out(session.log)
 
@@ -347,7 +345,6 @@ def test_itself(arguments):
 
 
 def install(arguments):
-    """Lets Swan install its servers, and keeps them for later runs."""
     kept = REPOSITORY + "/build/debug/servers"
 
     with tempfile.TemporaryDirectory() as empty:
@@ -436,7 +433,7 @@ def main():
         elif name == "run" and not os.path.exists(path + "/run.json"):
             parser.error("%s isn't the folder of a run" % path)
         elif name == "run":
-            os.utime(path)  # Old ones are removed below.
+            os.utime(path)  # So that forget_old keeps it.
 
     unknown = set(arguments.languages.split(",")) - set(languages_of(arguments.source)) - {"auto"} if "languages" in arguments else ()
 
@@ -449,11 +446,11 @@ def main():
     if unknown:
         parser.error("there is no language called %s" % ", ".join(sorted(unknown)))
 
-    # A hook of Git has these, and then every question about a copy would go to the repository of the hook.
+    # Inside a hook, these would make every question about a copy go to the repository of the hook.
     for name in [name for name in os.environ if name.startswith("GIT_")]:
         del os.environ[name]
 
-    # The user's own settings could sign the commits of a project that is made here.
+    # The settings of the user could sign the commits of a project that is made here.
     os.environ.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", **UNWATCHED)
 
     sys.stdout.reconfigure(errors="backslashreplace")
@@ -461,7 +458,7 @@ def main():
     for folder in ("programs", "runs", "projects", "compiling"):
         forget_old(REPOSITORY + "/build/debug/" + folder)
 
-    # Below everything that isn't a check, as docs/internals/checks.md explains.
+    # docs/internals/checks.md explains the number.
     os.nice(max(0, 10 - os.nice(0)))
 
     sys.exit(arguments.function(arguments))

@@ -1,4 +1,4 @@
-"""What swan-debug doesn't know of Swan, as far as the code alone can tell. This is a part of just test, so it has to be quick."""
+"""Only what the code alone can tell, because this is a part of just test and has to be quick."""
 
 import glob, os, re, sys
 
@@ -20,7 +20,7 @@ INPUTS = names_in(r'strcmp\(name, "([a-z0-9_]+)"\)', HERE + "/inputs.m") - {"rig
 ANSWERS = names_in(r'strcmp\(what, "([a-z0-9_]+)"\)', *PROGRAM)
 TOLD = {name.strip("`") for name in re.findall(r"`[a-z0-9_.]+`", open(REPOSITORY + "/docs/internals/debugging.md").read())}
 TOLD |= {"answer." + name for name in TOLD}
-# What nothing can show from outside, with the reason.
+# With the reason why nothing can show it.
 HIDDEN_STATE = {
     "editor/text/pieces.c next_random.state": "it only balances a tree, whose text is described",
     "editor/editor.c next_revision.revision": "every tab has the revision that it was given",
@@ -29,7 +29,6 @@ HIDDEN_STATE = {
 
 
 def missing(not_recorded):
-    """What is missing, its name and why that matters."""
     modules = {os.path.relpath(path, REPOSITORY + "/src").replace("/", "_") for path in glob.glob(REPOSITORY + "/src/**/*.c", recursive=True)}
     details = {os.path.basename(path) for path in glob.glob(HERE + "/details/*.c")}
     line = re.search(r'^resources := "(.+)"', open(REPOSITORY + "/justfile").read(), re.M)
@@ -47,7 +46,6 @@ def missing(not_recorded):
 
 
 def hidden_state(hidden):
-    """The same for variables inside functions."""
     return [("state", name, "it is inside a function, so nothing describes it. Move it out, or say in HIDDEN_STATE in tests/debug/complete.py why nobody needs it") for name in sorted(hidden - set(HIDDEN_STATE))]
 
 

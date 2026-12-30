@@ -1,4 +1,4 @@
-"""Whether swan-debug still knows all of Swan. What was added to Swan has to be reachable and visible here too."""
+"""What was added to Swan has to be reachable and visible here too."""
 
 import concurrent.futures, json, os, re, shutil, subprocess
 
@@ -18,7 +18,7 @@ int main(void) {
 }
 """
 
-# What nothing can show from outside, with the reason.
+# With the reason why nothing can show it.
 NEVER_SEEN = {
     "app.broken": "a part of Swan has to be missing, which ends it",
     "file.move": "only a finished download is moved, which needs the internet",
@@ -51,7 +51,6 @@ def calls(state, function):
 
 
 def answered(what):
-    """Whether it came with something in it."""
     of_all = {"seq", "t", "kind", "cause", "thread", "source", "in", "ok", "ms", "error"}
 
     return lambda state: any(event["kind"] == "answer." + what and set(event) - of_all and os.path.exists(event.get("path", "/")) for event in state["events"])
@@ -137,12 +136,12 @@ EVERYTHING = [
     ({"do": "open", "path": "notes.txt"}, [], lambda s: s["tabs"]),
     ({"do": "type", "text": "saved while quitting "}, [], None),
 ]
-# The menu items that AppKit has written, except for these two, which ask Swan.
+# AppKit has written what these menu items do, except for these two, which ask Swan.
 OF_MACOS = set(re.findall(r'addItemWithTitle:@"([^"]+)"', open(REPOSITORY + "/src/platform/mac/menus.m").read())) - {"Quit Swan", "Close"}
 SHORTCUTS_OF_MACOS = ["command+h", "command+option+h", "command+m", "command+option+m", "command+control+f", "command+tab", "command+space", "command+option+escape",
                       "command+control+space", "command+shift+3", "command+shift+4", "command+control+q", "command+shift+q", "command+option+d", "command+`", "command+,",
                       "command+option+shift+escape"] + ["command+option+control+shift+" + key for key in "abcdefghijklmnopqrstuvwxyz0123456789"]
-# How Swan can end too early, with what makes it do so and the limits of that run.
+# How Swan can end too early, what makes it do so, and the limits of that run.
 ENDINGS = [
     ("crash", {"do": "signal", "to": "swan", "name": "SEGV"}, {}),
     ("killed", {"do": "signal", "to": "swan", "name": "KILL"}, {}),
@@ -176,7 +175,7 @@ def ending_of(project, message, limits):
 
 
 def use_everything(folder, failures, seen, inputs):
-    """Runs the whole script. Returns its session, which is over by then."""
+    """Returns its session, which is over by then."""
     session = Session(folder, languages=["c"], hang=30)
 
     def look():
@@ -218,7 +217,7 @@ def use_everything(folder, failures, seen, inputs):
 
 
 def stays_inside(folder):
-    """Nothing that a run does may reach macOS or the user. The inputs that would, in the real app, have to be refused, and nothing here tries one that isn't harmless."""
+    """Nothing that a run does may reach macOS or the user. This only tries what would be harmless if it did."""
     session = Session(folder, languages=[])
     wrong = []
     outside = REPOSITORY + "/build/debug/outside-%d" % os.getpid()
@@ -252,11 +251,10 @@ def stays_inside(folder):
         calls = {event["call"] for event in recorded if event["kind"] == "system.refused"} - {"keyDown:", "interpretKeyEvents:"}
         wrong += [{"what": "outside", "name": call, "why": "only the stand-in stopped it, because the input wasn't refused before"} for call in calls]
 
-        # Signal 0 only asks. A file there would be one of this test.
+        # Signal 0 only asks, and `outside` belongs to this test.
         for script in ("kill -0 %d" % os.getpid(), "echo x > '%s'" % outside, "echo x > /tmp/swan-debug-outside", "test -n \"$(pbpaste)\""):
             refused({"do": "shell", "run": script})
 
-        # Without the walls it has to stop before it does anything.
         alone = subprocess.run([session.program + "/swan-debug", session.home, session.program, "0", "all", "15"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                preexec_fn=lambda: os.dup2(1, 3), pass_fds=[3], env={"HOME": session.home, "CFFIXED_USER_HOME": session.home}, timeout=20)
 
@@ -286,7 +284,7 @@ def leaves_the_rest_alone(folder):
     try:
         session.start(["main.c"])
         session.hear(json.dumps({"seq": 0, "kind": "process.started", "ok": True, "error": None, "process": 1, "pid": process.pid}).encode())
-        # The same place as $HOME, but outside the walls, which would let a script do this too.
+        # This is the same place as $HOME, but outside the walls, which would let a script do this too.
         os.rename(session.home, session.home + ".old")
         os.symlink(decoy, session.home)
         session.close()
@@ -298,7 +296,7 @@ def leaves_the_rest_alone(folder):
             os.symlink(decoy, copy)
             lock.close()
 
-        # A worktree whose settings of Git are kept elsewhere, as some keep theirs.
+        # Some keep the settings of Git for a worktree elsewhere.
         repository, tree = decoy + "-git", decoy + "-tree"
         shutil.copytree(folder, repository, symlinks=True)
         shutil.move(repository + "/.git/config", decoy + "/kept/a.txt")
@@ -368,7 +366,6 @@ def selftest(folder, log):
     if any(failure["what"] == "run" for failure in failures):
         return report(failures, log, session), {"log": session.run + "/events.jsonl"}
 
-    # What the program recorded by itself, such as the calls of the Mac code.
     for line in open(session.run + "/events.jsonl"):
         event = json.loads(line)
         seen.add(event["kind"])
