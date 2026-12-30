@@ -247,6 +247,17 @@ bool seen_platform_duplicate(const char *from, const char *to, char error[ERROR_
     return two(platform_duplicate, "file.duplicate", from, to, error);
 }
 
+bool seen_platform_copy_file(const char *from, const char *to) {
+    Event event = event_begin("file.copy");
+    bool ok = platform_copy_file(from, to);
+    json_text(&event.fields, "from", from);
+    json_text(&event.fields, "to", to);
+    event_lost(&event, ok, "platform_copy_file");
+    event_end(&event);
+
+    return ok;
+}
+
 // A stand-in: a folder in the home of this run, and never the Trash of the user.
 bool seen_platform_trash(const char *path, char **where, char error[ERROR_LIMIT]) {
     Event event = event_begin("file.trash");
