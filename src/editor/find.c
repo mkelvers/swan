@@ -5,6 +5,9 @@
 
 enum { BLOCK = 32, NOT_ASCII = 0xFF };
 
+// Inside the loop of find_first, what is seldom needed makes the compiler's code for the rest slower.
+#define SELDOM __attribute__((noinline))
+
 typedef struct {
     const Buffer *buffer;
     size_t offset;
@@ -63,7 +66,7 @@ typedef struct {
     size_t *kept; // After this many characters, how many of the last ones are also the first ones.
 } Pattern;
 
-static void read_pattern(Pattern *pattern, size_t count) {
+SELDOM static void read_pattern(Pattern *pattern, size_t count) {
     while (pattern->count < count && pattern->left > 0) {
         if (pattern->count == pattern->capacity) {
             pattern->capacity = pattern->capacity * 2 + 32;
@@ -109,7 +112,8 @@ static size_t move_start(Reader *start, size_t matched, size_t kept) {
 
 // Knuth-Morris-Pratt, which reads the text once however often the query repeats itself. It goes on from where the query
 // nearly matches, gives up where it no longer repeats itself, and moves `from` there.
-static bool find_repeating(const Buffer *buffer, Pattern *pattern, size_t *from, size_t limit, Match *match) {
+SELDOM static bool find_repeating(const Buffer *buffer, Pattern *pattern, size_t *from, size_t limit,
+                                  Match *match) {
     Reader start = reader_at(buffer, *from);
     Reader reader = start;
     size_t matched = 0;
@@ -309,8 +313,11 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
         from += end;
     }
 
-    free(pattern.characters);
-    free(pattern.kept);
+    // Searching a large file for each match calls this very often.
+    if (pattern.capacity > 0) {
+        free(pattern.characters);
+        free(pattern.kept);
+    }
 
     return found;
 }
