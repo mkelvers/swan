@@ -89,7 +89,6 @@ char *platform_recovery_orphan(void) {
         snprintf(lock, sizeof lock, "%s/%s", folder, entry->d_name);
         snprintf(path, sizeof path, "%s/%.*s.txt", folder, stem, entry->d_name);
 
-        // This also skips the files of this run, because it holds their locks.
         if (!take_lock(lock)) {
             continue;
         }

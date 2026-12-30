@@ -10,7 +10,6 @@
 }
 
 - (void)mouseDown:(NSEvent *)event {
-    // Clicking elsewhere accepts what is being composed, as in other Mac apps.
     [self unmarkText];
     [self.inputContext discardMarkedText];
     NSPoint point = [self pointOf:event];

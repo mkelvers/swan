@@ -75,7 +75,6 @@ static simd_float4 premultiplied(uint32_t color) {
     return (FontSize){(float)_characters.cellWidth / scale, (float)_characters.cellHeight / scale};
 }
 
-// Stops at the first character without room, unless there can't be more room. Returns NO if one is missing.
 - (BOOL)buildQuads:(const Frame *)frame {
     BOOL complete = YES;
     uint32_t height = _characters.cellHeight;

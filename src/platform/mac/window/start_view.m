@@ -16,7 +16,6 @@ typedef struct {
     // The id of its path in swan.svg.
     const char *name;
     int shade;
-    // For when the wings lift.
     NSPoint hinge;
     CGFloat degrees;
     CGFloat growth;
@@ -44,7 +43,6 @@ static const Fold *fold_named(NSString *name) {
     return NULL;
 }
 
-// Knows only straight lines between absolute points, and gives nil for anything else.
 static NSBezierPath *shape_from(NSString *commands) {
     NSBezierPath *shape = [NSBezierPath bezierPath];
     NSScanner *scanner = [NSScanner scannerWithString:commands];
@@ -87,7 +85,6 @@ static NSBezierPath *shape_from(NSString *commands) {
     self.accessibilityLabel = @"Open";
     self.target = self;
     self.action = @selector(open:);
-    // The editor keeps the keyboard, and Return opens there.
     self.refusesFirstResponder = YES;
     // Without a mask, AppKit doesn't tell the view that the window has a new size.
     self.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin;
@@ -109,7 +106,6 @@ static NSBezierPath *shape_from(NSString *commands) {
     NSString *problem = drawing ? nil : error.localizedDescription;
     bool found[FOLD_COUNT] = {false};
 
-    // The tile behind the swan has no id.
     for (NSXMLElement *element in [drawing.rootElement elementsForName:@"path"]) {
         NSString *name = [element attributeForName:@"id"].stringValue;
 

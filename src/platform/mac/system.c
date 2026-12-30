@@ -62,7 +62,6 @@ bool temporary_path(char path[PATH_MAX], const char *name) {
     return strlcat(path, name, PATH_MAX) < PATH_MAX;
 }
 
-// The process is in the name, so that nobody has to guess whether its Swan still runs.
 #define OWN_NAME "swan-editor-"
 
 char *platform_temporary_folder(void) {

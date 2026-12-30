@@ -26,7 +26,7 @@ typedef struct {
 - (void)forgetAll;
 // Leaves out the plain ones.
 - (size_t)count;
-// For when a texture had no room left. All characters stay where they are.
+// All characters stay where they are.
 - (void)grow;
 - (id<MTLTexture>)masks;
 - (id<MTLTexture>)colors;

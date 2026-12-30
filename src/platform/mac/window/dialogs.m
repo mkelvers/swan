@@ -2,7 +2,6 @@
 
 #include "platform/platform.h"
 
-// An open panel is a save panel too.
 static void begin_in(NSSavePanel *panel, const char *folder) {
     if (folder) {
         panel.directoryURL = [NSURL fileURLWithFileSystemRepresentation:folder isDirectory:YES relativeToURL:nil];

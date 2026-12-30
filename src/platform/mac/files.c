@@ -204,7 +204,6 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
     char *text = allocate(capacity);
 
     for (;;) {
-        // The file may be growing while it is read.
         if (total == capacity) {
             capacity *= 2;
             text = reallocate(text, capacity);
@@ -371,8 +370,6 @@ bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t
 
     bool recovers = kind == WRITE_RECOVERY || kind == WRITE_COPY;
 
-    // Write beside the target, then swap it in. A rename is all or nothing, so an
-    // interruption at any point leaves either the old file or the new one.
     static atomic_uint counter;
     char temporary[PATH_MAX];
     const char *slash = strrchr(target, '/');

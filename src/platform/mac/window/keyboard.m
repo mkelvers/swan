@@ -2,7 +2,7 @@
 
 #include "app.h"
 
-static bool reported; // The input method left the last key to the editor.
+static bool reported;
 
 static uint32_t character_of(NSEvent *event, NSEventModifierFlags flags) {
     NSString *typed = [event charactersByApplyingModifiers:flags].lowercaseString;

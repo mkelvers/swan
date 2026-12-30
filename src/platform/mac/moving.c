@@ -136,7 +136,6 @@ bool platform_copy_file(const char *from, const char *to) {
 
     // Not a clone, because the system reports that as a change to the original.
     struct stat status;
-    // A device can go on forever.
     bool copied = fstat(file, &status) == 0 && S_ISREG(status.st_mode);
     int copy = copied ? open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600) : -1;
     copied = copy >= 0 && copy_bytes(file, copy);

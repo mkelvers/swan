@@ -33,14 +33,14 @@ typedef struct {
 } FontSize;
 FontSize platform_font(float points, float scale);
 void platform_redraw(void);
-// Of the workspace, or of the file if none is open. NULL is a file without a name.
+// NULL is a file without a name.
 void platform_title(const char *path, bool modified);
 typedef enum {
     APPEARANCE_SYSTEM,
     APPEARANCE_LIGHT,
     APPEARANCE_DARK,
 } Appearance;
-// Of everything, also what the system draws. Swan hears about it through app_set_dark.
+// Swan hears about it through app_set_dark.
 void platform_appearance(Appearance appearance);
 void platform_show_start(void);
 void platform_hide_start(void);
@@ -71,10 +71,9 @@ FileStamp platform_stamp(const char *path);
 bool platform_is_missing(const char *path);
 bool platform_is_folder(const char *path);
 bool platform_is_link(const char *path);
-// An owned path with links resolved, or NULL if it cannot be resolved.
+// The caller frees it. NULL if the path can't be resolved.
 char *platform_resolve(const char *path);
-// Returns the path as Git writes it, with an accent as part of its letter. On the disk it can be a character of its
-// own. The caller frees it.
+// The caller frees it. Git writes an accent as part of its letter, but on the disk it can be a character of its own.
 char *platform_compose(const char *path);
 typedef struct {
     char *name;
@@ -110,11 +109,9 @@ char *platform_temporary_folder(void);
 // Deletes everything in the folder that has a name from platform_temporary_folder and was made by a Swan that is gone.
 // NULL is the place where those folders are. It can take long, so call it in the background.
 void platform_delete_leftovers(const char *folder);
-// It stays empty, because nobody can write to it.
 const char *platform_empty_folder(void);
 // The caller frees the path.
 char *platform_resource(const char *name);
-// For a part of Swan that is missing or broken.
 _Noreturn void platform_broken(const char *path, const char *problem);
 bool platform_make_folder(const char *path);
 void platform_delete_folder(const char *path);
@@ -142,10 +139,8 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
                     size_t *output_length);
 // Takes a name to look for in the PATH, or a path. Blocks for git, so call it in the background then.
 bool platform_has_program(const char *name);
-// Finds the programs that the user has in a terminal too, because an app doesn't get the PATH of their shell. Calls
-// back on the main thread once, which can be before this returns.
+// Calls back on the main thread once, which can be before this returns.
 void platform_find_programs(void (*found)(void));
-// The system and processor, as languages.toml has them.
 const char *platform_name(void);
 typedef struct PlatformProcess PlatformProcess;
 // Returns NULL if the program can't start. Calls back on the main thread, and never after platform_stop. Once it has

@@ -109,7 +109,7 @@ static bool has_color(CTLineRef line) {
     float _baseline;
     Atlas _masks;
     Atlas _colors;
-    Slot _plain[2][128]; // The second row is bold.
+    Slot _plain[2][128];
     // The hash of NSData is nearly the same for many Chinese characters, so the keys are strings.
     NSMutableDictionary<NSString *, NSValue *> *_others[2];
     NSMutableDictionary<NSData *, NSValue *> *_icons;
@@ -148,7 +148,6 @@ static bool has_color(CTLineRef line) {
     CTFontGetAdvancesForGlyphs(_font, kCTFontOrientationHorizontal, &glyph, &advance, 1);
     double ascent = CTFontGetAscent(_font);
     double descent = CTFontGetDescent(_font);
-    // Whole pixels keep the text sharp.
     _cellWidth = (uint32_t)lround(advance.width);
     _cellHeight = (uint32_t)lroundf(roundf(points * 1.5f) * scale);
     _margin = (_cellWidth + 1) / 2;

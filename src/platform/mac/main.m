@@ -34,7 +34,6 @@
     free(paths);
     [window_view() syncWithWindow];
     _started = YES;
-    // Only now, so that the window appears with the file already in it.
     [NSApp activateIgnoringOtherApps:YES];
     [window_view().window makeKeyAndOrderFront:nil];
 }
