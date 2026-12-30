@@ -3,7 +3,7 @@
 #include "editor/text/allocate.h"
 #include "editor/text/unicode.h"
 
-enum { BLOCK = 32, NOT_ASCII = 0xFF, PATIENCE = 8 };
+enum { BLOCK = 32, NOT_ASCII = 0xFF };
 
 typedef struct {
     const Buffer *buffer;
@@ -231,6 +231,8 @@ static bool block_can_match(const char *text, unsigned char first, unsigned char
 }
 
 bool find_first(const Buffer *buffer, const char *query, size_t length, size_t from, size_t limit, Match *match) {
+    enum { PATIENCE = 64 };
+
     if (length == 0) {
         return false;
     }
@@ -247,6 +249,8 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
 
     unsigned char last = distance > 0 ? (unsigned char)unicode_fold((unsigned char)query[distance]) : first;
     Pattern pattern = {.query = query, .left = length};
+    size_t begin = from;
+    size_t wasted = 0;
     bool found = false;
 
     while (!found && from < limit) {
@@ -277,17 +281,21 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
                     match->start = from + i;
                     found = true;
                     end = 0;
-                } else if (matched > PATIENCE && matched > distance) {
-                    // A shorter one is left to block_can_match, which is faster.
+                    continue;
+                }
+
+                // Reading the same text again and again takes long, but doing it a few times takes less than the pattern.
+                if (matched > 1 && wasted > PATIENCE + 2 * (from + i - begin)) {
                     read_pattern(&pattern, matched);
 
-                    // Going on from the next character would read the same text again and again.
                     if (repeats_often(&pattern, matched)) {
                         from += i;
                         found = find_repeating(buffer, &pattern, &from, limit, match);
                         end = 0;
                     }
                 }
+
+                wasted += matched;
             }
         }
 
@@ -302,21 +310,24 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
 
 bool find_last(const Buffer *buffer, const char *query, size_t length, size_t from, size_t limit, Match *match) {
     enum { LARGEST = 64 * 1024 };
-    // Small at first, as every match in it is found before the last one.
+    // Small at first, as every match in it can be long.
     size_t window = 256;
 
     while (limit > from) {
         size_t start = limit - from > window ? limit - window : from;
-        size_t cursor = start;
-        bool found = false;
 
-        while (find_first(buffer, query, length, cursor, limit, match)) {
-            found = true;
-            cursor = match->start + 1;
-        }
+        if (find_first(buffer, query, length, start, limit, match)) {
+            // A failed search leaves `match` as it is.
+            for (size_t low = match->start + 1; low < limit;) {
+                size_t middle = low + (limit - low) / 2;
 
-        // The last search failed, but it only writes `match` on success.
-        if (found) {
+                if (find_first(buffer, query, length, middle, limit, match)) {
+                    low = match->start + 1;
+                } else {
+                    limit = middle;
+                }
+            }
+
             return true;
         }
 
