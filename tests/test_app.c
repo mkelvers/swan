@@ -5990,11 +5990,66 @@ static void test_reading_ahead(void) {
     }
 }
 
+// What the server was told to read, but hasn't read yet.
+static struct {
+    char uris[16][64];
+    size_t count;
+} unread;
+
+static void read_one(void) {
+    static const SaidProblem none[] = {{0}};
+    CHECK(unread.count > 0);
+    say_problems(unread.uris[--unread.count], 1, none);
+}
+
+static void answer_with(yyjson_val *message, const char *result) {
+    size_t size = strlen(result) + 64;
+    char *answer = malloc(size);
+    snprintf(answer, size, "{\"id\":%d,\"result\":%s}", request_id(message), result);
+    say(answer);
+    free(answer);
+}
+
+static void finish_index(yyjson_val *message) {
+    start_progress("backgroundIndexProgress");
+    answer_with(message, "[]");
+    say_progress("backgroundIndexProgress", "begin");
+    say_progress("backgroundIndexProgress", "end");
+}
+
+// Waits for the next question about references, and answers it before the server has read more.
+static void answer_early(const char *places) {
+    fake_wait(5);
+    Sent sent = take_sent();
+
+    for (size_t i = 0; i < sent.count; i++) {
+        yyjson_val *message = sent_at(&sent, i);
+
+        if (is_call(message, "textDocument/didOpen")) {
+            yyjson_val *document = yyjson_obj_get(yyjson_obj_get(message, "params"), "textDocument");
+            CHECK(unread.count < sizeof unread.uris / sizeof *unread.uris);
+            snprintf(unread.uris[unread.count++], sizeof *unread.uris, "%s",
+                     yyjson_get_str(yyjson_obj_get(document, "uri")));
+        } else if (is_call(message, "textDocument/references")) {
+            answer_with(message, places);
+        } else if (is_call(message, "workspace/symbol")) {
+            finish_index(message);
+        }
+    }
+
+    free_sent(&sent);
+    fake_finish_work();
+}
+
 // Lets the server read all that it is told to, and answers each question about references with the places.
 // Returns how many questions that were.
 static size_t read_all(const char *places) {
     static const SaidProblem none[] = {{0}};
     size_t questions = 0;
+
+    while (unread.count > 0) {
+        read_one();
+    }
 
     for (bool busy = true; busy;) {
         busy = false;
@@ -6002,35 +6057,19 @@ static size_t read_all(const char *places) {
 
         for (size_t i = 0; i < sent.count; i++) {
             yyjson_val *message = sent_at(&sent, i);
-            bool asks = is_call(message, "textDocument/references");
-            bool indexes = is_call(message, "workspace/symbol");
 
             if (is_call(message, "textDocument/didOpen")) {
                 yyjson_val *document = yyjson_obj_get(yyjson_obj_get(message, "params"), "textDocument");
                 say_problems(yyjson_get_str(yyjson_obj_get(document, "uri")), 1, none);
                 busy = true;
-            }
-
-            if (indexes) {
-                start_progress("backgroundIndexProgress");
-            }
-
-            if (asks || indexes) {
-                const char *result = asks ? places : "[]";
-                size_t size = strlen(result) + 64;
-                char *answer = malloc(size);
-                snprintf(answer, size, "{\"id\":%d,\"result\":%s}", request_id(message), result);
-                say(answer);
-                free(answer);
+            } else if (is_call(message, "textDocument/references")) {
+                answer_with(message, places);
+                questions++;
+                busy = true;
+            } else if (is_call(message, "workspace/symbol")) {
+                finish_index(message);
                 busy = true;
             }
-
-            if (indexes) {
-                say_progress("backgroundIndexProgress", "begin");
-                say_progress("backgroundIndexProgress", "end");
-            }
-
-            questions += asks;
         }
 
         free_sent(&sent);
@@ -6042,7 +6081,7 @@ static size_t read_all(const char *places) {
 
 enum { MANY = 330 };
 
-// Those that don't fit in one part of the search are in a folder of their own.
+// Some are in a folder of their own, which the search gets to later.
 static void path_of_many(char path[32], size_t i) {
     snprintf(path, 32, i > 250 ? "/w/more/f%03zu.c" : "/w/f%03zu.c", i);
 }
@@ -6101,12 +6140,16 @@ static void test_many_references(void) {
     char *all = say_many(0, MANY + 1);
     list_places(own, here);
 
-    for (int step = 0; step < 6; step++) {
+    for (int step = 0; step < 9; step++) {
         bool leave = step == 1;
         bool large = step == 2;
         bool edited = step == 3;
         bool closed = step == 4;
         bool from_large = step == 5;
+        bool parts = step == 6;
+        bool locked = step == 7;
+        bool foreign = step == 8;
+        bool misses = large || parts || locked || foreign;
         fake_file("/w/a.c", "int one;\n");
 
         for (size_t i = 1; i <= MANY; i++) {
@@ -6122,6 +6165,22 @@ static void test_many_references(void) {
             memcpy(text + size - 3, "one", 4);
             fake_file("/w/large.c", text);
             free(text);
+        }
+
+        // What is in the other folder doesn't fit in the first part then.
+        for (int i = 0; i < 160 && parts; i++) {
+            char path[32];
+            snprintf(path, sizeof path, "/w/other%03d.c", i);
+            fake_file(path, "");
+        }
+
+        if (locked) {
+            fake_file("/w/locked/one.c", "one;\n");
+            fake.unreadable = "/w/locked";
+        }
+
+        if (foreign) {
+            fake_file("/w/utf16.c", "\xFF\xFEone");
         }
 
         if (from_large) {
@@ -6148,6 +6207,13 @@ static void test_many_references(void) {
 
         // The first part is read before anybody asks.
         read_all("[]");
+        // Some have changed since, so they have to be read again.
+        for (size_t i = 300; i <= 320; i++) {
+            char path[32];
+            path_of_many(path, i);
+            fake_file(path, "one;\n");
+        }
+
         app_command(COMMAND_DOCUMENT_START);
         app_command(COMMAND_LINE_END);
         app_command(COMMAND_LEFT);
@@ -6156,8 +6222,8 @@ static void test_many_references(void) {
         CHECK(say_references(own, "[]", false) && !current_listing());
 
         // What is known early is there early.
-        fake_finish_one();
-        CHECK(lists_references(few, few, false) && listed_files() == 6 && shows_more());
+        answer_early(few);
+        CHECK(current_listing() && listed_files() == 6 && shows_more());
         size_t tabs = tab_count();
 
         if (edited) {
@@ -6177,12 +6243,13 @@ static void test_many_references(void) {
         if (leave) {
             app_open("/w/a.c");
             fake_wait(30);
+            unread.count = 0;
             CHECK(read_all(all) == 0 && tab_count() == tabs);
             show_tab(tab_at(tabs - 1));
             CHECK(listed_files() == 6 && shows_more());
         } else {
             CHECK(read_all(all) > 0 && listed_files() == MANY + 1 && tab_count() == tabs);
-            CHECK(cursor_offset() == cursor && shows_more() == large);
+            CHECK(cursor_offset() == cursor && shows_more() == misses);
             fake_wait(30);
             CHECK(read_all(all) == 0);
         }
@@ -6221,7 +6288,9 @@ static void test_growing_list(void) {
     char *all = say_many(0, MANY + 1);
     list_places(own, here);
 
-    for (int scrolled = 0; scrolled < 2; scrolled++) {
+    for (int step = 0; step < 3; step++) {
+        bool scrolled = step == 1;
+        bool changed = step == 2;
         fake_file("/w/a.c", "int one;\n");
 
         for (size_t i = 1; i <= MANY; i++) {
@@ -6236,13 +6305,21 @@ static void test_growing_list(void) {
         begin_server(finds_references);
         fake_finish_work();
         read_all("[]");
+
+        // Some have changed since, so they have to be read again.
+        for (size_t i = 300; i <= 320; i++) {
+            char path[32];
+            path_of_many(path, i);
+            fake_file(path, "one;\n");
+        }
+
         app_command(COMMAND_LINE_END);
         app_command(COMMAND_LEFT);
         app_command(COMMAND_DEFINE);
         answer_definition("/w/a.c", 0, 4);
         CHECK(say_references(own, "[]", false));
-        fake_finish_one();
-        CHECK(lists_references(some, some, false) && listed_files() == 40);
+        answer_early(some);
+        CHECK(current_listing() && listed_files() == 40);
 
         for (int i = 0; i < (scrolled ? 30 : 5); i++) {
             app_command(COMMAND_DOWN);
@@ -6256,6 +6333,28 @@ static void test_growing_list(void) {
         char file[32];
         char same_file[32];
         read_line_above(file);
+
+        // The server has to read it again first. Until then, what comes after it takes its place.
+        if (changed) {
+            char path[32];
+            snprintf(path, sizeof path, "/w/%.6s", file);
+            fake_file(path, "one; // changed\n");
+            read_one();
+            answer_early(some);
+            CHECK(listed_files() == 39);
+            app_command(COMMAND_LINE_START);
+            app_key(KEY_RIGHT, MODIFIER_SHIFT);
+            app_key(KEY_RIGHT, MODIFIER_SHIFT);
+            app_key(KEY_RIGHT, MODIFIER_SHIFT);
+            app_key(KEY_RIGHT, MODIFIER_SHIFT);
+            app_command(COMMAND_COPY);
+            CHECK(atoi(fake.clipboard + 1) == atoi(file + 1) + 1);
+            read_all(all);
+            CHECK(listed_files() == MANY + 1);
+            stop();
+            continue;
+        }
+
         CHECK(read_all(all) > 0 && listed_files() == MANY + 1);
         Selection after = app.left.editor.selections[0];
         CHECK(after.head > before.head && after.anchor - after.head == 2 && before.anchor - before.head == 2);
