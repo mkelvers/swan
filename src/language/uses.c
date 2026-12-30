@@ -11,8 +11,8 @@
 static struct {
     bool wanted;
     bool asked;
-    size_t start; // The word that they are the uses of.
-    size_t end;
+    size_t word_start;
+    size_t word_end;
     uint64_t revision;
     double changed;
     bool ticking;
@@ -67,7 +67,7 @@ static void uses_tick(void *unused) {
     if (uses.ticking) {
         platform_after(left, uses_tick, NULL);
     } else if (uses.wanted && !uses.asked) {
-        uses.asked = server_find_uses(app.server, app.left.path, uses.start, uses_found);
+        uses.asked = server_find_uses(app.server, app.left.path, uses.word_start, uses_found);
     }
 }
 
@@ -77,7 +77,7 @@ void update_uses(void) {
     uint64_t revision = app.left.editor.revision;
     bool found = word_at_cursor(&start, &end);
 
-    if (found && uses.wanted && uses.start == start && uses.end == end && uses.revision == revision) {
+    if (found && uses.wanted && uses.word_start == start && uses.word_end == end && uses.revision == revision) {
         return;
     }
 
@@ -88,8 +88,8 @@ void update_uses(void) {
     }
 
     uses.wanted = true;
-    uses.start = start;
-    uses.end = end;
+    uses.word_start = start;
+    uses.word_end = end;
     uses.revision = revision;
     uses.changed = platform_time();
 
