@@ -9,7 +9,7 @@ Swan needs diagnostics, completion and go to definition for many languages witho
 
 Nothing waits for the server. Each edit sends only the changed range, and answers are used when they arrive. Diagnostics move along with edits until newer ones come. If the server crashes, Swan restarts it twice and then carries on without it.
 
-A carriage return without a line feed doesn't end a line in Swan, but LSP says that it does. Servers disagree too: TypeScript, ty, CSS and JSON count it, gopls and Svelte don't, and clangd counts it in its answers but not in the positions that it gets. One such character would put everything below it on the wrong line. So Swan sends a space in its place, and then every server sees the lines that you see. What a server reads from the disk by itself still has it.
+A carriage return without a line feed doesn't end a line in Swan, but LSP says that it does. Servers disagree too: TypeScript, ty, CSS and JSON count it, gopls and Svelte don't, and clangd counts it in its answers but not in the positions that it gets. One such character would put everything below it on the wrong line. So Swan sends a space in its place, and then every server sees the lines that you see. The price is that a language can count it too. After `//`, the server then takes the next line for a part of the comment and says nothing about it, as Swan shows it. Files that a server reads from the disk by itself still have it, so a definition in one can be a line off until you open it.
 
 Messages are handled in the order in which they came. Most are read on the main thread, but one can have 60 MB, so a large one is read in the background and those after it wait.
 
