@@ -10,10 +10,11 @@ Use `just debug` first, for a bug and for a change. It runs Swan without a windo
 - `just debug check <folder>` compares Swan with Git, `grep`, the disk and the language server on any project. Start with this one.
 - `just debug run <folder> <script.jsonl>` does what a script says and shows what happened. Reproduce a bug like this before you change code, and run the same script afterwards.
 - `--timing` measures each input. `--source <checkout>` runs another version, to compare before and after.
-- Start one `check` at a time. Those of all agents share 3 GB, so more of them only wait. A `run` doesn't wait for them.
+- Start one `check` or `cases` at a time. Those of all agents share 3 GB, so more of them only wait. A `run` doesn't wait for them.
+- `just debug cases` runs the projects in which Swan was wrong once. Add one when you fix a bug that `check` could see.
 - A crash or a hang gives you the stacks and a command that repeats it.
 
-It doesn't pass what it can't see: read `not_tested` and `needs_the_real_app` in the summary, and tell the user about them.
+It doesn't pass what it can't see: read `not_tested_here`, `known_not_tested` and `needs_the_real_app` in the summary, and tell the user about them.
 
 ## The other checks
 

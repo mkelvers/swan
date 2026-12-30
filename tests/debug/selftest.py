@@ -38,6 +38,7 @@ def make_project(folder):
     write(folder, "notes.txt", "one two three\nfour five\nsix\n" * 40)
     write(folder, "folder/inner.c", "int inner(void) {\n    return 1;\n}\n")
     write(folder, "secret.txt", "secret\n")
+    os.symlink("nowhere", folder + "/lost.c")
 
     for arguments in (["init", "-q"], ["add", "-A"], ["-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q", "-m", "first"]):
         subprocess.run(["git", "-C", folder, *arguments], check=True)
@@ -299,7 +300,7 @@ def leaves_the_rest_alone(folder):
 
         # A worktree whose settings of Git are kept elsewhere, as some keep theirs.
         repository, tree = decoy + "-git", decoy + "-tree"
-        shutil.copytree(folder, repository)
+        shutil.copytree(folder, repository, symlinks=True)
         shutil.move(repository + "/.git/config", decoy + "/kept/a.txt")
         os.symlink(decoy + "/kept/a.txt", repository + "/.git/config")
         settings = open(decoy + "/kept/a.txt").read()

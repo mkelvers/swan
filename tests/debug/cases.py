@@ -1,0 +1,130 @@
+"""Small projects in which Swan was wrong once. They only bring the text: the same checks as everywhere find the mistake."""
+
+import os, random, subprocess
+
+WORDS = "alpha beta gamma count value while return node list index".split()
+
+
+def write(folder, name, data):
+    path = os.path.join(folder, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+
+    with open(path, "wb") as file:
+        file.write(data if isinstance(data, bytes) else data.encode())
+
+
+def commit(folder):
+    for arguments in (["init", "-q"], ["config", "gc.auto", "0"], ["add", "-A"],
+                      ["-c", "user.name=swan-debug", "-c", "user.email=debug@example.com", "commit", "-q", "-m", "first"]):
+        subprocess.run(["git", "-C", folder, *arguments], check=True, stdout=subprocess.DEVNULL)
+
+
+def prose(size, seed=1):
+    pick = random.Random(seed)
+    lines, length = [], 0
+
+    while length < size:
+        lines.append("  ".join(pick.choice(WORDS) for _ in range(9)))
+        length += len(lines[-1]) + 1
+
+    return "\n".join(lines) + "\n"
+
+
+def embedded_code(folder):
+    script = "".join("function name%d(a, b) {\n    return a + b * %d;\n}\n" % (i, i) for i in range(120))
+    write(folder, "page.html", "<!doctype html>\n<title>Page</title>\n<script>\n%s</script>\n<p>Text</p>\n" % script)
+
+
+def list_in_text(folder):
+    pick = random.Random(1)
+    points = ",".join("[%.6f,%.6f]" % (pick.uniform(35, 52), pick.uniform(-1, 104)) for _ in range(50_000))
+    write(folder, "points.go", "package points\n\nconst name = \"points\"\n\nconst points = `\nvar route = [%s]\n`\n" % points)
+
+
+def large_file(folder):
+    write(folder, "large.txt", prose(10_000_000))
+
+
+def long_line(folder):
+    write(folder, "line.js", "let alpha=beta(gamma,1);" * 130_000)
+
+
+def many_characters(folder):
+    points = [chr(point) for point in range(0x4E00, 0x9FA6)]
+    write(folder, "characters.txt", "\n".join("".join(points[i:i + 80]) for i in range(0, len(points), 80)) + "\n")
+
+
+def other_letters(folder):
+    write(folder, "letters.txt", "take a \u212aelvin and a mi\u017ftake\n" * 30)
+
+
+def damaged_text(folder):
+    write(folder, "damaged.txt", b"cafe\xa9 \xe4\xb8\xad\xe6\x96\x87\n\xff\xfe broken \xc3( here\nlast\n")
+
+
+def many_changes(folder):
+    for i in range(2_000):
+        write(folder, "%02d/%d.txt" % (i % 100, i), prose(30_000, i % 50))
+
+    commit(folder)
+
+    for i in range(2_000):
+        with open("%s/%02d/%d.txt" % (folder, i % 100, i), "ab") as file:
+            file.write(b"one more\n")
+
+
+def mixed_line_endings(folder):
+    write(folder, "mixed.txt", b"a\r\nb\r\nc\nd\r\ne\r\n")
+    commit(folder)
+    write(folder, "mixed.txt", b"a\r\nb\r\nchanged\r\nd\r\ne\r\n")
+
+
+def longer_names_in_git(folder):
+    subprocess.run(["git", "-C", folder, "init", "-q", "--object-format=sha256"], check=True)
+    write(folder, "notes.txt", "one\ntwo\nthree\n")
+    write(folder, "same.txt", "one\n")
+    commit(folder)
+    write(folder, "notes.txt", "one\nchanged\nthree\n")
+
+
+def saved_again(folder):
+    for i in range(12):
+        write(folder, "%d.txt" % i, "one\ntwo\n")
+
+    commit(folder)
+    write(folder, "0.txt", "one\nchanged\n")
+
+
+def converted_by_git(folder):
+    subprocess.run(["git", "-C", folder, "init", "-q"], check=True)
+    subprocess.run(["git", "-C", folder, "config", "filter.letters.clean", "tr a-z A-Z"], check=True)
+    subprocess.run(["git", "-C", folder, "config", "filter.letters.smudge", "tr A-Z a-z"], check=True)
+    write(folder, ".gitattributes", "*.txt filter=letters\n")
+    write(folder, "letters.txt", "one\ntwo\nthree\n")
+    commit(folder)
+    write(folder, "letters.txt", "one\ntwo\nthree\nfour\n")
+
+
+def many_answers(folder):
+    write(folder, "comment.c", "int number; /* %s*/\n" % ("some words in a comment " * 35_000))
+
+    for i in range(300):
+        write(folder, "part%d.c" % i, "int part%d(void) {\n    return %d;\n}\n" % (i, i) * 300)
+
+
+CASES = {
+    # What it is about: the project, the languages and the checks that could see it. Then how the reason starts if a check rightly can't say anything.
+    "typing in a long script inside a page": (embedded_code, "html,javascript,css", "editing,colours"),
+    "a typo in a file with a long list in a text": (list_in_text, "go", "editing"),
+    "searching a large file": (large_file, "c", "speed"),
+    "searching a very long line": (long_line, "javascript", "search,speed"),
+    "searching for letters with a second sign": (other_letters, "c", "search", "the matches there are beside wide characters"),
+    "a screen full of different characters": (many_characters, "c", "drawing"),
+    "copying text that isn't UTF-8": (damaged_text, "c", "editing"),
+    "thousands of changed files": (many_changes, "c", "speed"),
+    "restoring a line with another line ending": (mixed_line_endings, "c", "line marks"),
+    "a repository with SHA-256 names": (longer_names_in_git, "c", "sidebar,line marks,changes list"),
+    "a file that was only saved again": (saved_again, "c", "changes list"),
+    "files that Git converts": (converted_by_git, "c", "line marks,changes list", "Git converts this file"),
+    "thousands of problems and uses": (many_answers, "c", "speed"),
+}

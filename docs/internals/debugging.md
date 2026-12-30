@@ -14,6 +14,7 @@ None of it is in the app. It needs Python from the command line tools, and nothi
 ```sh
 just debug check ~/project            # every check, with the failures first
 just debug check ~/project --only search,speed
+just debug cases                      # projects in which Swan was wrong once
 just debug run ~/project script.jsonl # what a script says, or - to type the inputs
 just debug run ~/project script.jsonl --timing
 just debug replay build/debug/runs/M47jIV
@@ -23,15 +24,15 @@ just debug self-test
 
 `--source` builds another checkout, which shows whether an older or a changed Swan does the same. `--languages` sets the languages that a run knows. `check` finds them by itself. A language whose server isn't there has its colours but no server, because Swan would download it again in every run. `install` lets Swan download it once, for all later runs. `just debug check --help` has the rest.
 
-The exit status is 0 if all is well, 1 if a check or an input failed, 2 if Swan stopped, 3 if nothing answered a dialog, and 4 if nothing failed but some checks could not run. `replay` gives 0 if the run ended as it did before, also if that was a crash.
+The exit status is 0 if all is well, 1 if a check or an input failed, 2 if Swan stopped, 3 if nothing answered a dialog, and 4 if nothing failed but some checks could not run. `replay` gives 0 if the run ended as it did before, also if that was a crash. A command that can't start says why without any JSON, whatever its status is.
 
-`check` keeps the computer busy for longer, so it waits in [the line](checks.md) of the other checks. After about a minute it goes to its end, so that nobody waits long for it.
+`check` and `cases` keep the computer busy for longer, so they wait in [the line](checks.md) of the other checks. After about a minute they go to its end, so that nobody waits long for them.
 
-Their Swans stay open meanwhile, and several agents that check at once could fill the memory with them. So the checks of all worktrees share 3 GB, in two places of 1.5 GB. A Swan takes one before it starts and is stopped if it uses more with its servers. That is looked at while an input is being done, and doesn't count what a script leaves in the background. When it has ended, the next Swan of the same command gets the place, but after its turn in the line another command goes first. A large project, or `--memory` above 1536, takes both, and then only one Swan runs. `check.started` and the summary say how many run `at_once` and the `memory_mb` that they can use together. The programs that find the independent answers, such as `git`, aren't counted.
+Their Swans stay open meanwhile, and several agents that check at once could fill the memory with them. So the checks of all worktrees share 3 GB, in two places of 1.5 GB. A Swan takes one before it starts and is stopped if it uses more with its servers. That is looked at while an input is being done, and doesn't count what a script leaves in the background. When it has ended, the next Swan of the same command gets the place, but after its turn in the line another command goes first. A project with more than 3000 files, or `--memory` above 1536, takes both, and then only one Swan runs. If it is only that large because of what Git ignores, such as the files of a build, `check` leaves those out and says so in `not_tested_here`. `check.started` and the summary say how many run `at_once` and the `memory_mb` that they can use together. `seconds_waited` in the summary is how much of its `seconds` nothing ran, because of the line or of the memory. The programs that find the independent answers, such as `git`, aren't counted.
 
 A single `run` or `replay` has two places of its own with the same size, so it never waits for a check. A run at `-` ends if nothing was typed within `--seconds`, because it would keep its place. The places are locks on files, so a killed command gives them back.
 
-`just test` only looks whether `swan-debug` still fits the code and misses nothing that the code alone can tell, because everything else takes longer than all tests. So run `self-test` after changing `platform.h`, `app.h` or `swan-debug` itself.
+`just test` only looks whether `swan-debug` still fits the code and misses nothing that the code alone can tell, because everything else takes longer than all tests. So run `self-test` after changing `platform.h`, `app.h` or `swan-debug` itself, and `cases` after changing drawing, searching, parsing, or how Swan talks to Git or a server.
 
 ## Output
 
@@ -149,11 +150,15 @@ A place is `x` and `y`, `on` with words that are on the screen, where the topmos
 | icons | The sidebar from its top, as far as it fits: whole names in their place, the colours that `git status` leads to, and the icon that the icon theme has for each name |
 | commands | Only that nothing crashes |
 
-A result has what was `expected`, what was `found` and `where`. A check that finds nothing to look at is `not_tested` with a `reason`, and never passed. The summary also lists what needs the real app in every run, so a pass doesn't seem to cover it.
+A result has what was `expected`, what was `found` and `where`. A check that finds nothing to look at is `not_tested` with a `reason`, and never passed. The summary also lists what needs the real app in every run, so a pass doesn't seem to cover it. A case can say what it can't compare and why. That is under `known_not_tested`, and doesn't change the exit status.
+
+Swan parses short code in Markdown and HTML for a moment in each frame and leaves the rest to the background, so what is still plain depends on how busy the computer is. The same goes for a long script or code block that wasn't in sight yet. `get colors` therefore answers only when all of it is parsed. Whether it arrives in the window too is seen by the drawing check, which looks at the frames before it asks for the colours. For that, `get screen` describes the frame that is in the window, and doesn't draw another one that could hide a missing redraw.
 
 If something else changes a file of the project while a check reads it, a difference in it is `not_tested`.
 
 The checks look at a few files that are likely to be hard: the largest, the longest line, damaged text, mixed line endings, and some of each language. `--files` and `--seed` choose others.
+
+A mistake that was fixed goes in `cases.py` as a small project. It has only the text that Swan got wrong. A mistake that nothing in `check` compares, such as one in an animation, needs an ordinary test instead. If the checks don't see it, make a check better instead of adding one for that mistake.
 
 ### Speed
 

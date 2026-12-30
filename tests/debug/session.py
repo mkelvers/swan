@@ -80,6 +80,9 @@ def closed_in(source):
     closed = []
     shut = lambda path, how: not may_read_link(path) if os.path.islink(path) else not os.access(path, how)
 
+    if shut(source, os.R_OK | os.X_OK if os.path.isdir(source) else os.R_OK):
+        return [source]
+
     for root, folders, files in os.walk(source):
         found = [name for name in folders if shut(os.path.join(root, name), os.R_OK | os.X_OK)]
         folders[:] = [name for name in folders if name not in found]
@@ -146,20 +149,28 @@ def made_here(folder):
 
 
 def clone_without(source, target, left_out):
-    first, _, rest = left_out.partition("/")
+    """The paths in it that are left out can be thousands, each in a folder that has more."""
+    inside = collections.defaultdict(list)
+
+    for path in left_out:
+        first, _, rest = path.partition("/")
+        inside[first].append(rest)
+
     os.mkdir(target)
 
     for name in os.listdir(source):
-        if os.path.islink(source + "/" + name):
+        if "" in inside.get(name, ()):
+            continue
+        elif os.path.islink(source + "/" + name):
             os.symlink(os.readlink(source + "/" + name), target + "/" + name)
-        elif name != first:
+        elif name in inside:
+            clone_without(source + "/" + name, target + "/" + name, inside[name])
+        else:
             clone(source + "/" + name, target + "/" + name)
-        elif rest:
-            clone_without(source + "/" + name, target + "/" + name, rest)
 
 
-def clone_project(source, target):
-    left_out = made_here(source)
+def clone_project(source, target, left_out=()):
+    left_out = [path for path in (made_here(source), *left_out) if path]
 
     if left_out:
         clone_without(source, target, left_out)
@@ -177,14 +188,14 @@ def part_from_swan(folder):
         file.write("not a repository\n")
 
 
-def is_large(folder):
+def is_large(folder, left_out=()):
     """Whether copying it for every run would keep the whole computer busy with its files."""
     count = 0
-    left_out = os.path.join(folder, made_here(folder) or ".git")
+    left_out = {os.path.join(folder, path) for path in (made_here(folder) or ".git", *left_out)}
 
     for root, folders, files in os.walk(folder):
-        folders[:] = [name for name in folders if name != ".git" and os.path.join(root, name) != left_out]
-        count += len(files)
+        folders[:] = [name for name in folders if name != ".git" and os.path.join(root, name) not in left_out]
+        count += sum(os.path.join(root, name) not in left_out for name in files)
 
         if count > LARGE:
             return True
@@ -488,6 +499,18 @@ def open_folders(folder):
 
 
 stopping = threading.Event()
+waited = {"line": [], "memory": []}  # From when until when.
+
+
+def seconds_waited():
+    """For how long this command stood still, by what it waited for. Two of its checks can wait at the same time."""
+    total, until = {}, 0
+
+    for start, end, what in sorted((*times, what) for what, all in waited.items() for times in all):
+        total[what] = total.get(what, 0) + max(0, end - max(start, until))
+        until = max(until, end)
+
+    return {what: round(total.get(what, 0), 1) for what in waited}
 
 
 def stop(number, _):
@@ -516,6 +539,7 @@ class Turn:
         self.changed = threading.Condition()
 
     def take(self):
+        started = time.time()
         # The guard holds the lock for as long as its program runs.
         self.guard = subprocess.Popen([REPOSITORY + "/build/guard", "300", "64", "sh", "-c", "echo; exec cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
@@ -527,6 +551,7 @@ class Turn:
             sys.exit(4)
 
         self.taken = time.time()
+        waited["line"].append((started, self.taken))
 
     def is_over(self):
         return not self.guard or time.time() - self.taken > TURN_SECONDS
@@ -659,7 +684,11 @@ class Places:
                     print("waiting for another debug run to end, because they share their memory", file=sys.stderr, flush=True)
                     told = True
 
+                looked = time.time()
                 time.sleep(0.1)
+
+                if not self.used:
+                    waited["memory"].append((looked, time.time()))
 
         with self.changed:
             self.used += 1

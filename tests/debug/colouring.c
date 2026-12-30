@@ -1,6 +1,9 @@
 #include "colouring.h"
 
 #include "language/syntax/parsing.h"
+#include "seam.h"
+
+enum { PARSE_MS = 20000 };
 
 static const char *const kind_names[] = {
     [KIND_TEXT] = "text",         [KIND_KEYWORD] = "keyword",   [KIND_STRING] = "string",
@@ -12,29 +15,47 @@ const char *kind_name(Kind kind) {
     return kind_names[kind];
 }
 
-void describe_colors(Json *json, Syntax *syntax, const char *path, size_t length) {
-    const Language *language = path ? language_for(path) : NULL;
-    const char *status = !language                 ? "no_language"
-                         : !language->installed    ? "not_installed"
-                         : !language->grammar      ? "grammar_failed"
-                         : !language->rules        ? "rules_failed"
-                         : !syntax                 ? "not_opened"
-                         : syntax->job             ? "parsing"
-                         : !syntax->tree           ? "parsing_failed"
-                                                   : "parsed";
+// Only what is long has a parse of its own, which can go on in the background.
+static bool is_parsing(const Syntax *syntax) {
+    bool parsing = syntax->job;
 
-    for (size_t i = 0; syntax && i < syntax->part_count; i++) {
-        status = syntax->parts[i].syntax->job ? "parsing" : status;
+    for (size_t i = 0; i < syntax->part_count && !parsing; i++) {
+        parsing = is_parsing(syntax->parts[i].syntax);
     }
 
-    json_text(json, "language", language ? language->name : NULL);
-    json_text(json, "status", status);
-    json_open(json, "kinds", '[');
-    size_t start = 0;
-    Kind kind = syntax_kind_at(syntax, 0);
+    return parsing;
+}
 
-    for (size_t i = 1; syntax && i <= length; i++) {
-        Kind next = i < length ? syntax_kind_at(syntax, i) : KIND_COUNT;
+// Without what the window still waits for, as that depends on how busy the computer is.
+static Kind final_kind(const Side *side, size_t offset, double until) {
+    for (;;) {
+#ifdef SHORT_CODE_BYTES // An older checkout never waits for short code.
+        kept.needed = true;
+#endif
+        Kind kind = syntax_kind_at(side->syntax, offset);
+#ifdef SHORT_CODE_BYTES
+        kept.needed = false;
+#endif
+
+        if (!side->syntax || !is_parsing(side->syntax) || now_ms() > until) {
+            return kind;
+        }
+
+        pump(0.001); // The file can change meanwhile.
+    }
+}
+
+void describe_colors(Json *json, const Side *side) {
+#ifdef SHORT_CODE_BYTES
+    kept.arrived++; // Looks up again what still waits.
+#endif
+    double until = now_ms() + PARSE_MS;
+    size_t start = 0;
+    Kind kind = final_kind(side, 0, until);
+    json_open(json, "kinds", '[');
+
+    for (size_t i = 1; side->syntax && i <= buffer_length(side->editor.buffer); i++) {
+        Kind next = i < buffer_length(side->editor.buffer) ? final_kind(side, i, until) : KIND_COUNT;
 
         if (next != kind) {
             json_open(json, NULL, '[');
@@ -48,4 +69,16 @@ void describe_colors(Json *json, Syntax *syntax, const char *path, size_t length
     }
 
     json_close(json, ']');
+    const Syntax *syntax = side->syntax;
+    const Language *language = side->path ? language_for(side->path) : NULL;
+    const char *status = !language                      ? "no_language"
+                         : !language->installed         ? "not_installed"
+                         : !language->grammar           ? "grammar_failed"
+                         : !language->rules             ? "rules_failed"
+                         : !syntax                      ? "not_opened"
+                         : is_parsing(syntax)           ? "parsing"
+                         : !syntax->tree                ? "parsing_failed"
+                                                        : "parsed";
+    json_text(json, "language", language ? language->name : NULL);
+    json_text(json, "status", status);
 }

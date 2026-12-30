@@ -4,11 +4,12 @@ import argparse, collections, concurrent.futures, fnmatch, json, os, re, select,
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
+from cases import CASES
 from checker import Checker
 from checks import CHECKS, NEEDS_THE_APP
 from project import git, names_in, Project
 from selftest import selftest
-from session import build, CHECKED, clone, Failed, FAST, forget_old, GIT, languages_in, languages_of, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, REPOSITORY, RUNS, say, Session, stop, turn, UNWATCHED, usual_memory
+from session import build, CHECKED, clone, clone_project, Failed, FAST, forget_old, GIT, is_large, languages_in, languages_of, LARGE, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, remove, REPOSITORY, RUNS, say, seconds_waited, Session, stop, turn, UNWATCHED, usual_memory
 
 
 class BadScript(Exception):
@@ -182,7 +183,7 @@ def checkers_for(folder, languages, arguments, log, only, small, case=None):
     return [Checker(name, function, changing if changes else project, log, True, not changes) for name, function, changes in CHECKS if not only or name in only]
 
 
-def run_checkers(checkers, arguments, log, **about):
+def run_checkers(checkers, arguments, log, unmade=(), **about):
     """Runs them, each failure once more, and sums it all up with the failures first."""
     started = time.time()
     source = os.path.realpath(arguments.source)
@@ -203,20 +204,24 @@ def run_checkers(checkers, arguments, log, **about):
             for checker, answer in zip(broken, pool.map(explain_in_turns, broken)):
                 say({**answer, "check": checker.name})
 
-    results = [result for checker in checkers for result in checker.results]
+    results = [*unmade, *(result for checker in checkers for result in checker.results)]
 
     for what, reason in NEEDS_THE_APP.items():
         results.append(log.add("check.not_tested", case=None, check=what, target=None, reason=reason, needs_the_app=True))
 
     of = lambda status: [result for result in results if result["kind"] == "check." + status]
-    could_not = [result for result in of("not_tested") if not result.get("needs_the_app")]
+    silent = {name: tuple(more) for name, (_, _, _, *more) in CASES.items()}
+    here = [result for result in of("not_tested") if not result.get("needs_the_app")]
+    could_not = [result for result in here if not result["reason"].startswith(silent.get(result["case"], ()))]
+    known = collections.Counter((result["case"], result["check"], result["reason"]) for result in here if result not in could_not)
     pick = lambda result, names: {name: result[name] for name in names if result.get(name) is not None}
     summary = {"kind": "check.summary", "ok": not of("failed"), "failed": len(of("failed")), "passed": len(of("passed")), "not_tested": len(of("not_tested")),
                "failures": [pick(result, ("case", "check", "target", "expected", "found", "where", "reason", "log", "at_seq")) for result in of("failed")],
                "not_tested_here": [pick(result, ("case", "check", "target", "reason", "trace")) for result in could_not],
+               "known_not_tested": [{"case": case, "check": check, "reason": reason, "results": count} for (case, check, reason), count in known.items()],
                "needs_the_real_app": {result["check"]: result["reason"] for result in of("not_tested") if result.get("needs_the_app")},
                "passed_checks": dict(collections.Counter(result["check"] for result in of("passed"))), **about, **limits,
-               "seconds": round(time.time() - started, 1), "log": log.file.name}
+               "seconds": round(time.time() - started, 1), "seconds_waited": seconds_waited(), "log": log.file.name}
     log.add("check.summary", **{name: value for name, value in summary.items() if name not in ("kind", "ok")})
     say(summary)
 
@@ -241,13 +246,57 @@ def check(arguments):
     folder, log = new_log()
     languages = languages_used(project, os.path.realpath(arguments.source)) if arguments.languages == "auto" else arguments.languages.split(",")
     os.mkdir(folder + "/small")
-    arguments.memory = arguments.memory or usual_memory(project)
-    checkers = checkers_for(project, languages, arguments, log, arguments.only and arguments.only.split(","), folder + "/small")
+    checked, untested = project, []
 
     try:
-        return run_checkers(checkers, arguments, log, project=project, languages=languages)
+        if os.path.exists(project + "/.git") and is_large(project):
+            # What builds leave behind can be most of the files, and Swan reads all code in it for a language server.
+            ignored = [name.rstrip("/") for name in names_in(git(project, "ls-files", "-z", "-oi", "--exclude-standard", "--directory"))]
+
+            if not is_large(project, ignored):
+                checked = folder + "/known"
+                clone_project(project, checked, ignored)
+                untested.append(log.add("check.not_tested", case=None, check="ignored files", target=None, reason="with what Git ignores, the project has more than %d files" % LARGE))
+
+        arguments.memory = arguments.memory or usual_memory(project)
+        checkers = checkers_for(checked, languages, arguments, log, arguments.only and arguments.only.split(","), folder + "/small")
+
+        return run_checkers(checkers, arguments, log, untested, project=project, languages=languages)
     finally:
-        shutil.rmtree(folder + "/small")
+        for made in ("small", "known"):
+            remove(folder + "/" + made)
+
+
+def cases(arguments):
+    parts = arguments.only.split(",") if arguments.only else [""]
+    chosen = [name for name in CASES if any(part in name for part in parts)]
+
+    if not all(any(part in name for name in CASES) for part in parts):
+        sys.exit("these are the cases: " + ", ".join(CASES))
+    elif arguments.languages != "auto":
+        sys.exit("each case has its own languages")
+
+    folder, log = new_log()
+    arguments.memory = arguments.memory or PLACE_MB
+    checkers, unmade = [], []
+
+    try:
+        for i, name in enumerate(chosen):
+            make, languages, only, *_ = CASES[name]
+            project = "%s/case%d" % (folder, i)
+            os.mkdir(project)
+
+            try:
+                make(project)
+                checkers += checkers_for(project, languages.split(","), arguments, log, only.split(","), None, name)
+            except (OSError, subprocess.CalledProcessError) as error:
+                unmade.append(log.add("check.not_tested", case=name, check=only, target=None, reason="its project can't be made: %s" % error))
+
+        return run_checkers(checkers, arguments, log, unmade, checkout=os.path.realpath(arguments.source), cases=chosen)
+    finally:
+        for name in os.listdir(folder):
+            if name.startswith("case"):
+                shutil.rmtree(folder + "/" + name)
 
 
 def run(arguments):
@@ -354,10 +403,14 @@ def main():
     all = add("check", "runs every check on a project and sums them up", check)
     all.add_argument("folder")
     all.add_argument("--only", help="names of checks, separated by commas")
-    all.add_argument("--files", type=int, default=10, help="how many files to look at")
-    all.add_argument("--jobs", type=int, choices=(1, 2), help="how many checks run at once, each with a Swan of its own, but only 1 if it may use more than %d MB" % PLACE_MB)
-    all.add_argument("--seed", type=int, default=1)
-    all.set_defaults(languages="auto")
+    known = add("cases", "runs the checks on projects in which Swan was wrong once", cases)
+    known.add_argument("--only", help="words from the names of cases, separated by commas")
+
+    for command in (all, known):
+        command.add_argument("--files", type=int, default=10, help="how many files to look at")
+        command.add_argument("--jobs", type=int, choices=(1, 2), help="how many checks run at once, each with a Swan of its own, but only 1 if it may use more than %d MB" % PLACE_MB)
+        command.add_argument("--seed", type=int, default=1)
+        command.set_defaults(languages="auto")
 
     again = commands.add_parser("replay", help="does what an earlier run did, on a new copy of its project")
     again.add_argument("run", help="the folder of the run, as in run.replayed")
@@ -378,6 +431,8 @@ def main():
             parser.error("%s doesn't exist" % path)
         elif name in ("folder", "run", "source") and not os.path.isdir(path):
             parser.error("%s isn't a folder" % path)
+        elif name == "source" and not os.path.isfile(languages_in(path) + "/languages.toml"):
+            parser.error("%s isn't a checkout of Swan" % path)
         elif name == "run" and not os.path.exists(path + "/run.json"):
             parser.error("%s isn't the folder of a run" % path)
         elif name == "run":

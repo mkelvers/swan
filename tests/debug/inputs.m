@@ -541,7 +541,7 @@ static const char *select_text(yyjson_val *input) {
     editor_select(&app.left.editor, (size_t)start, (size_t)end);
     scroll_to_cursor(&app.left.view, &app.left.editor, REVEAL_CENTER);
     restart_blink();
-    platform_redraw();
+    seen_platform_redraw();
 
     return NULL;
 }
