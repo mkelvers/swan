@@ -48,3 +48,5 @@ Command-clicking a definition lists its uses in all files. LSP doesn't say wheth
 If clangd hasn't finished indexing, Swan searches the project for files that contain the name and opens those in clangd first. clangd then decides which matches really are the same symbol.
 
 The results are a read-only tab made of lines from the files. It shows them as they were when it opened.
+
+A name can be used in thousands of files, and reading those takes seconds. So Swan puts the list together in the background, with a copy of the text of the current file, as nothing else has its unsaved changes. The list never leaves anything out. Typing, moving the cursor, a click, Escape, going anywhere else, or a question to you drops it, so that it never covers what you went on with. The same goes for a definition that the server hasn't found yet. VS Code does this too, while Neovim, Helix and Zed jump whenever the answer comes. What leaves you where you are, such as copying, saving or scrolling, doesn't drop it, and once the server has answered, neither does a change by another program.

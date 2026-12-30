@@ -212,7 +212,22 @@ static bool press_beside_text(float x, float y, bool extend) {
     return true;
 }
 
+static bool over_scroll_bar(float x, float y) {
+    if (!current_tab() || has_panel() || has_menu() || over_popup(x, y) || over_suggestions(x, y) ||
+        over_notice(x, y) || over_find_bar(x, y) || y < app.left.y) {
+        return false;
+    }
+
+    Box handle = scroll_handle(&app.left.view, &app.left.editor);
+
+    return handle.height > 0 && x - app.left.x >= handle.x;
+}
+
 void app_mouse_down(float x, float y, int clicks, bool extend) {
+    if (!over_scroll_bar(x, y) && !app_over_edge(x, y)) {
+        forget_definition();
+    }
+
     if (over_panel_field(x, y)) {
         mouse.drag = DRAG_PANEL;
         click_panel_field(x, clicks, extend);
@@ -313,9 +328,8 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
         return;
     }
 
-    Box handle = scroll_handle(&app.left.view, &app.left.editor);
-
-    if (handle.height > 0 && left >= handle.x) {
+    if (over_scroll_bar(x, y)) {
+        Box handle = scroll_handle(&app.left.view, &app.left.editor);
         mouse.drag = DRAG_SCROLLBAR;
         mouse.drag_offset = inside(handle, left, top) ? top - handle.y : handle.height / 2;
         app_mouse_drag(x, y);
@@ -360,6 +374,8 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 }
 
 void app_right_click(float x, float y) {
+    forget_definition();
+
     if (has_panel()) {
         return;
     }
@@ -378,6 +394,8 @@ void app_right_click(float x, float y) {
 }
 
 void app_follow(float x, float y) {
+    forget_definition();
+
     if (has_menu() || is_naming()) {
         app_mouse_down(x, y, 1, false);
         return;
@@ -459,6 +477,7 @@ void app_mouse_drag(float x, float y) {
             return;
         }
 
+        forget_definition();
         drag_text();
 
         if (!mouse.drag_ticking && (y < app.left.y || y > app.left.y + app.left.view.height)) {

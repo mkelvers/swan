@@ -468,6 +468,26 @@ static void fuzz_places(uint64_t seed) {
     buffer_free(buffer);
 }
 
+static void test_line_count(void) {
+    enum { LONGEST = 600 };
+
+    for (size_t gap = 1; gap < 4; gap++) {
+        for (size_t length = 0; length < LONGEST; length++) {
+            char *bytes = malloc(length + 1);
+            size_t newlines = 0;
+
+            for (size_t i = 0; i < length; i++) {
+                bytes[i] = i % gap == 0 ? '\n' : 'a';
+                newlines += bytes[i] == '\n';
+            }
+
+            Buffer *buffer = buffer_new(bytes, length);
+            CHECK(buffer_line_count(buffer) == newlines + 1);
+            buffer_free(buffer);
+        }
+    }
+}
+
 // The cursor and the view can be far apart on one line, and neither may have to walk far on the next frame.
 static void test_places_everywhere(void) {
     enum { LENGTH = 400000, FAR = 4096 };
@@ -681,6 +701,7 @@ int main(int count, char **arguments) {
     test_places_after_edit_and_undo();
     test_memory_of_copies();
     test_places_of_lines();
+    test_line_count();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz_buffer(seed);
