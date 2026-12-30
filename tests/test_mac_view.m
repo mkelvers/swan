@@ -296,6 +296,14 @@ static void wait_for(double seconds) {
     [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
 }
 
+static bool soon(bool (^condition)(void)) {
+    for (int i = 0; i < 1000 && !condition(); i++) {
+        wait_for(0.01);
+    }
+
+    return condition();
+}
+
 static void test_window_draws(void) {
     static int draws;
     Method method = class_getInstanceMethod(Renderer.class, @selector(draw:into:with:));
@@ -307,12 +315,10 @@ static void test_window_draws(void) {
     });
     method_setImplementation(method, counting);
     [window_view().window orderBack:nil];
-    wait_for(0.3);
-    CHECK(draws > 0);
+    CHECK(soon(^bool { return draws > 0; }));
     draws = 0;
     platform_redraw();
-    wait_for(0.3);
-    CHECK(draws > 0);
+    CHECK(soon(^bool { return draws > 0; }));
     [window_view().window orderOut:nil];
     method_setImplementation(method, (IMP)original);
 }
@@ -358,11 +364,13 @@ static void test_start_view(NSString *folder) {
     [window orderBack:nil];
     [start mouseEntered:[NSEvent new]];
     CHECK(still || [[start valueForKey:@"lift"] doubleValue] < 1);
-    wait_for(1);
-    CHECK([[start valueForKey:@"lift"] doubleValue] == 1 && ![start valueForKey:@"animation"]);
+    CHECK(soon(^bool {
+        return [[start valueForKey:@"lift"] doubleValue] == 1 && ![start valueForKey:@"animation"];
+    }));
     [start mouseExited:[NSEvent new]];
-    wait_for(1);
-    CHECK([[start valueForKey:@"lift"] doubleValue] == 0 && ![start valueForKey:@"animation"]);
+    CHECK(soon(^bool {
+        return [[start valueForKey:@"lift"] doubleValue] == 0 && ![start valueForKey:@"animation"];
+    }));
     [window orderOut:nil];
 
     platform_after(0.5, close_panel, NULL);
@@ -398,6 +406,14 @@ static bool becomes_dark(bool dark) {
            [window_view().window.backgroundColor isEqual:color_from(color)];
 }
 
+static bool becomes(NSString *path, NSString *text) {
+    return soon(^bool {
+        NSString *saved = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+
+        return [saved isEqualToString:text];
+    });
+}
+
 // The file changes as if another program saved it.
 static void test_settings(NSString *folder) {
     bool dark = view_is_dark(window_view());
@@ -406,10 +422,8 @@ static void test_settings(NSString *folder) {
     write_settings(folder, @"theme = \"light\"\nfont_size = 20\n");
     CHECK(becomes_dark(false) && app.font_size == 20);
     app_command(COMMAND_ZOOM_RESET);
-    wait_for(1);
     NSString *path = [folder stringByAppendingPathComponent:@".swan/settings.toml"];
-    NSString *saved = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
-    CHECK([saved isEqualToString:@"theme = \"light\"\nfont_size = 13\n"]);
+    CHECK(becomes(path, @"theme = \"light\"\nfont_size = 13\n"));
 
     // The file can also be a link to one that is somewhere else.
     NSString *elsewhere = [folder stringByAppendingPathComponent:@"elsewhere"];
@@ -420,12 +434,10 @@ static void test_settings(NSString *folder) {
     CHECK([@"theme = \"dark\"\n" writeToFile:mine atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
     CHECK(becomes_dark(true));
     app_command(COMMAND_ZOOM_IN);
-    wait_for(1);
-    saved = [NSString stringWithContentsOfFile:mine encoding:NSUTF8StringEncoding error:NULL];
-    CHECK([saved isEqualToString:@"theme = \"dark\"\nfont_size = 14\n"]);
+    CHECK(becomes(mine, @"theme = \"dark\"\nfont_size = 14\n"));
     CHECK([NSFileManager.defaultManager destinationOfSymbolicLinkAtPath:path error:NULL]);
     app_command(COMMAND_ZOOM_RESET);
-    wait_for(1);
+    CHECK(becomes(mine, @"theme = \"dark\"\nfont_size = 13\n"));
     CHECK([NSFileManager.defaultManager removeItemAtPath:path error:NULL]);
 
     for (int i = 0; i < 100 && NSApp.appearance; i++) {
@@ -660,8 +672,7 @@ static void test_line_marks(NSString *folder) {
     write_picture([folder stringByAppendingPathComponent:@"old lines dark.png"], 700, 420, true);
     change(project, "cd \"$1\" && printf 'int main(void) {\\n    return 0; // new\\n}\\n' > new.c");
     show_changes(SINCE_COMMIT);
-    wait_for(1);
-    CHECK(current_listing());
+    CHECK(soon(^bool { return current_listing(); }));
     app_mouse_leave();
     write_picture([folder stringByAppendingPathComponent:@"changes light.png"], 700, 520, false);
     write_picture([folder stringByAppendingPathComponent:@"changes dark.png"], 700, 520, true);
@@ -1021,8 +1032,7 @@ static void test_language_loads(void) {
 }
 
 static void test_saving(NSString *folder, NSString *path) {
-    wait_for(1.5);
-    CHECK(recovery_files(folder).count == 1);
+    CHECK(soon(^bool { return recovery_files(folder).count == 1; }));
     app_command(COMMAND_SAVE);
     wait_for(0.5);
     NSString *saved = [NSString stringWithContentsOfFile:path encoding:NSISOLatin1StringEncoding error:NULL];
