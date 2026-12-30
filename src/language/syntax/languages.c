@@ -360,17 +360,16 @@ void language_report(const Language *language, const char *problem) {
     report(language->name, problem);
 }
 
-const struct TSLanguage *language_load_grammar(const Language *language) {
-    char error[ERROR_LIMIT] = "The grammar is empty.";
+const struct TSLanguage *language_load_grammar(const Language *language, char problem[ERROR_LIMIT]) {
     char *path = path_join(language->folder, PARSER_FILE);
     char *function = join("tree_sitter", "_", language->name);
-    PlatformFunction found = platform_load(path, function, error);
+    PlatformFunction found = platform_load(path, function, problem);
     const struct TSLanguage *grammar = found ? ((const struct TSLanguage *(*)(void))found)() : NULL;
     free(path);
     free(function);
 
-    if (!grammar) {
-        language_report(language, error);
+    if (found && !grammar) {
+        snprintf(problem, ERROR_LIMIT, "The grammar is empty.");
     }
 
     return grammar;
@@ -392,7 +391,7 @@ static char *rules_in(char *folder, const char *name, size_t *length) {
 }
 
 // Your own rules win over those of Swan, and those over the ones that came with the grammar.
-char *language_read_rules(const Language *language, size_t *length) {
+char *language_read_rules(const Language *language, size_t *length, char problem[ERROR_LIMIT]) {
     char error[ERROR_LIMIT];
     char *rules = rules_in(platform_config_folder(), language->name, length);
 
@@ -402,7 +401,7 @@ char *language_read_rules(const Language *language, size_t *length) {
     }
 
     if (!rules && !read_file(language->folder, RULES_FILE, &rules, length, error)) {
-        language_report(language, "It has no " RULES_FILE ".");
+        snprintf(problem, ERROR_LIMIT, "It has no " RULES_FILE ".");
         return NULL;
     }
 
