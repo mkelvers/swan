@@ -3152,6 +3152,14 @@ static void test_changes(void) {
     fake_finish_work();
     CHECK(fake.questions == questions + 1 && strstr(fake.last_question, "main branch"));
 
+    // Git needs a copy of its index, which a full disk has no place for.
+    fake_file("/project/.git/index", "");
+    fake.changes_fail = true;
+    run_action("git: show changes");
+    fake_finish_work();
+    CHECK(fake.questions == questions + 2 && strstr(fake.last_detail, "temporary copy"));
+    fake.changes_fail = false;
+
     // Closing everything while Git is being asked does no harm.
     run_action("git: show changes");
     fake_answer(DONT_SAVE);

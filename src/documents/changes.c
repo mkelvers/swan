@@ -233,6 +233,8 @@ static void tell_failure(CompareResult result) {
     if (result == NO_MAIN_BRANCH) {
         tell("Couldn’t find the main branch",
              "This repository has no branch called main or master that this one comes from.");
+    } else if (result == NO_COPY) {
+        tell("Couldn’t list the changes", "Swan couldn’t make a temporary copy. The disk may be full.");
     } else {
         tell("Couldn’t list the changes", "This folder isn’t in a Git repository, or Git couldn’t read it.");
     }
