@@ -17,27 +17,27 @@
 typedef struct {
     char *before;
     char *after;
-    char *trash; // Where it is while it has no path.
+    char *trash;
 } FileChange;
 typedef struct Batch {
     FileChange *changes;
     size_t count;
     bool undoing;
-    bool again; // It was done before.
-    bool pasting; // The clipboard is of no use afterwards.
-    bool permanent; // Its files are deleted for good, so it can't be undone.
+    bool done_before;
+    bool empties_clipboard;
+    bool permanent;
     struct Batch *next;
 } Batch;
 typedef struct {
     Batch *batch;
     char **sources;
-    char (*errors)[ERROR_LIMIT]; // Empty for those that succeeded.
+    char (*errors)[ERROR_LIMIT];
     uintptr_t session;
 } CopyJob;
 typedef struct {
     Batch *batch;
     Followers *followers; // Found while the files are still there.
-    char (*errors)[ERROR_LIMIT]; // Empty for those that succeeded.
+    char (*errors)[ERROR_LIMIT];
     size_t place;
     uintptr_t session;
 } DeleteJob;
@@ -48,10 +48,9 @@ typedef struct {
 } Failures;
 
 static struct {
-    // Each leads to the one before it.
     Batch *done;
     Batch *undone;
-    Batch *waiting; // For a file that is being saved.
+    Batch *waiting;
     uintptr_t session;
 } history;
 
@@ -215,7 +214,7 @@ static bool may_delete(const Batch *batch) {
              unsaved > 0 && batch->permanent ? " " : "", batch->permanent ? "This cannot be undone." : "");
 
     // What was already done once can be done again, so only what would be lost is worth a question.
-    bool asks = count > 0 && (unsaved > 0 || !batch->again);
+    bool asks = count > 0 && (unsaved > 0 || !batch->done_before);
     bool may = !asks || ask_about(title, names, count, detail, buttons, 2) == 0;
     free(names);
 
@@ -269,18 +268,17 @@ static void apply_all(Batch *batch, Failures *failures) {
     }
 }
 
-// What was just done can't be followed by what was undone before it.
 static void remember(Batch *batch) {
     if (batch->count == 0) {
         free_batch(batch);
         return;
     }
 
-    if (!batch->again) {
+    if (!batch->done_before) {
         free_batches(&history.undone);
     }
 
-    batch->again = true;
+    batch->done_before = true;
     push(batch->undoing ? &history.undone : &history.done, batch);
 }
 
@@ -301,7 +299,6 @@ static void deleted(void *context) {
     size_t selected = selected_place();
     Failures failures = {0};
 
-    // Whoever has gone on typing or selected something else keeps it.
     bool stayed = in_sidebar() && !is_naming() && (selected == job->place || selected == SIZE_MAX);
 
     for (size_t i = 0; i < count; i++) {
@@ -315,8 +312,8 @@ static void deleted(void *context) {
         free_followers(&job->followers[i]);
     }
 
-    // A folder can have lost some of its files even if it failed.
     if (job->session == history.session) {
+        // A folder can have lost some of its files even if it failed.
         refresh_sidebar_now();
 
         if (gone > 0 && stayed) {
@@ -331,7 +328,7 @@ static void deleted(void *context) {
     tell_failures(&failures);
 }
 
-// Takes the batch. A large folder can take long.
+// Takes the batch.
 static void start_deleting(Batch *batch) {
     DeleteJob *job = allocate(sizeof *job);
     *job = (DeleteJob){batch, allocate(batch->count * sizeof *job->followers),
@@ -369,7 +366,7 @@ static bool run(Batch *batch) {
 
     // Another workspace can open while the question does.
     if (!may || session != history.session) {
-        if (batch->again && session == history.session) {
+        if (batch->done_before && session == history.session) {
             push(batch->undoing ? &history.done : &history.undone, batch);
         } else {
             free_batch(batch);
@@ -393,11 +390,11 @@ static bool run(Batch *batch) {
         show_targets(batch, place);
     }
 
-    if (changed && failures.count == 0 && batch->pasting) {
+    if (changed && failures.count == 0 && batch->empties_clipboard) {
         platform_copy_files(NULL, 0, false);
     }
 
-    batch->pasting = false;
+    batch->empties_clipboard = false;
     remember(batch);
     tell_failures(&failures);
 
@@ -464,7 +461,6 @@ static size_t stem_of(const char *name, bool folder) {
     return dot && dot > name ? (size_t)(dot - name) : strlen(name);
 }
 
-// Without what an earlier copy added, so that a copy of "a copy" is "a copy 2".
 static size_t without_copy(const char *name, size_t stem) {
     static const char suffix[] = " copy";
     size_t length = stem;
@@ -489,7 +485,6 @@ static bool is_free(const Batch *batch, const char *path) {
     return !exists(platform_stamp(path));
 }
 
-// A path in the folder that neither the disk nor the batch has yet.
 static char *free_path(const Batch *batch, const char *source, const char *folder) {
     const char *name = name_of(source);
     char *path = path_in_folder(folder, name);
@@ -557,7 +552,7 @@ static Batch *plan_moves(char *const *paths, size_t count, const char *folder, F
 static void move_all(char *const *paths, size_t count, const char *folder, bool pasting) {
     Failures failures = {0};
     Batch *batch = plan_moves(paths, count, folder, &failures);
-    batch->pasting = pasting && failures.count == 0;
+    batch->empties_clipboard = pasting && failures.count == 0;
     tell_failures(&failures);
 
     if (batch->count > 0) {
@@ -599,18 +594,16 @@ static void copied(void *context) {
 
     free_paths(job->sources, count);
     free(job->errors);
-    bool current = job->session == history.session;
+    bool same_workspace = job->session == history.session;
     free(job);
 
-    // They belong to a workspace that is gone.
-    if (!current) {
+    if (!same_workspace) {
         free_batch(batch);
         return;
     }
 
     refresh_sidebar_now();
 
-    // Whoever has gone on typing keeps the cursor.
     if (batch->count > 0 && in_sidebar() && !is_naming()) {
         show_targets(batch, SIZE_MAX);
     }
