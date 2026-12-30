@@ -79,7 +79,7 @@ void forget_all_read(Server *server) {
 }
 
 void doubt_read(Server *server, const char *path) {
-    add_read(server, (ReadFile){.path = duplicate(path), .outdated = true, .opened = true});
+    add_read(server, (ReadFile){.path = duplicate(path), .outdated = true});
 }
 
 void read_again(Server *server) {

@@ -115,12 +115,10 @@ static bool is_unread(const Server *server, const ReadFile *file) {
     return !read || read->outdated || !same_stamps(read->stamp, file->stamp);
 }
 
-// clangd doesn't index a file again for the same options, and believes what it saw while the file was open more than its
-// index.
+// clangd doesn't index a file again for the same options, nor for others if its text is the same. It also believes what
+// it saw while the file was open more than its index.
 static bool has_to_open(const Server *server, const char *path) {
-    const ReadFile *read = find_read(server, path);
-
-    return server->index_fails || (read && (read->opened || !read->outdated));
+    return server->index_fails || find_read(server, path);
 }
 
 static void read_more(Server *server) {
@@ -179,7 +177,7 @@ void file_was_read(Server *server, const char *path) {
 
         if (strcmp(file.document.path, path) == 0) {
             search->open[i] = search->open[--search->open_count];
-            add_read(server, (ReadFile){.path = duplicate(path), .stamp = file.stamp, .opened = true});
+            add_read(server, (ReadFile){.path = duplicate(path), .stamp = file.stamp});
             close_file(server, &file.document);
             moved(search);
             go_on(server);

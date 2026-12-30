@@ -37,7 +37,6 @@ typedef struct {
     char *path;
     FileStamp stamp; // Zero if nobody knows which text the server has.
     bool outdated;   // Its headers may be in other places since.
-    bool opened;     // Only opening it again tells the server about a new text.
 } ReadFile;
 typedef struct {
     int private_request;
