@@ -378,6 +378,9 @@ int main(int count, char **arguments) {
         }
 
         uint64_t begun = event_now(&started);
+#ifdef app_prepare // An older checkout has no such function.
+        app_prepare();
+#endif
         pthread_t guard;
         alive = now_ms();
         pthread_create(&guard, NULL, guard_main, NULL);

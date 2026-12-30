@@ -47,6 +47,10 @@ SaveJob *save_job_new(const char *path, const Buffer *text, bool byte_order_mark
 }
 
 void save_job_free(SaveJob *job) {
+    if (job->copy) {
+        recovery_job_free(job->copy);
+    }
+
     buffer_free(job->text);
     free(job->path);
     free(job);
@@ -55,6 +59,12 @@ void save_job_free(SaveJob *job) {
 void save_job_run(void *context) {
     SaveJob *job = context;
     size_t prefix = job->byte_order_mark ? 3 : 0;
-    job->succeeded =
-        platform_write(job->path, WRITE_DOCUMENT, BYTE_ORDER_MARK, prefix, job->text, &job->stamp, job->error);
+
+    if (job->copy) {
+        recovery_job_run(job->copy);
+    }
+
+    // Without a copy the file loses its other names, because its text matters more.
+    WriteKind kind = job->copy && job->copy->succeeded ? WRITE_SHARED : WRITE_DOCUMENT;
+    job->succeeded = platform_write(job->path, kind, BYTE_ORDER_MARK, prefix, job->text, &job->stamp, job->error);
 }
