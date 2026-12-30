@@ -50,9 +50,13 @@ static void add_from(IgnoredPaths *ignored, const GitPlace *place) {
     bool answered = git_ask_index(place, NULL, arguments, "", 0, &output, &length) == 0;
     size_t count = 0;
 
-    for (size_t i = 0; answered && i < length; i++) {
-        count += !output[i];
+    for (const char *next = output; answered && next < output + length; next += strlen(next) + 1) {
+        // A .gitignore in the folder can ignore all of it.
+        answered = strcmp(next, "./") != 0;
+        count++;
     }
+
+    count = answered ? count : 0;
 
     ignored->paths = reallocate(ignored->paths, (ignored->count + count) * sizeof *ignored->paths);
 

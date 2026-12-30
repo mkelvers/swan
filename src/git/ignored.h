@@ -2,7 +2,7 @@
 
 #include "git.h"
 
-// What Git ignores in some folders. The paths are whole and without links.
+// The paths are whole and without links.
 typedef struct {
     char **paths;
     size_t count;
