@@ -16,7 +16,9 @@ yyjson_flags := "-DYYJSON_DISABLE_UTILS=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJS
 mac := "-mmacosx-version-min=14.0"
 mac_libraries := "-liconv"
 frameworks := "-framework AppKit -framework CoreServices -framework Metal -framework QuartzCore -framework CoreText"
-cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Isrc " + mac + " " + library_headers
+# What the build writes is in build/generated/.
+own_headers := "-Isrc -Ibuild"
+cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter " + own_headers + " " + mac + " " + library_headers
 memory_checks := "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 thread_checks := "-g -O1 -fsanitize=thread"
 # Tiny pieces put a boundary almost everywhere.
@@ -135,13 +137,13 @@ measure: app install-languages (compile "bench" "-O2 -fobjc-arc" core mac_view "
     build/bench {{app}}/Contents/MacOS/Swan $(mktemp -d "$TMPDIR/bench.XXXXXX")
 
 # Check that the shared code still compiles for Windows, which needs zig
-check-windows: compile-libraries
+check-windows: make-settings
     #!/bin/sh
     set -eu
     mkdir -p build/windows
     zig="zig cc -target x86_64-windows-gnu -std=c17"
     printf '%s\n' {{core}} | xargs -P {{num_cpus()}} -I{} sh -c \
-        "$zig -Wall -Wextra -Wno-unused-parameter -Isrc {{library_headers}} -c \$1 -o build/windows/\$(echo \$1 | tr / _).o" _ {}
+        "$zig -Wall -Wextra -Wno-unused-parameter {{own_headers}} {{library_headers}} -c \$1 -o build/windows/\$(echo \$1 | tr / _).o" _ {}
     $zig -w {{tree_sitter_flags}} -c {{tree_sitter}}/lib/src/lib.c -o build/windows/tree-sitter.o
     $zig -w -c {{tomlc17}}/src/tomlc17.c -o build/windows/tomlc17.o
     $zig -w {{yyjson_flags}} -c {{yyjson}}/src/yyjson.c -o build/windows/yyjson.o
@@ -158,11 +160,11 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
     mv unicode_tables.h ../../src/editor/text/
 
 [private]
-compile name flags +files:
+compile name flags +files: make-settings
     @echo '{{name}} | {{flags}} | {{files}}' | tests/compile.sh '{{cflags}}' '{{mac_libraries}}' {{jobs}}
 
 [private]
-compile-tests: compile-libraries
+compile-tests: compile-libraries make-settings
     #!/bin/sh
     tests/compile.sh '{{cflags}}' '{{mac_libraries}}' {{jobs}} <<'END'
     text | -O2 | {{text}} tests/test_text.c
@@ -228,6 +230,21 @@ library url rev file flags="":
     if [ ! -f $source.o ]; then
         clang -std=gnu17 -O2 -w {{mac}} {{flags}} -c $source/{{file}} -o $source.o
     fi
+
+# Writes what the files in resources/settings/ describe. Another run may be reading it, so every file is replaced at once.
+[private]
+make-settings: compile-libraries
+    #!/bin/sh
+    set -eu
+    mkdir -p build/generated
+    made=$(mktemp -d build/settings-XXXXXX)
+    trap 'rm -rf "$made"' EXIT
+    echo 'make_settings | {{memory_checks}} | src/settings/building/make_settings.c {{tomlc17}}.o' | tests/compile.sh '{{cflags}}' '' {{jobs}}
+    build/make_settings "$made" resources/settings/*.toml
+    for old in build/generated/*; do
+        [ -e "$made/${old##*/}" ] || rm -f "$old"
+    done
+    mv "$made/"* build/generated/
 
 # Puts the languages that Swan knows where the app and the tests find them.
 [private]

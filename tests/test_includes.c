@@ -28,12 +28,15 @@ static const Rule folders[] = {
     {"src/sidebar/tree.", {"editor/text/", "git/", "sidebar/tree.", "platform/platform.h"}},
     {"src/sidebar/tracking.", {"editor/text/", "git/", "sidebar/tracking.", "sidebar/tree.", "platform/platform.h"}},
     {"src/sidebar/", {""}},
+    // It runs during the build, before Swan is there.
+    {"src/settings/building/", {NULL}},
     {"src/settings/settings.", {"editor/text/", "settings/settings.", "platform/platform.h"}},
     {"src/settings/", {""}},
     {"src/platform/", {"editor/text/"}},
 };
 static const Rule libraries[] = {
     {"src/language/syntax/languages.c", {"tomlc17.h"}},
+    {"src/settings/building/", {"ctype.h", "stdarg.h", "tomlc17.h"}},
     {"src/settings/settings.", {"tomlc17.h"}},
     {"src/editor/keymap.", {"tomlc17.h"}},
     {"src/language/syntax/", {"tree_sitter/api.h"}},
@@ -133,6 +136,7 @@ int main(int count, char **paths) {
     CHECK(!may_include("src/sidebar/tree.c", "#include \"sides.h\""));
     CHECK(!may_include("src/settings/settings.c", "#include \"sides.h\""));
     CHECK(may_include("src/settings/applying.c", "#include \"sides.h\""));
+    CHECK(!may_include("src/settings/building/a.c", "#include \"editor/text/allocate.h\""));
     CHECK(!may_include("src/language/server/a.c", "#include \"language/suggesting.h\""));
     CHECK(may_include("src/language/suggesting.c", "#include \"language/server/server.h\""));
     CHECK(!may_include("src/unknown/a.c", "#include \"editor/text/buffer.h\""));
