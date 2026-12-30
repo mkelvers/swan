@@ -8,7 +8,7 @@
 #include <stdatomic.h>
 #include <string.h>
 
-enum { LINES_AROUND = 2 };
+enum { LINES_AROUND = 2, FILES_AT_ONCE = 256 };
 
 // It has what it works with to itself.
 typedef struct {
@@ -178,26 +178,26 @@ static size_t count_in_file(const Reference *places, size_t count) {
 static void list_places(void *context) {
     Job *job = context;
     job->stamp = platform_stamp(job->path);
-    File *files = allocate(job->count * sizeof *files);
-    size_t count = 0;
+    File files[FILES_AT_ONCE];
 
-    for (size_t i = 0; i < job->count; i += files[count++].count) {
-        files[count] = (File){.places = job->places + i, .count = count_in_file(job->places + i, job->count - i)};
-    }
+    for (size_t next = 0; next < job->count && !atomic_load(&job->cancelled);) {
+        size_t count = 0;
 
-    platform_each(read_file, &(Reading){job, files}, count);
-
-    for (size_t i = 0; i < count; i++) {
-        if (atomic_load(&job->cancelled)) {
-            buffer_free(files[i].text);
-        } else {
-            add_file(job->list, &files[i]);
+        for (; count < FILES_AT_ONCE && next < job->count; next += files[count++].count) {
+            const Reference *places = job->places + next;
+            files[count] = (File){.places = places, .count = count_in_file(places, job->count - next)};
         }
 
-        free(files[i].error);
-    }
+        platform_each(read_file, &(Reading){job, files}, count);
 
-    free(files);
+        for (size_t i = 0; i < count; i++) {
+            if (files[i].text || files[i].error) {
+                add_file(job->list, &files[i]);
+            }
+
+            free(files[i].error);
+        }
+    }
 }
 
 static void copy_places(Job *job, const Reference *places, size_t count) {
