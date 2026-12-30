@@ -596,7 +596,8 @@ static void test_work_in_repeating_text(void) {
         size_t before;
         const char *middle;
         size_t after;
-    } searches[] = {{"a", 40, "b", 0}, {"a", 16, "b", 16}, {"a", 300, "b", 0}, {"0,", 12, "1,", 3}, {"\u4E00", 20, "b", 0}};
+    } searches[] = {{"a", 40, "b", 0}, {"a", 16, "b", 16}, {"a", 300, "b", 0}, {"0,", 12, "1,", 3},
+                    {"0000,", 40, "1", 0}, {"\u4E00", 20, "b", 0}};
     char query[400];
 
     for (size_t i = 0; i < sizeof searches / sizeof *searches; i++) {
@@ -618,9 +619,9 @@ static void test_work_in_repeating_text(void) {
         Match match;
         uint64_t begin = instructions();
 
-        for (size_t offset = 0; offset < LENGTH; offset += size) {
+        for (size_t offset = 0, step; offset < LENGTH; offset += step) {
             char bytes[4];
-            buffer_read(buffer, offset, size, bytes);
+            unicode_decode(bytes, buffer_read(buffer, offset, sizeof bytes, bytes), &step);
         }
 
         uint64_t once = instructions() - begin;
