@@ -42,7 +42,7 @@ static void forget_waiting(void) {
 static void wait_for(Closing what, uint64_t tab, const char *folder) {
     if (what == CLOSE_WINDOW) {
         closing.quits = true;
-    } else if (what != CLOSE_NOTHING) {
+    } else if (what > closing.waiting || (what == closing.waiting && what != CLOSE_NOTHING)) {
         char *own = folder ? duplicate(folder) : NULL;
         free(closing.folder);
         closing.waiting = what;
