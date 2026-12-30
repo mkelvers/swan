@@ -167,7 +167,7 @@ compile-tests: compile-libraries
     tests/compile.sh '{{cflags}}' '{{mac_libraries}}' {{jobs}} <<'END'
     text | -O2 | {{text}} tests/test_text.c
     text_small | {{memory_checks}} {{small}} | {{text}} tests/test_text.c
-    editor | {{memory_checks}} {{small}} | {{editor}} {{fake_platform}} tests/test_editor.c
+    editor | {{memory_checks}} {{small}} | {{editor}} {{fake_platform}} tests/test_editor.c {{libraries}}
     app | {{memory_checks}} {{small}} | {{core}} {{fake_platform}} tests/test_app.c {{libraries}}
     includes | {{memory_checks}} | tests/test_includes.c
     grammars | {{memory_checks}} | {{text}} {{mac_files}} src/language/syntax/languages.c tests/test_grammars.c {{libraries}}
