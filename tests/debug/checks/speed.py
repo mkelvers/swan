@@ -77,7 +77,10 @@ def measure_everything(checker):
             continue
 
         measure(checker, "go to the end of " + name, {"do": "command", "name": "document_end"})
+        editor = checker.get("state")["editor"]
+        checker.do({"do": "move", "x": editor["x"] + editor["width"] / 2, "y": editor["y"] + editor["height"] / 2})
         measure(checker, "scroll in " + name, {"do": "scroll", "y": -900})
+        checker.do({"do": "leave"})
         checker.do({"do": "select", "start": character_start(text, len(text) // 2)})
         measure(checker, "type in " + name, {"do": "type", "text": "one two"})
         measure(checker, "select all of " + name, {"do": "command", "name": "select_all"})
