@@ -50,7 +50,7 @@
 (template_substitution ["${" "}"] @punctuation)
 (template_type ["${" "}"] @punctuation)
 
-[(comment) (hash_bang_line)] @comment
+[(comment) (html_comment) (hash_bang_line)] @comment
 
 ; A small letter means an element of HTML, and the others are names of functions.
 (jsx_opening_element name: (_) @type)
