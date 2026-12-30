@@ -29,6 +29,19 @@ CUT = "\udfff"
 # What belongs to a character before it is only a group of its own after one that nothing can join.
 INVISIBLE = re.compile("([%s])|(?:(?<![^\0-\x1f\x7f\u180e%s%s])[%s]|[\u3164\uffa0\ufffc]|%s)[%s]*" % (ALONE, ALONE, CUT, ATTACHED, FILLERS, ATTACHED))
 LONG = re.compile("[^\0-\x1f\x7f\u180e%s%s]?[%s]{31,}" % (ALONE, ATTACHED, ATTACHED))
+MARKS = "\u0300-\u036f\u0483-\u0489"
+GROUP = re.compile("[^\0-\x1f\x7f\u180e%s%s%s%s]?[%s%s]+" % (ALONE, CUT, ATTACHED, MARKS, ATTACHED, MARKS))
+LATIN = "\xa0-\xa8\xaa-\xac\xaf-\u034e\u0350-\u058f\u1e00-\u1fff"
+
+
+def mark_stray(found):
+    first, *rest = found[0]
+    keycap = "\ufe00-\ufe0f" if first in "#*0123456789" else ""
+    useless = re.sub("[%s\u034f\u17b4\u17b5%s]" % (MARKS, keycap), "", "".join(rest))
+    before_other_script = re.compile("[^\0-\x9f\xad%s]" % LATIN).match(found.string, found.end())
+    stray = useless and re.match("[ -~%s]" % LATIN, first) and not before_other_script
+
+    return found[0] + "\u2b1a" * bool(stray)
 
 
 def cut(found):
@@ -55,7 +68,7 @@ def sign(found):
 
 
 def with_pictures(text):
-    text = INVISIBLE.sub(sign, LONG.sub(cut, text)).replace(CUT, "")
+    text = INVISIBLE.sub(sign, GROUP.sub(mark_stray, LONG.sub(cut, text))).replace(CUT, "")
 
     return "".join("\u2421" if c == "\x7f" else chr(0x2400 + ord(c)) if c < " " and c != "\t" else c for c in text)
 
