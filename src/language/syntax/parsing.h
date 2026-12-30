@@ -44,6 +44,7 @@ typedef struct {
     size_t start;
     size_t end;
     unsigned char *kinds;
+    bool waiting; // For short code in it that isn't parsed yet.
 } Block;
 
 typedef struct {
@@ -81,8 +82,14 @@ struct Syntax {
     int depth;
     Part parts[PART_LIMIT];
     size_t part_count;
-    ShortCode *short_code[SHORT_CODE_LISTS];
+    ShortCode *short_code[SHORT_CODE_LISTS]; // By their text.
+    ShortCode *newest_code; // The one used last.
+    ShortCode *oldest_code;
     size_t short_code_bytes;
+    size_t round; // How often the colours were looked up again.
+    double round_start;
+    bool blocks_forgotten;
+    bool code_missing; // From what was looked up last.
     Block blocks[BLOCK_LIMIT]; // A ring, from the oldest on.
     size_t oldest_block;
     size_t block_count;

@@ -172,6 +172,14 @@ static void check_kinds(Syntax *syntax, const Buffer *text) {
         CHECK(syntax_kind_at(syntax, i) == expected[i]);
     }
 
+    size_t bytes = 0;
+
+    for (size_t i = 0; i < syntax->block_count; i++) {
+        const Block *block = &syntax->blocks[(syntax->oldest_block + i) % BLOCK_LIMIT];
+        bytes += block->end - block->start;
+    }
+
+    CHECK(syntax->block_bytes == bytes);
     CHECK(syntax_kind_at(syntax, length) == KIND_TEXT);
     free(expected);
 }
@@ -439,6 +447,132 @@ static void check_paragraphs(Syntax *syntax, const Buffer *text, bool all) {
     CHECK(colored > 0 && (colored == count) == all);
 }
 
+static Buffer *paragraphs(int count) {
+    Buffer *text = buffer_new(NULL, 0);
+
+    for (int i = 0; i < count; i++) {
+        char paragraph[40];
+        snprintf(paragraph, sizeof paragraph, "%04d so *slanted* text\n\n", i);
+        buffer_replace(text, 0, 0, paragraph, strlen(paragraph));
+    }
+
+    return text;
+}
+
+static void change_first(Syntax *syntax, Buffer *text, int number) {
+    char word[24];
+    snprintf(word, sizeof word, "x%05d *a*", number);
+    buffer_replace(text, 0, buffer_line_end(text, 0), word, strlen(word));
+    syntax_update(syntax, text);
+    syntax_kind_at(syntax, 0);
+}
+
+// What is in sight keeps its colours even if it is more than fits, and the rest goes a little at a time.
+static void test_short_code_forgotten(void) {
+    enum { IN_SIGHT = 300, SCROLLED = 1500 };
+    Buffer *text = paragraphs(IN_SIGHT);
+    Syntax *syntax = syntax_open("a.md", text);
+    finish_work();
+    now += 1;
+    check_paragraphs(syntax, text, true);
+    CHECK(syntax->short_code_bytes > SHORT_CODE_BYTES * 2);
+
+    for (int i = 0; i < KEPT_ROUNDS * 3; i++) {
+        now += 1;
+        background_count = 0;
+        change_first(syntax, text, i % 2);
+        check_paragraphs(syntax, text, true);
+        CHECK(background_count == 0);
+    }
+
+    size_t used = 0;
+
+    for (const ShortCode *code = syntax->newest_code; code && code->round == syntax->round; code = code->older) {
+        used++;
+    }
+
+    CHECK(used == IN_SIGHT);
+
+    // Typing on where only one of them is in sight forgets the others.
+    for (int i = 0; i < IN_SIGHT + KEPT_ROUNDS; i++) {
+        change_first(syntax, text, i);
+    }
+
+    CHECK(syntax->short_code_bytes < SHORT_CODE_BYTES + SHORT_CODE_BYTES / 8);
+    syntax_close(syntax);
+    buffer_free(text);
+
+    text = paragraphs(SCROLLED);
+    syntax = syntax_open("a.md", text);
+    finish_work();
+
+    for (size_t line = 0; line < SCROLLED; line++) {
+        syntax_kind_at(syntax, buffer_line_start(text, line));
+    }
+
+    size_t count = count_short_code(syntax);
+    now += 1;
+    syntax_kind_at(syntax, buffer_length(text) - 1);
+    CHECK(syntax->short_code_bytes > SHORT_CODE_BYTES && count_short_code(syntax) > count - BLOCK_LINES);
+    CHECK(count_short_code(syntax) < count);
+    syntax_close(syntax);
+
+    // What the background still parses stays, however old it is.
+    syntax = syntax_open("a.md", text);
+    finish_work();
+    seconds_per_look = 0.0004;
+    syntax_kind_at(syntax, 0);
+    seconds_per_look = 0.05;
+    check_paragraphs(syntax, text, false);
+    seconds_per_look = 0;
+    finish_work();
+    now += 1;
+    check_paragraphs(syntax, text, true);
+    syntax_close(syntax);
+    buffer_free(text);
+    finish_work();
+}
+
+static void test_short_code_in_long(void) {
+    Buffer *text = buffer_new(NULL, 0);
+    replace_all(text, "```html\n", 8);
+
+    for (int i = 0; i < 20; i++) {
+        char line[40];
+        snprintf(line, sizeof line, "<style>a { top: %dpx }</style>\n", i);
+        buffer_replace(text, buffer_length(text), buffer_length(text), line, strlen(line));
+    }
+
+    Syntax *syntax = syntax_open("a.md", text);
+    finish_work();
+    seconds_per_look = 0.0004;
+    syntax_kind_at(syntax, 0);
+    finish_work();
+    syntax_kind_at(syntax, 0);
+    CHECK(syntax->part_count == 1 && waiting);
+    finish_work();
+    seconds_per_look = 0;
+    now += 1;
+    size_t length = buffer_length(text);
+    unsigned char *kinds = malloc(length);
+
+    for (size_t i = 0; i < length; i++) {
+        kinds[i] = (unsigned char)syntax_kind_at(syntax, i);
+    }
+
+    check_kinds(syntax, text);
+    forget_blocks(syntax);
+
+    for (size_t i = 0; i < length; i++) {
+        CHECK(syntax_kind_at(syntax, i) == kinds[i]);
+    }
+
+    free(kinds);
+    syntax_close(syntax);
+    buffer_free(text);
+    finish_work();
+}
+
 // Each paragraph is parsed once, whatever happens around it, and what takes long in the background.
 static void test_short_code_kept(void) {
     enum { COUNT = 40, SIZE = 25 };
@@ -471,31 +605,6 @@ static void test_short_code_kept(void) {
     check_paragraphs(syntax, text, true);
     CHECK(count_short_code(syntax) == COUNT + 1);
 
-    // The oldest go when there is too much, but not what was used just now, nor what is still to be parsed.
-    syntax_close(syntax);
-    syntax = syntax_open("a.md", text);
-    finish_work();
-    seconds_per_look = 0.0004;
-    check_paragraphs(syntax, text, false);
-
-    for (int fast = 0; fast < 2; fast++) {
-        seconds_per_look = fast ? 0 : 0.05;
-
-        for (int i = 0; i < 1000; i++) {
-            char word[8];
-            snprintf(word, sizeof word, "%d", fast ? -i : i);
-            buffer_replace(text, 0, buffer_line_end(text, 0), word, strlen(word));
-            syntax_update(syntax, text);
-            syntax_kind_at(syntax, 0);
-        }
-
-        CHECK(syntax->short_code_bytes > SHORT_CODE_BYTES * 3 / 4);
-        CHECK((syntax->short_code_bytes > SHORT_CODE_BYTES) == fast);
-    }
-
-    seconds_per_look = 0;
-    finish_work();
-    check_tree(syntax, text);
     syntax_close(syntax);
 
     // Closing it doesn't wait for the background.
@@ -1234,6 +1343,11 @@ int main(int count, char **arguments) {
         test_deep_code();
         test_edit_in_short_code();
         test_short_code_kept();
+        test_short_code_forgotten();
+
+        if (!threaded) {
+            test_short_code_in_long();
+        }
         test_same_short_code();
         test_huge_comment();
     }
