@@ -1,6 +1,6 @@
 """The files of a project that the checks look at, and what several of them need to read text and ask Git."""
 
-import itertools, os, random, re, subprocess
+import itertools, os, random, re, subprocess, unicodedata
 
 from session import GIT, is_large, languages_of
 
@@ -27,13 +27,37 @@ ALONE = "\x80-\x9f\xad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\u
         "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e001f\U000e0080-\U000e00ff\U000e01f0-\U000e0fff"
 ATTACHED = "\u034f\u17b4\u17b5\u200c\u200d\ufe00-\ufe0f\U000e0020-\U000e007f\U000e0100-\U000e01ef"
 FILLERS = "(?<![\u1100-\u115f])\u115f+(?:\u1160+(?![\u1160-\u11ff])|(?![\u1100-\u11a7\uac00-\ud7a3]))|(?<![\u1100-\u11a7\uac00-\ud7a3])\u1160+(?![\u1160-\u11ff])"
+CUT = "\udfff"
 # What belongs to a character before it is only a group of its own after one that nothing can join.
-INVISIBLE = re.compile("[%s]|(?:(?<![^\0-\x1f\x7f\u180e%s])[%s]|[\u3164\uffa0\ufffc]|%s)[%s]*(?![%s\u0300-\u036f\u20d0-\u20ff])"
-                       % (ALONE, ALONE, ATTACHED, FILLERS, ATTACHED, ATTACHED))
+INVISIBLE = re.compile("([%s])|(?:(?<![^\0-\x1f\x7f\u180e%s%s])[%s]|[\u3164\uffa0\ufffc]|%s)[%s]*" % (ALONE, ALONE, CUT, ATTACHED, FILLERS, ATTACHED))
+LONG = re.compile("[^\0-\x1f\x7f\u180e%s%s]?[%s]{31,}" % (ALONE, ATTACHED, ATTACHED))
+
+
+def cut(found):
+    """Swan reads no more than 128 bytes for one group."""
+    parts, size = [""], 0
+
+    for letter in found[0]:
+        size += len(letter.encode())
+
+        if size > 128:
+            parts.append("")
+            size = len(letter.encode())
+
+        parts[-1] += letter
+
+    return CUT.join(parts)
+
+
+def sign(found):
+    after = found.string[found.end():found.end() + 1]
+    joined = not found[1] and after and unicodedata.category(after)[0] == "M"
+
+    return found[0] if joined else "\u2424" if found[0] in "\x85\u2028\u2029" else "\u2b1a"
 
 
 def with_pictures(text):
-    text = INVISIBLE.sub(lambda found: "\u2424" if found[0] in "\x85\u2028\u2029" else "\u2b1a", text)
+    text = INVISIBLE.sub(sign, LONG.sub(cut, text)).replace(CUT, "")
 
     return "".join("\u2421" if c == "\x7f" else chr(0x2400 + ord(c)) if c < " " and c != "\t" else c for c in text)
 
