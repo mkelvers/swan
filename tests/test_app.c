@@ -6398,8 +6398,9 @@ static void test_ignored_code(void) {
     Sent sent = take_sent();
     CHECK(has_option(&sent, "/w/src/a.c", "-I/w/build") && has_option(&sent, "/w/src/a.c", "-I/w/build/gen"));
     CHECK(has_option(&sent, "/w/src/a.c", "-I/w/build/last") && has_option(&sent, "/w/src/a.c", "-iquote/w/in/deep"));
-    CHECK(!has_option(&sent, "/w/src/a.c", "-iquote/w/build/copies") && has_option(&sent, "/w/in/deep/plain.h", "-xc"));
-    CHECK(!has_option(&sent, "/w/build/a.c", "-xc") && !has_option(&sent, "/w/build/made.h", "-xc"));
+    CHECK(!has_option(&sent, "/w/src/a.c", "-iquote/w/build/copies"));
+    CHECK(has_option(&sent, "/w/in/deep/plain.h", "-I/w/build"));
+    CHECK(!has_option(&sent, "/w/build/a.c", "-I/w/build") && !has_option(&sent, "/w/build/made.h", "-I/w/build"));
     free_sent(&sent);
     stop();
 }
