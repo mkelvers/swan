@@ -135,6 +135,7 @@ static bool choose_path_for(uint64_t id) {
     app.left.stamp = platform_stamp(path);
     tab->saved = 0;
     outdate_recovery(tab);
+    schedule_recovery();
     update_title();
 
     return true;
