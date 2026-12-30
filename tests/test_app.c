@@ -7398,11 +7398,10 @@ static void fuzz_sideways(uint64_t seed) {
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
         CHECK(frame.count >= text_alone + shows);
-        Editor copy;
-        editor_open(&copy, bytes, filled);
-        editor_select(&copy, head, head);
-        editor_insert(&copy, composition, shows ? strlen(composition) : 0, EDIT_OTHER);
-        Typed typed = {copy.buffer, head, shows ? strlen(composition) : 0, editor.tab_width};
+        size_t added = shows ? strlen(composition) : 0;
+        Buffer *copy = buffer_copy(editor.buffer);
+        buffer_replace(copy, head, head, composition, added);
+        Typed typed = {copy, head, added, editor.tab_width};
         static Marked marked;
         memset(&marked, 0, sizeof marked);
 
@@ -7430,7 +7429,7 @@ static void fuzz_sideways(uint64_t seed) {
         }
 
         check_marked(&marked, &frame, &view, text_left, FOUND);
-        editor_close(&copy);
+        buffer_free(copy);
         static Picture wanted;
         static Picture picture;
         take_picture(&wanted, &frame, &view, text_left, from, to);
