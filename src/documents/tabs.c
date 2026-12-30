@@ -59,12 +59,17 @@ bool keep_stamps(bool keep) {
 }
 
 static bool may_have(Tab *tab, FileStamp stamp) {
-    if (tab->asked_in != tabs.round) {
+    if (!exists(stamp)) {
+        return false;
+    }
+
+    // A save gives the file another number, and can do that at any moment.
+    if (tab->save || tab->asked_in != tabs.round) {
         tab->file = platform_stamp(side_of(tab)->path).file;
         tab->asked_in = tabs.round;
     }
 
-    return exists(stamp) && tab->file == stamp.file;
+    return tab->file == stamp.file;
 }
 
 Tab *tab_of(const char *path) {
