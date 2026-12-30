@@ -26,5 +26,7 @@ bool open_file(const char *path, char error[ERROR_LIMIT]);
 void new_document(void);
 // Shows another version of the file on the left, in the same place. Takes the bytes.
 void show_newer(LoadedFile file);
+// The first one if all of them are folders, or else NULL.
+const char *folder_to_open(const char *const *paths, size_t count);
 void reload_if_changed(void);
 

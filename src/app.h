@@ -7,6 +7,9 @@
 void app_start(const char *path);
 void app_stop(void);
 void app_open(const char *path);
+// Opens each file in a tab and shows the last one. A folder would replace the tabs, so it only opens if there are no
+// files.
+void app_open_all(const char *const *paths, size_t count);
 bool app_may_close(void);
 // Closes the command panel. Returns false if it isn't open.
 bool app_close_panel(void);

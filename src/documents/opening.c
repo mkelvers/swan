@@ -186,6 +186,38 @@ void app_open(const char *path) {
     }
 }
 
+const char *folder_to_open(const char *const *paths, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (!platform_is_folder(paths[i])) {
+            return NULL;
+        }
+    }
+
+    return count > 0 ? paths[0] : NULL;
+}
+
+void app_open_all(const char *const *paths, size_t count) {
+    const char *folder = folder_to_open(paths, count);
+    const char *shown = folder;
+
+    for (size_t i = 0; i < count && !folder; i++) {
+        if (platform_is_folder(paths[i])) {
+            continue;
+        }
+
+        // Going to a tab that is there already would put the next ones beside it, and not beside each other.
+        if (!tab_of(paths[i])) {
+            app_open(paths[i]);
+        }
+
+        shown = tab_of(paths[i]) ? paths[i] : shown;
+    }
+
+    if (shown) {
+        app_open(shown);
+    }
+}
+
 void new_document(void) {
     add_tab();
     set_document(NULL, 0, NULL, (FileStamp){0}, false);
