@@ -5,6 +5,22 @@
 
 #include <string.h>
 
+// Most code is ASCII, where every byte is one unit.
+static size_t skip_ascii(const char *text, size_t length) {
+    size_t skipped = 0;
+    uint64_t bytes;
+
+    for (; skipped + sizeof bytes <= length; skipped += sizeof bytes) {
+        memcpy(&bytes, text + skipped, sizeof bytes);
+
+        if (bytes & 0x8080808080808080) {
+            break;
+        }
+    }
+
+    return skipped;
+}
+
 static Place walk(const Buffer *text, size_t line, size_t end, size_t unit_limit) {
     char part[4096];
     size_t start = buffer_line_start(text, line);
@@ -19,6 +35,15 @@ static Place walk(const Buffer *text, size_t line, size_t end, size_t unit_limit
 
         // A character may continue in the next part.
         while (i < length && (last || i + 4 <= length) && place.column < unit_limit) {
+            size_t units_left = unit_limit - place.column;
+            size_t skipped = skip_ascii(part + i, units_left < length - i ? units_left : length - i);
+
+            if (skipped > 0) {
+                place.column += skipped;
+                i += skipped;
+                continue;
+            }
+
             size_t size;
             size_t units = unicode_decode(part + i, length - i, &size) > 0xFFFF ? 2 : 1;
 
