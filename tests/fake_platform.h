@@ -52,6 +52,7 @@ typedef struct {
     void (*before_shown)(void); // What happens between the next work in the background and showing it.
     bool busy; // Work in the background doesn’t get done.
     bool quit;
+    bool (*may_quit)(void);
     int questions;
     void (*while_asking)(void);
     void (*while_reading)(void);
