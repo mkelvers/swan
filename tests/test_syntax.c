@@ -172,7 +172,7 @@ static void check_kinds(Syntax *syntax, const Buffer *text) {
 
     for (size_t i = 0; i < length; i++) {
         CHECK(syntax_kind_at(syntax, i) == expected[i]);
-        CHECK(!complete || syntax_in_code(syntax, i) == (expected[i] != KIND_STRING && expected[i] != KIND_COMMENT));
+        CHECK(!complete || syntax_kind_now(syntax, i) == expected[i]);
     }
 
     size_t bytes = 0;
@@ -495,6 +495,16 @@ static int draw_paragraphs(Syntax *syntax, const Buffer *text, int first, int co
     return colored;
 }
 
+static int draw_both(Syntax *a, const Buffer *a_text, Syntax *b, const Buffer *b_text) {
+    int colored = 0;
+
+    for (size_t i = 0; i < buffer_line_count(a_text) / 2; i++) {
+        colored += syntax_kind_at(a, buffer_line_start(a_text, i * 2) + 8) != KIND_TEXT;
+    }
+
+    return colored + draw_paragraphs(b, b_text, 0, (int)buffer_line_count(b_text) / 2);
+}
+
 // What is in sight can be more than fits. It has its colours after a few frames, and then nothing is left to do.
 static void settle(Syntax *syntax, const Buffer *text, int first, int count) {
     for (int i = 0; i < 4; i++) {
@@ -514,7 +524,7 @@ static void test_short_code_forgotten(void) {
     forget_short_code();
     Syntax *syntax = syntax_open("a.md", text);
     finish_work();
-    seconds_per_look = 0.0004;
+    seconds_per_look = PARSE_SECONDS * 0.8;
     CHECK(draw_paragraphs(syntax, text, 0, IN_SIGHT) < IN_SIGHT);
     settle(syntax, text, 0, IN_SIGHT);
     CHECK(kept.bytes > SHORT_CODE_BYTES * 2);
@@ -542,7 +552,7 @@ static void test_short_code_forgotten(void) {
         CHECK(first < IN_SIGHT || kept.bytes < MOST);
     }
 
-    for (int i = 0; i < 300; i++) {
+    for (int i = 1; i < 300; i++) {
         change_first(syntax, text, i);
         draw_paragraphs(syntax, text, 0, 5);
         CHECK(kept.bytes < MOST);
@@ -579,7 +589,7 @@ static void test_short_code_of_files(void) {
     Buffer *texts[FILES];
     Syntax *files[FILES];
     forget_short_code();
-    seconds_per_look = 0.0004;
+    seconds_per_look = PARSE_SECONDS * 0.8;
 
     for (int i = 0; i < FILES; i++) {
         texts[i] = paragraphs(COUNT);
@@ -600,7 +610,8 @@ static void test_short_code_of_files(void) {
     for (int i = 0; i < FILES * 3; i++) {
         Syntax *file = files[i % FILES];
         const Buffer *text = texts[i % FILES];
-        CHECK(draw_paragraphs(file, text, 0, IN_SIGHT) == IN_SIGHT);
+        double before = now;
+        CHECK(draw_paragraphs(file, text, 0, IN_SIGHT) == IN_SIGHT && now == before);
         finish_work();
         settle(file, text, 0, IN_SIGHT);
         CHECK(kept.bytes < MOST);
@@ -614,6 +625,73 @@ static void test_short_code_of_files(void) {
     seconds_per_look = 0;
 }
 
+// An old text beside the one you type in never changes, and must not keep all that you typed.
+static void test_short_code_beside_other(void) {
+    enum { IN_SIGHT = 50, MOST = SHORT_CODE_BYTES * 2 + BLOCK_LINES * 200 };
+    Buffer *old_text = paragraphs(IN_SIGHT);
+    Buffer *text = paragraphs(IN_SIGHT);
+    forget_short_code();
+    Syntax *old = syntax_open("a.md", old_text);
+    Syntax *syntax = syntax_open("a.md", text);
+    finish_work();
+    change_first(old, old_text, 99999);
+
+    for (size_t i = 0, first = kept.added; kept.added - first < SHORT_CODE_BYTES * 8; i++) {
+        change_first(syntax, text, (int)i);
+        CHECK(draw_both(old, old_text, syntax, text) == IN_SIGHT * 2 && kept.bytes < MOST);
+    }
+
+    // What is in sight again is needed from then on, however long ago it was used.
+    size_t before = kept.added;
+
+    for (int i = 0; kept.added - before < SHORT_CODE_BYTES * 2 / 3; i++) {
+        change_first(syntax, text, i);
+        draw_paragraphs(syntax, text, 0, IN_SIGHT);
+    }
+
+    draw_both(old, old_text, syntax, text);
+    seconds_per_look = PARSE_SECONDS * 0.8;
+
+    for (int i = 0; i < 20; i++) {
+        change_first(old, old_text, i);
+        CHECK(draw_both(old, old_text, syntax, text) == IN_SIGHT * 2);
+    }
+
+    seconds_per_look = 0;
+    finish_work();
+    syntax_close(old);
+    syntax_close(syntax);
+    buffer_free(old_text);
+    buffer_free(text);
+}
+
+// Going to another tab updates a file that hasn't changed, and code in one language never waits for any other.
+static void test_colours_stay(void) {
+    Buffer *text = paragraphs(300);
+    Buffer *plain_text = buffer_new(NULL, 0);
+    replace_all(plain_text, "int a = 1;\n", 11);
+    forget_short_code();
+    Syntax *syntax = syntax_open("a.md", text);
+    Syntax *plain = syntax_open("a.c", plain_text);
+    finish_work();
+    CHECK(syntax_kind_at(plain, 0) != KIND_TEXT);
+    settle(syntax, text, 0, 50);
+    settle(syntax, text, 100, 50);
+    size_t count = syntax->block_count;
+    CHECK(draw_paragraphs(syntax, text, 0, 50) == 50 && syntax->block_count == count);
+    forget_short_code();
+    seconds_per_look = 1;
+    syntax_update(syntax, text);
+    CHECK(draw_paragraphs(syntax, text, 0, 50) == 50);
+    CHECK(syntax_kind_at(plain, 0) != KIND_TEXT && plain->block_count == 1);
+    seconds_per_look = 0;
+    finish_work();
+    syntax_close(syntax);
+    syntax_close(plain);
+    buffer_free(text);
+    buffer_free(plain_text);
+}
+
 // Swan knows that it is in a string, even if many keys come before the next frame.
 static void test_typing_in_short_code(void) {
     enum { INSIDE = 19 };
@@ -621,11 +699,11 @@ static void test_typing_in_short_code(void) {
     replace_all(text, "<script>let a = 'hello';</script>\n", 34);
     Syntax *syntax = syntax_open("a.html", text);
     finish_work();
-    seconds_per_look = 0.0004;
+    seconds_per_look = PARSE_SECONDS * 0.8;
 
     for (int i = 0; i < 10; i++) {
         syntax_kind_at(syntax, 0);
-        CHECK(i % 2 ? !syntax_may_pair(syntax, INSIDE, '(') : !syntax_in_code(syntax, INSIDE - 1));
+        CHECK(i % 2 ? !syntax_may_pair(syntax, INSIDE, '(') : syntax_kind_now(syntax, INSIDE - 1) == KIND_STRING);
         CHECK(!kept.needed);
         buffer_replace(text, INSIDE, INSIDE, "x", 1);
         syntax_update(syntax, text);
@@ -652,7 +730,7 @@ static void test_short_code_in_long(void) {
     forget_short_code();
     Syntax *syntax = syntax_open("a.md", text);
     finish_work();
-    seconds_per_look = 0.0004;
+    seconds_per_look = PARSE_SECONDS * 0.8;
     syntax_kind_at(syntax, 0);
     finish_work();
     syntax_kind_at(syntax, 0);
@@ -695,7 +773,7 @@ static void test_short_code_kept(void) {
     forget_short_code();
     Syntax *syntax = syntax_open("a.md", text);
     finish_work();
-    seconds_per_look = 0.0004;
+    seconds_per_look = PARSE_SECONDS * 0.8;
     redraws = 0;
     check_paragraphs(syntax, text, false);
     finish_work();
@@ -719,7 +797,7 @@ static void test_short_code_kept(void) {
     forget_short_code();
     syntax = syntax_open("a.md", before);
     finish_work();
-    seconds_per_look = 0.0004;
+    seconds_per_look = PARSE_SECONDS * 0.8;
     check_paragraphs(syntax, before, false);
     syntax_close(syntax);
     seconds_per_look = 0;
@@ -734,7 +812,7 @@ static void test_huge_comment(void) {
     memcpy(comment, "int a; //", 9);
     Buffer *text = buffer_new(NULL, 0);
     replace_all(text, comment, sizeof comment);
-    seconds_per_look = 0.0004;
+    seconds_per_look = PARSE_SECONDS * 0.8;
     Syntax *syntax = syntax_open("a.c", text);
     CHECK(syntax->job);
     finish_work();
@@ -1266,6 +1344,8 @@ int main(int count, char **arguments) {
         test_short_code_kept();
         test_short_code_forgotten();
         test_short_code_of_files();
+        test_short_code_beside_other();
+        test_colours_stay();
         test_typing_in_short_code();
 
         if (!threaded) {
