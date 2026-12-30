@@ -18,8 +18,8 @@ MOST_MB = PLACES * PLACE_MB
 KEPT_SECONDS = 3 * 24 * 3600
 libc = ctypes.CDLL(None, use_errno=True)
 
-# These happen so often that only the log has them, unless they fail.
-QUIET = {"file.stamp", "file.is_folder", "file.resolve", "file.compose", "file.list", "file.read", "place.config",
+# What happens so often that only the log has it, unless it fails.
+QUIET = {"file.stamp", "file.is_folder", "file.is_link", "file.resolve", "file.compose", "file.list", "file.read", "place.config",
          "place.data", "place.resource", "place.temporary", "program.look", "program.filter", "job.started", "job.done",
          "timer.set", "timer.fired", "window.font", "window.drawn", "app.call", "state.private", "main.busy",
          "clipboard.has_files", "recovery.orphan", "input.received", "state.first", "server.printed"}
@@ -920,6 +920,8 @@ class Session:
         real = os.path.expanduser("~")
         self.surroundings = {"PATH": os.environ["PATH"], "SHELL": "/bin/sh", "HOME": self.home, "CFFIXED_USER_HOME": self.home, "LANG": "en_US.UTF-8",
                       "TMPDIR": self.run + "/tmp", "GIT_CONFIG_NOSYSTEM": "1", **UNWATCHED,
+                      # One file for each core would take more memory than a check may use.
+                      "CLANGD_FLAGS": "-j=4",
                       "RUSTUP_HOME": os.environ.get("RUSTUP_HOME", real + "/.rustup"), **self.environment}
         ours, theirs = os.pipe()
         self.stops = self.log.counts["run.stopped"]
@@ -959,7 +961,7 @@ class Session:
             "(deny appleevent-send)(deny lsopen)(deny job-creation)(deny distributed-notification-post)(deny user-preference-write)",
             "(deny signal)(allow signal (target same-sandbox))",
             network,
-            # Swan puts its unfinished downloads, and what goes through a filter, into the folder of the system.
+            # The Swan of another checkout can ignore TMPDIR.
             '(deny file-write*)(allow file-write* %s (regex #"^/private/var/folders/[^/]+/[^/]+/T/swan-[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9](/|$)"))' % name("literal", "/dev/null", "/dev/zero", "/dev/dtracehelper", "/dev/stdout", "/dev/stderr"),
             "(allow file-write* %s)" % name("subpath", "/dev/fd", self.run, *([] if self.in_place else [self.project])),
         ]

@@ -62,6 +62,10 @@ def damaged_text(folder):
     write(folder, "damaged.txt", b"cafe\xa9 \xe4\xb8\xad\xe6\x96\x87\n\xff\xfe broken \xc3( here\nlast\n")
 
 
+def hidden_characters(folder):
+    write(folder, "hidden.txt", "a \u0301b\ndelete \x7f and start \x01\n")
+
+
 def many_changes(folder):
     for i in range(2_000):
         write(folder, "%02d/%d.txt" % (i % 100, i), prose(30_000, i % 50))
@@ -77,6 +81,15 @@ def mixed_line_endings(folder):
     write(folder, "mixed.txt", b"a\r\nb\r\nc\nd\r\ne\r\n")
     commit(folder)
     write(folder, "mixed.txt", b"a\r\nb\r\nchanged\r\nd\r\ne\r\n")
+
+
+def extra_returns(folder):
+    write(folder, "windows.txt", b"one\r\ntwo\r\n")
+    write(folder, "converted.txt", b"one\r\ntwo\r\n")
+    write(folder, ".gitattributes", "converted.txt text\n")
+    commit(folder)
+    write(folder, "windows.txt", b"one\r\r\ntwo\r\n\r\r\nlast\r")
+    write(folder, "converted.txt", b"one\r\r\ntwo\r\n\r\r\nlast\r")
 
 
 def longer_names_in_git(folder):
@@ -105,6 +118,12 @@ def converted_by_git(folder):
     write(folder, "letters.txt", "one\ntwo\nthree\nfour\n")
 
 
+def new_link(folder):
+    write(folder, "notes.txt", "one\ntwo\n")
+    commit(folder)
+    os.symlink("notes.txt", os.path.join(folder, "link.txt"))
+
+
 def many_answers(folder):
     write(folder, "comment.c", "int number; /* %s*/\n" % ("some words in a comment " * 35_000))
 
@@ -121,11 +140,14 @@ CASES = {
     "searching a very long line": (long_line, "javascript", "search,speed"),
     "searching for letters with a second sign": (other_letters, "c", "search", "the matches there are beside wide characters"),
     "a screen full of different characters": (many_characters, "c", "drawing"),
+    "an accent after a space, and the delete character": (hidden_characters, "c", "drawing"),
     "copying text that isn't UTF-8": (damaged_text, "c", "editing"),
     "thousands of changed files": (many_changes, "c", "speed"),
     "restoring a line with another line ending": (mixed_line_endings, "c", "line marks"),
+    "lines with an extra carriage return": (extra_returns, "c", "line marks,changes list"),
     "a repository with SHA-256 names": (longer_names_in_git, "c", "sidebar,line marks,changes list"),
     "a file that was only saved again": (saved_again, "c", "changes list"),
     "files that Git converts": (converted_by_git, "c", "line marks,changes list", "Git converts this file"),
+    "a new link to a file": (new_link, "c", "sidebar,changes list"),
     "thousands of problems and uses": (many_answers, "c", "speed"),
 }

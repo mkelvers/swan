@@ -1,6 +1,6 @@
 import collections, os, re, shlex
 
-from project import is_text, lines_in, MB, names_in, shown, text_of
+from project import is_text, lines_in, MB, names_in, shown, text_of, with_pictures
 
 
 def old_texts(checker, objects):
@@ -164,7 +164,7 @@ def compare_listed(lines, new, old):
             if number - 1 < at or number > len(new):
                 return "line %d is out of order" % number
 
-            if shown(new[number - 1]) != "".join(chr(0x2400 + ord(c)) if ord(c) < 32 and c != "\t" else c for c in text):
+            if shown(new[number - 1]) != with_pictures(text):
                 return "line %d has another text" % number
 
             result += [shown_plain(line) for line in new[at:number - 1]]

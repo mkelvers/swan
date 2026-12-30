@@ -23,8 +23,9 @@ void listing_free(Listing *list);
 ListingKind listing_kind(const Listing *list);
 const char *listing_name(const Listing *list);
 const char *listing_folder(const Listing *list);
-// It takes the text, which is NULL if nothing of the file is shown. Returns the number of the source.
-size_t listing_add_source(Listing *list, const char *path, Buffer *text);
+// It takes the text, which is NULL if nothing of the file is shown. The stamp is that of the file when the text was read,
+// or zero if its text is another one. Returns the number of the source.
+size_t listing_add_source(Listing *list, const char *path, Buffer *text, FileStamp stamp);
 // Its words come after it, and can be left out.
 void listing_add_line(Listing *list, ListedLine line, Target target);
 void listing_add_words(Listing *list, const char *words);
@@ -32,8 +33,10 @@ void listing_add_name(Listing *list, size_t source, LineState state);
 // A line of a source. Returns where it is in the text of the list.
 size_t listing_add_code(Listing *list, size_t source, size_t line, ListedLine look, Target target);
 void listing_add_use(Listing *list, Use use);
-// Lets go of the whole text of a source. Its lines stay in the list, but without colors.
+// Lets go of the whole text of a source if it can be read again. That happens when its lines come into sight, and they
+// have no colors if the file has changed by then.
 void listing_forget_text(Listing *list, size_t source);
+void listing_language_installed(Listing *list);
 // An empty line, unless the list is still empty.
 void listing_add_gap(Listing *list);
 // Nothing can be added after that, and only then can it go into a tab.

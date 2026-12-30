@@ -1,4 +1,6 @@
-import collections, json, re, subprocess
+"""The matches and their highlights, against grep."""
+
+import collections, json, math, re, subprocess
 
 from checker import place_now
 from checks.drawing import visible_lines
@@ -84,46 +86,50 @@ def check_search(checker):
         checker.do({"do": "command", "name": "cancel"})
 
 
+def ranges_of(columns):
+    """Where the columns that touch begin and end, as the edges between matches can't be seen."""
+    ranges = []
+
+    for column in sorted(columns):
+        if ranges and ranges[-1][1] == column:
+            ranges[-1][1] += 1
+        else:
+            ranges.append([column, column + 1])
+
+    return ranges
+
+
 def compare_highlights(checker, name, text, query, places):
-    """One of these can be far to the right."""
+    """All that a match covers, also of those that overlap, near the first, a middle and the last one, which can be far to the right."""
     for at in dict.fromkeys([places[0], places[len(places) // 2], places[-1]]):
         checker.do({"do": "select", "start": at})
         screen = checker.get("screen")
         editor = checker.state["editor"]
         checker.about = ("highlights", "%s in %s" % (json.dumps(query, ensure_ascii=False), name))
-        expected, boxes = [], []
-
-        skipped = set()
+        cell, left = editor["cell_width"], editor["text_x"] - editor["scroll_x"]
+        first = math.ceil(editor["scroll_x"] / cell)  # The edges can cut a column.
+        last = int((editor["x"] + editor["width"] - left) / cell)
+        expected, found = {}, {}
 
         for line, start, end in visible_lines(checker, text):
             part = text[start:end]
 
             if not part.isascii():
-                skipped.add(line + 1)  # Only Swan can say how wide other characters are.
-                continue
+                continue  # How wide other characters are, only Swan can say.
 
-            y = editor["first_line_y"] + line * editor["line_height"]
             columns = columns_of(part, editor["tab_width"])
+            starts = [match.start() for match in re.finditer(b"(?=%s)" % re.escape(query.encode()), part, re.I)]
+            covered = {column for i in starts for column in range(columns[i], columns[i + len(query)]) if first <= column < last}
+            y = round((editor["first_line_y"] + line * editor["line_height"]) * 2)
+            boxes = [box for box in screen["boxes"] if box["color"] in MATCH and round(box["y"] * 2) == y]
+            drawn = {column for column in range(first, last) for box in boxes if box["x"] < left + (column + 0.5) * cell < box["x"] + box["width"]}
 
-            for place in places:
-                if start <= place < end:
-                    x = editor["text_x"] + columns[place - start] * editor["cell_width"] - editor["scroll_x"]
-
-                    if editor["text_x"] <= x and x + len(query) * editor["cell_width"] <= editor["x"] + editor["width"]:
-                        expected.append([line + 1, columns[place - start], len(query)])
-
-        for box in screen["boxes"]:
-            whole = box["width"] > len(query) * editor["cell_width"] - 1  # The edge can cut one.
-
-            if box["color"] in MATCH and whole and box["x"] >= editor["text_x"] - 1 and box["x"] + len(query) * editor["cell_width"] <= editor["x"] + editor["width"] + 1:
-                line = round((box["y"] - editor["first_line_y"]) / editor["line_height"]) + 1
-
-                if line not in skipped:
-                    boxes.append([line, round((box["x"] - editor["text_x"] + editor["scroll_x"]) / editor["cell_width"]), round(box["width"] / editor["cell_width"], 1)])
+            if covered or drawn:
+                expected[line + 1], found[line + 1] = ranges_of(covered), ranges_of(drawn)
 
         where = {"offset": at, "scroll_x": editor["scroll_x"]}
 
-        if expected or boxes:
-            checker.compare(expected, sorted(boxes), against="grep", where=where)
+        if expected:
+            checker.compare(expected, found, against="the text", where=where)
         else:
             checker.result("not_tested", reason="the matches there are beside wide characters or cut by the edge", where=where)

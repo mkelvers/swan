@@ -4,6 +4,8 @@
 #include "view/frame.h"
 #include "view/layout.h"
 
+// Call it first, as its work goes on in the background while the window is made.
+void app_prepare(void);
 void app_start(const char *const *paths, size_t count);
 void app_stop(void);
 void app_open(const char *path);

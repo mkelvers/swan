@@ -256,7 +256,7 @@ def check(arguments):
                 clone_project(project, checked, ignored)
                 untested.append(log.add("check.not_tested", case=None, check="ignored files", target=None, reason="with what Git ignores, the project has more than %d files" % LARGE))
 
-        arguments.memory = arguments.memory or usual_memory(project)
+        arguments.memory = arguments.memory or usual_memory(checked)
         checkers = checkers_for(checked, languages, arguments, log, arguments.only and arguments.only.split(","), folder + "/small")
 
         return run_checkers(checkers, arguments, log, untested, project=project, languages=languages)
