@@ -6,6 +6,21 @@
 
 #include <string.h>
 
+#ifndef INDENT_BLOCK
+#define INDENT_BLOCK ((size_t)16 * 1024)
+#endif
+#ifndef INDENT_GAP
+// Longer text would take much more memory than the two pieces that copying it saves.
+#define INDENT_GAP ((size_t)256)
+#endif
+
+typedef struct {
+    size_t start;
+    size_t removed;
+    char *text;
+    size_t length;
+} IndentChange;
+
 Lines selected_lines(const Editor *editor, const Selection *selection) {
     size_t start = selection_start(selection);
     size_t end = selection_end(selection);
@@ -196,52 +211,103 @@ void select_line(Editor *editor) {
     editor_select(editor, buffer_line_start(editor->buffer, first), line_limit(editor->buffer, last));
 }
 
-void indent(Editor *editor) {
-    Selection *selection = &editor->selections[0];
-    Lines lines = selected_lines(editor, selection);
-    char spaces[16];
-    size_t width = editor->indent_with_tabs ? 1 : (size_t)editor->tab_width;
-    memset(spaces, editor->indent_with_tabs ? '\t' : ' ', sizeof spaces);
-    editor_checkpoint(editor, EDIT_OTHER, 0);
+static bool is_blank(const char *text, size_t length) {
+    return length == 0 || text[0] == '\n' || (length > 1 && text[0] == '\r' && text[1] == '\n');
+}
 
-    for (size_t line = lines.first; line <= lines.last; line++) {
-        size_t start = buffer_line_start(editor->buffer, line);
-        bool blank = start == buffer_line_end(editor->buffer, line);
+static size_t width_to_outdent(const char *text, size_t length, size_t tab_width) {
+    size_t limit = length < tab_width ? length : tab_width;
+    size_t width = 0;
 
-        if (!blank || lines.first == lines.last) {
-            editor_change(editor, start, start, spaces, width);
-        }
+    while (width < limit && text[width] == ' ') {
+        width++;
     }
+
+    return width < limit && text[width] == '\t' ? width + 1 : width;
+}
+
+static size_t moved(size_t offset, size_t start, size_t removed, size_t added) {
+    if (offset <= start) {
+        return offset;
+    }
+
+    return offset - start < removed ? start : offset - removed + added;
+}
+
+static void finish_change(Editor *editor, IndentChange *change) {
+    if (change->removed + change->length > 0) {
+        editor_change(editor, change->start, change->start + change->removed, change->text, change->length);
+    }
+
+    change->removed = 0;
+    change->length = 0;
+}
+
+// Lines that are close to each other share a change, because each one takes time and leaves another piece of text.
+static void change_indents(Editor *editor, size_t added) {
+    enum { WIDEST = 16 };
+    const Buffer *buffer = editor->buffer;
+    Selection selection = editor->selections[0];
+    Lines lines = selected_lines(editor, &selection);
+    char *text = allocate(INDENT_BLOCK + WIDEST);
+    IndentChange change = {.text = allocate((INDENT_BLOCK + 1) * (added + 1))};
+    bool recorded = false;
+
+    for (size_t line = lines.first; line <= lines.last; finish_change(editor, &change)) {
+        size_t start = buffer_line_start(buffer, line);
+        size_t length = buffer_read(buffer, start, INDENT_BLOCK + WIDEST, text);
+        size_t searched = length < INDENT_BLOCK ? length : INDENT_BLOCK;
+        size_t read = 0;
+        const char *newline;
+
+        do {
+            bool skipped = lines.first < lines.last && is_blank(text + read, length - read);
+            size_t inserted = skipped ? 0 : added;
+            size_t removed = added > 0 ? 0 : width_to_outdent(text + read, length - read, (size_t)editor->tab_width);
+
+            if (inserted + removed > 0) {
+                size_t gap = start - change.start - change.length;
+
+                if (!recorded) {
+                    editor_checkpoint(editor, EDIT_OTHER, 0);
+                    recorded = true;
+                }
+
+                if (change.removed + change.length == 0 || gap > INDENT_GAP) {
+                    finish_change(editor, &change);
+                    change.start = start;
+                    gap = 0;
+                }
+
+                memcpy(change.text + change.length, text + read - gap, gap);
+                memset(change.text + change.length + gap, editor->indent_with_tabs ? '\t' : ' ', inserted);
+                change.removed += gap + removed;
+                change.length += gap + inserted;
+                selection.anchor = moved(selection.anchor, start, removed, inserted);
+                selection.head = moved(selection.head, start, removed, inserted);
+            }
+
+            read += removed;
+            newline = line < lines.last && read < searched ? memchr(text + read, '\n', searched - read) : NULL;
+            size_t rest = newline ? (size_t)(newline + 1 - (text + read)) : 0;
+            start += inserted + rest;
+            read += rest;
+            line++;
+        } while (newline);
+    }
+
+    if (recorded) {
+        editor_select(editor, selection.anchor, selection.head);
+    }
+
+    free(text);
+    free(change.text);
+}
+
+void indent(Editor *editor) {
+    change_indents(editor, editor->indent_with_tabs ? 1 : (size_t)editor->tab_width);
 }
 
 void outdent(Editor *editor) {
-    Lines lines = selected_lines(editor, &editor->selections[0]);
-    bool recorded = false;
-
-    for (size_t line = lines.first; line <= lines.last; line++) {
-        size_t start = buffer_line_start(editor->buffer, line);
-        size_t text = cursor_line_text(editor->buffer, line);
-        size_t end = start;
-        char byte;
-
-        while (end < text && end - start < (size_t)editor->tab_width) {
-            buffer_read(editor->buffer, end, 1, &byte);
-            end++;
-
-            if (byte == '\t') {
-                break;
-            }
-        }
-
-        if (end == start) {
-            continue;
-        }
-
-        if (!recorded) {
-            editor_checkpoint(editor, EDIT_OTHER, 0);
-            recorded = true;
-        }
-
-        editor_change(editor, start, end, "", 0);
-    }
+    change_indents(editor, 0);
 }
