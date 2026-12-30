@@ -133,7 +133,9 @@ static bool choose_path_for(uint64_t id) {
     open_language();
     // The save panel has already asked about replacing an existing file.
     app.left.stamp = platform_stamp(path);
+    tab->saved = 0;
     outdate_recovery(tab);
+    update_title();
 
     return true;
 }
