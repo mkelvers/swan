@@ -2,6 +2,7 @@
 
 #include "git/committed.h"
 #include "git/comparison.h"
+#include "git/index.h"
 #include "git/git.h"
 #include "sidebar/tracking.h"
 
@@ -821,6 +822,34 @@ static void test_hooks_of_repository(void) {
     }
 }
 
+static void test_locked_index(void) {
+    make_repository("locked");
+    COMMIT("locked");
+    make_changes("locked");
+    char index[PATH_MAX];
+    snprintf(index, sizeof index, "%s", in_folder("locked/.git/index"));
+    CHECK(platform_run((const char *const[]){"chmod", "+a", "everyone deny delete", index, NULL}));
+    CHECK(chflags(index, UF_IMMUTABLE) == 0);
+    check_quiet("locked", "locked/.git", SINCE_COMMIT, CHANGES);
+    CHECK(chflags(index, 0) == 0 && platform_run((const char *const[]){"chmod", "-N", index, NULL}));
+    CHECK(chflags(index, UF_IMMUTABLE) == 0);
+
+    // The copy isn't locked, so it can go away again.
+    char *copy = index_copy(index);
+    CHECK(copy && platform_stamp(copy).modified == platform_stamp(index).modified);
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s", copy);
+    index_copy_delete(copy);
+    *strrchr(path, '/') = 0;
+    CHECK(platform_stamp(path).file == 0 && chflags(index, 0) == 0);
+
+    // Without a copy, Git isn't asked.
+    CHECK(chmod(index, 0) == 0);
+    Comparison comparison;
+    CHECK(compare_files(in_folder("locked"), SINCE_COMMIT, &comparison) == NO_COPY && comparison.count == 0);
+    comparison_free(&comparison);
+}
+
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
@@ -841,5 +870,6 @@ int main(int count, char **arguments) {
     test_quiet_looks_elsewhere();
     test_quiet_looks_at_other_indexes();
     test_hooks_of_repository();
+    test_locked_index();
     printf("tracking: passed\n");
 }
