@@ -14,6 +14,7 @@ typedef struct {
     size_t end;
     Place left; // A little before the edge.
 } Shown;
+
 typedef struct {
     Frame *frame;
     const View *view;
