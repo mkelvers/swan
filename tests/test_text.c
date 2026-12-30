@@ -465,6 +465,26 @@ static void fuzz_places(uint64_t seed) {
     buffer_free(buffer);
 }
 
+static void test_line_count(void) {
+    enum { LONGEST = 600 };
+
+    for (size_t gap = 1; gap < 4; gap++) {
+        for (size_t length = 0; length < LONGEST; length++) {
+            char *bytes = malloc(length + 1);
+            size_t newlines = 0;
+
+            for (size_t i = 0; i < length; i++) {
+                bytes[i] = i % gap == 0 ? '\n' : 'a';
+                newlines += bytes[i] == '\n';
+            }
+
+            Buffer *buffer = buffer_new(bytes, length);
+            CHECK(buffer_line_count(buffer) == newlines + 1);
+            buffer_free(buffer);
+        }
+    }
+}
+
 static void test_places_stay_near(void) {
     enum { GAP = 100, LENGTH = 5000 * GAP };
     Places *places = places_new();
@@ -501,6 +521,7 @@ int main(int count, char **arguments) {
     test_walk();
     test_place_before_split_accent();
     test_places_stay_near();
+    test_line_count();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz_buffer(seed);
