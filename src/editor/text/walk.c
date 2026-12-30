@@ -213,6 +213,7 @@ static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, s
     end = offset_limit < end ? offset_limit : end;
     Place place = buffer_recall(buffer, start, tab_width, end, column_limit);
     size_t remember_from = place.offset + 1;
+    bool alone = true;
 
     while (place.offset < end) {
         size_t available;
@@ -227,7 +228,7 @@ static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, s
         if (plain > 1) {
             place.offset += plain - 1;
             place.column += plain - 1;
-        } else if (room > 1) {
+        } else if (room > 1 && alone && (unsigned char)chunk[0] >= 0x20) {
             // Not further than the next place to remember, as this isn't as fast as plain text.
             size_t limit = remember_from - place.offset;
             size_t columns;
@@ -245,6 +246,10 @@ static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, s
 
         place.offset += size;
         place.column += columns;
+        // Where characters join or tabs stand between them, looking for a run of others would be in vain each time.
+        size_t first;
+        unicode_decode(cluster, size, &first);
+        alone = first == size && cluster[0] != '\t';
 
         if (place.offset >= remember_from) {
             remember_from = buffer_remember(buffer, start, tab_width, place);

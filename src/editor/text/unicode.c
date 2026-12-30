@@ -190,9 +190,11 @@ static bool stands_alone(uint32_t properties) {
 }
 
 size_t unicode_simple(const char *text, size_t length, size_t limit, size_t *columns) {
+    enum { MOST_PLAIN = 32 };
     Range range = {.first = 1};
     size_t end = 0;
     size_t width = 0;
+    size_t plain_count = 0;
     *columns = 0;
 
     // Whether a character is one cluster is only known once the next one is, which has up to four bytes.
@@ -215,8 +217,9 @@ size_t unicode_simple(const char *text, size_t length, size_t limit, size_t *col
         *columns += width;
         width = properties & WIDE ? 2 : 1;
         i += size;
+        plain_count = plain ? plain_count + 1 : 0;
 
-        if (i > limit) {
+        if (i > limit || plain_count == MOST_PLAIN) {
             break;
         }
     }
