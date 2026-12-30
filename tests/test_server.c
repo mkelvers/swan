@@ -373,6 +373,15 @@ static void test_told_and_pulled(void) {
     CHECK(problem_count(server) == 2);
     check_problem(server, 0, 0, 3, "told");
     check_problem(server, 1, 4, 5, "both");
+    size_t count;
+    CHECK(server_problems(server, "/a b.c", &count)[1].severity == PROBLEM_ERROR);
+    server_saved(server);
+    CHECK(say_result("textDocument/diagnostic", "{\"kind\":\"full\",\"items\":[]}"));
+    say_problems("file:///a%20b.c", 1, told);
+    CHECK(server_problems(server, "/a b.c", &count)[1].severity == PROBLEM_WARNING);
+    server_saved(server);
+    CHECK(say_result("textDocument/diagnostic", PULLED("both")));
+    CHECK(server_problems(server, "/a b.c", &count)[1].severity == PROBLEM_ERROR && count == 2);
 
     // It asks to be asked again when it has read more.
     say("{\"id\":9,\"method\":\"workspace/diagnostic/refresh\"}");
@@ -449,7 +458,7 @@ static void test_many_problems(void) {
     change(server, text, 0, 0, "/");
     change(server, text, buffer_length(text), buffer_length(text), "/");
     fake_finish_work();
-    CHECK(problem_count(server) == 2 * (MANY - 1));
+    CHECK(problem_count(server) == MANY + MANY - 1);
 
     tell_many(4, "late");
     say_problems("file:///a%20b.c", 4, (const SaidProblem[]){{0, 0, 3, 1, "last"}, {0}});
