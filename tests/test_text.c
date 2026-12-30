@@ -907,6 +907,29 @@ static size_t memory_in_use(void) {
     return statistics.size_in_use;
 }
 
+// Two tabs with the same path hand their texts to the same copy.
+static void test_memory_of_restores(void) {
+    enum { PIECES = 500, ROUNDS = 100, MOST = 20000 };
+    Buffer *buffer = buffer_new(NULL, 0);
+    size_t used = 0;
+
+    for (int round = 0; round < ROUNDS; round++) {
+        Buffer *other = buffer_new(NULL, 0);
+
+        for (int i = 0; i < PIECES; i++) {
+            buffer_replace(other, 0, 0, "text", 4);
+        }
+
+        buffer_restore(buffer, other);
+        buffer_free(other);
+        used = round == 0 ? memory_in_use() : used;
+    }
+
+    // The checker for memory holds on to what was freed.
+    CHECK(__has_feature(address_sanitizer) || memory_in_use() < used + MOST);
+    buffer_free(buffer);
+}
+
 // The history has a copy for every step.
 static void test_memory_of_copies(void) {
     enum { LINES = 20, LENGTH = 100000, STEPS = 100, MOST = 8192 };
@@ -980,6 +1003,7 @@ int main(int count, char **arguments) {
         test_places_near_view();
         test_places_after_edit_and_undo();
         test_restore_of_another_text();
+        test_memory_of_restores();
         test_memory_of_copies();
     }
 
