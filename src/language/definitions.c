@@ -28,6 +28,7 @@ typedef struct {
 static struct {
     size_t offset;
     size_t from; // Where going back returns to.
+    Position listed_from;
     // What the server found, until it is known where the name is used.
     char *path;
     Position start;
@@ -97,11 +98,10 @@ static bool go_to(const char *path, Position start, Position end) {
     return true;
 }
 
-static Visit visit_now(void) {
+static Visit visit_now(Position position) {
     bool listed = current_listing();
 
-    return (Visit){listed ? NULL : duplicate(app.left.path), listed ? current_tab()->id : 0,
-                   position_at(app.left.editor.buffer, definition.from)};
+    return (Visit){listed ? NULL : duplicate(app.left.path), listed ? current_tab()->id : 0, position};
 }
 
 static void remember(Visit visit) {
@@ -114,7 +114,7 @@ static void remember(Visit visit) {
 }
 
 static void go_to_new(const char *path, Position start, Position end) {
-    Visit here = visit_now();
+    Visit here = visit_now(position_at(app.left.editor.buffer, definition.from));
 
     if (go_to(path, start, end)) {
         remember(here);
@@ -154,6 +154,13 @@ static char *text_of(Match name) {
     return text;
 }
 
+static void show_list(Listing *list) {
+    // Another program can have changed the text since.
+    Visit here = visit_now(definition.listed_from);
+    show_listing(list);
+    remember(here);
+}
+
 static void show_uses(Match name, const Reference *places, size_t count) {
     size_t uses = 0;
 
@@ -168,9 +175,8 @@ static void show_uses(Match name, const Reference *places, size_t count) {
     }
 
     char *text = text_of(name);
-    Visit here = visit_now();
-    show_references(text, places, count);
-    remember(here);
+    definition.listed_from = position_at(app.left.editor.buffer, definition.from);
+    list_references(text, places, count, show_list);
     free(text);
 }
 
@@ -262,8 +268,14 @@ static void defined(const char *path, Position start, Position end) {
     }
 }
 
-void define_at(size_t offset, size_t from) {
+void forget_definition(void) {
+    server_forget_definition(app.server);
     forget_project_search();
+    forget_reference_list();
+}
+
+void define_at(size_t offset, size_t from) {
+    forget_definition();
     definition.offset = offset;
     definition.from = from;
 
@@ -273,7 +285,7 @@ void define_at(size_t offset, size_t from) {
 }
 
 void go_to_definition(size_t offset, const char *path, Position start, Position end) {
-    forget_project_search();
+    forget_definition();
     definition.offset = offset;
     definition.from = offset;
     defined(path, start, end);
@@ -285,6 +297,8 @@ void go_to_reference(const char *path, Position start, Position end) {
 }
 
 void go_back(void) {
+    forget_definition();
+
     while (definition.visit_count > 0) {
         Visit visit = definition.visits[--definition.visit_count];
         Tab *tab = visit.path ? NULL : tab_with(visit.tab);
@@ -305,6 +319,7 @@ void go_back(void) {
 }
 
 void stop_defining(void) {
+    forget_definition();
     forget_visits();
     free(definition.path);
     memset(&definition, 0, sizeof definition);

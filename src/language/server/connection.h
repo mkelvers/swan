@@ -59,6 +59,8 @@ struct Server {
     bool knows_headers;
     char **headers; // The options that say where they are.
     size_t header_count;
+    char **led; // The files that its definitions led to.
+    size_t led_count;
     Document edited;
 
     PlatformProcess *process; // NULL if it couldn't start or gave up.

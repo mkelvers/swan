@@ -1,40 +1,15 @@
 #include "settings.h"
 
 #include "editor/text/allocate.h"
+#include "generated/settings_table.h"
 #include "platform/platform.h"
 
 #include <math.h>
 #include <stdint.h>
 #include <tomlc17.h>
 
-// Everything that Swan knows about a setting is here.
-static const Setting settings_table[SETTING_COUNT] = {
-    [SETTING_FONT_SIZE] = {.name = "font_size",
-                           .comment = "The size of the text, from 8 to 40. The default is 13.",
-                           .kind = SETTING_NUMBER,
-                           .least = 8,
-                           .most = 40,
-                           .initial = 13},
-    // In the order of Appearance.
-    [SETTING_THEME] = {.name = "theme",
-                       .comment = "\"system\", \"light\" or \"dark\". The default is \"system\", which follows the Mac.",
-                       .kind = SETTING_CHOICE,
-                       .choices = {"system", "light", "dark"},
-                       .initial = APPEARANCE_SYSTEM},
-};
-
-const Setting *setting_at(SettingId id) {
-    return &settings_table[id];
-}
-
 Settings settings_default(void) {
-    Settings settings;
-
-    for (int i = 0; i < SETTING_COUNT; i++) {
-        settings.values[i] = settings_table[i].initial;
-    }
-
-    return settings;
+    return default_settings;
 }
 
 static toml_result_t parse(const char *text, size_t length) {
@@ -45,36 +20,28 @@ static double number_in(toml_datum_t value) {
     return value.type == TOML_INT64 ? (double)value.u.int64 : value.type == TOML_FP64 ? value.u.fp64 : (double)NAN;
 }
 
-static bool read_value(const Setting *setting, toml_datum_t given, double *value) {
-    if (setting->kind == SETTING_NUMBER) {
-        *value = number_in(given);
+static bool read_value(const Setting *setting, toml_datum_t given, Settings *settings) {
+    void *place = (char *)settings + setting->place;
 
-        return *value >= setting->least && *value <= setting->most;
+    if (setting->kind == SETTING_NUMBER) {
+        double number = number_in(given);
+        bool right = number >= setting->least && number <= setting->most;
+
+        if (right) {
+            *(float *)place = (float)number;
+        }
+
+        return right;
     }
 
     for (int i = 0; given.type == TOML_STRING && setting->choices[i]; i++) {
         if (strcmp(setting->choices[i], given.u.s) == 0) {
-            *value = i;
+            memcpy(place, &i, sizeof i);
             return true;
         }
     }
 
     return false;
-}
-
-static void describe(const Setting *setting, char problem[ERROR_LIMIT]) {
-    if (setting->kind == SETTING_NUMBER) {
-        snprintf(problem, ERROR_LIMIT, "%s has to be a number from %g to %g", setting->name, setting->least,
-                 setting->most);
-        return;
-    }
-
-    size_t length = (size_t)snprintf(problem, ERROR_LIMIT, "%s has to be ", setting->name);
-
-    for (int i = 0; setting->choices[i]; i++) {
-        const char *between = i == 0 ? "" : setting->choices[i + 1] ? ", " : " or ";
-        length += (size_t)snprintf(problem + length, ERROR_LIMIT - length, "%s\"%s\"", between, setting->choices[i]);
-    }
 }
 
 static int find_setting(const char *name) {
@@ -93,36 +60,45 @@ bool settings_read(const char *text, size_t length, Settings *settings, void (*r
     char problem[ERROR_LIMIT];
 
     if (!result.ok) {
-        report(result.errmsg);
+        int line;
+        int start = 0;
+
+        // The parser writes a line as (line 2).
+        if (sscanf(result.errmsg, "(line %d) %n", &line, &start) == 1 && start > 0) {
+            snprintf(problem, sizeof problem, "line %d: %s", line, result.errmsg + start);
+            report(problem);
+        } else {
+            report(result.errmsg);
+        }
+
         toml_free(result);
         return false;
     }
 
-    bool right = true;
-
     for (int i = 0; i < result.toptab.u.tab.size; i++) {
         const char *name = result.toptab.u.tab.key[i];
+        toml_datum_t given = result.toptab.u.tab.value[i];
         int found = find_setting(name);
 
         if (found == SETTING_COUNT) {
-            snprintf(problem, sizeof problem, "there is no setting called “%.100s”", name);
-        } else if (read_value(&settings_table[found], result.toptab.u.tab.value[i], &read.values[found])) {
+            snprintf(problem, sizeof problem, "line %d: there is no setting called “%.100s”", given.lineno, name);
+            report(problem);
             continue;
-        } else {
-            describe(&settings_table[found], problem);
         }
 
-        report(problem);
-        right = false;
+        const Setting *setting = &settings_table[found];
+
+        if (!read_value(setting, given, &read)) {
+            memcpy((char *)&read + setting->place, (const char *)settings + setting->place, setting->size);
+            snprintf(problem, sizeof problem, "line %d: %s has to be %s", given.lineno, name, setting->wanted);
+            report(problem);
+        }
     }
 
     toml_free(result);
+    *settings = read;
 
-    if (right) {
-        *settings = read;
-    }
-
-    return right;
+    return true;
 }
 
 char *settings_edited(const char *text, size_t length, const SettingEdit *edit, size_t *new_length) {
@@ -221,19 +197,5 @@ bool settings_edit(const char *text, size_t length, SettingId id, double value, 
 }
 
 char *settings_template(void) {
-    size_t size = 1;
-
-    for (int i = 0; i < SETTING_COUNT; i++) {
-        size += strlen(settings_table[i].name) + strlen(settings_table[i].comment) + strlen("# : \n");
-    }
-
-    char *text = allocate(size);
-    size_t length = 0;
-
-    for (int i = 0; i < SETTING_COUNT; i++) {
-        length += (size_t)snprintf(text + length, size - length, "# %s: %s\n", settings_table[i].name,
-                                   settings_table[i].comment);
-    }
-
-    return text;
+    return duplicate(settings_comments);
 }

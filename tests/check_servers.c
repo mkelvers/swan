@@ -116,7 +116,7 @@ static void write_file(const char *name, const char *text) {
 // The servers find it by the line at the top of the file.
 static void copy_schema(void) {
     size_t length;
-    char *text = read_file("src/settings.schema.json", &length);
+    char *text = read_file("build/generated/settings.schema.json", &length);
     write_file("settings.schema.json", text);
     free(text);
 }

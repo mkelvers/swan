@@ -68,7 +68,13 @@ An agent can change many files at once, and commit them before you look. So “g
 
 Git only says which files differ, and gives Swan their old text. `src/git/lines.c` compares the lines, so the list matches the bars, and has what you haven't saved. A file that is only different in a tab, and not on disk, isn't in the list.
 
-All of it is put together in the background. It is asked for again whenever the bars are, but only while the list is in sight, and at most a third of the time goes to Git. A new list keeps the place you were at and the colours it had. Binary files, those above 16 MB, and those that get no bars because Git has another text of them, have only their name in it. So do the last ones once all texts together reach 64 MB.
+While Git compares files, it can write what it learned about them to its index. It locks the index for that, so an agent that commits at that moment fails. It also runs hooks, which the repository can choose. So each time Git gets a copy of the index in a temporary folder, with a lock already beside it. Git then can't write at all, and gives the same answer. The price is that it reads files with only a new time again each time, until someone else's Git updates the real index. Few files have that, and the colours in the sidebar cost the same. The copy is written in full. The system would report a clone as a change to the index itself, and as Swan watches its folder, each look would start the next one.
+
+If the index is sparse, Git can also add objects when it only reads it, and no setting stops that in every case. So `git_ask_index` gives it an empty folder that nobody can write to as the place for new objects, and tells it where the real ones are. Starting Git takes longer than most of its answers, so `git_open` finds those, the index and the path in the repository with one command.
+
+Git can lack the old text of a file, as in a partial clone, and Swan never lets it use the network to get one. `git diff` then fails as a whole, because it reads the old text of each file with a new time to see whether it is the same. So when it fails, Swan asks again with `diff.autoRefreshIndex=false`, which needs no texts but also lists the files that are the same. Those go away with two more questions: what differs between the commit and the index, and between the index and the disk. Neither needs the old texts. While one is missing, a file can still be in the list without a change: if its content was staged or committed and then changed back, or if it was only saved with other line endings. A commit whose folders are missing, as in a clone with `--filter=tree:0`, gives no list. Hashing the files with `git hash-object` would be wrong for some, because it doesn't look in the index and so changes line endings that Git would leave alone.
+
+All of it is put together in the background. It is asked for again whenever the bars are, but only while the list is in sight, and at most a third of the time goes to Git. A new list keeps the place you were at and the colours it had. Binary files, those above 16 MB, and those that get no bars because Git has another text of them or none, have only their name in it. So do the last ones once all texts together reach 64 MB.
 
 ### Changing files
 
@@ -84,7 +90,7 @@ The sidebar either has the keyboard or it doesn't, and rows are only selected wh
 
 Its width is kept in characters, not points, so the same names fit at every text size. A narrow window shows less of it without changing that width, and it comes back when there is room again.
 
-The icons are SVG files from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme), drawn without their colours. To update them, change the version and hash in the `justfile`. Icons that the theme doesn't have go in `src/view/icons/`.
+The icons are SVG files from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme), drawn without their colours. To update them, change the version and hash in the `justfile`. Icons that the theme doesn't have go in `resources/icons/`.
 
 ## Unsaved changes
 

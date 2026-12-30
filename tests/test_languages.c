@@ -67,7 +67,7 @@ static void add(const char *name) {
     snprintf(rules, sizeof rules, "%s/highlights.scm", folder);
     CHECK(platform_make_folder(folder));
     CHECK(copyfile(parsers.gl_pathv[0], parser, NULL, COPYFILE_ALL) == 0);
-    CHECK(copyfile("languages/queries/c/highlights.scm", rules, NULL, COPYFILE_ALL) == 0);
+    CHECK(copyfile("resources/languages/queries/c/highlights.scm", rules, NULL, COPYFILE_ALL) == 0);
     globfree(&parsers);
 }
 
@@ -246,7 +246,7 @@ static void test_rules_of_grammars(void) {
     link_folder("build/languages", home, "Library/Application Support/Swan/Languages");
     size_t length;
     // As entries of your own, they don't get Swan's rules.
-    char *text = read_file("languages/languages.toml", &length);
+    char *text = read_file("resources/languages/languages.toml", &length);
     configure(text);
     free(text);
     char *code = read_file("tests/languages/c/sample.c", &length);

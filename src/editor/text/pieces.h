@@ -26,6 +26,7 @@ typedef struct {
     size_t block_capacity;
     char *tail;
     size_t tail_space;
+    uint64_t versions;
     uint32_t owners;
 } Storage;
 
@@ -33,6 +34,7 @@ struct Buffer {
     Node *root;
     Storage *storage;
     Places *places;
+    uint64_t version;
 };
 
 static inline size_t length_of(const Node *node) {

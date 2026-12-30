@@ -13,28 +13,67 @@
 #define LIFT_SECONDS 0.06
 
 typedef struct {
+    // The id of its path in swan.svg.
+    const char *name;
     int shade;
-    int count;
-    NSPoint points[5];
     // Where and how far it turns and grows when the wings lift.
     NSPoint hinge;
     CGFloat degrees;
     CGFloat growth;
 } Fold;
 
-// The same swan as in icon.svg.
 static const Fold folds[] = {
-    {1, 4, {{629.7, 596.7}, {633.6, 602.5}, {794.5, 394.5}, {673.8, 680}}, {650, 640}, 6, 0},
-    {2, 3, {{337, 680}, {629.7, 596.7}, {673.8, 680}}, {0, 0}, 0, 0},
-    {0, 4, {{208.8, 515.5}, {280, 456.3}, {292, 500}, {289.5, 498.7}}, {0, 0}, 0, 0},
-    {1, 5, {{280, 456.3}, {326.8, 468.3}, {385, 558.3}, {337, 680}, {289.5, 498.7}}, {0, 0}, 0, 0},
-    {0, 4, {{337, 680}, {385, 558.3}, {681.6, 321.3}, {629.7, 596.7}}, {337, 680}, -7, 0.06},
+    {"tail-fold", 1, {650, 640}, 6, 0},
+    {"body-fold", 2, {0, 0}, 0, 0},
+    {"beak-fold", 0, {0, 0}, 0, 0},
+    {"neck-fold", 1, {0, 0}, 0, 0},
+    {"wing-fold", 0, {337, 680}, -7, 0.06},
 };
+#define FOLD_COUNT (sizeof folds / sizeof *folds)
 // Everything that the swan covers in the icon, also with its wings lifted.
 static const NSRect area = {{180, 245}, {640, 440}};
 static const NSPoint middle = {501.65, 500.65};
 
+static const Fold *fold_named(NSString *name) {
+    for (size_t i = 0; i < FOLD_COUNT; i++) {
+        if ([name isEqualToString:@(folds[i].name)]) {
+            return &folds[i];
+        }
+    }
+
+    return NULL;
+}
+
+// Knows only straight lines between absolute points, and gives nil for anything else.
+static NSBezierPath *shape_from(NSString *commands) {
+    NSBezierPath *shape = [NSBezierPath bezierPath];
+    NSScanner *scanner = [NSScanner scannerWithString:commands];
+    scanner.caseSensitive = YES;
+
+    while (!scanner.atEnd) {
+        if (!shape.empty && [scanner scanString:@"Z" intoString:NULL]) {
+            [shape closePath];
+            continue;
+        }
+
+        BOOL moves = [scanner scanString:@"M" intoString:NULL];
+        NSPoint point;
+
+        if ((!moves && (shape.empty || ![scanner scanString:@"L" intoString:NULL])) ||
+            ![scanner scanDouble:&point.x] || ![scanner scanDouble:&point.y]) {
+            return nil;
+        }
+
+        moves ? [shape moveToPoint:point] : [shape lineToPoint:point];
+    }
+
+    return shape.empty ? nil : shape;
+}
+
 @implementation StartView {
+    // Both in the order that swan.svg draws them.
+    NSArray<NSBezierPath *> *_shapes;
+    const Fold *_folds[FOLD_COUNT];
     CGFloat _lift;
     BOOL _hovered;
     CADisplayLink *_animation;
@@ -55,8 +94,52 @@ static const NSPoint middle = {501.65, 500.65};
     NSTrackingAreaOptions options =
         NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil]];
+    [self readShapes];
 
     return self;
+}
+
+- (void)readShapes {
+    char *path = platform_resource("icons/swan.svg");
+    NSError *error = nil;
+    NSXMLDocument *drawing = [[NSXMLDocument alloc] initWithContentsOfURL:[NSURL fileURLWithPath:@(path)]
+                                                                  options:0
+                                                                    error:&error];
+    NSMutableArray<NSBezierPath *> *shapes = [NSMutableArray array];
+    NSString *problem = drawing ? nil : error.localizedDescription;
+    bool found[FOLD_COUNT] = {false};
+
+    // The tile behind the swan has no id.
+    for (NSXMLElement *element in [drawing.rootElement elementsForName:@"path"]) {
+        NSString *name = [element attributeForName:@"id"].stringValue;
+
+        if (!name) {
+            continue;
+        }
+
+        const Fold *fold = fold_named(name);
+        NSBezierPath *shape = shape_from([element attributeForName:@"d"].stringValue ?: @"");
+
+        if (!fold || !shape || found[fold - folds]) {
+            problem = [NSString stringWithFormat:@"Swan can't draw the path \"%@\".", name];
+            break;
+        }
+
+        found[fold - folds] = true;
+        _folds[shapes.count] = fold;
+        [shapes addObject:shape];
+    }
+
+    if (!problem && shapes.count < FOLD_COUNT) {
+        problem = @"A part of the swan is missing.";
+    }
+
+    if (problem) {
+        platform_broken(path, problem.UTF8String);
+    }
+
+    _shapes = shapes;
+    free(path);
 }
 
 - (void)open:(id)sender {
@@ -150,15 +233,9 @@ static const NSPoint middle = {501.65, 500.65};
     [place scaleBy:pressed];
     [place translateXBy:-middle.x yBy:-middle.y];
 
-    for (size_t i = 0; i < sizeof folds / sizeof *folds; i++) {
-        const Fold *fold = &folds[i];
-        NSBezierPath *path = [NSBezierPath bezierPath];
-
-        for (int j = 0; j < fold->count; j++) {
-            j == 0 ? [path moveToPoint:fold->points[j]] : [path lineToPoint:fold->points[j]];
-        }
-
-        [path closePath];
+    for (size_t i = 0; i < _shapes.count; i++) {
+        const Fold *fold = _folds[i];
+        NSBezierPath *path = [_shapes[i] copy];
         NSAffineTransform *turn = [place copy];
         [turn translateXBy:fold->hinge.x yBy:fold->hinge.y];
         [turn rotateByDegrees:fold->degrees * _lift];

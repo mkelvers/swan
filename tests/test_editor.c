@@ -6,6 +6,9 @@
 #include "editor/text/unicode.h"
 #include "fake_platform.h"
 
+#include <libproc.h>
+#include <unistd.h>
+
 static void set(Editor *editor, const char *state) {
     char *bytes = malloc(strlen(state) + 1);
     size_t length = 0;
@@ -490,6 +493,24 @@ static void fuzz_find(uint64_t seed) {
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 7;
     char text[4096];
     size_t length = random_text(&random, random_number(&random) % 300, text);
+
+    // Text made of its own beginning nearly matches in many places.
+    bool repeats = length > 0 && random_number(&random) % 2;
+
+    if (repeats) {
+        length = random_text(&random, 1 + random_number(&random) % 2, text);
+
+        for (size_t size; length < 1500; length += size) {
+            size = 1 + random_number(&random) % length;
+            memcpy(text + length, text, size);
+        }
+
+        // Both are read as the same character, but no match begins with the second one.
+        for (size_t i = 0; i < length; i++) {
+            text[i] = text[i] == '\xFF' && random_number(&random) % 8 == 0 ? '\x80' : text[i];
+        }
+    }
+
     Buffer *buffer = buffer_of(text, length);
 
     for (int i = random_number(&random) % 20; i > 0; i--) {
@@ -510,7 +531,7 @@ static void fuzz_find(uint64_t seed) {
         if (i % 2 == 0 && length > 0) {
             size_t start = random_number(&random) % length;
             size_t longest = length - start < 100 ? length - start : 100;
-            query_length = 1 + random_number(&random) % longest;
+            query_length = repeats ? longest : 1 + random_number(&random) % longest;
 
             for (size_t j = 0; j < query_length; j++) {
                 char byte = text[start + j];
@@ -541,12 +562,194 @@ static void fuzz_find(uint64_t seed) {
     buffer_free(buffer);
 }
 
+// The first bytes that look like the query begin inside a character, and overlap a real match.
+static void test_find_in_damaged_text(void) {
+    enum { BEFORE = 20 };
+    char text[BEFORE + 5 * 11];
+    memset(text, '\xFF', sizeof text);
+    text[BEFORE] = '\x80';
+
+    for (size_t end = BEFORE + 10; end < sizeof text; end += 11) {
+        text[end] = 'b';
+    }
+
+    Buffer *buffer = buffer_of(text, sizeof text);
+    Match match;
+    CHECK(find_first(buffer, text + BEFORE + 11, 44, 0, sizeof text, &match));
+    CHECK(match.start == BEFORE + 11 && match.end == sizeof text);
+    buffer_free(buffer);
+}
+
+// Unlike time, this doesn't depend on what else the computer does.
+static uint64_t instructions(void) {
+    struct rusage_info_v4 usage;
+    CHECK(proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&usage) == 0);
+
+    return usage.ri_instructions;
+}
+
+// The search changes its way in between, and may not lose a match that begins just there.
+static void test_find_at_end_of_run(void) {
+    enum { LONGEST = 4000, BEFORE = 40 };
+    char query[BEFORE + 1];
+    memset(query, 'a', BEFORE);
+    query[BEFORE] = 'b';
+    char *text = malloc(LONGEST + 1);
+    memset(text, 'a', LONGEST);
+    text[LONGEST] = 'b';
+    Buffer *buffer = buffer_new(text, LONGEST + 1);
+
+    for (size_t from = 0; from <= LONGEST - BEFORE; from++) {
+        Match match;
+        CHECK(find_first(buffer, query, sizeof query, from, LONGEST, &match) && match.start == LONGEST - BEFORE);
+    }
+
+    buffer_free(buffer);
+}
+
+// However often a query nearly matches, a search reads the text only a few times.
+static void test_work_in_repeating_text(void) {
+    enum { LENGTH = 60000, RUN = 5000, MOST = 5 };
+    static const struct {
+        const char *part;
+        size_t before;
+        const char *middle;
+        size_t after;
+    } searches[] = {{"a", 40, "b", 0}, {"a", 16, "b", 16}, {"a", 300, "b", 0}, {"0,", 12, "1,", 3},
+                    {"0000,", 40, "1", 0}, {"\u4E00", 20, "b", 0}};
+    char query[400];
+
+    for (size_t i = 0; i < sizeof searches / sizeof *searches; i++) {
+        size_t size = strlen(searches[i].part);
+        char *text = malloc(LENGTH);
+        size_t length = 0;
+
+        for (size_t j = 0; j < LENGTH; j += size) {
+            memcpy(text + j, searches[i].part, size);
+        }
+
+        for (size_t j = 0; j <= searches[i].before + searches[i].after; j++) {
+            const char *part = j == searches[i].before ? searches[i].middle : searches[i].part;
+            memcpy(query + length, part, strlen(part));
+            length += strlen(part);
+        }
+
+        Buffer *buffer = buffer_new(text, LENGTH);
+        Match match;
+        uint64_t begin = instructions();
+
+        for (size_t offset = 0, step; offset < LENGTH; offset += step) {
+            char bytes[4];
+            unicode_decode(bytes, buffer_read(buffer, offset, sizeof bytes, bytes), &step);
+        }
+
+        uint64_t once = instructions() - begin;
+        begin = instructions();
+        CHECK(!find_first(buffer, query, length, 0, LENGTH, &match));
+        CHECK(instructions() - begin < once * MOST);
+        begin = instructions();
+        CHECK(find_last(buffer, text, RUN * size, 0, LENGTH, &match) && match.start == LENGTH - RUN * size);
+        CHECK(instructions() - begin < once * MOST * 5);
+        buffer_free(buffer);
+    }
+}
+
+static void test_command_names(void) {
+    for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
+        const char *name = command_name((Command)i);
+
+        if (!name) {
+            fprintf(stderr, "command %d has no name in commands.c\n", i);
+        }
+
+        CHECK(name && strstr(name, ": "));
+    }
+
+    // Two with the same name would both be found as the first.
+    for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
+        CHECK(command_named(command_name((Command)i)) == (Command)i);
+    }
+
+    CHECK(command_named("edit: nothing") == COMMAND_NONE);
+}
+
 static void test_keymap(void) {
     bool extend;
     CHECK(keymap_command(KEY_LEFT, MODIFIER_SHIFT | MODIFIER_OPTION, &extend) == COMMAND_WORD_LEFT && extend);
     CHECK(keymap_command('z', MODIFIER_COMMAND | MODIFIER_SHIFT, &extend) == COMMAND_REDO && !extend);
     CHECK(keymap_command('c', MODIFIER_COMMAND | MODIFIER_SHIFT, &extend) == COMMAND_NONE);
     CHECK(keymap_command('a', 0, &extend) == COMMAND_NONE);
+}
+
+static bool shows_shortcut(Command command, uint32_t wanted, unsigned wanted_modifiers) {
+    uint32_t key;
+    unsigned modifiers;
+
+    return keymap_shortcut(command, &key, &modifiers) && key == wanted && modifiers == wanted_modifiers;
+}
+
+static bool complains(const char *text, const char *wanted) {
+    char problem[ERROR_LIMIT] = "";
+    bool right = keymap_read(text, strlen(text), problem);
+
+    if (strcmp(problem, wanted) != 0) {
+        fprintf(stderr, "said: %s\n", problem);
+        return false;
+    }
+
+    return !right;
+}
+
+static void test_reading_keys(void) {
+    char problem[ERROR_LIMIT];
+    size_t length;
+    char *keys = read_file("build/keys/mac.toml", &length);
+
+    if (!keymap_read(keys, length, problem)) {
+        fprintf(stderr, "keys/mac.toml: %s\n", problem);
+        CHECK(false);
+    }
+
+    for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
+        uint32_t key;
+        unsigned modifiers;
+        CHECK(keymap_shortcut((Command)i, &key, &modifiers));
+    }
+
+    CHECK(shows_shortcut(COMMAND_ZOOM_IN, '=', MODIFIER_COMMAND));
+    CHECK(shows_shortcut(COMMAND_SAVE_AS, 's', MODIFIER_COMMAND | MODIFIER_SHIFT));
+
+    // The first one in a list is what the menus show.
+    static const char several[] = "[edit]\nredo = ['shift+cmd++', 'a']\nundo = 'f8'\nnew_line = []\n";
+    CHECK(keymap_read(several, strlen(several), problem));
+    bool extend;
+    CHECK(keymap_command('+', MODIFIER_COMMAND | MODIFIER_SHIFT, &extend) == COMMAND_REDO);
+    CHECK(keymap_command('a', 0, &extend) == COMMAND_REDO && keymap_command(KEY_F8, 0, &extend) == COMMAND_UNDO);
+    CHECK(shows_shortcut(COMMAND_REDO, '+', MODIFIER_COMMAND | MODIFIER_SHIFT));
+    CHECK(!shows_shortcut(COMMAND_COPY, 'c', MODIFIER_COMMAND) && !shows_shortcut(COMMAND_NEWLINE, KEY_ENTER, 0));
+
+    CHECK(complains("[edit]\nredo = 'cmd+f5'\n", "line 2: there is no key called “f5”: redo = 'cmd+f5'"));
+    CHECK(complains("edit.redo = 'cmd+Z'", "line 1: there is no key called “Z”: edit.redo = 'cmd+Z'"));
+    CHECK(complains("edit.redo = 'cmd+'", "line 1: there is no key called “cmd+”: edit.redo = 'cmd+'"));
+    CHECK(complains("edit.redo = ''", "line 1: there is no key called “”: edit.redo = ''"));
+    CHECK(complains("edit.redo = 'super+z'", "line 1: there is no modifier called “super”: edit.redo = 'super+z'"));
+    CHECK(complains("edit.redo = 'cmd+cmd+z'", "line 1: “cmd” is there twice: edit.redo = 'cmd+cmd+z'"));
+    CHECK(complains("edit.rendo = 'a'", "line 1: there is no command called “rendo” in [edit]: edit.rendo = 'a'"));
+    CHECK(complains("edti.redo = 'a'", "line 1: there is no command called “redo” in [edti]: edti.redo = 'a'"));
+    CHECK(complains("redo = 'a'", "line 1: “redo” has to be in a section: redo = 'a'"));
+    CHECK(complains("edit.redo = 1", "line 1: a command needs a shortcut or a list of them: edit.redo = 1"));
+    CHECK(complains("edit.redo = [\n'a',\n1]", "line 3: a command needs a shortcut or a list of them: 1]"));
+    CHECK(complains("[edit]\nredo = 'a'\nredo = 'b'\n", "line 3: duplicate key: redo = 'b'"));
+    CHECK(complains("[edit]\nundo = 'cmd+shift+a'\nredo = 'shift+cmd+a'\n",
+                    "line 3: “shift+cmd+a” is already the shortcut of “edit: undo”: redo = 'shift+cmd+a'"));
+    // Only one way to write a name, or a command could be there twice.
+    CHECK(complains("[edit]\nnew_line = 'a'\n'new line' = 'b'\n",
+                    "line 3: there is no command called “new line” in [edit]: 'new line' = 'b'"));
+
+    // A text that is wrong changes nothing.
+    CHECK(shows_shortcut(COMMAND_REDO, '+', MODIFIER_COMMAND | MODIFIER_SHIFT));
+    CHECK(keymap_read(keys, length, problem));
+    free(keys);
 }
 
 static void check_pairs(const Editor *editor) {
@@ -655,7 +858,12 @@ int main(int count, char **arguments) {
     test_find();
     test_find_other_forms();
     test_find_across_blocks();
+    test_find_in_damaged_text();
+    test_find_at_end_of_run();
+    test_work_in_repeating_text();
+    test_command_names();
     test_keymap();
+    test_reading_keys();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz(seed);

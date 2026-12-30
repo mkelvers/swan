@@ -16,7 +16,9 @@ yyjson_flags := "-DYYJSON_DISABLE_UTILS=1 -DYYJSON_DISABLE_NON_STANDARD=1 -DYYJS
 mac := "-mmacosx-version-min=14.0"
 mac_libraries := "-liconv"
 frameworks := "-framework AppKit -framework CoreServices -framework Metal -framework QuartzCore -framework CoreText"
-cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Isrc " + mac + " " + library_headers
+# What the build writes is in build/generated/.
+own_headers := "-Isrc -Ibuild"
+cflags := "-std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter " + own_headers + " " + mac + " " + library_headers
 memory_checks := "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 thread_checks := "-g -O1 -fsanitize=thread"
 # Tiny pieces put a boundary almost everywhere.
@@ -36,22 +38,21 @@ fake_platform := "src/platform/mac/system.c tests/fake_platform.c"
 syntax_test := text + " src/language/syntax/languages.c src/language/syntax/parsing.c src/language/syntax/rules.c src/language/syntax/coloring.c src/platform/mac/system.c tests/test_syntax.c"
 
 app := "build/Swan.app"
-# How many processes a check or a build may have at once. Many more compilers make other apps stutter, and many more tests
-# need too much memory.
+# How many files are compiled at once. Many more make other apps stutter.
 jobs := "5"
 # This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
 low_priority := "nice -n 10"
 # What Swan reads while it runs. The tests find them in build/ too.
-resources := "build/icons build/recipes build/shaders build/themes"
+resources := "build/icons build/recipes build/shaders build/themes build/keys"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons recipes shaders themes
+app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons data
     rm -rf {{app}}/Contents/Resources
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
     cp build/swan {{app}}/Contents/MacOS/Swan
     cp build/Swan.icns {{app}}/Contents/Resources/Icon.icns
-    cp -R {{resources}} src/settings.schema.json {{app}}/Contents/Resources/
+    cp -R {{resources}} build/generated/settings.schema.json {{app}}/Contents/Resources/
     codesign --force --sign - {{app}}
 
 # Build Swan and open it
@@ -73,38 +74,55 @@ guard:
     mv "$target" build/guard
 
 [private]
-test-all: compile-libraries install-languages file-icons recipes shaders themes
+test-all: compile-libraries install-languages file-icons data make-settings
     tests/unless_passed.sh just run-tests
 
 [private]
 run-tests: compile-tests
     #!/bin/sh
     set -eu
+    run() { xargs -P $1 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _; }
+    # These mostly wait for the system. The first one needs the most memory at its end, so the second one should be done
+    # by then.
     {
-        # The slowest come first, so that none of them is left to run alone at the end.
         echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
+        echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
         echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
-        # The ones that need much memory are mixed with small ones.
-        for seed in $(seq 0 200 1400); do
-            echo "build/app $seed 200"
-            for small in $(seq $((seed / 8)) 5 $((seed / 8 + 20))); do echo "build/text $small 5"; done
-        done
+        echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
+    } | run 2 &
+    waiting=$!
+    # These need much memory, so no more than two of them run at once.
+    {
+        echo "build/mac_view characters"
         for seed in 0 25 50 75 100 125 150 175; do
             echo "build/text_small $seed 25"
-            echo "build/editor $((seed * 8)) 200"
             echo "build/syntax $seed 25"
+        done
+        for seed in $(seq 0 200 1400); do echo "build/app $seed 200"; done
+    } | run 2 &
+    large=$!
+    {
+        echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
+        for seed in $(seq 0 5 195); do echo "build/text $seed 5"; done
+        for seed in 0 25 50 75 100 125 150 175; do
             echo "build/syntax_threads $seed 25"
+            echo "build/editor $((seed * 8)) 200"
             echo "build/server $seed 25"
         done
         echo build/includes $(find src -name '*.[ch]' -not -path 'src/platform/mac/*')
         echo build/grammars $(find src -name '*.[ch]') tests/*.[ch] tests/languages/*/sample.*
-        echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
         echo build/settings
         echo build/theme
+        echo "build/make_settings_test $(mktemp -d "$TMPDIR/make_settings.XXXXXX")"
         echo build/lines 0 5000
-        echo "build/tracking $(mktemp -d "$TMPDIR/tracking.XXXXXX")"
-        echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
-    } | xargs -P {{jobs}} -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _ && echo "all tests passed"
+    } | run 2
+    wait $large
+    wait $waiting
+    echo "all tests passed"
+
+[private]
+compile-debug code out flags: guard compile-libraries install-languages file-icons data
+    @tests/debug/build.sh '{{code}}' '{{out}}' '{{cflags}}' '{{flags}}' '{{libraries}}' '{{frameworks}}' {{jobs}}
 
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
 check-servers: guard
@@ -124,13 +142,13 @@ measure: app install-languages (compile "bench" "-O2 -fobjc-arc" core mac_view "
     build/bench {{app}}/Contents/MacOS/Swan $(mktemp -d "$TMPDIR/bench.XXXXXX")
 
 # Check that the shared code still compiles for Windows, which needs zig
-check-windows: compile-libraries
+check-windows: make-settings
     #!/bin/sh
     set -eu
     mkdir -p build/windows
     zig="zig cc -target x86_64-windows-gnu -std=c17"
     printf '%s\n' {{core}} | xargs -P {{num_cpus()}} -I{} sh -c \
-        "$zig -Wall -Wextra -Wno-unused-parameter -Isrc {{library_headers}} -c \$1 -o build/windows/\$(echo \$1 | tr / _).o" _ {}
+        "$zig -Wall -Wextra -Wno-unused-parameter {{own_headers}} {{library_headers}} -c \$1 -o build/windows/\$(echo \$1 | tr / _).o" _ {}
     $zig -w {{tree_sitter_flags}} -c {{tree_sitter}}/lib/src/lib.c -o build/windows/tree-sitter.o
     $zig -w -c {{tomlc17}}/src/tomlc17.c -o build/windows/tomlc17.o
     $zig -w {{yyjson_flags}} -c {{yyjson}}/src/yyjson.c -o build/windows/yyjson.o
@@ -147,16 +165,16 @@ unicode: (compile "make_unicode_tables" memory_checks "tests/make_unicode_tables
     mv unicode_tables.h ../../src/editor/text/
 
 [private]
-compile name flags +files:
+compile name flags +files: make-settings
     @echo '{{name}} | {{flags}} | {{files}}' | tests/compile.sh '{{cflags}}' '{{mac_libraries}}' {{jobs}}
 
 [private]
-compile-tests: compile-libraries
+compile-tests: compile-libraries make-settings
     #!/bin/sh
     tests/compile.sh '{{cflags}}' '{{mac_libraries}}' {{jobs}} <<'END'
     text | -O2 | {{text}} tests/test_text.c
     text_small | {{memory_checks}} {{small}} | {{text}} tests/test_text.c
-    editor | {{memory_checks}} {{small}} | {{editor}} {{fake_platform}} tests/test_editor.c
+    editor | {{memory_checks}} {{small}} | {{editor}} {{fake_platform}} tests/test_editor.c {{libraries}}
     app | {{memory_checks}} {{small}} | {{core}} {{fake_platform}} tests/test_app.c {{libraries}}
     includes | {{memory_checks}} | tests/test_includes.c
     grammars | {{memory_checks}} | {{text}} {{mac_files}} src/language/syntax/languages.c tests/test_grammars.c {{libraries}}
@@ -164,6 +182,7 @@ compile-tests: compile-libraries
     syntax_threads | {{thread_checks}} {{small_syntax}} | {{syntax_test}} {{libraries}}
     languages_test | {{memory_checks}} | {{syntax}} {{mac_files}} tests/test_languages.c {{libraries}}
     settings | {{memory_checks}} | {{text}} src/settings/settings.c tests/test_settings.c {{libraries}}
+    make_settings_test | {{memory_checks}} | tests/test_make_settings.c {{libraries}}
     theme | {{memory_checks}} | {{text}} {{mac_files}} src/view/theme.c tests/test_theme.c {{libraries}}
     server | {{memory_checks}} {{small}} | {{server}} {{fake_platform}} tests/test_server.c {{libraries}}
     programs | {{memory_checks}} | {{server}} {{mac_files}} tests/test_programs.c {{libraries}} -framework CoreFoundation
@@ -173,13 +192,13 @@ compile-tests: compile-libraries
     mac_view | {{memory_checks}} -fobjc-arc | {{core}} {{mac_view}} tests/test_mac_view.m {{libraries}} {{frameworks}} -framework Carbon
     END
 
-# The tests use the languages that Swan itself installs from languages/languages.toml.
+# The tests use the languages that Swan itself installs from resources/languages/languages.toml.
 [private]
-install-languages: recipes compile-libraries (compile "install_languages" memory_checks syntax mac_files "tests/install_languages.c" libraries)
+install-languages: data compile-libraries (compile "install_languages" memory_checks syntax mac_files "tests/install_languages.c" libraries)
     #!/bin/sh
     set -eu
     # Making them takes much longer than all tests, so a new worktree takes those of another one.
-    made_from=$({ cat languages/languages.toml src/language/syntax/install.c; clang --version; } | md5)
+    made_from=$({ cat resources/languages/languages.toml src/language/syntax/install.c; clang --version; } | md5)
     shared="$(getconf DARWIN_USER_TEMP_DIR)swan-languages-$made_from.tar"
     if [ ! -d build/languages ] && [ -f "$shared" ]; then
         tar -xf "$shared" -C "$TMPDIR" && mv "$TMPDIR/languages" build/languages
@@ -218,26 +237,36 @@ library url rev file flags="":
         clang -std=gnu17 -O2 -w {{mac}} {{flags}} -c $source/{{file}} -o $source.o
     fi
 
-# Puts the languages that Swan knows where the app and the tests find them.
+# Writes what the files in resources/settings/ describe. Another run may be reading it, so every file is replaced at once.
 [private]
-recipes:
-    rm -rf build/recipes
-    mkdir -p build/recipes
-    cp -R languages/ build/recipes/
+make-settings: compile-libraries
+    #!/bin/sh
+    set -eu
+    mkdir -p build/generated
+    made=$(mktemp -d build/settings-XXXXXX)
+    trap 'rm -rf "$made"' EXIT
+    echo 'make_settings | {{memory_checks}} | src/settings/building/make_settings.c {{tomlc17}}.o' | tests/compile.sh '{{cflags}}' '' {{jobs}}
+    build/make_settings "$made" resources/settings/*.toml
+    for old in build/generated/*; do
+        [ -e "$made/${old##*/}" ] || rm -f "$old"
+    done
+    mv "$made/"* build/generated/
 
-# Apple's command line tools can't compile these, so Swan does it when it starts.
+# Puts what Swan reads while it runs where the app and the tests find it. Apple's command line tools can't compile the
+# shaders, so Swan does it when it starts.
 [private]
-shaders:
-    rm -rf build/shaders
-    mkdir -p build/shaders
+data:
+    #!/bin/sh
+    set -eu
+    for folder in keys themes; do
+        rm -rf build/$folder
+        mkdir -p build/$folder
+        cp -R resources/$folder/ build/$folder/
+    done
+    rm -rf build/recipes build/shaders
+    mkdir -p build/recipes build/shaders
+    cp -R resources/languages/ build/recipes/
     cp -R src/platform/mac/shaders/ build/shaders/
-
-# Puts the colours where the app and the tests find them.
-[private]
-themes:
-    rm -rf build/themes
-    mkdir -p build/themes
-    cp -R resources/themes/ build/themes/
 
 # Puts the icons for files where the app and the tests find them.
 [private]
@@ -256,7 +285,7 @@ file-icons:
     fi
     rm -rf build/icons
     mkdir -p build/icons
-    cp $source/LICENSE $source/dist/material-icons.json $source/icons/*.svg src/view/icons/* build/icons/
+    cp $source/LICENSE $source/dist/material-icons.json $source/icons/*.svg resources/icons/* build/icons/
     rm build/icons/folder*.svg
 
 # macOS scales these down itself. Given its own small sizes, it frames them in grey.
@@ -264,10 +293,10 @@ file-icons:
 icon:
     #!/bin/sh
     set -eu
-    [ build/Swan.icns -nt src/platform/mac/icon.svg ] && exit
+    [ build/Swan.icns -nt resources/icons/swan.svg ] && exit
     mkdir -p build/swan.iconset
     for size in 128 256 512; do
-        sips -s format png -z $size $size src/platform/mac/icon.svg --out build/swan.iconset/icon_${size}x$size.png
-        sips -s format png -z $((size * 2)) $((size * 2)) src/platform/mac/icon.svg --out build/swan.iconset/icon_${size}x$size@2x.png
+        sips -s format png -z $size $size resources/icons/swan.svg --out build/swan.iconset/icon_${size}x$size.png
+        sips -s format png -z $((size * 2)) $((size * 2)) resources/icons/swan.svg --out build/swan.iconset/icon_${size}x$size@2x.png
     done > /dev/null
     iconutil --convert icns build/swan.iconset --output build/Swan.icns

@@ -5,6 +5,8 @@
 #include "editor/text/unicode.h"
 #include "editor/text/walk.h"
 
+#include <libproc.h>
+#include <unistd.h>
 #include <malloc/malloc.h>
 
 static Buffer *buffer_of(const char *text) {
@@ -114,6 +116,18 @@ static void check_difference(const Buffer *before, const Model *old, const Buffe
     CHECK(same || (change.start == start && change.old_end == old->length - tail && change.new_end == new->length - tail));
 }
 
+// Random text never has so many in a row.
+static void test_only_newlines(void) {
+    for (size_t length = 0; length < 1000; length++) {
+        char *bytes = malloc(length + 1);
+        memset(bytes, '\n', length);
+        Buffer *buffer = buffer_new(bytes, length);
+        CHECK(buffer_line_count(buffer) == length + 1);
+        CHECK(buffer_line_at(buffer, length) == length);
+        buffer_free(buffer);
+    }
+}
+
 static void fuzz_buffer(uint64_t seed) {
     static const char alphabet[] = "ab \n\n\r\t\xC3\xA9\xF0\x9F\x98\x80";
     uint64_t random = seed * 0x9E3779B97F4A7C15u + 1;
@@ -144,6 +158,7 @@ static void fuzz_buffer(uint64_t seed) {
             copied[slot] = model_copy(&model);
         } else if (action == 1 && copies[slot]) {
             buffer_restore(buffer, copies[slot]);
+            CHECK(buffer_version(buffer) == buffer_version(copies[slot]));
             free(model.bytes);
             model = model_copy(&copied[slot]);
         } else {
@@ -166,6 +181,10 @@ static void fuzz_buffer(uint64_t seed) {
             buffer_replace(buffer, start, end, text, length);
             model_replace(&model, start, end, text, length);
             typing = start + length;
+
+            for (size_t i = 0; i < COPIES; i++) {
+                CHECK(!copies[i] || buffer_version(copies[i]) < buffer_version(buffer));
+            }
         }
 
         if (step % 40 == 0 || model.length < 2000) {
@@ -342,14 +361,177 @@ static void fuzz_walk(uint64_t seed) {
     buffer_free(buffer);
 }
 
-static Place plain_walk(const Buffer *buffer, size_t line, size_t offset, size_t column, int tab_width) {
+typedef struct {
+    size_t stops[3001];
+    int kinds[3001];
+    size_t count;
+} Clusters;
+
+static Clusters clusters_of(const Buffer *buffer) {
+    Clusters clusters = {0};
+
+    for (size_t offset = 0; offset < buffer_length(buffer); offset = walk_next(buffer, offset)) {
+        char byte;
+        buffer_read(buffer, offset, 1, &byte);
+        bool line_end = byte == '\n' || byte == '\r';
+        bool space = byte == ' ' || byte == '\t';
+        bool mark = byte && strchr("`~!@#$%^&*()-=+[{]}\\|;:'\",.<>/?", byte);
+        clusters.kinds[clusters.count] = line_end ? 0 : space ? 1 : mark ? 2 : 3;
+        clusters.stops[clusters.count++] = offset;
+    }
+
+    clusters.stops[clusters.count] = buffer_length(buffer);
+
+    return clusters;
+}
+
+// Words are found a block at a time, and have to be the same as when looking at one character after another.
+static void fuzz_words(uint64_t seed) {
+    static const char *const parts[] = {"a", "Z", "_", "0", "\x01", "\x7F", " ", "\t", ".", "(", "\n", "\r\n",
+                                        "\u4E2D", "\u0301", "\u0600", "\U0001F1E9\U0001F1F0", "\U0001F1E9",
+                                        "\U0001F600", "\u200D", "\uFE0F", "\u3002", "!\u0308", "#\uFE0F\u20E3",
+                                        "\u1100", "\u1161\u11A8", "\uAC00", "\uAC01\u11A8", "\u11A8", "\u0903",
+                                        "\u0915", "\u094D", "\u0915\u094D\u200D\u0915", "\xD8", "\x80"};
+    uint64_t random = seed + 99;
+    char *bytes = malloc(3000);
+    size_t length = 0;
+
+    while (length < 2900) {
+        const char *part = parts[random_number(&random) % (sizeof parts / sizeof *parts)];
+
+        for (uint64_t times = random_number(&random) % 8 ? 1 : random_number(&random) % 200;
+             times > 0 && length < 2900; times--) {
+            memcpy(bytes + length, part, strlen(part));
+            length += strlen(part);
+        }
+    }
+
+    Buffer *buffer = buffer_new(bytes, length);
+    Clusters clusters = clusters_of(buffer);
+
+    for (size_t i = 0; i <= clusters.count; i++) {
+        size_t offset = clusters.stops[i];
+        size_t before = i;
+        size_t first = i;
+        size_t last = i;
+        size_t line_start = buffer_line_start(buffer, buffer_line_at(buffer, offset));
+
+        char first_byte = 0;
+        buffer_read(buffer, line_start, 1, &first_byte);
+
+        // It is only exact near the start of the line, and if that isn't damaged.
+        if (offset > line_start && offset - line_start <= CLUSTER_LIMIT * 4 && first_byte != '\x80') {
+            CHECK(walk_previous(buffer, offset) == clusters.stops[i - 1]);
+        }
+
+        while (before > 0 && clusters.kinds[before - 1] == 3) {
+            before--;
+        }
+
+        CHECK(walk_word_start(buffer, offset) == clusters.stops[before]);
+
+        while (first > 0 && clusters.kinds[first - 1] == 1) {
+            first--;
+        }
+
+        if (first > 0) {
+            int kind = clusters.kinds[--first];
+
+            while (kind != 0 && first > 0 && clusters.kinds[first - 1] == kind) {
+                first--;
+            }
+        }
+
+        CHECK(walk_word_left(buffer, offset) == clusters.stops[first]);
+
+        while (last < clusters.count && clusters.kinds[last] == 1) {
+            last++;
+        }
+
+        if (last < clusters.count) {
+            int kind = clusters.kinds[last++];
+
+            while (kind != 0 && last < clusters.count && clusters.kinds[last] == kind) {
+                last++;
+            }
+        }
+
+        CHECK(walk_word_right(buffer, offset) == clusters.stops[last]);
+    }
+
+    buffer_free(buffer);
+}
+
+static void test_words_in_odd_places(void) {
+    // The cursor can be inside a character once what was between its bytes is deleted.
+    Buffer *buffer = buffer_of("\xD8\x80 \u3002");
+    CHECK(walk_word_right(buffer, 1) == 2);
+    CHECK(walk_word_right(buffer, 0) == 6);
+    buffer_free(buffer);
+
+    // Longer than a cluster can be, so it is cut.
+    enum { SIGNS = 257 };
+    char text[SIGNS * 2 + 2] = {0};
+
+    for (size_t i = 0; i < SIGNS; i++) {
+        memcpy(text + i * 2, "\u0600", 2);
+    }
+
+    text[SIGNS * 2] = '.';
+    buffer = buffer_of(text);
+    CHECK(walk_word_right(buffer, 0) == SIGNS * 2 + 1);
+    buffer_free(buffer);
+}
+
+// Unlike time, this doesn't depend on what else the computer does.
+static uint64_t instructions(void) {
+    struct rusage_info_v4 usage;
+    CHECK(proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&usage) == 0);
+
+    return usage.ri_instructions;
+}
+
+static void test_work_in_long_words(void) {
+    static const char *const parts[] = {"!\u0308", "#\uFE0F\u20E3", "\u4E2D", ".", "a",
+                                        "\u2764\uFE0F", "\U0001F1E9\U0001F1F0", "\u1100\u1161\u11A8", "\x01"};
+
+    for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
+        size_t size = strlen(parts[i]);
+        size_t length = 100000 / size * size;
+        char *bytes = malloc(length);
+
+        for (size_t j = 0; j < length; j += size) {
+            memcpy(bytes + j, parts[i], size);
+        }
+
+        Buffer *buffer = buffer_new(bytes, length);
+        size_t offset = 0;
+        uint64_t begin = instructions();
+
+        while (offset < length) {
+            offset = walk_next(buffer, offset);
+        }
+
+        uint64_t once = instructions() - begin;
+        begin = instructions();
+        CHECK(walk_word_right(buffer, 0) == length);
+        CHECK(instructions() - begin < once * 10);
+        begin = instructions();
+        CHECK(walk_word_left(buffer, length) == 0);
+        CHECK(instructions() - begin < once * 40);
+        buffer_free(buffer);
+    }
+}
+
+static Place plain_walk(const Buffer *buffer, const Model *model, size_t line, size_t offset, size_t column, int tab_width) {
     Place place = {buffer_line_start(buffer, line), 0};
     size_t end = buffer_line_end(buffer, line);
     end = offset < end ? offset : end;
 
     while (place.offset < end) {
-        char cluster[CLUSTER_LIMIT];
-        size_t size = walk_cluster(buffer, place.offset, cluster);
+        const char *cluster = model->bytes + place.offset;
+        size_t rest = model->length - place.offset;
+        size_t size = unicode_cluster(cluster, rest < CLUSTER_LIMIT ? rest : CLUSTER_LIMIT);
         size_t columns = walk_columns(cluster, size, place.column, tab_width);
 
         if (place.offset + size > end || place.column + columns > column) {
@@ -363,16 +545,40 @@ static Place plain_walk(const Buffer *buffer, size_t line, size_t offset, size_t
     return place;
 }
 
+static Model model_of(const Buffer *buffer) {
+    Model model = {malloc(buffer_length(buffer) + 1), buffer_length(buffer)};
+    CHECK(buffer_read(buffer, 0, model.length, model.bytes) == model.length);
+
+    return model;
+}
+
 static void check_places(const Buffer *buffer, size_t offset, size_t extra_columns, int tab_width) {
+    Model model = model_of(buffer);
     size_t line = buffer_line_at(buffer, offset);
-    Place expected = plain_walk(buffer, line, offset, SIZE_MAX, tab_width);
+    Place expected = plain_walk(buffer, &model, line, offset, SIZE_MAX, tab_width);
     Place place = walk_to_offset(buffer, line, offset, tab_width);
     CHECK(place.offset == expected.offset && place.column == expected.column);
 
     size_t column = place.column + extra_columns;
-    expected = plain_walk(buffer, line, SIZE_MAX, column, tab_width);
+    expected = plain_walk(buffer, &model, line, SIZE_MAX, column, tab_width);
     place = walk_to_column(buffer, line, column, tab_width);
     CHECK(place.offset == expected.offset && place.column == expected.column);
+    free(model.bytes);
+}
+
+static void check_clusters(const Buffer *buffer) {
+    Model model = model_of(buffer);
+
+    for (size_t offset = 0; offset < model.length;) {
+        char cluster[CLUSTER_LIMIT];
+        size_t rest = model.length - offset;
+        size_t size = walk_cluster(buffer, offset, cluster);
+        CHECK(size == unicode_cluster(model.bytes + offset, rest < CLUSTER_LIMIT ? rest : CLUSTER_LIMIT));
+        CHECK(memcmp(cluster, model.bytes + offset, size) == 0);
+        offset += size;
+    }
+
+    free(model.bytes);
 }
 
 static void test_place_before_split_accent(void) {
@@ -393,7 +599,7 @@ static size_t random_text(uint64_t *random, size_t pieces, char *out) {
     // accents, flags, families, Hangul, Devanagari, a prepended mark, damaged bytes.
     static const char *const parts[] = {
         "a", "plain text ", "\t", "漢", "😀", "\xCC\x81", "🇩", "🇰", "👩", "\xE2\x80\x8D", "\xEF\xB8\x8F",
-        "ᄀ", "ᅡ", "ᆨ", "क", "\xE0\xA5\x8D", "\xD8\x80", "\r", "\xF0\x9F", "\x80", "\xFF",
+        "ᄀ", "ᅡ", "ᆨ", "한", "하", "é", "क", "ि", "\xE0\xA5\x8D", "🏽", "\xD8\x80", "\r", "\xF0\x9F", "\x80", "\xFF",
     };
     size_t length = 0;
 
@@ -404,6 +610,37 @@ static size_t random_text(uint64_t *random, size_t pieces, char *out) {
     }
 
     return length;
+}
+
+// Many characters are walked through at once, but the last one before others can still join with them.
+static void test_long_runs(void) {
+    static const char *const parts[] = {"a", "é", "ж", "漢", "한", "하", "क", "😀", "\t", "🇩", "\xFF"};
+    static const char *const ends[] = {"", "\xCC\x81", "ᆨ", "\xE2\x80\x8D😀", "\xEF\xB8\x8F", "\xD8\x80", "a", "\t", "\xE6\xBC",
+                                       "\xCD\xAF", "\xD2\x83"};
+
+    for (size_t i = 0; i < sizeof parts / sizeof *parts * (sizeof ends / sizeof *ends); i++) {
+        const char *part = parts[i / (sizeof ends / sizeof *ends)];
+        const char *end = ends[i % (sizeof ends / sizeof *ends)];
+        char *bytes = malloc(300);
+        size_t length = 0;
+
+        while (length < 150) {
+            memcpy(bytes + length, part, strlen(part));
+            length += strlen(part);
+        }
+
+        memcpy(bytes + length, end, strlen(end));
+        length += strlen(end);
+        memset(bytes + length, 'b', 70);
+        length += 70;
+        Buffer *buffer = buffer_new(bytes, length);
+
+        for (size_t offset = 0; offset <= length; offset++) {
+            check_places(buffer, offset, offset % 3, 4);
+        }
+
+        buffer_free(buffer);
+    }
 }
 
 static void fuzz_places(uint64_t seed) {
@@ -461,11 +698,33 @@ static void fuzz_places(uint64_t seed) {
         check_places(checked, random_number(&random) % (limit + 1), 1, action == 3 ? 8 : 4);
     }
 
+    check_clusters(buffer);
+
     for (size_t i = 0; i < COPIES; i++) {
         buffer_free(copies[i]);
     }
 
     buffer_free(buffer);
+}
+
+static void test_line_count(void) {
+    enum { LONGEST = 600 };
+
+    for (size_t gap = 1; gap < 4; gap++) {
+        for (size_t length = 0; length < LONGEST; length++) {
+            char *bytes = malloc(length + 1);
+            size_t newlines = 0;
+
+            for (size_t i = 0; i < length; i++) {
+                bytes[i] = i % gap == 0 ? '\n' : 'a';
+                newlines += bytes[i] == '\n';
+            }
+
+            Buffer *buffer = buffer_new(bytes, length);
+            CHECK(buffer_line_count(buffer) == newlines + 1);
+            buffer_free(buffer);
+        }
+    }
 }
 
 // The cursor and the view can be far apart on one line, and neither may have to walk far on the next frame.
@@ -670,21 +929,31 @@ static void test_places_of_lines(void) {
 int main(int count, char **arguments) {
     uint64_t first = count > 1 ? strtoull(arguments[1], NULL, 10) : 0;
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 40;
+    test_only_newlines();
     test_official_clusters();
     test_decode();
     test_width_and_case();
     test_walk();
     test_place_before_split_accent();
-    test_places_everywhere();
-    test_places_after_undo();
-    test_places_after_many_undos();
-    test_places_after_edit_and_undo();
-    test_memory_of_copies();
+    test_long_runs();
+    test_words_in_odd_places();
+    test_work_in_long_words();
     test_places_of_lines();
+    test_line_count();
+
+    // These are slow and do the same for every seed.
+    if (first == 0) {
+        test_places_everywhere();
+        test_places_after_undo();
+        test_places_after_many_undos();
+        test_places_after_edit_and_undo();
+        test_memory_of_copies();
+    }
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         fuzz_buffer(seed);
         fuzz_walk(seed);
+        fuzz_words(seed);
         fuzz_places(seed);
     }
 
