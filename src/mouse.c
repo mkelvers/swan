@@ -43,10 +43,10 @@ static struct {
     float x;
     float y;
     bool inside;
-    bool command; // Command is held down.
+    bool command;
     double moved;
     bool hover_ticking;
-    bool clicked; // True until the mouse has left the place of the click.
+    bool clicked;
     float clicked_x;
     float clicked_y;
     float rows_scrolled;
@@ -57,11 +57,10 @@ static struct {
     float drag_offset;
     int clicks;
     Match origin;
-    uint64_t revision; // The revision of the text that the drag began in.
+    uint64_t revision;
     bool drag_ticking;
 } mouse;
 
-// Nobody who clicks is waiting for information, and a hand is never quite still.
 static void keep_quiet(float x, float y) {
     mouse.clicked = true;
     mouse.clicked_x = x;
@@ -137,7 +136,6 @@ static Match unit_at(size_t offset, int clicks) {
     return unit;
 }
 
-// A place in the old text means nothing after a change.
 static bool still_drags_text(void) {
     if (mouse.drag == DRAG_TEXT && app.left.editor.revision != mouse.revision) {
         mouse.drag = DRAG_NONE;
@@ -562,7 +560,6 @@ static void update_restore(void) {
     point_at_restore(over_restore(mouse.x, mouse.y) && over_document());
 }
 
-// While something is searched for, the match stays selected.
 static void point_in_listing(void) {
     bool may_select = mouse.inside && mouse.drag == DRAG_NONE && !has_panel() && !has_menu() && !is_finding();
 

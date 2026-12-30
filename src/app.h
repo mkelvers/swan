@@ -4,15 +4,14 @@
 #include "view/frame.h"
 #include "view/layout.h"
 
-// Call it first, as its work goes on in the background while the window is made.
+// Call it first. Its work goes on in the background.
 void app_prepare(void);
 void app_start(const char *const *paths, size_t count);
 void app_stop(void);
 void app_open(const char *path);
-// Shows the last file. A folder only opens if there are no files, because it would replace the tabs.
+// Folders are left out if there are files too, because opening one would replace the tabs.
 void app_open_all(const char *const *paths, size_t count);
 bool app_may_close(void);
-// Returns false if the command panel isn't open.
 bool app_close_panel(void);
 // Asks about unsaved changes first. Returns false if there is no tab.
 bool app_close_tab(void);
@@ -23,7 +22,6 @@ void app_set_active(bool active);
 const Frame *app_draw(void);
 bool app_has_start(void);
 void app_command(Command command);
-// Only a few commands work while no tab is open.
 bool app_allows(Command command);
 bool app_key(uint32_t key, unsigned modifiers);
 #define NO_REPLACEMENT SIZE_MAX
@@ -41,9 +39,7 @@ typedef struct {
 InputContext app_input_context(void);
 Box app_cursor_box(void);
 void app_mouse_down(float x, float y, int clicks, bool extend);
-// Goes to the definition of what is there. The cursor stays if there is none.
 void app_follow(float x, float y);
-// While Command is held, a name under the mouse becomes a link if it leads to a definition.
 void app_hold_command(bool held);
 bool app_over_link(void);
 void app_right_click(float x, float y);
@@ -53,5 +49,4 @@ void app_mouse_move(float x, float y);
 void app_mouse_leave(void);
 void app_scroll(float x, float y);
 bool app_over_text(float x, float y);
-// The line beside the sidebar.
 bool app_over_edge(float x, float y);

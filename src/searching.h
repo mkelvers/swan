@@ -11,7 +11,6 @@ bool is_finding(void);
 void find_again(bool forward);
 // Call it after the text in the field has changed.
 void update_find(void);
-// Typing in the field goes to the first match after this place.
 void find_starts_at(size_t offset);
 Editor *find_field(void);
 bool in_find_field(void);

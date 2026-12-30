@@ -16,7 +16,7 @@ typedef struct {
     float y;
 } Side;
 typedef struct {
-    Side left; // The current tab. Empty while no tab is open.
+    Side left; // Empty while no tab is open.
     Server *server;
     float width;
     float height;
@@ -33,7 +33,6 @@ bool inside(Box box, float x, float y);
 bool same_stamp(FileStamp a, FileStamp b);
 bool exists(FileStamp stamp);
 bool character_at(float x, float y, size_t *offset);
-// The text that typing changes: the document, or the field that has the keyboard.
 Editor *focused(void);
 // Call it after the window, the sidebar or the bar with the tabs has another size.
 void place_sides(void);
