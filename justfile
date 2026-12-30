@@ -113,6 +113,10 @@ run-tests: compile-tests
     wait $waiting
     echo "all tests passed"
 
+[private]
+compile-debug code out flags: guard compile-libraries install-languages file-icons
+    @tests/debug/build.sh '{{code}}' '{{out}}' '{{cflags}}' '{{flags}}' '{{libraries}}' '{{frameworks}}' {{jobs}}
+
 # Install every server like Swan does, and check that it finds a mistake, which needs the internet
 check-servers: guard
     build/guard 600 3072 {{low_priority}} just test-servers
