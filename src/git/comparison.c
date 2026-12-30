@@ -290,6 +290,25 @@ static void read_old_texts(const char *folder, Entries *entries) {
     free(output);
 }
 
+static bool is_unreadable(const char *path) {
+    char *bytes;
+    size_t length;
+    FileStamp stamp;
+    char error[ERROR_LIMIT];
+
+    if (platform_stamp(path).file == 0) {
+        return false;
+    }
+
+    if (!platform_read(path, &bytes, &length, &stamp, error)) {
+        return true;
+    }
+
+    free(bytes);
+
+    return false;
+}
+
 CompareResult compare_files(const char *folder, Since since, Comparison *comparison) {
     *comparison = (Comparison){0};
     char *commit = NULL;
@@ -301,11 +320,17 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
     char *index = git_path(folder, "index");
     CompareResult result = index ? find_start(folder, since, &commit, &comparison->branch) : NO_REPOSITORY;
     char *copy = result == COMPARED ? index_copy(index) : NULL;
+
+    if (result == COMPARED && !copy) {
+        // Git can't read it either.
+        result = is_unreadable(index) ? NO_REPOSITORY : NO_COPY;
+    }
+
     free(index);
 
     if (!copy) {
         free(commit);
-        return result == COMPARED ? NO_COPY : result;
+        return result;
     }
 
     const char *const changed[] = {"diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-ext-diff", "--relative",
