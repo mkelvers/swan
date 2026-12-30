@@ -121,7 +121,7 @@ void syntax_update(Syntax *syntax, const Buffer *text) {
     bool had_gap = syntax->newest;
     bool changed = edit_beside_gap(syntax, text) || follow_text(syntax, syntax->text, text);
 
-    if (syntax->tree && !changed && !had_gap) {
+    if (!changed && !had_gap) {
         return;
     }
 
