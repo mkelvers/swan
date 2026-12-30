@@ -10,10 +10,7 @@
 #include "sides.h"
 #include "workspace.h"
 
-enum { DONT_SAVE = 1 };
-
-// Tries what can close a tab or throw text away in random order, and remembers what the user agreed to lose.
-enum { GIVEN_UP_LIMIT = 256, SEEN_LIMIT = 64 };
+enum { DONT_SAVE = 1, GIVEN_UP_LIMIT = 1024, SEEN_LIMIT = 64 };
 
 typedef struct {
     uint64_t tab; // 0 for the text of a file.
@@ -181,40 +178,70 @@ static void go_on_behind_question(void) {
     losing.depth--;
 }
 
-static int answer_randomly(const char *title, const char *detail, int count) {
-    if (losing.depth == 0 && pick(3) == 0) {
-        go_on_behind_question();
-    }
+static bool is_closing(const char *title) {
+    return strncmp(title, "Save changes to ", strlen("Save changes to ")) == 0;
+}
 
-    int answer = count == 1 ? 0 : (int)pick((size_t)count);
-    bool closing = strncmp(title, "Save changes to ", 16) == 0;
-    bool deleting = strncmp(title, "Are you sure you want to ", 25) == 0;
+static bool is_deleting(const char *title) {
+    return strncmp(title, "Are you sure you want to ", strlen("Are you sure you want to ")) == 0;
+}
 
-    if (count == 1 ? strncmp(title, "Couldn’t save", strlen("Couldn’t save")) == 0 || strstr(title, "is open in") != NULL
-                   : answer == count - 1) {
-        may_be_off();
-    }
-
-    for (size_t i = 0; i < tab_count(); i++) {
-        Tab *tab = tab_at(i);
-        const char *path = side_of(tab)->path;
-
-        if (closing && answer == DONT_SAVE && is_modified(tab) &&
-            mentions(title, detail, display_name(tab), strlen(display_name(tab)))) {
-            CHECK(losing.discarded_count < SEEN_LIMIT);
-            losing.discarded[losing.discarded_count++] = tab->id;
-        } else if (deleting && answer == 0 && is_about_path(title, detail, path)) {
-            char *text = text_of_tab(tab);
-            give_up(tab->id, text);
-            free(text);
-        }
-    }
-
-    for (size_t i = 0; deleting && answer == 0 && i < FILE_LIMIT; i++) {
+static void give_up_files(const char *title, const char *detail) {
+    for (size_t i = 0; i < FILE_LIMIT; i++) {
         const char *path = fake_path(i);
 
         if (path && strncmp(path, "/recovery/", 10) != 0 && is_about_path(title, detail, path)) {
             give_up(0, fake_contents(path));
+        }
+    }
+}
+
+static int answer_randomly(const char *title, const char *detail, int count) {
+    uint64_t asked[SEEN_LIMIT];
+    size_t asked_count = 0;
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        Tab *tab = tab_at(i);
+        const char *name = display_name(tab);
+        bool closes = is_closing(title) && is_modified(tab) && mentions(title, detail, name, strlen(name));
+
+        if (closes || (is_deleting(title) && is_about_path(title, detail, side_of(tab)->path))) {
+            asked[asked_count++] = tab->id;
+        }
+    }
+
+    int answer = count == 1 ? 0 : (int)pick((size_t)count);
+    bool replaces = is_deleting(title) || strstr(title, "” changed on disk");
+
+    if (replaces && answer == 0) {
+        give_up_files(title, detail);
+    }
+
+    if (losing.depth == 0 && pick(3) == 0) {
+        go_on_behind_question();
+    }
+
+    // Something may have been saved to them behind the question.
+    if (replaces && answer == 0) {
+        give_up_files(title, detail);
+    }
+
+    bool failed = strncmp(title, "Couldn’t save", strlen("Couldn’t save")) == 0 || strstr(title, "is open in another tab");
+
+    if (count == 1 ? failed : answer == count - 1) {
+        may_be_off();
+    }
+
+    for (size_t i = 0; i < asked_count; i++) {
+        Tab *tab = tab_with(asked[i]);
+
+        if (tab && is_closing(title) && answer == DONT_SAVE) {
+            CHECK(losing.discarded_count < SEEN_LIMIT);
+            losing.discarded[losing.discarded_count++] = tab->id;
+        } else if (tab && is_deleting(title) && answer == 0) {
+            char *text = text_of_tab(tab);
+            give_up(tab->id, text);
+            free(text);
         }
     }
 
@@ -285,7 +312,7 @@ static void go_to_tab(Tab *tab) {
 }
 
 static void save_some(bool as) {
-    static char path[256]; // The choice can be made much later.
+    char path[256];
     Tab *tab = tab_at(pick(tab_count()));
     go_to_tab(tab);
     random_path(path);
@@ -297,7 +324,15 @@ static void save_some(bool as) {
     }
 
     if (as && !platform_is_folder(path)) {
-        fake_choose(path);
+        // The choice can be made much later.
+        static char chosen[256];
+        snprintf(chosen, sizeof chosen, "%s", path);
+        fake_choose(chosen);
+
+        // The panel asks before it replaces a file.
+        if (is_file(chosen)) {
+            give_up(0, fake_contents(chosen));
+        }
     }
 
     uint64_t id = current_tab()->id;
