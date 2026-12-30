@@ -1,5 +1,4 @@
-// swan-debug: the shared code and the real Mac code, with a window that never shows. debug.py starts it, reads its events
-// from file 3 and writes its inputs to its standard input, one JSON object for each line.
+// debug.py reads the events from file 3 and writes the inputs to standard input, one JSON object for each line.
 #include "inputs.h"
 
 #import <objc/runtime.h>
@@ -31,7 +30,7 @@
 enum { EVENTS = 3 };
 
 bool records_text;
-static _Atomic double alive; // When the main thread last came round, or 0 while it may wait.
+static _Atomic double alive; // 0 while the main thread may wait.
 static double hang_ms = 15000;
 static pthread_introspection_hook_t next_hook;
 static pid_t parent;
@@ -49,11 +48,11 @@ const char *__ubsan_default_options(void) {
 
 static void end_alone(void) {
     if (getppid() != parent) {
-        _exit(1); // Nobody is left who could stop this one.
+        _exit(1);
     }
 }
 
-// Another program has to look at one that crashed or hangs. The line break ends an event that was half written.
+// Another program looks at the stacks, so this one must not end. The line break ends an event that was half written.
 static void stop_here(const char *what, int number) {
     char line[128];
     int length = snprintf(line, sizeof line, "\n{\"stopped\":\"%s\",\"signal\":%d}\n", what, number);
@@ -69,19 +68,18 @@ static void crashed(int number) {
     stop_here("crash", number);
 }
 
-// A thread that has used up its stack needs another one to say so.
+// Without its own stack for signals, a thread that has used up its stack can't say so.
 static void catch_overflow(void) {
     static _Thread_local bool ready;
 
     if (!ready) {
-        // Mapped, because the memory checks unmap it when the thread ends.
+        // malloc won't do, because the memory checks unmap this when the thread ends.
         size_t size = 64 * 1024;
         void *bytes = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
         ready = bytes != MAP_FAILED && sigaltstack(&(stack_t){.ss_sp = bytes, .ss_size = size}, NULL) == 0;
     }
 }
 
-// Every thread, also those that the system makes for a queue.
 static void thread_changed(unsigned event, pthread_t thread, void *address, size_t size) {
     if (event == PTHREAD_INTROSPECTION_THREAD_START) {
         catch_overflow();
@@ -195,12 +193,11 @@ static bool server_reads(void) {
 #if __has_include("language/server/search.h")
     return server_is_searching(app.server);
 #else
-    // An older checkout.
+    // Older checkouts.
     return app.server && app.server->references.unread > 0;
 #endif
 }
 
-// What Swan still waits for, or NULL.
 static const char *busy_with(void) {
     return pending.quit                             ? NULL
            : pending.jobs > 0                       ? "background work"
@@ -308,7 +305,7 @@ static void run_line(const char *line) {
     yyjson_doc_free(document);
 }
 
-// The system shortens some paths, such as /private/tmp to /tmp.
+// macOS shortens some paths, such as /private/tmp to /tmp.
 static bool lies_in(const char *path, const char *home) {
     char real[PATH_MAX];
     size_t length = strlen(home);
@@ -365,7 +362,7 @@ int main(int count, char **arguments) {
         NSApp.activationPolicy = NSApplicationActivationPolicyProhibited;
         stay_inside();
         window_open();
-        // It would be written to the real preferences, which no other home folder changes.
+        // AppKit would write it to the preferences of the user, which another home folder doesn't change.
         [window_view().window setFrameAutosaveName:@""];
         json_text(&started.fields, "home", arguments[1]);
         json_text(&started.fields, "resources", arguments[2]);
@@ -389,7 +386,7 @@ int main(int count, char **arguments) {
             }
         }
 
-        // Closing the window ends the app.
+        // Closing the window ends the real app.
         [NSNotificationCenter.defaultCenter addObserverForName:NSWindowWillCloseNotification
                                                         object:window_view().window
                                                          queue:nil
@@ -420,7 +417,7 @@ int main(int count, char **arguments) {
             char *line = read_line(false);
 
             if (line) {
-                // AppKit has one around each event too.
+                // As AppKit does around each event.
                 @autoreleasepool {
                     run_line(line);
                 }
