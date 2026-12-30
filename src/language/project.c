@@ -461,12 +461,12 @@ static void run(void *context) {
 
     if (!search->later) {
         begin(search);
-    } else {
-        // A header can be in a folder that the first part doesn't know, and clangd says nothing about what it misses.
-        search->left_out = true;
     }
 
     list_files(search);
+
+    // A header can be in a folder that the first part doesn't know, and clangd says nothing about what it misses.
+    search->left_out = search->left_out || (search->later && search->paths.count > 0);
 
     for (size_t i = 0; i < search->paths.count; i++) {
         read_file(search, search->paths.items[i]);
