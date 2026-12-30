@@ -3531,6 +3531,13 @@ static void fuzz_matches(uint64_t seed) {
     stop();
 }
 
+static void test_hidden_characters(void) {
+    fake_file("/ \xCC\x81.txt", "a \xCC\x82" "b");
+    start("/ \xCC\x81.txt");
+    CHECK(is_drawn(" \xCC\x81") && is_drawn(" \xCC\x82") && !is_drawn(" "));
+    stop();
+}
+
 static void test_input_methods(void) {
     fake_file("/a.txt", "caf");
     start("/a.txt");
@@ -7485,6 +7492,7 @@ int main(int count, char **arguments) {
         fuzz_matches(seed);
     }
 
+    test_hidden_characters();
     test_input_methods();
     test_pairs();
     test_pairs_in_code();
