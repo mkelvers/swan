@@ -149,10 +149,17 @@ static Place walk_from(const Row *row, const Shown *shown, Place last, size_t of
     return walk_to_start(row, shown, on_the_way ? last : shown->left, offset);
 }
 
-static bool draws_nothing(uint32_t point) {
-    bool selector = (point >= 0xFE00 && point <= 0xFE0F) || (point >= 0xE0100 && point <= 0xE01EF);
-    bool tag = point >= 0xE0020 && point <= 0xE007F;
+#define INVISIBLE_SIGN "\xE2\xAC\x9A"
 
+static bool is_selector(uint32_t point) {
+    return (point >= 0xFE00 && point <= 0xFE0F) || (point >= 0xE0100 && point <= 0xE01EF);
+}
+
+static bool is_tag(uint32_t point) {
+    return point >= 0xE0020 && point <= 0xE007F;
+}
+
+static bool draws_nothing(uint32_t point) {
     switch (point) {
     case 0x180E: // Fonts have a picture for this one, which belongs in Mongolian words.
         return false;
@@ -168,7 +175,7 @@ static bool draws_nothing(uint32_t point) {
     case 0xFFFC:
         return true;
     default:
-        return selector || tag || unicode_is_control(point);
+        return is_selector(point) || is_tag(point) || unicode_is_control(point);
     }
 }
 
@@ -197,7 +204,7 @@ static bool find_sign(const char *cluster, size_t size, char sign[3]) {
     } else if (point == NEXT_LINE || point == LINE_SEPARATOR || point == PARAGRAPH_SEPARATOR) {
         memcpy(sign, "\xE2\x90\xA4", 3);
     } else if (is_invisible(cluster, size)) {
-        memcpy(sign, "\xE2\xAC\x9A", 3);
+        memcpy(sign, INVISIBLE_SIGN, 3);
     } else {
         return false;
     }
@@ -233,6 +240,42 @@ static void draw_composition(const Row *row, float y, size_t column) {
 
     float x = column_x(row, start);
     frame_rectangle(row->frame, x, y + row->view->font.line_height - 2, column_x(row, column) - x, 1, row->theme->text);
+}
+
+static bool may_join(uint32_t point) {
+    enum { FIRST_THAT_JOINS = 0x590, COPYRIGHT = 0xA9, REGISTERED = 0xAE };
+    bool latin_or_greek = point >= 0x1E00 && point <= 0x1FFF;
+
+    return (point >= FIRST_THAT_JOINS && !latin_or_greek) || point == COPYRIGHT || point == REGISTERED;
+}
+
+static bool has_stray_joiner(const char *cluster, size_t size) {
+    size_t step;
+    uint32_t first = unicode_decode(cluster, size, &step);
+    bool may_be_keycap = (first >= '0' && first <= '9') || first == '#' || first == '*';
+
+    if (step == size || may_join(first) || draws_nothing(first)) {
+        return false;
+    }
+
+    for (size_t i = step; i < size; i += step) {
+        uint32_t point = unicode_decode(cluster + i, size - i, &step);
+        bool joiner = point == 0x200C || point == 0x200D;
+
+        if (joiner || is_tag(point) || (is_selector(point) && !(may_be_keycap && point <= 0xFE0F))) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static bool may_join_next(const Buffer *buffer, size_t offset) {
+    char next[4];
+    size_t length = buffer_read(buffer, offset, sizeof next, next);
+    size_t size;
+
+    return length > 0 && may_join(unicode_decode(next, length, &size));
 }
 
 static uint32_t state_color(const Theme *theme, LineState state) {
@@ -292,6 +335,10 @@ static size_t draw_text(const Row *row, size_t line, const Shown *shown, float y
         if (place.column + columns > first) {
             uint32_t color = text_color(row, line, shown->start, place.offset);
             draw_cluster(row, y, place.column, columns, cluster, size, color);
+
+            if (has_stray_joiner(cluster, size) && !may_join_next(buffer, place.offset + size)) {
+                draw_cluster(row, y, place.column, columns, INVISIBLE_SIGN, sizeof INVISIBLE_SIGN - 1, row->theme->muted);
+            }
         }
 
         place.offset += size;
