@@ -258,6 +258,28 @@ static void test_languages(void) {
     buffer_free(text);
 }
 
+static void test_prepared_ahead(void) {
+    size_t count;
+    Language *languages = languages_all(&count);
+    CHECK(count > 0);
+    syntax_prepare();
+    finish_work();
+
+    for (size_t i = 0; i < count; i++) {
+        CHECK(languages[i].ahead && !languages[i].rules);
+        CHECK(prepare_language(&languages[i]) && !languages[i].ahead);
+    }
+
+    const struct TSQuery *rules = languages[0].rules;
+    Language late = languages[0];
+    late.prepared = false;
+    prepare_ahead(&late);
+    CHECK(prepare_language(&late) && late.rules != rules);
+    rules = late.rules;
+    finish_work();
+    CHECK(late.rules == rules && !late.ahead);
+}
+
 static Buffer *join_code(const Example *examples, size_t count) {
     Buffer *text = buffer_new(NULL, 0);
 
@@ -1906,6 +1928,9 @@ int main(int count, char **arguments) {
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
     main_thread = pthread_self();
     use_languages("build/home");
+    threaded = true;
+    test_prepared_ahead();
+    threaded = false;
     test_languages();
     test_split_characters();
 
