@@ -111,24 +111,34 @@ static void add_unreadable(Listing *list, size_t source, const Reference *places
     }
 }
 
-static bool is_current(const Job *job, const char *path) {
-    return strcmp(path, job->path) == 0 || (exists(job->stamp) && same_stamp(job->stamp, platform_stamp(path)));
+static Buffer *current_text(const Job *job) {
+    // Only the main thread may share the text of a buffer.
+    size_t length = buffer_length(job->text);
+    char *bytes = allocate(length);
+    buffer_read(job->text, 0, length, bytes);
+
+    return buffer_new(bytes, length);
 }
 
 // The server knows the unsaved changes of the current file only.
 static Buffer *text_of(const Job *job, const char *path, char error[ERROR_LIMIT]) {
     LoadedFile file;
 
-    if (is_current(job, path)) {
-        // Only the main thread may share the text of a buffer.
-        size_t length = buffer_length(job->text);
-        char *bytes = allocate(length);
-        buffer_read(job->text, 0, length, bytes);
-
-        return buffer_new(bytes, length);
+    if (strcmp(path, job->path) == 0) {
+        return current_text(job);
     }
 
-    return document_load(path, &file, error) ? buffer_new(file.bytes, file.length) : NULL;
+    if (!document_load(path, &file, error)) {
+        return NULL;
+    }
+
+    // A link can lead to the current file.
+    if (exists(job->stamp) && same_stamp(job->stamp, file.stamp)) {
+        free(file.bytes);
+        return current_text(job);
+    }
+
+    return buffer_new(file.bytes, file.length);
 }
 
 static void read_file(void *context, size_t index) {
