@@ -930,6 +930,15 @@ static void test_dropping_files(NSString *folder) {
     CHECK(drop(urls) && tab_count() == before + 2 && [current_name() isEqualToString:@"second.txt"]);
     CHECK(drop(@[ urls[1] ]) && tab_count() == before + 2 && [current_name() isEqualToString:@"first ærø #1?.txt"]);
     CHECK(!drop(@[ @"text" ]) && tab_count() == before + 2);
+
+    // The system can hand over an address that isn't a file.
+    size_t count;
+    NSURL *mail = [NSURL URLWithString:@"mailto:somebody"];
+    const char **paths = paths_of(@[ mail, urls[1], [NSURL URLWithString:@"file:"] ], &count);
+    CHECK(count == 1 && strcmp(paths[0], urls[1].fileSystemRepresentation) == 0);
+    free(paths);
+    free(paths_of(@[ mail ], &count));
+    CHECK(count == 0);
 }
 
 int main(int count, char **arguments) {
