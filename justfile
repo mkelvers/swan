@@ -37,7 +37,7 @@ syntax_test := text + " src/language/syntax/languages.c src/language/syntax/pars
 
 app := "build/Swan.app"
 # How many processes a check or a build may have at once.
-jobs := "6"
+jobs := "5"
 # This is below everything that isn't a check. Lower ones, such as the utility class, only get the slow cores.
 low_priority := "nice -n 10"
 
@@ -81,8 +81,11 @@ run-tests: compile-tests
         # The slowest come first, so that none of them is left to run alone at the end.
         echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
         echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
-        for seed in $(seq 0 200 1400); do echo "build/app $seed 200"; done
-        for seed in $(seq 0 5 195); do echo "build/text $seed 5"; done
+        # The ones that need much memory are mixed with small ones.
+        for seed in $(seq 0 200 1400); do
+            echo "build/app $seed 200"
+            for small in $(seq $((seed / 8)) 5 $((seed / 8 + 20))); do echo "build/text $small 5"; done
+        done
         for seed in 0 25 50 75 100 125 150 175; do
             echo "build/text_small $seed 25"
             echo "build/editor $((seed * 8)) 200"
