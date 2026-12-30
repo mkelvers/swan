@@ -794,13 +794,16 @@ static void test_uses(void) {
     fake_reset();
 }
 
-static void found_references(const Reference *places, size_t count, bool private) {
-    size_t length = (size_t)snprintf(heard, sizeof heard, "%s%zu:", private ? "private " : "", count);
+static void found_references(ReferenceList list, bool private) {
+    size_t length = (size_t)snprintf(heard, sizeof heard, "%s%zu:", private ? "private " : "", list.count);
 
-    for (size_t i = 0; i < count; i++) {
-        length += (size_t)snprintf(heard + length, sizeof heard - length, " %s%s:%zu:%zu", places[i].path,
-                                   places[i].declaration ? "!" : "", places[i].start.line, places[i].start.unit);
+    for (size_t i = 0; i < list.count; i++) {
+        const Reference *place = &list.places[i];
+        length += (size_t)snprintf(heard + length, sizeof heard - length, " %s%s:%zu:%zu", place->path,
+                                   place->declaration ? "!" : "", place->start.line, place->start.unit);
     }
+
+    free_references(&list);
 }
 
 static void test_references(void) {
@@ -855,6 +858,7 @@ static void test_references(void) {
             say(answer);
         }
 
+        fake_finish_work();
         CHECK(strcmp(heard, symbols[i][1]) == 0);
     }
 
@@ -886,8 +890,8 @@ static char *load(const char *path, size_t *length, FileStamp *stamp) {
     return strdup("a;");
 }
 
-static void searched(const Reference *places, size_t count, SearchState state) {
-    found_references(places, count, false);
+static void searched(ReferenceList list, SearchState state) {
+    found_references(list, false);
     search_state = state;
 }
 
@@ -976,6 +980,8 @@ static void answer_heard(Told told) {
         snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":%s}", told.questions[i], some_place);
         say(answer);
     }
+
+    fake_finish_work();
 }
 
 static bool answer_with(SearchState state) {

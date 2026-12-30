@@ -171,9 +171,9 @@ static void show_list(Listing *list) {
     remember(here);
 }
 
-static bool has_uses(const Reference *places, size_t count) {
-    for (size_t i = 0; i < count; i++) {
-        if (!places[i].declaration) {
+static bool has_uses(ReferenceList list) {
+    for (size_t i = 0; i < list.count; i++) {
+        if (!list.places[i].declaration) {
             return true;
         }
     }
@@ -181,8 +181,9 @@ static bool has_uses(const Reference *places, size_t count) {
     return false;
 }
 
-static void show_uses(Match name, const Reference *places, size_t count) {
-    if (!has_uses(places, count)) {
+static void show_uses(Match name, ReferenceList list) {
+    if (!has_uses(list)) {
+        free_references(&list);
         const Buffer *text = app.left.editor.buffer;
         arrive(position_at(text, name.start), position_at(text, name.end));
         return;
@@ -190,7 +191,7 @@ static void show_uses(Match name, const Reference *places, size_t count) {
 
     char *text = text_of(name);
     definition.listed_from = position_at(app.left.editor.buffer, definition.from);
-    list_references(text, app.left.path, app.left.editor.buffer, places, count, show_list);
+    list_references(text, app.left.path, app.left.editor.buffer, list, show_list);
     free(text);
 }
 
@@ -220,15 +221,20 @@ static void show_found(Listing *list) {
     mark_listing(search.more);
 }
 
-static void search_answered(const Reference *places, size_t count, SearchState state) {
+static void search_answered(ReferenceList list, SearchState state) {
     search.more = state != SEARCH_DONE || search.left_out;
 
-    if (has_uses(places, count)) {
-        list_references(search.name, search.path, search.text, places, count, show_found);
-    } else if (search.tab) {
+    if (has_uses(list)) {
+        list_references(search.name, search.path, search.text, list, show_found);
+        return;
+    }
+
+    free_references(&list);
+
+    if (search.tab) {
         mark_listing(search.more);
     } else if (state != SEARCH_GOES_ON) {
-        show_uses(name_there(), places, count);
+        show_uses(name_there(), (ReferenceList){0});
     }
 }
 
@@ -276,18 +282,23 @@ static void search_files(Match name) {
     }
 }
 
-static void referenced(const Reference *places, size_t count, bool private) {
+static void referenced(ReferenceList list, bool private) {
     Match name = name_there();
     bool declared = definition.here;
 
-    for (size_t i = 0; i < count && !declared; i++) {
-        declared = declares(&places[i], name);
+    for (size_t i = 0; i < list.count && !declared; i++) {
+        declared = declares(&list.places[i], name);
     }
 
-    if (declared && !private && server_wants_headers(app.server)) {
+    if (declared && (private || !server_wants_headers(app.server))) {
+        show_uses(name, list);
+        return;
+    }
+
+    free_references(&list);
+
+    if (declared) {
         search_files(name);
-    } else if (declared) {
-        show_uses(name, places, count);
     } else {
         go_to_new(definition.path, definition.start, definition.end);
     }

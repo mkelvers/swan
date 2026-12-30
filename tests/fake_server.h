@@ -176,6 +176,8 @@ static inline bool say_references(const char *all, const char *uses, bool uses_f
         free(answer);
     }
 
+    fake_finish_begun();
+
     return ids[0] && ids[1];
 }
 

@@ -16,6 +16,8 @@ const char *fake_contents(const char *path);
 void fake_finish_work(void);
 // Only the next thing in the background. Returns false if there is none.
 bool fake_finish_one(void);
+// What is in the background now, but not what that leads to.
+void fake_finish_begun(void);
 void fake_wait(double seconds);
 void fake_answer(int button);
 void fake_forget_answers(void);

@@ -16,8 +16,16 @@ typedef struct {
     Position end;
     bool declaration; // Or the definition.
 } Reference;
-// Private means that no other file can use the name.
-typedef void (*ReferenceAnswer)(const Reference *places, size_t count, bool private);
+// In the order of their paths, and of the text in each file. Those in the same file share its path.
+typedef struct {
+    Reference *places;
+    size_t count;
+    char **paths;
+    size_t path_count;
+} ReferenceList;
+void free_references(ReferenceList *list);
+// Takes the list. Private means that no other file can use the name.
+typedef void (*ReferenceAnswer)(ReferenceList list, bool private);
 typedef struct {
     const char *path;
     FileStamp stamp;
@@ -30,7 +38,8 @@ typedef enum {
 typedef struct {
     // Returns the text, which the server takes, or NULL if the file can't be read.
     char *(*load)(const char *path, size_t *length, FileStamp *stamp);
-    void (*answered)(const Reference *places, size_t count, SearchState state);
+    // Takes the list.
+    void (*answered)(ReferenceList list, SearchState state);
 } ReferenceSearch;
 typedef void (*DefinitionAnswer)(const char *path, Position start, Position end);
 typedef enum {
@@ -86,8 +95,7 @@ bool server_find_link(Server *server, const char *path, size_t offset, Definitio
 // Asks where the name at the offset is in the same file. A server that is still starting answers once it is ready.
 bool server_find_uses(Server *server, const char *path, size_t offset,
                       void (*answered)(const Use *uses, size_t count));
-// Asks where the name at the offset is in every file that the server knows. They come in the order of their paths, and of
-// the text in each file.
+// Asks where the name at the offset is in every file that the server knows.
 bool server_find_references(Server *server, const char *path, size_t offset, ReferenceAnswer answered);
 // The same, after the server has read files that server_search_in gives it. The search goes on while the server rests,
 // but ends without another answer when a file is opened, edited or asked about.

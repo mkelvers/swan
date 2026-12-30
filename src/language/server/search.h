@@ -11,4 +11,4 @@ void file_was_read(Server *server, const char *path);
 void index_moved(Server *server, bool finished);
 // The places of a file are those of an older text. The search doesn't end before it is read again.
 void read_changed(Server *server, const char *path, FileStamp stamp);
-void answer_search(Server *server, const Reference *places, size_t count);
+void answer_search(Server *server, ReferenceList list);

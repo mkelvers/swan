@@ -14,29 +14,45 @@
 // The protocol doesn't say which places declare the name. Asking with and without them tells.
 enum { WITH_DECLARATIONS, WITHOUT_DECLARATIONS };
 
-static void free_places(ReferenceList *list) {
-    for (size_t i = 0; i < list->count; i++) {
-        free(list->places[i].path);
+struct PlacesJob {
+    Server *server; // NULL once nobody waits for them.
+    yyjson_doc *answers[2];
+    bool reads_files; // Whether it matters that a file has changed.
+    ReferenceList list;
+    FileStamp *stamps; // One for each path.
+};
+
+void free_references(ReferenceList *list) {
+    for (size_t i = 0; i < list->path_count; i++) {
+        free(list->paths[i]);
     }
 
+    free(list->paths);
     free(list->places);
     *list = (ReferenceList){0};
 }
 
 void forget_references(Server *server) {
+    ReferenceQuestion *question = &server->references;
     end_search(server);
-    server->references.private_request = 0;
+    question->private_request = 0;
 
     for (int i = 0; i < 2; i++) {
-        server->references.requests[i] = 0;
-        free_places(&server->references.found[i]);
+        question->requests[i] = 0;
+        yyjson_doc_free(question->answers[i]);
+        question->answers[i] = NULL;
+    }
+
+    if (question->job) {
+        question->job->server = NULL;
+        question->job = NULL;
     }
 }
 
 static int compare(const void *left, const void *right) {
     const Reference *a = left;
     const Reference *b = right;
-    int path = strcmp(a->path, b->path);
+    int path = a->path == b->path ? 0 : strcmp(a->path, b->path);
 
     if (path != 0) {
         return path;
@@ -46,48 +62,90 @@ static int compare(const void *left, const void *right) {
         return a->start.line < b->start.line ? -1 : 1;
     }
 
-    return a->start.unit < b->start.unit ? -1 : a->start.unit > b->start.unit;
+    if (a->start.unit != b->start.unit) {
+        return a->start.unit < b->start.unit ? -1 : 1;
+    }
+
+    return a->declaration - b->declaration;
 }
 
-static ReferenceList read_places(yyjson_val *result) {
-    ReferenceList list = {.places = allocate(yyjson_arr_size(result) * sizeof(Reference))};
+static bool same_place(const Reference *a, const Reference *b) {
+    return a->path == b->path && a->start.line == b->start.line && a->start.unit == b->start.unit;
+}
+
+static void add_path(ReferenceList *list, char *path) {
+    list->paths = reallocate(list->paths, (list->path_count + 1) * sizeof *list->paths);
+    list->paths[list->path_count++] = path;
+}
+
+static void read_places(yyjson_doc *answer, bool declaration, ReferenceList *list) {
+    yyjson_val *result = yyjson_obj_get(yyjson_doc_get_root(answer), "result");
     yyjson_arr_iter items = yyjson_arr_iter_with(result);
+    list->places = reallocate(list->places, (list->count + yyjson_arr_size(result)) * sizeof *list->places);
+    const char *last = "";
+    char *path = NULL;
 
     for (yyjson_val *item; (item = yyjson_arr_iter_next(&items));) {
         yyjson_val *range = yyjson_obj_get(item, "range");
-        char *path = path_in(yyjson_get_str(yyjson_obj_get(item, "uri")));
+        const char *uri = yyjson_get_str(yyjson_obj_get(item, "uri"));
 
-        if (path) {
-            list.places[list.count++] = (Reference){path, position_in(yyjson_obj_get(range, "start")),
-                                                    position_in(yyjson_obj_get(range, "end")), false};
+        if (uri && strcmp(uri, last) != 0) {
+            last = uri;
+            path = path_in(uri);
+
+            if (path) {
+                add_path(list, path);
+            }
+        }
+
+        if (uri && path) {
+            list->places[list->count++] = (Reference){path, position_in(yyjson_obj_get(range, "start")),
+                                                      position_in(yyjson_obj_get(range, "end")), declaration};
         }
     }
-
-    qsort(list.places, list.count, sizeof *list.places, compare);
-
-    return list;
 }
 
-// Takes the places of both lists.
-static ReferenceList combine(ReferenceList all, ReferenceList uses) {
-    size_t use_count = uses.count;
-    ReferenceList list = {reallocate(uses.places, (uses.count + all.count) * sizeof(Reference)), uses.count};
+// The answers name a file as often as they come back to it.
+static ReferenceList put_in_order(ReferenceList said) {
+    ReferenceList list = {.places = said.places};
+    qsort(said.places, said.count, sizeof *said.places, compare);
 
-    for (size_t i = 0; i < all.count; i++) {
-        Reference place = all.places[i];
+    for (size_t i = 0; i < said.count; i++) {
+        Reference place = said.places[i];
 
-        if (bsearch(&place, list.places, use_count, sizeof place, compare)) {
-            free(place.path);
-        } else {
-            place.declaration = true;
+        if (list.path_count == 0 || strcmp(list.paths[list.path_count - 1], place.path) != 0) {
+            add_path(&list, duplicate(place.path));
+        }
+
+        place.path = list.paths[list.path_count - 1];
+
+        // A use that also comes as a declaration is none, and comes first.
+        if (list.count == 0 || !same_place(&list.places[list.count - 1], &place)) {
             list.places[list.count++] = place;
         }
     }
 
-    free(all.places);
-    qsort(list.places, list.count, sizeof *list.places, compare);
+    said.places = NULL;
+    free_references(&said);
 
     return list;
+}
+
+static void find_places(void *context) {
+    PlacesJob *job = context;
+    ReferenceList said = {0};
+
+    for (int i = 0; i < 2; i++) {
+        read_places(job->answers[i], i == WITH_DECLARATIONS, &said);
+        yyjson_doc_free(job->answers[i]);
+    }
+
+    job->list = put_in_order(said);
+    job->stamps = allocate(job->list.path_count * sizeof *job->stamps);
+
+    for (size_t i = 0; i < job->list.path_count && job->reads_files; i++) {
+        job->stamps[i] = platform_stamp(job->list.paths[i]);
+    }
 }
 
 static int ask(Server *server, const Document *about, size_t offset, bool declarations) {
@@ -136,74 +194,89 @@ void ask_references(Server *server, const Document *about) {
 }
 
 bool waits_for_references(const Server *server) {
-    return server->references.requests[WITH_DECLARATIONS] || server->references.requests[WITHOUT_DECLARATIONS];
+    const ReferenceQuestion *question = &server->references;
+
+    return question->requests[WITH_DECLARATIONS] || question->requests[WITHOUT_DECLARATIONS] || question->job;
 }
 
 // A search reads a file again that has changed since the server read it. For other questions, the name can be gone, and
 // maybe the file too.
-static void leave_out_gone(Server *server, ReferenceList *list) {
+static void leave_out_gone(Server *server, ReferenceList *list, const FileStamp *stamps) {
+    bool gone = false;
     size_t kept = 0;
 
-    for (size_t i = 0, end; i < list->count; i = end) {
-        const char *path = list->places[i].path;
+    for (size_t i = 0; i < list->path_count; i++) {
+        char *path = list->paths[i];
         const ReadFile *read = find_read(server, path);
-        FileStamp now = read && has_stamp(read->stamp) ? platform_stamp(path) : (FileStamp){0};
-        bool gone = read && has_stamp(read->stamp) && !same_stamps(now, read->stamp);
 
-        if (gone) {
-            read_changed(server, path, now);
-        }
-
-        for (end = i + 1; end < list->count && strcmp(list->places[end].path, path) == 0;) {
-            end++;
-        }
-
-        for (size_t j = i; j < end; j++) {
-            if (gone) {
-                free(list->places[j].path);
-            } else {
-                list->places[kept++] = list->places[j];
-            }
+        if (read && has_stamp(read->stamp) && !same_stamps(stamps[i], read->stamp)) {
+            read_changed(server, path, stamps[i]);
+            *path = 0;
+            gone = true;
         }
     }
 
-    list->count = kept;
+    for (size_t i = 0; i < list->count && gone; i++) {
+        if (*list->places[i].path) {
+            list->places[kept++] = list->places[i];
+        }
+    }
+
+    list->count = gone ? kept : list->count;
 }
 
-void read_references(Server *server, int request, yyjson_val *result) {
+static void places_found(void *context) {
+    PlacesJob *job = context;
+    Server *server = job->server;
+
+    if (server) {
+        server->references.job = NULL;
+
+        if (job->reads_files) {
+            leave_out_gone(server, &job->list, job->stamps);
+        }
+
+        if (server->search.going) {
+            answer_search(server, job->list);
+        } else {
+            server->references.answered(job->list, server->references.private);
+        }
+    } else {
+        free_references(&job->list);
+    }
+
+    free(job->stamps);
+    free(job);
+}
+
+bool read_references(Server *server, int request, yyjson_doc *message) {
     ReferenceQuestion *question = &server->references;
 
     // It was asked first, so its answer comes before the others.
     if (request == question->private_request) {
         question->private_request = 0;
-        question->private = is_private(server->edited.path, result);
-        return;
+        question->private = is_private(server->edited.path, yyjson_obj_get(yyjson_doc_get_root(message), "result"));
+        return false;
     }
 
     int which = request == question->requests[WITH_DECLARATIONS] ? WITH_DECLARATIONS : WITHOUT_DECLARATIONS;
 
     if (request != question->requests[which]) {
-        return;
+        return false;
     }
 
     question->requests[which] = 0;
-    question->found[which] = read_places(result);
+    question->answers[which] = message;
 
-    if (waits_for_references(server)) {
-        return;
+    if (!waits_for_references(server)) {
+        question->job = allocate(sizeof *question->job);
+        *question->job = (PlacesJob){.server = server, .reads_files = server->read_count > 0};
+        memcpy(question->job->answers, question->answers, sizeof question->answers);
+        memset(question->answers, 0, sizeof question->answers);
+        platform_background(find_places, places_found, question->job);
     }
 
-    ReferenceList list = combine(question->found[WITH_DECLARATIONS], question->found[WITHOUT_DECLARATIONS]);
-    memset(question->found, 0, sizeof question->found);
-    leave_out_gone(server, &list);
-
-    if (server->search.going) {
-        answer_search(server, list.places, list.count);
-    } else {
-        question->answered(list.places, list.count, question->private);
-    }
-
-    free_places(&list);
+    return true;
 }
 
 bool begin_references(Server *server, const char *path, size_t offset) {

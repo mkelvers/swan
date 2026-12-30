@@ -291,7 +291,7 @@ static bool handle(Server *server, yyjson_doc *document) {
     } else if (request == server->uses_request) {
         read_uses(server, result);
     } else {
-        read_references(server, request, result);
+        return read_references(server, request, document);
     }
 
     return false;

@@ -161,15 +161,18 @@ static void found_uses(const Use *uses, size_t count) {
     }
 }
 
-static void found_references(const Reference *places, size_t count, bool private) {
-    replied = count == 4;
+static void found_references(ReferenceList list, bool private) {
+    replied = list.count == 4;
     *reply = 0;
 
-    for (size_t i = 0; i < count; i++) {
+    for (size_t i = 0; i < list.count; i++) {
+        const Reference *place = &list.places[i];
         size_t length = strlen(reply);
-        snprintf(reply + length, sizeof reply - length, "%s%s:%zu ", strrchr(places[i].path, '/') + 1,
-                 places[i].declaration ? "!" : "", places[i].start.line);
+        snprintf(reply + length, sizeof reply - length, "%s%s:%zu ", strrchr(place->path, '/') + 1,
+                 place->declaration ? "!" : "", place->start.line);
     }
+
+    free_references(&list);
 }
 
 static bool has_reply(void) {
@@ -182,10 +185,12 @@ static char *load(const char *path, size_t *length, FileStamp *stamp) {
     return read_file(path, length);
 }
 
-static void searched(const Reference *places, size_t count, SearchState state) {
+static void searched(ReferenceList list, SearchState state) {
     if (state == SEARCH_DONE) {
-        found_references(places, count, false);
+        found_references(list, false);
         replied = true;
+    } else {
+        free_references(&list);
     }
 }
 

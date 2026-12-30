@@ -244,7 +244,7 @@ void read_changed(Server *server, const char *path, FileStamp stamp) {
     }
 }
 
-void answer_search(Server *server, const Reference *places, size_t count) {
+void answer_search(Server *server, ReferenceList list) {
     ReferenceSearch by = server->search.by;
     bool over = server->search.complete;
     SearchState state = !over ? SEARCH_GOES_ON : server->search.gave_up ? SEARCH_GAVE_UP : SEARCH_DONE;
@@ -255,7 +255,7 @@ void answer_search(Server *server, const Reference *places, size_t count) {
         go_on(server);
     }
 
-    by.answered(places, count, state);
+    by.answered(list, state);
 }
 
 bool server_search_references(Server *server, const char *path, size_t offset, ReferenceSearch search) {

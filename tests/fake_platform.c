@@ -170,6 +170,11 @@ bool fake_finish_one(void) {
     return true;
 }
 
+void fake_finish_begun(void) {
+    for (size_t i = job_count; i > 0 && fake_finish_one(); i--) {
+    }
+}
+
 void fake_finish_work(void) {
     while (fake_finish_one()) {
     }

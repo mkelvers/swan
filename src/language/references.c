@@ -14,8 +14,7 @@ enum { LINES_AROUND = 2, FILES_AT_ONCE = 256, TEXT_LIMIT = 64 * 1024 * 1024 };
 // It has what it works with to itself.
 typedef struct {
     Listing *list;
-    Reference *places; // Those in the same file share its path.
-    size_t count;
+    ReferenceList places;
     char *path; // Of the file that the server was asked from.
     FileStamp stamp;
     Buffer *text;
@@ -183,17 +182,31 @@ static size_t count_in_file(const Reference *places, size_t count) {
     return same;
 }
 
+static void leave_out_declarations(ReferenceList *list) {
+    size_t kept = 0;
+
+    for (size_t i = 0; i < list->count; i++) {
+        if (!list->places[i].declaration) {
+            list->places[kept++] = list->places[i];
+        }
+    }
+
+    list->count = kept;
+}
+
 static void list_places(void *context) {
     Job *job = context;
+    ReferenceList *list = &job->places;
     job->stamp = platform_stamp(job->path);
     File files[FILES_AT_ONCE];
+    leave_out_declarations(list);
 
-    for (size_t next = 0; next < job->count && !atomic_load(&job->cancelled);) {
+    for (size_t next = 0; next < list->count && !atomic_load(&job->cancelled);) {
         size_t count = 0;
 
-        for (; count < FILES_AT_ONCE && next < job->count; next += files[count++].count) {
-            const Reference *places = job->places + next;
-            files[count] = (File){.places = places, .count = count_in_file(places, job->count - next)};
+        for (; count < FILES_AT_ONCE && next < list->count; next += files[count++].count) {
+            const Reference *places = list->places + next;
+            files[count] = (File){.places = places, .count = count_in_file(places, list->count - next)};
         }
 
         platform_each(read_file, &(Reading){job, files}, count);
@@ -206,32 +219,8 @@ static void list_places(void *context) {
             free(files[i].error);
         }
     }
-}
 
-static void copy_places(Job *job, const Reference *places, size_t count) {
-    job->places = allocate(count * sizeof *job->places);
-
-    for (size_t i = 0; i < count; i++) {
-        if (places[i].declaration) {
-            continue;
-        }
-
-        const Reference *last = job->count > 0 ? &job->places[job->count - 1] : NULL;
-        Reference place = places[i];
-        place.path = last && strcmp(last->path, place.path) == 0 ? last->path : duplicate(place.path);
-        job->places[job->count++] = place;
-    }
-}
-
-static void free_job(Job *job) {
-    for (size_t i = 0; i < job->count; i += count_in_file(job->places + i, job->count - i)) {
-        free(job->places[i].path);
-    }
-
-    free(job->places);
-    free(job->path);
-    buffer_free(job->text);
-    free(job);
+    free_references(list);
 }
 
 static void places_listed(void *context) {
@@ -244,20 +233,22 @@ static void places_listed(void *context) {
         listing_free(job->list);
     }
 
-    free_job(job);
+    free(job->path);
+    buffer_free(job->text);
+    free(job);
 }
 
-void list_references(const char *name, const char *path, const Buffer *text, const Reference *places, size_t count,
+void list_references(const char *name, const char *path, const Buffer *text, ReferenceList places,
                      void (*ready)(Listing *list)) {
     forget_reference_list();
     Job *job = allocate(sizeof *job);
     *job = (Job){
         .list = listing_new(LISTING_USES, name, workspace_folder()),
+        .places = places,
         .path = duplicate(path),
         .text = buffer_copy(text),
         .ready = ready,
     };
-    copy_places(job, places, count);
     latest = job;
     platform_background(list_places, places_listed, job);
 }

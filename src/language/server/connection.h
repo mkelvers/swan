@@ -30,10 +30,7 @@ typedef struct {
 } DefinitionQuestion;
 
 typedef struct ReadingJob ReadingJob; // A message that is too large to read on the main thread.
-typedef struct {
-    Reference *places;
-    size_t count;
-} ReferenceList;
+typedef struct PlacesJob PlacesJob;
 typedef struct {
     char *path;
     FileStamp stamp; // Zero if nobody knows which text the server has.
@@ -43,7 +40,8 @@ typedef struct {
     int private_request;
     bool private;
     int requests[2]; // 0 if no answer is expected.
-    ReferenceList found[2];
+    yyjson_doc *answers[2]; // Until both are there.
+    PlacesJob *job;         // Reads them. NULL if it isn't running.
     size_t offset;
     ReferenceAnswer answered;
 } ReferenceQuestion;
