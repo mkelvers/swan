@@ -652,8 +652,8 @@ static void test_questions(void) {
 
 static void test_uses(void) {
     static const char method[] = "textDocument/documentHighlight";
-    static const char uses[] = "[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}},"
-                               "{\"range\":{\"start\":{\"line\":1,\"character\":2},\"end\":{\"line\":1,\"character\":3}}},"
+    static const char uses[] = "[{\"range\":{\"start\":{\"line\":1,\"character\":2},\"end\":{\"line\":1,\"character\":3}}},"
+                               "{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}},"
                                "{\"range\":{\"start\":{\"line\":1,\"character\":0},\"end\":{\"line\":0,\"character\":0}}},{},7]";
     Buffer *text = text_of("a;\n  a;\n");
     Server *server = server_open(NULL, "/a.c", text);
