@@ -309,19 +309,55 @@ static void draw_line_number(const Row *row, size_t number, float y, float text_
     }
 }
 
+// Goes on to an offset, or to the right edge.
+static Place walk_on(const Row *row, Place place, size_t offset) {
+    while (place.offset < offset && column_x(row, place.column) < row->end) {
+        char cluster[CLUSTER_LIMIT];
+        size_t size = walk_cluster(row->editor->buffer, place.offset, cluster);
+
+        if (place.offset + size > offset) {
+            break;
+        }
+
+        place.column += walk_columns(cluster, size, place.column, row->editor->tab_width);
+        place.offset += size;
+    }
+
+    return place;
+}
+
 static void draw_matches(const Row *row, size_t first, size_t last, DrawOptions options) {
     const Buffer *buffer = row->editor->buffer;
-    size_t offset = buffer_line_start(buffer, first);
-    size_t limit = buffer_line_end(buffer, last);
+    int tab_width = row->editor->tab_width;
+    // Where matches could overlap, the ones to show depend on where the search begins. Beginning well before what is
+    // visible, at multiples of a step, keeps them from changing at each move sideways. A match can have three times as
+    // many bytes as the query.
+    size_t step = 1024 + 3 * options.query_length;
+    size_t column = column_at(row, row->start);
+    size_t next = buffer_line_start(buffer, first);
 
-    // A screen of very long lines could hold far more than anyone can see.
-    limit = limit - offset > 1024 * 1024 ? offset + 1024 * 1024 : limit;
-    Match match;
+    for (size_t line = first; options.query_length > 0 && line <= last; line++) {
+        size_t offset = next;
+        size_t end = buffer_line_end(buffer, line);
+        next = walk_next(buffer, end);
+        Place place = column > 0 ? walk_to_column(buffer, line, column, tab_width) : (Place){offset, 0};
 
-    for (int i = 0; i < 2000 && find_first(buffer, options.query, options.query_length, offset, limit, &match); i++) {
-        size_t line = buffer_line_at(buffer, match.start);
-        draw_range(row, line, view_line_top(row->view, line), match.start, match.end, row->theme->match);
-        offset = match.end;
+        if (end - offset > step) {
+            size_t steps = (place.offset - offset) / step;
+            offset += steps > 1 ? (steps - 1) * step : 0;
+            end = walk_next(buffer, walk_to_column(buffer, line, column_at(row, row->end), tab_width).offset);
+        }
+
+        float y = view_line_top(row->view, line);
+        Match match;
+
+        while (find_first(buffer, options.query, options.query_length, offset, end, &match)) {
+            place = walk_on(row, place, match.start);
+            size_t from = place.column;
+            place = walk_on(row, place, match.end);
+            draw_columns(row, y, from, place.column, row->theme->match);
+            offset = match.end;
+        }
     }
 }
 
