@@ -914,6 +914,29 @@ class Session:
             self.wait_done()
             old += self.events
 
+    def restart(self, message, answers=()):
+        if message["do"] == "kill":
+            self.log.add("run.killed_on_purpose")
+            self.stop_child()
+        elif self.child:
+            self.quit(answers)
+
+            if self.child:
+                return self.not_done("Swan didn't quit")
+
+        self.state = None
+
+        return self.start(message.get("paths", ()), message.get("environment"), answers if message["do"] == "kill" else ())
+
+    def quit(self, answers=()):
+        """Swan goes on if an answer says so."""
+        if not self.child:
+            return self.not_done("Swan has quit")
+
+        self.send({"do": "quit"})
+
+        return self.wait_done(answers)
+
     def close(self):
         self.stop_child()
 
