@@ -4,6 +4,7 @@
 #include "editor/text/unicode.h"
 #include "editor/text/walk.h"
 #include "scroll.h"
+#include "words.h"
 
 #include <math.h>
 #include <string.h>
@@ -100,15 +101,16 @@ static Place walk_from(const Row *row, const Shown *shown, Place last, size_t of
 
 static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
                          uint32_t color) {
+    enum { DELETE = 0x7F };
     unsigned char byte = (unsigned char)cluster[0];
-    char picture[3] = {'\xE2', '\x90', (char)(0x80 + byte)};
+    char picture[3] = {'\xE2', '\x90', (char)(byte == DELETE ? 0xA1 : 0x80 + byte)};
     size_t decoded;
 
-    if (byte == ' ' || byte == '\t') {
+    if ((byte == ' ' && size == 1) || byte == '\t') {
         return;
     }
 
-    if (byte < 0x20) {
+    if (byte < 0x20 || byte == DELETE) {
         cluster = picture;
         size = sizeof picture;
     } else if (byte >= 0x80 && size == 1 && unicode_decode(cluster, size, &decoded) == REPLACEMENT_CHARACTER) {
@@ -358,7 +360,7 @@ static void draw_message(const Row *row, float y, size_t column, const Problem *
         bool cut = column + columns + (i + size < length) > limit;
         float width = cell * (float)(cut ? 1 : columns);
 
-        if (cut || (unsigned char)*cluster > ' ') {
+        if (cut || !is_blank(cluster, size)) {
             frame_character(row->frame, column_x(row, column), y, width, row->view->font.line_height, color,
                             cut ? "\xE2\x80\xA6" : cluster, cut ? 3 : size);
         }

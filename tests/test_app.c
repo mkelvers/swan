@@ -3531,6 +3531,14 @@ static void fuzz_matches(uint64_t seed) {
     stop();
 }
 
+static void test_hidden_characters(void) {
+    fake_file("/ \xCC\x81.txt", "a \xCC\x82" "b\x7F\x01");
+    start("/ \xCC\x81.txt");
+    CHECK(is_drawn(" \xCC\x81") && is_drawn(" \xCC\x82") && !is_drawn(" "));
+    CHECK(is_drawn("␡") && is_drawn("␁") && !is_drawn("\x7F"));
+    stop();
+}
+
 static void test_input_methods(void) {
     fake_file("/a.txt", "caf");
     start("/a.txt");
@@ -3698,6 +3706,36 @@ static void test_installed_language(void) {
     app_command(COMMAND_FIRST_TAB);
     CHECK(color_of('c') != color_of('1'));
     stop();
+}
+
+static void test_installed_language_in_changes(void) {
+    static const char *const names[] = {"javascript", "markdown"};
+
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        Language *language = language_called(names[i]);
+        Language known = *language;
+        language->installed = language->prepared = false;
+        language->rules = NULL;
+        fake_file("/w/a.md", "```js\nconst a = 8;\n```\n");
+        fake.committed = "```js\nconst a = 9;\n```\n";
+        fake.compared = ":100644 100644 aa 00 M\na.md\n";
+        start("/w");
+        run_action("git: show changes");
+        fake_finish_work();
+        uint32_t in_list = color_of('8');
+        app_open("/w/a.md");
+        app_draw();
+        fake_finish_work();
+        click_bar(1);
+        uint32_t above = color_of('9');
+        CHECK(in_list == above);
+        *language = known;
+        language_installed();
+        CHECK(color_of('9') != above);
+        app_command(COMMAND_FIRST_TAB);
+        CHECK(current_listing() && color_of('8') != in_list && color_of('9') != in_list);
+        stop();
+    }
 }
 
 static void undo_held(void) {
@@ -7485,11 +7523,13 @@ int main(int count, char **arguments) {
         fuzz_matches(seed);
     }
 
+    test_hidden_characters();
     test_input_methods();
     test_pairs();
     test_pairs_in_code();
     test_colors_of_next_frame();
     test_installed_language();
+    test_installed_language_in_changes();
     test_mouse();
     test_changing_during_drag();
     test_colors();
