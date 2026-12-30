@@ -474,10 +474,8 @@ static void read_endings(const char *line, Endings *endings) {
 // Git also says “none” for a text that it doesn't have, so only ask about those that it has.
 static void settle_by_index(const GitPlace *place, const Entries *entries, ComparedFile *const *files, size_t count) {
     // The system limits how long all of them together can be.
-    enum { AT_ONCE = 256, FIXED = 7 };
-    // Git would compose the letters in the paths, but the index can have them in another way.
-    const char *question[FIXED + AT_ONCE + 1] = {"-c", "core.precomposeunicode=false", "--literal-pathspecs",
-                                                 "ls-files", "--eol", "-z", "--"};
+    enum { AT_ONCE = 256, FIXED = 5 };
+    const char *question[FIXED + AT_ONCE + 1] = {"--literal-pathspecs", "ls-files", "--eol", "-z", "--"};
     size_t start = inner_start(place->folder);
 
     for (size_t first = 0; first < count; first += AT_ONCE) {
