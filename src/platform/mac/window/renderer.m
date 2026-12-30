@@ -15,31 +15,6 @@ typedef struct {
     uint32_t padding[3];
 } Quad;
 
-static NSString *const shader = @"\n\
-#include <metal_stdlib>\n\
-using namespace metal;\n\
-struct Quad { float4 box; float4 source; float4 color; uint kind; uint padding[3]; };\n\
-struct Corner { float4 position [[position]]; float2 source; float4 color [[flat]]; uint kind [[flat]]; };\n\
-vertex Corner corner(uint vertex_index [[vertex_id]], uint quad_index [[instance_id]],\n\
-                     constant Quad *quads [[buffer(0)]], constant float2 &size [[buffer(1)]]) {\n\
-    Quad quad = quads[quad_index];\n\
-    float2 unit = float2(vertex_index & 1, vertex_index >> 1);\n\
-    float2 point = quad.box.xy + unit * quad.box.zw;\n\
-    Corner out;\n\
-    out.position = float4(point.x / size.x * 2 - 1, 1 - point.y / size.y * 2, 0, 1);\n\
-    out.source = quad.source.xy + unit * quad.source.zw;\n\
-    out.color = quad.color;\n\
-    out.kind = quad.kind;\n\
-    return out;\n\
-}\n\
-fragment float4 shade(Corner in [[stage_in]], texture2d<float> masks [[texture(0)]],\n\
-                      texture2d<float> colors [[texture(1)]]) {\n\
-    uint2 pixel = uint2(in.source);\n\
-    if (in.kind == 1) { return in.color * masks.read(pixel).r; }\n\
-    if (in.kind == 2) { return colors.read(pixel); }\n\
-    return in.color;\n\
-}\n";
-
 static simd_float4 premultiplied(uint32_t color) {
     float alpha = (float)(color & 0xFF) / 255;
 

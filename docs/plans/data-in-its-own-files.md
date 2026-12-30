@@ -7,11 +7,20 @@ description: How settings, colours, keys, the shader and the swan leave the C fi
 
 Some of what is in Swan's C files isn't C: a shader, a drawing, colours, keys and the descriptions of settings. No tool can check or format it there, and some of it exists twice. The limits of `font_size` are in the table, its comment and the schema, and the swan is in `icon.svg` and again as numbers in `start_view.m`.
 
-So each of these gets a file of its own kind, beside the code it belongs to. C keeps what the program does.
+So each of these gets a file of its own kind. Data has its own folders at the top of the repository, next to `languages/`, and none of it lies among the C files:
+
+```
+keys/mac.toml
+languages/languages.toml
+settings/editor.toml, view.toml, ...
+themes/dark.toml, light.toml
+```
+
+C keeps what the program does.
 
 ## Settings
 
-Each part of Swan describes its own settings in a `settings.toml` beside its code. This is the one in `src/editor/`:
+Each part of Swan has a file in `settings/` that describes its settings and is named after its folder in `src/`. This is how `settings/editor.toml` will look:
 
 ```toml
 [tab_width]
@@ -45,10 +54,10 @@ Each part gets only its own struct. `src/editor` can have settings and still wor
 
 | What | Now | Then |
 |---|---|---|
-| The shader | A string in `renderer.m` | `src/platform/mac/window/shader.metal` |
+| The shader | A string in `renderer.m` | `src/platform/mac/shaders/shapes.metal`, as a shader is code for one system |
 | The swan in the start view | Points in `start_view.m` | Read from `icon.svg`. How the wings move stays in code. |
-| Colours | `theme.c`, and six more in `start_view.m` | `src/view/themes/dark.toml` and `light.toml` |
-| Keys | A table in `keymap.c` | `src/editor/keys.toml` |
+| Colours | `theme.c`, and six more in `start_view.m` | `themes/dark.toml` and `themes/light.toml` |
+| Keys | A table in `keymap.c` | `keys/mac.toml` |
 
 These go into the app's resources, as the icons and languages do now. Swan still compiles the shader when it starts, because Apple's command line tools have no Metal compiler. Compiling it during the build would need all of Xcode.
 
