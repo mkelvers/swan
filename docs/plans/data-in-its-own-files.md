@@ -33,7 +33,7 @@ language = true
 project = true
 ```
 
-A small program in `tools/` reads all of these files during the build. It writes a typed struct for each part, the table that checks the user's file, the comments in a new file, and the JSON Schema. It stops the build if two parts use the same name, or if a default is outside its limits. What it writes goes in `build/` and not in Git, so it can't be out of date.
+A small program, `src/settings/building/make_settings.c`, reads all of these files during the build. It writes a typed struct for each part, the table that checks the user's file, the comments in a new file, and the JSON Schema. It stops the build if two parts use the same name, or if a default is outside its limits. What it writes goes in `build/` and not in Git, so it can't be out of date.
 
 The code then reads plain C, and a wrong name or type doesn't compile:
 
@@ -69,7 +69,7 @@ Colours and keys use the format that a user would write, so themes and `[keys]` 
 
 - Messages and menus. Swan has one language, and a message is easiest to get right beside the code that shows it.
 - Short tables that belong to an `enum`, such as the names of the kinds in `rules.c`.
-- `unicode_tables.h`. A program writes it from Unicode's own files, and it has to be fast. That program isn't a test, so it moves from `tests/` to `tools/`.
+- `unicode_tables.h`. A program writes it from Unicode's own files, and it has to be fast.
 
 ## Order
 
@@ -78,7 +78,7 @@ Each step is a pull request that works without the next one.
 1. The shader.
 2. The swan.
 3. The colours.
-4. `tools/` and the settings that exist now, with the generated schema.
+4. The program and the settings that exist now, with the generated schema.
 5. A wrong value no longer holds back the rest, and mistakes have a line number.
 6. The keys. Commands need names for this, and those names may not change afterwards.
 7. `languages/` and the icons move into `resources/`.
