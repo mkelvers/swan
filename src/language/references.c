@@ -21,7 +21,7 @@ typedef struct {
     char *path;
     FileStamp stamp;
     Buffer *text;
-    size_t text_seen;
+    size_t text_kept;
     void (*ready)(Listing *list);
     atomic_bool cancelled;
 } Job;
@@ -168,7 +168,7 @@ static void add_file(Job *job, const File *file) {
 
     if (file->text) {
         add_places(list, source, file->text, file->places, file->count);
-        job->text_seen += buffer_length(file->text);
+        job->text_kept += buffer_length(file->text);
 
         if (job->text_kept > KEPT_LIMIT) {
             listing_forget_text(list, source);
