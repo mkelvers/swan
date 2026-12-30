@@ -891,6 +891,17 @@ static void test_indenting_blank_lines(void) {
     editor_close(&editor);
 }
 
+static void test_typing_around_an_empty_outdent(void) {
+    Editor editor;
+    set(&editor, "|");
+    editor_insert(&editor, "a", 1, EDIT_TYPE);
+    editor_run(&editor, COMMAND_OUTDENT, false, 1);
+    editor_insert(&editor, "b", 1, EDIT_TYPE);
+    editor_undo(&editor);
+    expect(&editor, "|");
+    editor_close(&editor);
+}
+
 static void change_each_line(Editor *editor, bool in) {
     Lines lines = selected_lines(editor, &editor->selections[0]);
 
@@ -995,6 +1006,7 @@ int main(int count, char **arguments) {
     test_indenting_copies_no_long_lines(24);
     test_indenting_copies_no_long_lines(100);
     test_indenting_blank_lines();
+    test_typing_around_an_empty_outdent();
     test_pairs();
     test_pair_tracking();
     test_pair_deletion();
