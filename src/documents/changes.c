@@ -92,7 +92,7 @@ typedef struct {
     size_t source; // NOWHERE if a click opens nothing.
     size_t old_source;
     size_t new_source;
-    size_t new_count;
+    size_t new_line_count;
 } Sources;
 
 static void add_same(Listing *list, const Sources *sources, size_t line, size_t end) {
@@ -104,7 +104,8 @@ static void add_same(Listing *list, const Sources *sources, size_t line, size_t 
 
 static void add_change(Listing *list, const Sources *sources, const LineChange *change) {
     // With no lines after them, removed lines lead to the end of the file.
-    size_t next = change->start < sources->new_count || change->start == 0 ? change->start : sources->new_count - 1;
+    bool inside = change->start < sources->new_line_count || change->start == 0;
+    size_t next = inside ? change->start : sources->new_line_count - 1;
 
     for (size_t i = 0; i < change->old_count; i++) {
         listing_add_code(list, sources->old_source, change->old_start + i, (ListedLine){.state = LINE_REMOVED},
@@ -133,7 +134,7 @@ static void add_lines(Listing *list, const Sources *sources, const LineChange *c
         add_change(list, sources, change);
         next = change->start + change->count;
         size_t end = next + LINES_AROUND;
-        end = end > sources->new_count ? sources->new_count : end;
+        end = end > sources->new_line_count ? sources->new_line_count : end;
         end = i + 1 < count && end > changes[i + 1].start ? changes[i + 1].start : end;
         add_same(list, sources, next, end);
         next = end > next ? end : next;
@@ -164,7 +165,7 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
                                         unified_length, &count);
     free(unified);
     Buffer *now = buffer_new(text, length);
-    Sources sources = {.new_count = count_lines(now)};
+    Sources sources = {.new_line_count = count_lines(now)};
     sources.new_source = listing_add_source(list, file->path, now, (FileStamp){0});
     Buffer *old = buffer_new(file->old.text, file->old.length);
     sources.old_source = listing_add_source(list, file->path, old, (FileStamp){0});

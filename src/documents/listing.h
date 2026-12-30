@@ -12,7 +12,7 @@ typedef enum {
 typedef struct {
     size_t source; // NOWHERE if it leads to no file.
     size_t line;
-    bool place;
+    bool is_stop;
 } Target;
 #define NOWHERE SIZE_MAX
 // A list can be made in the background, but only the main thread may put it in a tab. `folder` can be NULL.
@@ -27,6 +27,7 @@ size_t listing_add_source(Listing *list, const char *path, Buffer *text, FileSta
 void listing_add_line(Listing *list, ListedLine line, Target target);
 void listing_add_words(Listing *list, const char *words);
 void listing_add_name(Listing *list, size_t source, LineState state);
+// Returns the offset of the line in the text of the list.
 size_t listing_add_code(Listing *list, size_t source, size_t line, ListedLine look, Target target);
 // Add them in the order of the text.
 void listing_add_use(Listing *list, Use use);
@@ -38,6 +39,7 @@ void listing_add_gap(Listing *list);
 void listing_finish(Listing *list);
 // These two take the list.
 void show_listing(Listing *list);
+// Also needs a list of the same kind in the current tab, which it replaces.
 void renew_listing(Listing *list);
 // The rest needs a list in the current tab.
 void mark_listing(bool more);

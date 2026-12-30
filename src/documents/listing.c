@@ -278,7 +278,7 @@ static size_t next_place(const Listing *list, size_t line, bool down) {
     while (down ? next + 1 < list->line_count : next > 0) {
         next += down ? 1 : (size_t)-1;
 
-        if (list->targets[next].place) {
+        if (list->targets[next].is_stop) {
             return next;
         }
     }
@@ -352,6 +352,7 @@ static size_t line_for(const Listing *list, size_t source, size_t line) {
     size_t name = list->sources[source].name;
     size_t next = source + 1;
 
+    // The source of the old lines has no name in the list, so its `name` is 0.
     while (next < list->source_count && list->sources[next].name <= name) {
         next++;
     }
@@ -661,6 +662,7 @@ static void read_texts(void *context) {
         char error[ERROR_LIMIT];
         LoadedFile file;
 
+        // Without this, a changed file would be read for nothing, however large it is.
         if (!same_stamp(platform_stamp(reading->files[i].path), reading->files[i].stamp) ||
             !document_load(reading->files[i].path, &file, error)) {
             continue;
