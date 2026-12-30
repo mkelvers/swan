@@ -511,7 +511,7 @@ static void test_opening_several(void) {
     stop();
 }
 
-static int stamps_for_opening(size_t count) {
+static int stamps_for_opening(size_t count, bool error) {
     enum { MOST = 200 };
     static char names[MOST][16];
     const char *paths[MOST];
@@ -522,11 +522,15 @@ static int stamps_for_opening(size_t count) {
         paths[i] = names[i];
     }
 
+    if (error) {
+        fake_file_bytes(paths[0], "\xFF\xFE" "a", 3);
+    }
+
     start(NULL);
     int before = fake.stamps;
     app_open_all(paths, count);
     int stamps = fake.stamps - before;
-    CHECK(tab_count() == count);
+    CHECK(tab_count() == count - error);
     stop();
 
     return stamps;
@@ -537,8 +541,14 @@ static void replace_a(void) {
     fake_link("/link.txt", "/a.txt");
 }
 
+static void write_into_a(void) {
+    fake_rewrite("/a.txt", "newest");
+    fake_link("/link.txt", "/a.txt");
+}
+
 static void test_opening_many(void) {
-    CHECK(stamps_for_opening(200) <= 2 * stamps_for_opening(100) + 10);
+    CHECK(stamps_for_opening(200, false) <= 2 * stamps_for_opening(100, false) + 10);
+    CHECK(stamps_for_opening(200, true) <= 2 * stamps_for_opening(100, true) + 10);
 
     fake_file("/a.txt", "a");
     fake_file("/b.txt", "b");
@@ -555,11 +565,20 @@ static void test_opening_many(void) {
     app_open_all((const char *[]){"/bad.txt", "/link.txt", "/c.txt"}, 3);
     CHECK(tab_count() == 3 && fake.questions == 1);
 
+    // Or it writes into the file while others are opened.
+    fake_file("/new.txt", "new");
+    fake.while_reading = write_into_a;
+    app_open_all((const char *[]){"/a.txt", "/new.txt", "/link.txt"}, 3);
+    CHECK(tab_count() == 4);
+    replace_a();
+    app_open("/link.txt");
+    CHECK(tab_count() == 4 && strcmp(current_path(), "/a.txt") == 0);
+
     // Two paths to a file that no tab has yet.
     fake_file("/d.txt", "d");
     fake_link("/also-d.txt", "/d.txt");
     app_open_all((const char *[]){"/d.txt", "/also-d.txt"}, 2);
-    CHECK(tab_count() == 4);
+    CHECK(tab_count() == 5);
     stop();
 }
 

@@ -11,6 +11,8 @@ void fake_file(const char *path, const char *text);
 void fake_link(const char *path, const char *target);
 // Another path to a folder, which can be the one that it is in.
 void fake_folder_link(const char *path, const char *target);
+// Another program writing into a file that is there.
+void fake_rewrite(const char *path, const char *text);
 void fake_file_bytes(const char *path, const char *bytes, size_t length);
 const char *fake_contents(const char *path);
 void fake_finish_work(void);
@@ -46,6 +48,7 @@ typedef struct {
     bool quit;
     int questions;
     void (*while_asking)(void); // What happens while the next question is open.
+    void (*while_reading)(void); // What happens while the next file is read.
     char last_question[256];
     char last_detail[256];
     const char *orphans[4]; // The next ones that an earlier run left behind.
