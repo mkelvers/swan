@@ -111,6 +111,8 @@ static bool finish_one(void) {
 
 static void finish_work(void) {
     for (;;) {
+        syntax_frame_drawn();
+
         while (finish_one()) {
         }
 
@@ -462,71 +464,98 @@ static void change_first(Syntax *syntax, Buffer *text, int number) {
     snprintf(word, sizeof word, "x%05d *a*", number);
     buffer_replace(text, 0, buffer_line_end(text, 0), word, strlen(word));
     syntax_update(syntax, text);
-    syntax_kind_at(syntax, 0);
 }
 
-// What is in sight keeps its colours even if it is more than fits, and the rest goes a little at a time.
+// Returns how many of them had their colours.
+static int draw_paragraphs(Syntax *syntax, const Buffer *text, int first, int count) {
+    int colored = 0;
+
+    for (int i = first; i < first + count; i++) {
+        colored += syntax_kind_at(syntax, buffer_line_start(text, (size_t)i * 2) + 8) != KIND_TEXT;
+    }
+
+    syntax_frame_drawn();
+
+    return colored;
+}
+
+// What is in sight can be more than fits. It has its colours after a few frames, and then nothing is left to do.
+static void settle(Syntax *syntax, const Buffer *text, int first, int count) {
+    for (int i = 0; i < 4; i++) {
+        draw_paragraphs(syntax, text, first, count);
+        finish_work();
+    }
+
+    redraws = 0;
+    CHECK(draw_paragraphs(syntax, text, first, count) == count);
+    finish_work();
+    CHECK(redraws == 0);
+}
+
 static void test_short_code_forgotten(void) {
-    enum { IN_SIGHT = 300, SCROLLED = 1500 };
-    Buffer *text = paragraphs(IN_SIGHT);
+    enum { COUNT = 900, IN_SIGHT = 300, MOST = SHORT_CODE_BYTES + BLOCK_LINES * 200 };
+    Buffer *text = paragraphs(COUNT);
     Syntax *syntax = syntax_open("a.md", text);
     finish_work();
-    now += 1;
-    check_paragraphs(syntax, text, true);
+    seconds_per_look = 0.0004;
+    CHECK(draw_paragraphs(syntax, text, 0, IN_SIGHT) < IN_SIGHT);
+    settle(syntax, text, 0, IN_SIGHT);
     CHECK(syntax->short_code_bytes > SHORT_CODE_BYTES * 2);
 
-    for (int i = 0; i < KEPT_ROUNDS * 3; i++) {
-        now += 1;
+    for (int i = 0; i < 20; i++) {
+        change_first(syntax, text, i);
+        CHECK(draw_paragraphs(syntax, text, 0, IN_SIGHT) == IN_SIGHT);
+        finish_work();
+    }
+
+    for (int first = 0; first < COUNT; first += IN_SIGHT) {
+        settle(syntax, text, first, IN_SIGHT);
+    }
+
+    // The colours at the top are still known, but not what they were made of.
+    size_t forgotten = syntax->forgotten;
+    CHECK(forgotten > 0 && draw_paragraphs(syntax, text, 0, IN_SIGHT) == IN_SIGHT);
+    finish_work();
+    settle(syntax, text, 0, IN_SIGHT);
+    change_first(syntax, text, 0);
+    CHECK(draw_paragraphs(syntax, text, 0, IN_SIGHT) == IN_SIGHT);
+
+    for (int first = 0; first < COUNT; first += 5) {
+        settle(syntax, text, first, 5);
+        CHECK(first < IN_SIGHT || syntax->short_code_bytes < MOST);
+    }
+
+    for (int i = 0; i < 300; i++) {
+        change_first(syntax, text, i);
+        draw_paragraphs(syntax, text, 0, 5);
+        CHECK(syntax->short_code_bytes < MOST);
+    }
+
+    // Most of what is in sight was there before the view moved.
+    settle(syntax, text, 0, IN_SIGHT);
+
+    for (int first = 0; first < 100; first += 25) {
+        draw_paragraphs(syntax, text, first, IN_SIGHT);
+        finish_work();
         background_count = 0;
-        change_first(syntax, text, i % 2);
-        check_paragraphs(syntax, text, true);
+        draw_paragraphs(syntax, text, first, IN_SIGHT);
         CHECK(background_count == 0);
     }
 
-    size_t used = 0;
+    change_first(syntax, text, 0);
+    CHECK(draw_paragraphs(syntax, text, 75, IN_SIGHT) == IN_SIGHT);
 
-    for (const ShortCode *code = syntax->newest_code; code && code->round == syntax->round; code = code->older) {
-        used++;
+    // The background can be far behind.
+    for (int first = 0; first < COUNT; first += 50) {
+        draw_paragraphs(syntax, text, first, 50);
     }
 
-    CHECK(used == IN_SIGHT);
-
-    // Typing on where only one of them is in sight forgets the others.
-    for (int i = 0; i < IN_SIGHT + KEPT_ROUNDS; i++) {
-        change_first(syntax, text, i);
-    }
-
-    CHECK(syntax->short_code_bytes < SHORT_CODE_BYTES + SHORT_CODE_BYTES / 8);
-    syntax_close(syntax);
-    buffer_free(text);
-
-    text = paragraphs(SCROLLED);
-    syntax = syntax_open("a.md", text);
-    finish_work();
-
-    for (size_t line = 0; line < SCROLLED; line++) {
-        syntax_kind_at(syntax, buffer_line_start(text, line));
-    }
-
-    size_t count = count_short_code(syntax);
-    now += 1;
-    syntax_kind_at(syntax, buffer_length(text) - 1);
-    CHECK(syntax->short_code_bytes > SHORT_CODE_BYTES && count_short_code(syntax) > count - BLOCK_LINES);
-    CHECK(count_short_code(syntax) < count);
-    syntax_close(syntax);
-
-    // What the background still parses stays, however old it is.
-    syntax = syntax_open("a.md", text);
-    finish_work();
-    seconds_per_look = 0.0004;
-    syntax_kind_at(syntax, 0);
-    seconds_per_look = 0.05;
-    check_paragraphs(syntax, text, false);
     seconds_per_look = 0;
     finish_work();
-    now += 1;
-    check_paragraphs(syntax, text, true);
+    // Freeing takes too long for the main thread.
+    background_count = 0;
     syntax_close(syntax);
+    CHECK(background_count == 1);
     buffer_free(text);
     finish_work();
 }
@@ -547,10 +576,10 @@ static void test_short_code_in_long(void) {
     syntax_kind_at(syntax, 0);
     finish_work();
     syntax_kind_at(syntax, 0);
+    syntax_frame_drawn();
     CHECK(syntax->part_count == 1 && waiting);
     finish_work();
     seconds_per_look = 0;
-    now += 1;
     size_t length = buffer_length(text);
     unsigned char *kinds = malloc(length);
 
