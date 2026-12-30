@@ -3658,6 +3658,30 @@ static void test_reloading_half_written(void) {
     stop();
 }
 
+static void test_failing_save_as(void) {
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    start("/a.txt");
+    fake.writes_fail = true;
+    fake_choose("/b.txt");
+    app_command(COMMAND_SAVE_AS);
+    fake_finish_work();
+    CHECK(strstr(fake.last_question, "Couldn’t save “b.txt”") && fake.modified && text_is("a"));
+    fake_wait(5);
+    CHECK(strstr(fake_contents("/recovery/1"), "/b.txta"));
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 1);
+
+    type("my ");
+    app_command(COMMAND_UNDO);
+    CHECK(text_is("a") && fake.modified);
+    fake.writes_fail = false;
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(!fake.modified && strcmp(fake_contents("/b.txt"), "a") == 0 && !fake_contents("/recovery/1"));
+    stop();
+}
+
 static void test_recovery_after_save_as(void) {
     fake_file("/a.txt", "a");
     fake_file("/b.txt", "b");
@@ -4535,6 +4559,26 @@ static void test_slow_zoom(void) {
     fake.busy = false;
     fake_finish_work();
     CHECK(strcmp(current_path(), settings_path) == 0 && shows("font_size = 14") && !fake.modified);
+    stop();
+}
+
+static void test_canceled_save_as(void) {
+    fake_file("/a.txt", "a");
+    fake_file(settings_path, "font_size = 13\n");
+    start("/a.txt");
+    fake.busy = true;
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    fake_file(settings_path, "font_size = 20\n");
+    fake_choose(settings_path);
+    app_command(COMMAND_SAVE_AS);
+    fake_file(settings_path, "font_size = 21 # changed\n");
+    fake_answer(1);
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(strstr(fake.last_question, "changed on disk") && fake.modified && text_is("a"));
+    fake_wait(5);
+    CHECK(fake_contents("/recovery/1") && strstr(fake_contents("/recovery/1"), "settings.toml"));
     stop();
 }
 
@@ -7943,6 +7987,7 @@ int main(int count, char **arguments) {
     test_saving_zoom();
     test_zoom_in_open_settings();
     test_slow_zoom();
+    test_canceled_save_as();
     test_missing_settings_folder();
     test_beside_sidebar();
     test_opening_several();
@@ -7967,6 +8012,7 @@ int main(int count, char **arguments) {
     test_failing_shared();
     test_failing_shared_while_recovering();
     test_reloading_half_written();
+    test_failing_save_as();
     test_recovery_after_save_as();
     test_recovering_tabs();
     test_encodings();
