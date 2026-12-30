@@ -6,6 +6,9 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
 # What Swan reads while it runs, with where a checkout has it. The icons are downloaded, so they come from this one.
 RESOURCES = {"icons": "build/icons", "keys": "resources/keys", "recipes": "resources/languages", "shaders": "src/platform/mac/shaders", "themes": "resources/themes"}
+RUNS = os.path.join(REPOSITORY, "build/debug/runs")
+CHECKED = "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
+FAST = "-g -O2"
 LARGE = 3000  # Files.
 KEPT_SECONDS = 3 * 24 * 3600
 libc = ctypes.CDLL(None, use_errno=True)
@@ -550,3 +553,123 @@ class Log:
             say(event)
 
         return event
+
+
+class Session:
+    def __init__(self, project, folder=None, source=REPOSITORY, timing=False, languages=("c",), show="none", seconds=600,
+                 memory=3072, hang=15, environment=None, log=None, without_server=None, keep=False, in_place=False, internet=False):
+        self.options = {"project": os.path.realpath(project), "source": os.path.realpath(source), "timing": timing,
+                        "languages": list(languages), "seconds": seconds, "memory": memory, "hang": hang, "without_server": missing_servers(source, languages) if without_server is None else list(without_server), "in_place": in_place, "internet": internet}
+        self.program = build(self.options["source"], FAST if timing else CHECKED)
+        os.makedirs(RUNS, exist_ok=True)
+        self.run = os.path.realpath(folder or subprocess.check_output(["mktemp", "-d", RUNS + "/XXXXXX"], text=True).strip())
+        part_from_swan(self.run)
+        self.keep = keep
+        self.home = self.run + "/home"
+        self.project = self.run + "/project"
+        self.limits = seconds, memory << 20, hang
+        self.child = None
+        self.family = {}
+        self.others = []
+        self.state = None
+        self.state_cause = None
+        self.timing = timing
+        self.environment = {}
+        self.events = []
+        self.input_number = None
+        self.peak = 0
+        self.printed = b""
+        self.last = {"do": None}
+        self.tail = collections.deque(maxlen=60)
+        self.said = None
+        self.server = None
+        self.errors_read = {}
+        self.last_words = {}
+        self.diagnostics = {}
+        self.offered = {}  # What the last server can do.
+        self.log = log or Log(self.run + "/events.jsonl", show)
+        self.inputs = open(self.run + "/inputs.jsonl", "a")
+
+        self.in_place = in_place
+        self.lock = None
+
+        if in_place:
+            self.project = self.options["project"]
+        elif is_large(self.options["project"]):
+            self.project, self.lock = kept_copy(self.options["project"])
+        else:
+            clone_project(self.options["project"], self.project)
+
+        self.until = time.time() + seconds
+        self.prepare_home()
+        self.made = {folder: identity(folder) for folder in (self.run, self.home, self.run + "/project")}
+        json.dump(self.options, open(self.run + "/run.json", "w"))
+        lost = {"git": "the copy has none that is whole, so it can say something else there than in the project"} if not in_place and git_is_lost(self.options["project"], self.project) else {}
+        self.log.add("run.created", **lost, folder=self.run, project=self.project, program=self.program, options=self.options,
+                     not_recorded=open(self.program + "/not_recorded").read().split())
+
+    def prepare_home(self):
+        data = self.home + "/Library/Application Support/Swan"
+        os.makedirs(self.home + "/.swan", exist_ok=True)
+        os.makedirs(data + "/Languages", exist_ok=True)
+        os.makedirs(self.home + "/Library/Preferences", exist_ok=True)
+        os.makedirs(self.run + "/tmp", exist_ok=True)
+
+        with open(self.home + "/.swan/languages.toml", "w") as file:
+            others = [name for name in self.options["languages"] if name not in self.options["without_server"]]
+            file.write("languages = %s\n" % json.dumps(others))
+
+            for name in self.options["without_server"]:
+                file.write(self.own_language(name))
+
+        wanted = set(self.options["languages"])
+        built = self.program + "/grammars"
+
+        for name in os.listdir(built):
+            if name.rpartition("-")[0] in wanted:
+                clone(built + "/" + name, data + "/Languages/" + name)
+
+        if os.path.isdir(REPOSITORY + "/build/debug/servers"):
+            clone(REPOSITORY + "/build/debug/servers", data + "/Servers")
+
+            with open(data + "/Servers/checked", "w") as file:
+                file.write("%d" % time.time())  # Every run would look for newer ones after a day.
+
+        with open(self.home + "/.gitconfig", "w") as file:
+            # The copies are other files to Git, which would otherwise read them all again for every question.
+            file.write("[user]\n\tname = swan-debug\n\temail = debug@example.com\n[core]\n\tcheckStat = minimal\n\ttrustctime = false\n")
+
+    def own_language(self, name):
+        """An entry like Swan's, but without a server, which would be downloaded."""
+        text = open(self.program + "/recipes/languages.toml").read()
+        section = re.search(r"^\[language\.%s\]\n(?:(?!\[).*\n)*" % re.escape(name), text, re.M).group()
+        shutil.copytree(self.program + "/recipes/queries/" + name, self.home + "/.swan/queries/" + name)
+
+        return re.sub(r"^server = .*\n", "", section, flags=re.M)
+
+    def close(self):
+        self.stop_child()
+
+        for other in self.others:
+            if not other.stdin.closed:
+                self.end_other(other)
+
+        self.log.add("run.ended", events=sum(self.log.counts.values()), peak_memory_mb=self.peak >> 20)
+        self.inputs.close()
+
+        if self.lock:
+            self.lock.close()
+
+        if not self.keep:
+            self.remove_made()
+
+    def remove_made(self):
+        """Only the folders that this run has made. A script can have put others in their places, and those stay."""
+        still = lambda folder: self.made[folder] and identity(self.run) == self.made[self.run] and identity(folder) == self.made[folder]
+
+        if still(self.run + "/project"):
+            remove(self.run + "/project")
+
+        for name in os.listdir(self.home) if still(self.home) else ():
+            if not name.endswith(".errors"):
+                remove(self.home + "/" + name)
