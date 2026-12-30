@@ -299,7 +299,7 @@ file-icons:
     fi
     rm -rf build/icons
     mkdir -p build/icons
-    cp $source/LICENSE $source/dist/material-icons.json $source/icons/*.svg src/view/icons/* build/icons/
+    cp $source/LICENSE $source/dist/material-icons.json $source/icons/*.svg resources/icons/* build/icons/
     rm build/icons/folder*.svg
 
 # macOS scales these down itself. Given its own small sizes, it frames them in grey.
