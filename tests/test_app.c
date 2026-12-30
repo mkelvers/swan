@@ -5356,6 +5356,25 @@ static void start_with_uses(void) {
     fake_finish_work();
 }
 
+// A frame has no time to open all of many large files.
+static void test_colors_of_many_files(void) {
+    start_with_uses();
+    app_command(COMMAND_DOCUMENT_END);
+    type("// Z");
+    fake_file("/w/b.c", "one;\ntwo; // Q\n");
+    find_uses(0);
+    fake_finish_work();
+    CHECK(tab_count() == 2);
+    fake.look_seconds = 1;
+    uint32_t plain = color_of(';');
+    fake_finish_work();
+    CHECK(color_of('Q') != plain && color_of('Z') == plain);
+    fake_finish_work();
+    CHECK(color_of('Z') != plain);
+    fake.look_seconds = 0;
+    stop();
+}
+
 // The files are read in the background, and until that is done the user can go on with something else.
 static void test_waiting_for_references(void) {
     start_with_uses();
@@ -7525,6 +7544,7 @@ int main(int count, char **arguments) {
     test_reading_ahead();
     test_many_references();
     test_growing_list();
+    test_colors_of_many_files();
     test_slow_list();
     test_headers();
 
