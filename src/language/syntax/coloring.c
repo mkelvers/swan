@@ -313,6 +313,9 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
         }
     }
 
+    // This can finish the parse of a part, which forgets every block.
+    Block block = new_block(syntax, offset);
+
     if (syntax->block_count < BLOCK_LIMIT) {
         index = syntax->block_count++;
     } else {
@@ -320,8 +323,8 @@ Kind syntax_kind_at(Syntax *syntax, size_t offset) {
         free(syntax->blocks[index].kinds);
     }
 
-    syntax->blocks[index] = new_block(syntax, offset);
+    syntax->blocks[index] = block;
     syntax->latest_block = index;
 
-    return (Kind)syntax->blocks[index].kinds[offset - syntax->blocks[index].start];
+    return (Kind)block.kinds[offset - block.start];
 }
