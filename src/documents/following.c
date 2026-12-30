@@ -120,7 +120,9 @@ Followers *find_followers(const char *const *paths, size_t count) {
 
             if (rest) {
                 followers->list = reallocate(followers->list, (followers->count + 1) * sizeof *followers->list);
-                followers->list[followers->count++] = (Follower){near[j].tab, duplicate(rest)};
+                const Side *side = side_of(tab_with(near[j].tab));
+                followers->list[followers->count++] =
+                    (Follower){near[j].tab, side->editor.revision, duplicate(side->path), duplicate(rest)};
             }
         }
     }
@@ -196,11 +198,18 @@ void move_followers(const Followers *followers, const char *to) {
     }
 }
 
+static bool may_go(Tab *tab, const Follower *follower) {
+    const Side *side = side_of(tab);
+    bool has_newer_text = is_modified(tab) && side->editor.revision != follower->revision;
+
+    return !has_newer_text && !is_being_saved(tab) && strcmp(side->path, follower->own) == 0;
+}
+
 void close_followers(const Followers *followers) {
     for (size_t i = 0; i < followers->count; i++) {
         Tab *tab = tab_with(followers->list[i].tab);
 
-        if (tab && !is_being_saved(tab)) {
+        if (tab && may_go(tab, &followers->list[i])) {
             remove_tab(tab);
         }
     }
@@ -209,6 +218,7 @@ void close_followers(const Followers *followers) {
 void free_followers(Followers *all, size_t count) {
     for (size_t i = 0; all && i < count; i++) {
         for (size_t j = 0; j < all[i].count; j++) {
+            free(all[i].list[j].own);
             free(all[i].list[j].rest);
         }
 

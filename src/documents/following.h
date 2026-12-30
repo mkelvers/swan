@@ -6,6 +6,8 @@
 
 typedef struct {
     uint64_t tab;
+    uint64_t revision;
+    char *own; // Its path.
     char *rest;
 } Follower;
 // Find them before the file moves.
@@ -24,7 +26,7 @@ bool any_follower_saving(const Followers *followers);
 size_t count_unsaved_followers(const Followers *followers);
 // Call it after the move.
 void move_followers(const Followers *followers, const char *to);
-// Doesn't ask about unsaved changes. A tab that is saved again stays.
+// Doesn't ask about unsaved changes. A tab with newer ones than when it was found, or another path, stays.
 void close_followers(const Followers *followers);
 void free_followers(Followers *all, size_t count);
 // Resolves the links in the folder of the path, but not a link that the path is itself. The caller frees it.

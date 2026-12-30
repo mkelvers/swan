@@ -248,20 +248,17 @@ bool is_being_deleted(const char *path) {
     return found;
 }
 
-static bool waits_for_save(const Batch *batch) {
-    Followers *followers = followers_of(batch);
+static bool any_saving(const Batch *batch, const Followers *followers) {
     bool saving = false;
 
     for (size_t i = 0; followers && i < batch->count; i++) {
         saving |= any_follower_saving(&followers[i]);
     }
 
-    free_followers(followers, batch->count);
-
     return saving;
 }
 
-static bool may_delete(const Batch *batch) {
+static bool may_delete(const Batch *batch, const Followers *followers) {
     static const char *const buttons[] = {"Delete", "Cancel"};
     size_t count = batch->count;
 
@@ -270,7 +267,6 @@ static bool may_delete(const Batch *batch) {
     }
 
     const char **names = allocate(count * sizeof *names);
-    Followers *followers = followers_of(batch);
     size_t unsaved = 0;
 
     for (size_t i = 0; i < count; i++) {
@@ -278,7 +274,6 @@ static bool may_delete(const Batch *batch) {
         unsaved += count_unsaved_followers(&followers[i]);
     }
 
-    free_followers(followers, count);
     char title[ERROR_LIMIT];
     char detail[ERROR_LIMIT];
     const char *how = batch->permanent ? "permanently " : "";
@@ -321,9 +316,8 @@ static void show_targets(const Batch *batch, size_t place) {
     free(paths);
 }
 
-static void apply_all(Batch *batch, Failures *failures) {
+static void apply_all(Batch *batch, const Followers *followers, Failures *failures) {
     size_t count = batch->count;
-    Followers *followers = followers_of(batch);
     batch->count = 0;
 
     // What failed can't be undone, so it is left out from now on. Undoing goes through them backwards.
@@ -341,7 +335,6 @@ static void apply_all(Batch *batch, Failures *failures) {
         }
     }
 
-    free_followers(followers, count);
     const char **gone = allocate(count * sizeof *gone);
     size_t gone_count = 0;
 
@@ -443,10 +436,10 @@ static void deleted(void *context) {
     end_work();
 }
 
-// Takes the batch.
-static void start_deleting(Batch *batch) {
+// Takes the batch and the followers.
+static void start_deleting(Batch *batch, Followers *followers) {
     DeleteJob *job = allocate(sizeof *job);
-    *job = (DeleteJob){batch, followers_of(batch), allocate(batch->count * sizeof *job->errors), selected_place(),
+    *job = (DeleteJob){batch, followers, allocate(batch->count * sizeof *job->errors), selected_place(),
                        history.session, deletions};
     deletions = job;
     free_batches(&history.undone);
@@ -488,9 +481,13 @@ static void wait_with(Batch *batch) {
     }
 }
 
-// Takes the batch. Returns false if nothing came of it.
-static bool carry_out(Batch *batch) {
-    if (!may_delete(batch)) {
+// Takes the batch and the followers. Returns false if nothing came of it.
+static bool carry_out(Batch *batch, Followers *followers) {
+    size_t count = batch->count;
+
+    if (!may_delete(batch, followers)) {
+        free_followers(followers, count);
+
         if (batch->done_before) {
             push(batch->undoing ? &history.done : &history.undone, batch);
         } else {
@@ -501,13 +498,14 @@ static bool carry_out(Batch *batch) {
     }
 
     if (batch->permanent) {
-        start_deleting(batch);
+        start_deleting(batch, followers);
         return true;
     }
 
     size_t place = selected_place();
     Failures failures = {0};
-    apply_all(batch, &failures);
+    apply_all(batch, followers, &failures);
+    free_followers(followers, count);
     sidebar_changed();
     bool changed = batch->count > 0;
 
@@ -528,13 +526,16 @@ static bool carry_out(Batch *batch) {
 
 // Takes the batch. Returns false if nothing came of it.
 static bool run(Batch *batch) {
+    Followers *followers = followers_of(batch);
+
     // The save would bring the file back to its old path.
-    if (waits_for_save(batch)) {
+    if (any_saving(batch, followers)) {
+        free_followers(followers, batch->count);
         wait_with(batch);
         return true;
     }
 
-    return carry_out(batch);
+    return carry_out(batch, followers);
 }
 
 static bool make(const char *path, bool (*new)(const char *path, char error[ERROR_LIMIT])) {
