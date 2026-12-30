@@ -3532,9 +3532,10 @@ static void fuzz_matches(uint64_t seed) {
 }
 
 static void test_hidden_characters(void) {
-    fake_file("/ \xCC\x81.txt", "a \xCC\x82" "b");
+    fake_file("/ \xCC\x81.txt", "a \xCC\x82" "b\x7F\x01");
     start("/ \xCC\x81.txt");
     CHECK(is_drawn(" \xCC\x81") && is_drawn(" \xCC\x82") && !is_drawn(" "));
+    CHECK(is_drawn("␡") && is_drawn("␁") && !is_drawn("\x7F"));
     stop();
 }
 

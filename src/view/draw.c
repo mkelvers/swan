@@ -101,15 +101,16 @@ static Place walk_from(const Row *row, const Shown *shown, Place last, size_t of
 
 static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
                          uint32_t color) {
+    enum { DELETE = 0x7F };
     unsigned char byte = (unsigned char)cluster[0];
-    char picture[3] = {'\xE2', '\x90', (char)(0x80 + byte)};
+    char picture[3] = {'\xE2', '\x90', (char)(byte == DELETE ? 0xA1 : 0x80 + byte)};
     size_t decoded;
 
     if ((byte == ' ' && size == 1) || byte == '\t') {
         return;
     }
 
-    if (byte < 0x20) {
+    if (byte < 0x20 || byte == DELETE) {
         cluster = picture;
         size = sizeof picture;
     } else if (byte >= 0x80 && size == 1 && unicode_decode(cluster, size, &decoded) == REPLACEMENT_CHARACTER) {
