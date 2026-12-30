@@ -930,6 +930,12 @@ int platform_filter(const char *const *arguments, const char *input, size_t leng
         return print(fake.compared ? fake.compared : "", 0, output, output_length);
     }
 
+    if (has_argument(arguments, "ls-files") && has_argument(arguments, "--ignored")) {
+        print(fake.ignored ? fake.ignored + strlen("./") : "", '\n', output, output_length);
+        *output_length += fake.ignored != NULL;
+        return 0;
+    }
+
     if (has_argument(arguments, "ls-files")) {
         return print(fake.fresh ? fake.fresh : "", 0, output, output_length);
     }

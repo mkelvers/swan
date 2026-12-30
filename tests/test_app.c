@@ -7013,6 +7013,53 @@ static void test_growing_list(void) {
     free(all);
 }
 
+static bool comes_before(const Sent *sent, const char *option, const char *other) {
+    for (size_t i = 0; i < sent->count; i++) {
+        char *said = yyjson_val_write(sent_at(sent, i), YYJSON_WRITE_NOFLAG, NULL);
+        const char *first = strstr(said, option);
+        const char *second = strstr(said, other);
+        bool before = first && second && first < second;
+        free(said);
+
+        if (before) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void test_ignored_code(void) {
+    fake_file("/w/src/a.c", "#include <made.h>\n#include \"plain.h\"\n#include \"config.h\"\nint one;\n");
+    fake_file("/w/in/deep/plain.h", "int plain;\n");
+    fake_file("/w/build/made.h", "#include <more.h>\n");
+    fake_file("/w/build/gen/more.h", "#include <made.h>\n#include <deep/most.h>\n");
+    fake_file("/w/build/last/deep/most.h", "int most;\n");
+    fake_file("/w/build/unused/unused.h", "#include \"copy.h\"\n");
+    fake_file("/w/build/copies/copy.h", "int copy;\n");
+    fake_file("/w/build/in/deep/plain.h", "int plain;\n");
+    fake_file("/w/build/a.c", "int one;\n");
+    fake_file("/w/build/config.h", "int config;\n");
+    fake_file("/w/parts/config.h", "int other;\n");
+    fake_file("/w/inner/.git/HEAD", "");
+    fake_file("/w/inner/build/a.c", "int one;\n");
+    fake.ignored = "./build";
+    start("/w");
+    app_open("/w/src/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/w/src/a.c", "-I/w/build") && has_option(&sent, "/w/src/a.c", "-I/w/build/gen"));
+    CHECK(has_option(&sent, "/w/src/a.c", "-I/w/build/last") && has_option(&sent, "/w/src/a.c", "-iquote/w/in/deep"));
+    CHECK(!has_option(&sent, "/w/src/a.c", "-iquote/w/build/in/deep"));
+    CHECK(has_option(&sent, "/w/in/deep/plain.h", "-I/w/build"));
+    CHECK(comes_before(&sent, "\"-iquote/w/build\"", "\"-iquote/w/parts\""));
+    CHECK(!has_option(&sent, "/w/inner/build/a.c", "-I/w/build"));
+    CHECK(!has_option(&sent, "/w/build/a.c", "-I/w/build") && !has_option(&sent, "/w/build/made.h", "-I/w/build"));
+    free_sent(&sent);
+    stop();
+}
+
 // Another answer would take the place of a list that takes long to make, so that none is ever shown.
 static void test_slow_list(void) {
     static const char *const others[] = {"/w/b.c", "/w/c.c", "/w/d.c", "/w/e.c"};
@@ -8217,6 +8264,7 @@ int main(int count, char **arguments) {
     test_waiting_for_references();
     test_no_references();
     test_references_without_project();
+    test_ignored_code();
     test_index_links();
     test_index_folder_links();
     test_index_linked_root();
