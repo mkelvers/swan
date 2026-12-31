@@ -245,32 +245,47 @@ static int by_text(const void *a, const void *b) {
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
+// Also has the file read again. Nothing waits to be read at the end of a search, so what is still in doubt then is a
+// file that the search didn't find the name in.
+static bool leave_out_old(Server *server, const char *path, FileStamp now, bool at_end) {
+    const ReadFile *read = find_read(server, path);
+
+    if (!read || !has_stamp(now) || same_stamps(read->stamp, now)) {
+        return false;
+    }
+
+    if (!has_stamp(read->stamp) && (!at_end || is_open(server, path))) {
+        return false;
+    }
+
+    if (at_end || !read->outdated) {
+        read_changed(server, path, now);
+    }
+
+    return true;
+}
+
 static void leave_out_gone(Server *server, ReferenceList *list, FileNow *files) {
+    bool at_end = server->search.going && server->search.complete;
     bool any = false;
     size_t kept = 0;
 
     for (size_t i = 0; i < server->linked_count; i++) {
-        LinkedFile *linked = &server->linked[i];
+        const LinkedFile *linked = &server->linked[i];
         char **path = bsearch(&linked->real, list->paths, list->path_count, sizeof *list->paths, by_text);
 
-        if (path && !is_open(server, linked->path)) {
+        if (path) {
             FileNow *file = &files[path - list->paths];
-            file->old_by_link = read_by_link(server, linked, file->stamp) || file->old_by_link;
+            file->old_by_link = leave_out_old(server, linked->path, file->stamp, at_end) || file->old_by_link;
         }
     }
 
     for (size_t i = 0; i < list->path_count; i++) {
         char *path = list->paths[i];
-        const ReadFile *read = find_read(server, path);
-        FileStamp now = files[i].stamp;
-        bool changed = read && has_stamp(now) && has_stamp(read->stamp) && !same_stamps(now, read->stamp);
-        bool gone = read && files[i].missing && !is_open(server, path);
+        bool old = leave_out_old(server, path, files[i].stamp, at_end) || files[i].old_by_link;
+        bool gone = files[i].missing && find_read(server, path) && !is_open(server, path);
 
-        if (changed || gone) {
-            read_changed(server, path, now);
-        }
-
-        if (changed || gone || files[i].old_by_link) {
+        if (old || gone) {
             *path = 0;
             any = true;
         }

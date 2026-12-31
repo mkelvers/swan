@@ -54,8 +54,9 @@ static void close_unread(Server *server) {
     }
 
     for (size_t i = 0; i < search->open_count; i++) {
-        doubt_read(server, search->open[i].document.path);
-        close_file(server, &search->open[i].document);
+        OpenFile *file = &search->open[i];
+        doubt_read(server, file->document.path, file->document.text ? file->stamp : (FileStamp){0});
+        close_file(server, &file->document);
     }
 
     search->open_count = 0;
@@ -182,7 +183,7 @@ static void read_more(Server *server) {
 
         if (open) {
             forget_read(server, file.path);
-            search->open[search->open_count++] = (OpenFile){.document.path = file.path};
+            search->open[search->open_count++] = (OpenFile){.document.path = file.path, .stamp = file.stamp};
         } else {
             add_ahead(server, file);
             room--;
@@ -221,13 +222,14 @@ static void file_loaded(void *context) {
         free_document(&file->document);
 
         if (job->document.text) {
+            remember_link(server, job->document.path);
             send_written_opened(server, &job->document, job->message);
             *file = (OpenFile){job->document, job->stamp};
             job->document = (Document){0};
             job->message = (WrittenMessage){0};
         } else {
             search->gave_up = search->gave_up || !job->missing;
-            doubt_read(server, job->document.path);
+            doubt_read(server, job->document.path, file->stamp);
             *file = search->open[--search->open_count];
             moved(search);
         }
@@ -305,32 +307,13 @@ bool server_hurry_search(Server *server) {
 
 void read_changed(Server *server, const char *path, FileStamp stamp) {
     Search *search = &server->search;
-    const ReadFile *read = find_read(server, path);
 
-    if (search->going && has_stamp(stamp) && !read->outdated) {
+    if (search->going && has_stamp(stamp)) {
         outdate_read(server, path);
         add_file(search, (ReadFile){.path = duplicate(path), .stamp = stamp});
         search->complete = false;
         moved(search);
     }
-}
-
-bool read_by_link(Server *server, LinkedFile *linked, FileStamp stamp) {
-    Search *search = &server->search;
-    // Without this, clangd doesn't have the file by that name, or is about to read it.
-    bool known = find_read(server, linked->path);
-
-    if (!search->going || !known || !has_stamp(stamp) || same_stamps(linked->stamp, stamp)) {
-        return false;
-    }
-
-    linked->stamp = stamp;
-    doubt_read(server, linked->path);
-    add_file(search, (ReadFile){.path = duplicate(linked->path), .stamp = stamp});
-    search->complete = false;
-    moved(search);
-
-    return true;
 }
 
 void answer_search(Server *server, ReferenceList list) {

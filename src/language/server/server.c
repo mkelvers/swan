@@ -26,34 +26,11 @@ static void clear_document(Document *document) {
     document->text = NULL;
 }
 
-static void remember_link(Server *server, const char *path) {
-    char *real = language_for_clang(server->language) ? without_folder_links(path) : NULL;
-    size_t i = 0;
-
-    if (!real || strcmp(real, path) == 0) {
-        free(real);
-        return;
-    }
-
-    while (i < server->linked_count && strcmp(server->linked[i].path, path) != 0) {
-        i++;
-    }
-
-    if (i == server->linked_count) {
-        server->linked = reallocate(server->linked, ++server->linked_count * sizeof *server->linked);
-        server->linked[i] = (LinkedFile){.path = duplicate(path)};
-    }
-
-    free(server->linked[i].real);
-    server->linked[i].real = real;
-    server->linked[i].stamp = (FileStamp){0};
-}
-
 static void open_document(Server *server, const Language *language, const char *path, const Buffer *text) {
     Document *document = &server->edited;
     forget_references(server);
     // It may be left with changes that are never saved.
-    doubt_read(server, path);
+    doubt_read(server, path, (FileStamp){0});
     remember_link(server, path);
     document->language = language;
     document->path = duplicate(path);

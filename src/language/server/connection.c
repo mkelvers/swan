@@ -135,7 +135,7 @@ static void forget_program(Server *server) {
     forget_all_read(server);
 
     if (server->edited.path) {
-        doubt_read(server, server->edited.path);
+        doubt_read(server, server->edited.path, (FileStamp){0});
     }
 
     server->reads_ahead = false;
