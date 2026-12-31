@@ -1,7 +1,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// The same as in renderer.m.
+// renderer.m has this struct too.
 struct Quad {
     float4 box;
     float4 source;
