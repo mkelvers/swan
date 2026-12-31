@@ -2,6 +2,18 @@
 
 Swan is a fast code editor for the Mac, written in C. It draws its own text with Metal. Without any languages set up it is a plain text editor. Tree-sitter grammars and language servers are added on top, and typing never waits for them.
 
+## Design
+
+Build Swan for seeing and correcting what coding agents changed. Writing code by hand comes second, but has to work well too. Keep the app minimal, and never put AI in it.
+
+Only show what Git knows. Never add buttons that stage, commit or switch branches, because those belong in a terminal.
+
+Show state with a shape, a colour or a position, never with a sentence that explains it.
+
+Show what a language server or another tool reports exactly as it comes, such as when the mouse rests on a mark. Never shorten or hide it.
+
+Never let typing, scrolling or drawing wait for slow work. Do that in the background.
+
 ## Running
 
 Never run two copies of Swan without permission. Before you launch it, stop the old one and check that it has exited.
