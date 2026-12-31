@@ -45,7 +45,6 @@ typedef struct {
     const LineChange *changes; // Sorted by line.
     size_t change_count;
     const OpenChange *open_change;
-    bool more;
 } DrawOptions;
 Box restore_button(const View *view, const LineChange *change);
 void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *theme, DrawOptions options);
