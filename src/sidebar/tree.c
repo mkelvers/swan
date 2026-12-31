@@ -28,7 +28,10 @@ static uint64_t hash_of(const char *path) {
     return hash;
 }
 
-// The ones that Zed hides.
+static bool is_unfinished(const char *name) {
+    return strncmp(name, ".swan-copy-", 11) == 0 || strncmp(name, ".swan-save-", 11) == 0;
+}
+
 static bool is_hidden(const char *name) {
     static const char *const hidden[] = {".git", ".svn", ".hg", ".jj", ".sl", ".repo", "CVS", ".DS_Store", "Thumbs.db"};
 
@@ -38,8 +41,7 @@ static bool is_hidden(const char *name) {
         }
     }
 
-    // What Swan is still writing.
-    return strncmp(name, ".swan-copy-", 11) == 0 || strncmp(name, ".swan-save-", 11) == 0;
+    return is_unfinished(name);
 }
 
 static int compare_names(const char *a, const char *b) {

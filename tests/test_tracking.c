@@ -119,13 +119,11 @@ static void test_rules(void) {
     CHECK(is_ignored(&tree, "one/line\nbreak ærø 漢字.tmp") && is_ignored(&tree, "one/:(top)odd.tmp"));
     CHECK(is_ignored(&tree, "one/[a].c") && is_ignored(&tree, "one/a*.c"));
 
-    // Other rules, with the same rows.
     write_text("one/.gitignore", "a.o\n");
     track_rows(&tree, in_folder("one"));
     CHECK(!is_ignored(&tree, "one/out") && !is_ignored(&tree, "one/a.tmp") && is_ignored(&tree, "one/a.o"));
     tree_free(&tree);
 
-    // A workspace inside the repository.
     tree = OPEN("one/src", NULL);
     CHECK(is_ignored(&tree, "one/src/a.o") && !is_ignored(&tree, "one/src/a.c"));
     tree_free(&tree);
@@ -151,16 +149,13 @@ static void test_repositories_inside(void) {
     Tree tree = OPEN("two", "two/module", "two/own", "two/link", "two/out", "two/out/cloned", "two/out/back");
     CHECK(is_ignored(&tree, "two/a.c") && !is_ignored(&tree, "two/module"));
 
-    // Each follows its own rules, also behind a link.
     CHECK(is_ignored(&tree, "two/module/b.log") && !is_ignored(&tree, "two/module/a.c"));
     CHECK(is_ignored(&tree, "two/own/b.log") && !is_ignored(&tree, "two/own/a.c"));
     CHECK(is_ignored(&tree, "two/link/a.log") && !is_ignored(&tree, "two/link/a.c") && !is_ignored(&tree, "two/link"));
 
-    // But everything in an ignored folder is ignored.
     CHECK(is_ignored(&tree, "two/out/cloned") && is_ignored(&tree, "two/out/cloned/a.c"));
     CHECK(is_ignored(&tree, "two/out/back") && is_ignored(&tree, "two/out/back/.gitignore"));
 
-    // Rows stay as they were when they are read again, and new ones begin as normal.
     write_text("two/b.c", "");
     tree_refresh(&tree, in_folder("two"));
     CHECK(is_ignored(&tree, "two/a.c") && is_ignored(&tree, "two/module/b.log") && !is_ignored(&tree, "two/b.c"));
@@ -264,21 +259,19 @@ static void test_states(void) {
     CHECK(state(&tree, "state/untracked.c") == GIT_CHANGED);
     CHECK(state(&tree, "state/a.log") == GIT_SAME && is_ignored(&tree, "state/a.log"));
 
-    // Folders have the state of what is in them. Git doesn't know about an empty one.
     CHECK(state(&tree, "state/src") == GIT_CHANGED && state(&tree, "state/gone") == GIT_CHANGED);
     CHECK(state(&tree, "state/gone/b.c") == GIT_SAME && state(&tree, "state/calm") == GIT_SAME);
     CHECK(state(&tree, "state/fresh") == GIT_NEW && state(&tree, "state/fresh/deep") == GIT_NEW);
     CHECK(state(&tree, "state/fresh/deep/line\nbreak ærø.c") == GIT_NEW && state(&tree, "state/blåbær") == GIT_NEW);
     CHECK(state(&tree, "state/bla\u030A") == GIT_NEW && state(&tree, "state/bla\u030A/a\u030A.c") == GIT_NEW);
+    // Git doesn't know about an empty folder.
     CHECK(state(&tree, "state/empty") == GIT_SAME && state(&tree, "state/kept") == GIT_NEW);
 
-    // Rows keep their state when they are read again.
     write_text("state/later.c", "");
     tree_refresh(&tree, in_folder("state"));
     CHECK(state(&tree, "state/src/changed.c") == GIT_CHANGED && state(&tree, "state/later.c") == GIT_SAME);
     tree_free(&tree);
 
-    // A workspace inside the repository, also one that Git doesn't have yet.
     tree = OPEN("state/src", NULL);
     CHECK(state(&tree, "state/src/changed.c") == GIT_CHANGED && state(&tree, "state/src/new.c") == GIT_NEW);
     tree_free(&tree);
@@ -291,7 +284,6 @@ static void test_states(void) {
     CHECK(state(&tree, "state/src") == GIT_SAME && state(&tree, "state/src/new.c") == GIT_SAME);
     tree_free(&tree);
 
-    // Another folder with the same repository.
     GIT("state", "worktree", "add", "--quiet", in_folder("tree"));
     write_text("tree/src/changed.c", "again");
     tree = OPEN("tree", "tree/src");
@@ -349,13 +341,12 @@ static void test_filters_of_repository(void) {
     Tree tree = OPEN("filters", NULL);
     CHECK(!has_run() && state(&tree, "filters/a") == GIT_CHANGED && state(&tree, "filters/b") == GIT_CHANGED);
 
-    // One that can't be turned off means that Git isn't asked.
+    // Swan can't turn this filter off, because of the = in its name, so it doesn't ask Git.
     GIT("filters", "config", "filter.x=y.clean", in_folder("filters/program"));
     track_rows(&tree, in_folder("filters"));
     CHECK(!has_run() && state(&tree, "filters/a") == GIT_SAME);
     GIT("filters", "config", "--unset", "filter.x=y.clean");
 
-    // The user's own does run.
     GIT("filters", "config", "--global", "filter.user.clean", in_folder("filters/program"));
     track_rows(&tree, in_folder("filters"));
     CHECK(has_run() && state(&tree, "filters/c") == GIT_CHANGED);
@@ -373,7 +364,7 @@ static void test_program_of_repository(void) {
     Tree tree = OPEN("trap", NULL);
     CHECK(is_ignored(&tree, "trap/a") && platform_stamp(in_folder("trap/ran")).file == 0);
 
-    // The program does run when nothing stops it.
+    // This shows that Git would run the program if Swan didn't stop it.
     char *output;
     size_t length;
     const char *const unsafe[] = {"git", "-C", in_folder("trap"), "check-ignore", "-z", "--stdin", NULL};
@@ -468,12 +459,10 @@ static void test_comparison(void) {
     CHECK(compared(&since, "compared/src/new lost link.c")->opaque);
     comparison_free(&since);
 
-    // A folder inside the repository has only its own files.
     write_text("compared/top.c", "");
     CHECK(compare_files(in_folder("compared/src"), SINCE_COMMIT, &since) == COMPARED && since.count == 8);
     comparison_free(&since);
 
-    // What the branch has committed counts, but not what the main one has got since.
     COMMIT("compared");
     GIT("compared", "checkout", "--quiet", "main");
     write_text("compared/later.c", "");
@@ -534,7 +523,7 @@ static void test_old_texts(void) {
     comparison_free(&since);
 }
 
-// These have longer names for the texts.
+// With SHA-256, texts have longer names.
 static void test_long_hashes(void) {
     GIT(".", "init", "--quiet", "--object-format=sha256", in_folder("hashes"));
     write_text("hashes/a", "one\n");
@@ -604,7 +593,7 @@ static void test_conversions(void) {
         check_committed(paths[i], NULL);
     }
 
-    // Reading the last commit runs no program, not even the user's own.
+    // Reading the last commit must run no program, not even the user's own.
     CHECK(platform_stamp(in_folder("converted/ran")).file == 0);
     write_text("converted/program", "#!/bin/sh\necho other pointer\n");
     write_text("converted/small.bin", "tiny");
@@ -634,7 +623,7 @@ static void test_conversions(void) {
     GIT("converted", "config", "--global", "--remove-section", "filter.lfs");
 }
 
-// Some lines whose endings are the same or not, and sometimes with a byte that makes Git leave the file alone.
+// Some of the odd parts make Git take the file for a binary one, and leave it alone.
 static void random_lines(uint64_t *random, const char *model, char *text) {
     static const char *const breaks[] = {"\n", "\r\n"};
     static const char *const odd[] = {"\r", "\x01", "\x1A", "x\ry", "\t\x1B"};
@@ -655,7 +644,7 @@ static void random_lines(uint64_t *random, const char *model, char *text) {
     }
 }
 
-// What Git compares, taken from the whole of what it prints about a file. Returns false if it finds no difference.
+// Returns false if Git finds no difference.
 static bool git_texts(const char *name, const char *output, char *old, char *text) {
     char start[64];
     snprintf(start, sizeof start, "+++ b/%s\n", name);
@@ -687,7 +676,7 @@ static bool git_texts(const char *name, const char *output, char *old, char *tex
     return true;
 }
 
-// Whether Swan marks something, and only if it compares the same as Git.
+// Like Swan, this converts the endings first.
 static bool finds_changes(Endings endings, const char *old, const char *disk) {
     char *text = strdup(disk);
     size_t length = strlen(disk);
@@ -707,7 +696,6 @@ static void lose_object(const char *name, const char *object) {
     free(hash);
 }
 
-// Git itself is asked what it compares, for files whose line endings it converts and for others.
 static void test_endings(uint64_t rounds) {
     static const char *const kinds[] = {"none", "text", "off", "auto", "lf", "crlf", "autocrlf", "autolf", "offcrlf",
                                         "old", "oldoff", "oldinput", "odd"};
@@ -717,7 +705,7 @@ static void test_endings(uint64_t rounds) {
     static const char *const settings[] = {NULL, "false", "input", "true"};
     enum { KINDS = sizeof kinds / sizeof *kinds, EACH = 6, FILES = KINDS * EACH, LIMIT = 64 };
     static char names[FILES][32];
-    // The texts of the main branch, the current one and one that is being merged into it.
+    // THEIRS is being merged into OURS.
     enum { MAIN, OURS, THEIRS, SIDES };
     static const char *const branches[] = {"main", "ours", "theirs"};
     static char committed[SIDES][FILES][LIMIT];
@@ -730,7 +718,7 @@ static void test_endings(uint64_t rounds) {
         char path[64];
         snprintf(place, sizeof place, "endings%llu", (unsigned long long)round);
         GIT(".", "init", "--quiet", "--initial-branch=main", in_folder(place));
-        // The endings are committed as they are here.
+        // The endings have to be committed as they are here.
         GIT(place, "config", "core.autocrlf", "false");
 
         for (size_t i = 0; i < FILES; i++) {
@@ -768,7 +756,7 @@ static void test_endings(uint64_t rounds) {
             COMMIT(place);
         }
 
-        // It fails, as there are conflicts.
+        // The merge fails, as there are conflicts.
         GIT(place, "checkout", "--quiet", "ours");
         const char *const merge[] = {"git", "-C", in_folder(place), "-c", "user.name=test", "-c",
                                      "user.email=test@example.com", "merge", "--quiet", "--no-commit", "theirs", NULL};
@@ -819,7 +807,7 @@ static void test_endings(uint64_t rounds) {
             CHECK(git_ask(in_folder(place), question, "", 0, &outputs[side], &length) == 0);
         }
 
-        // Git can't compare any more then, and Swan has to ask in another way.
+        // Without this object Git can't compare any more, and Swan has to ask in another way.
         if (lost) {
             lose_object(place, "main:lost.c");
             lose_object(place, "ours:lost.c");
@@ -960,13 +948,13 @@ static void test_missing_text(void) {
     comparison_free(&comparison);
     CHECK(platform_stamp(in_folder("missing/ran")).file == 0);
 
-    // The program does run when nothing stops it.
+    // This shows that Git would run the program if Swan didn't stop it.
     const char *const unsafe[] = {"env", "GIT_NO_LAZY_FETCH=0", "git", "-C", in_folder("missing"), "cat-file", "blob",
                                   "HEAD:a", NULL};
     CHECK(!platform_run(unsafe) && platform_stamp(in_folder("missing/ran")).file != 0);
 }
 
-// Everything that Git keeps in a folder. Even a lock that is gone again leaves the folder with another time.
+// Even a lock that is gone again leaves the folder with another time.
 static void read_kept(const char *name, char *kept, size_t size) {
     char *const roots[] = {(char *)in_folder(name), NULL};
     FTS *files = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR, NULL);
@@ -1010,7 +998,7 @@ static void make_repository(const char *name) {
     write_at(EARLIER, name, "left out/a.c", "old");
 }
 
-// Git has another time for the files that are the same, and would like to write down the new one.
+// Git then has another time for files that are the same, and would like to write down the new one.
 static void save_same(time_t seconds, const char *name) {
     write_at(seconds, name, "same.c", "same");
     write_at(seconds, name, "folder/same.c", "same");
@@ -1030,7 +1018,7 @@ static void make_changes(const char *name) {
     save_same(LATER, name);
 }
 
-// Each has a sign for what happened to it, and a question mark if only its name is of use.
+// `expected` has a sign for what happened to each file, and a question mark if only its name is of use.
 static void check_changes(const char *name, Since since, const char *expected) {
     Comparison comparison;
     char found[1024] = "";
@@ -1052,7 +1040,6 @@ static void check_changes(const char *name, Since since, const char *expected) {
     }
 }
 
-// Asks everything that Swan can want to know, twice.
 static void check_quiet(const char *name, const char *git_folder, Since since, const char *expected) {
     static char before[1 << 16];
     static char after[1 << 16];
@@ -1079,7 +1066,7 @@ static void check_quiet(const char *name, const char *git_folder, Since since, c
     }
 }
 
-// Another Git may need the index at any time, so looking for changes neither writes to it nor locks it.
+// Another Git may need the index at any time, so looking for changes must neither write to it nor lock it.
 static void test_quiet_looks(void) {
     make_repository("quiet");
     COMMIT("quiet");
@@ -1090,7 +1077,7 @@ static void test_quiet_looks(void) {
     GIT("quiet", "commit", "--quiet", "--message=test");
     save_same(LATEST, "quiet");
     check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
-    // Git would list those that are only saved again too.
+    // With this setting, Git also lists files that are only saved again, unless Swan overrides it.
     GIT("quiet", "config", "diff.autoRefreshIndex", "false");
     check_quiet("quiet", "quiet/.git", SINCE_BRANCH, CHANGES);
     write_text("quiet/.git/index.lock", "");
@@ -1143,17 +1130,17 @@ static void test_quiet_looks_at_other_indexes(void) {
     GIT("sparse", "sparse-checkout", "set", "--cone", "--sparse-index", "folder");
     char *sparse;
     size_t length;
-    // Swan itself never sees it like this.
+    // This shows that the index is a sparse one, as Swan itself never sees it like this.
     const char *const listed[] = {"git", "-C", in_folder("sparse"), "ls-files", "--sparse", "left out", NULL};
     CHECK(platform_filter(listed, "", 0, &sparse, &length) == 0 && strcmp(sparse, "left out/\n") == 0);
     free(sparse);
     make_changes("sparse");
     check_quiet("sparse", "sparse/.git", SINCE_COMMIT, CHANGES);
-    // Git needs the whole index again for this one.
+    // Git needs the whole index again for a file in a folder that is left out.
     write_at(LATER, "sparse", "left out/a.c", "new");
     check_quiet("sparse", "sparse/.git", SINCE_COMMIT,
                 "*changed.c *folder/changed.c -gone.c *left out/a.c +new.c *staged.c");
-    // Swan then asks what was added too.
+    // With this, Swan asks what was added too.
     GIT("sparse", "config", "core.autocrlf", "true");
     check_quiet("sparse", "sparse/.git", SINCE_COMMIT,
                 "*changed.c *folder/changed.c -gone.c *left out/a.c +new.c *staged.c");
@@ -1263,7 +1250,7 @@ static void test_path_with_line_break(void) {
     check_quiet("broken", "objects\nindex\n/whole/.git", SINCE_COMMIT, CHANGES);
 }
 
-// As a program does that compresses folders. What is in the file is then beside it.
+// As a program does that compresses folders. The text of the file is then in an extended attribute.
 static void compress(const char *path) {
     struct {
         uint32_t magic;
@@ -1319,14 +1306,14 @@ static void test_hooks_of_repository(void) {
         check_quiet("hooks", "hooks/.git", SINCE_COMMIT, CHANGES);
         CHECK(platform_stamp(in_folder("hooks/ran")).file == 0);
 
-        // It does run when nothing stops it.
+        // This shows that Git would run the hook if Swan didn't stop it.
         char *output;
         size_t length;
         const char *const unsafe[] = {"git", "-C", in_folder("hooks"), "diff", "--raw", NULL};
         CHECK(platform_filter(unsafe, "", 0, &output, &length) == 0);
         free(output);
 
-        // Older ones don't know the last way.
+        // An older Git doesn't know the third way.
         const char *const known[] = {"git", "-C", in_folder("hooks"), "hook", "list", "post-index-change", NULL};
         CHECK(platform_stamp(in_folder("hooks/ran")).file != 0 || (i == 2 && !platform_run(known)));
         unlink(in_folder("hooks/ran"));
@@ -1351,7 +1338,7 @@ static void test_locked_index(void) {
     CHECK(chflags(index, 0) == 0 && platform_run((const char *const[]){"chmod", "-N", index, NULL}));
     CHECK(chflags(index, UF_IMMUTABLE) == 0);
 
-    // It can still be read, so it isn't missing.
+    // Only the permissions can't be read, so the index isn't missing.
     CHECK(chflags(index, 0) == 0);
     FileStamp stamp = platform_stamp(index);
     CHECK(platform_run((const char *const[]){"chmod", "+a", "everyone deny readsecurity", index, NULL}));
@@ -1361,7 +1348,7 @@ static void test_locked_index(void) {
     index_copy_delete(copy);
     CHECK(platform_run((const char *const[]){"chmod", "-N", index, NULL}) && chflags(index, UF_IMMUTABLE) == 0);
 
-    // The copy isn't locked, so it can go away again.
+    // The copy must not be locked like the index, or Swan couldn't delete it.
     copy = index_copy(index);
     CHECK(copy && platform_stamp(copy).modified == platform_stamp(index).modified);
     char path[PATH_MAX];
@@ -1370,12 +1357,12 @@ static void test_locked_index(void) {
     *strrchr(path, '/') = 0;
     CHECK(platform_stamp(path).file == 0 && chflags(index, 0) == 0);
 
-    // The fault is not that there is no room for a copy.
+    // The error must not say that there is no room for a copy.
     CHECK(chmod(index, 0) == 0);
     check_no_repository("locked");
 }
 
-// It would fill the disk.
+// A copy of an index without an end would fill the disk.
 static void test_endless_index(void) {
     make_repository("endless");
     COMMIT("endless");
@@ -1395,7 +1382,7 @@ static void check_old_text(const char *name, const char *file, Since since, cons
     comparison_free(&comparison);
 }
 
-// Such a clone only has the texts of the branch that is checked out.
+// A partial clone only has the texts of the branch that is checked out.
 static void test_partial_clone(void) {
     make_repository("complete");
     write_text("complete/changed.c", "first");
@@ -1416,7 +1403,7 @@ static void test_partial_clone(void) {
     CHECK(platform_run(clone));
     make_changes("partial");
     check_quiet("partial", "partial/.git", SINCE_COMMIT, CHANGES);
-    // The two that didn't change on the branch have their old text.
+    // folder/changed.c and left out/a.c didn't change on the branch, so the clone has their old text.
     write_text("partial/left out/a.c", "new");
     check_quiet("partial", "partial/.git", SINCE_BRANCH,
                 "*changed.c? *folder/changed.c -gone.c? *left out/a.c +new.c *staged.c?");
@@ -1448,7 +1435,7 @@ static void test_lost_texts(void) {
     check_old_text("lost", "lost/folder/changed.c", SINCE_COMMIT, "old");
     check_quiet("lost/folder", "lost/.git", SINCE_COMMIT, "*changed.c");
     CHECK(platform_stamp(in_folder("lost/ran")).file == 0);
-    // It does run when nothing stops it.
+    // This shows that Git would run the filter if Swan didn't stop it.
     GIT("lost", "ls-files", "--modified");
     CHECK(platform_stamp(in_folder("lost/ran")).file != 0);
 
@@ -1547,7 +1534,7 @@ static void test_own_changes(uint64_t seed) {
 int main(int count, char **arguments) {
     CHECK(count > 1 && realpath(arguments[1], folder));
     CHECK(setenv("HOME", folder, 1) == 0 && unsetenv("XDG_CONFIG_HOME") == 0);
-    // Git sets this for the editor it opens.
+    // Git sets this for the editor that it opens.
     CHECK(setenv("GIT_DIR", "/nowhere", 1) == 0);
     test_rules();
     test_repositories_inside();

@@ -31,7 +31,7 @@ static void start(const char *path) {
 static void stop(void) {
     fake_finish_work();
     app_stop();
-    // A large list is still being let go of.
+    // The background can still be freeing a large list.
     fake_finish_begun();
     fake_reset();
 }
@@ -83,7 +83,7 @@ static void test_missing_language(void) {
     char home[] = "build/empty-home-XXXXXX";
     CHECK(mkdtemp(home));
     link_folder("resources/languages", home, ".swan");
-    // Swan looks for languages once, so this needs a Swan of its own.
+    // Swan looks for languages once, so this needs a process of its own.
     pid_t child = fork();
     CHECK(child >= 0);
 
@@ -146,7 +146,6 @@ static void install_servers(void) {
     CHECK(shows("language: install servers") && app_key(KEY_ENTER, 0));
 }
 
-// How far the line at the top is, from 0 to 1.
 static float progress(void) {
     const Frame *frame = app_draw();
     uint32_t color = theme_for(false)->accent;
@@ -168,13 +167,11 @@ static void test_missing_server(void) {
     fake_file("/a.c", "int a;");
     start("/a.c");
     CHECK(progress() > 0 && progress() < 1 && !shows("●"));
-    // Using the command meanwhile changes nothing.
     install_servers();
     fake_finish_work();
     int runs = fake.runs;
     CHECK(runs > 0 && fake.programs_started == 0 && progress() == 0);
 
-    // The mark says nothing until the mouse is on it.
     float x = app.width - 25;
     float y = app.height - 18;
     CHECK(shows("●") && !shows("Couldn’t"));
@@ -190,7 +187,6 @@ static void test_missing_server(void) {
     app_mouse_leave();
     CHECK(shows("●") && !shows("Couldn’t"));
 
-    // It stays until it is clicked, and typing goes on.
     fake_wait(60);
     type("x");
     CHECK(shows("●") && fake.runs == runs);
@@ -199,7 +195,6 @@ static void test_missing_server(void) {
     app_mouse_up();
     CHECK(!shows("●") && app_over_text(x, y));
 
-    // It can be tried again.
     install_servers();
     fake_finish_work();
     CHECK(fake.runs == 2 * runs && shows("●"));
@@ -207,7 +202,6 @@ static void test_missing_server(void) {
     stop();
 }
 
-// Servers need programs of the user, so they wait until Swan knows where those are.
 static void test_waits_for_programs(void) {
     fake.programs_unknown = true;
     fake_file("/a.c", "int a;");
@@ -226,10 +220,9 @@ static void test_servers_there(void) {
     fake_file("/a.c", "int a;");
     start("/a.c");
     fake_finish_work();
-    // They were checked less than a day ago.
+    // The servers were checked less than a day ago.
     CHECK(fake.runs == 0 && progress() == 0 && !shows("●"));
 
-    // With older ones there, only somebody who asks hears that there was no connection.
     install_servers();
     CHECK(progress() > 0);
     fake_finish_work();
@@ -273,7 +266,6 @@ static void test_schema(void) {
     fake_file(settings, "theme = \"dark\"\n");
     start(NULL);
     CHECK(strcmp(fake_contents(schema), "new") == 0 && strcmp(fake_contents(settings), "theme = \"dark\"\n") == 0);
-    // One that is the same isn't written again.
     int64_t written = platform_stamp(schema).modified;
     app_stop();
     start(NULL);
@@ -289,7 +281,6 @@ static void test_start_view(void) {
     start(NULL);
     CHECK(fake.start_shown && app_draw()->count == 0);
 
-    // There is no document, so nothing can change or save one.
     type("lost");
     app_compose("x", 1, 1);
     app_mouse_down(100, 5, 1, false);
@@ -322,7 +313,6 @@ static void test_workspace(void) {
     start(NULL);
     CHECK(!workspace_folder());
 
-    // Opening it opens no file, and only the empty editor is left.
     fake_choose("/project");
     CHECK(app_key(KEY_ENTER, 0));
     CHECK(strcmp(workspace_folder(), "/project") == 0);
@@ -337,7 +327,6 @@ static void test_workspace(void) {
     CHECK(strcmp(fake.chosen_in, "/project") == 0);
     CHECK(!fake.start_shown && strcmp(current_path(), "/project/a.txt") == 0);
 
-    // A new file begins in it.
     app_command(COMMAND_NEW);
     type("new");
     fake_choose("/project/b.txt");
@@ -345,18 +334,15 @@ static void test_workspace(void) {
     fake_finish_work();
     CHECK(strcmp(fake.chosen_in, "/project") == 0 && strcmp(fake_contents("/project/b.txt"), "new") == 0);
 
-    // A file from elsewhere leaves it open, and a copy of that file belongs where it was.
     fake_file("/downloads/c.txt", "other");
     app_open("/downloads/c.txt");
     CHECK(strcmp(current_path(), "/downloads/c.txt") == 0 && strcmp(workspace_folder(), "/project") == 0);
     app_command(COMMAND_SAVE_AS);
     CHECK(strcmp(fake.chosen_in, "") == 0);
 
-    // Closing the last file doesn't close it.
     CHECK(app_close_tab() && app_close_tab() && app_close_tab() && !app_close_tab());
     CHECK(!fake.start_shown && strcmp(current_path(), "/project") == 0 && strcmp(workspace_folder(), "/project") == 0);
 
-    // Another folder takes its place, but unsaved work comes first.
     app_open("/downloads/c.txt");
     type("my ");
     app_command(COMMAND_FIND);
@@ -377,17 +363,15 @@ static void test_workspace(void) {
     CHECK(!fake.start_shown && strcmp(workspace_folder(), "/") == 0);
     stop();
 
-    // Without one, dialogs begin where the system likes.
     start("/a.txt");
     app_command(COMMAND_OPEN);
     CHECK(!workspace_folder() && strcmp(fake.chosen_in, "") == 0);
 
-    // The start view comes back once nothing is open.
     CHECK(!fake.start_shown && app_close_tab() && fake.start_shown && !app_close_tab());
     stop();
 }
 
-// People write both in the same list of keys.
+// People write both in the same list of keys, so an action can't have the name of a command.
 static void test_action_names(void) {
     for (const Action *action = first_action(); action; action = action->next) {
         CHECK(command_named(action->name) == COMMAND_NONE);
@@ -413,12 +397,10 @@ static void test_closing_workspace(void) {
     run_action("workspace: close");
     CHECK(!workspace_folder() && fake.start_shown && !app_close_tab() && app_draw()->count == 0);
 
-    // Without a workspace there is nothing to close, not even the files.
     app_open("/project/a.txt");
     run_action("workspace: close");
     CHECK(!fake.start_shown && strcmp(current_path(), "/project/a.txt") == 0);
 
-    // The same workspace again closes the files too.
     app_open("/project");
     app_open("/project/a.txt");
     app_open("/project");
@@ -452,7 +434,6 @@ static void test_tabs(void) {
     double scrolled = app.left.view.scroll_y;
     CHECK(scrolled > 0);
 
-    // Opening another file keeps the first one as it was, without a question.
     app_open("/b.txt");
     CHECK(strcmp(current_path(), "/b.txt") == 0 && !fake.modified && fake.questions == 0 && app.left.view.scroll_y == 0);
     type("my ");
@@ -464,39 +445,32 @@ static void test_tabs(void) {
     app_command(COMMAND_REDO);
     CHECK(fake.modified);
 
-    // A new tab comes after the current one, and the keys go by place.
     app_open("/c.txt");
     CHECK(app_key('3', MODIFIER_COMMAND) && strcmp(current_path(), "/b.txt") == 0 && holds("my bee"));
     CHECK(app_key('1', MODIFIER_COMMAND) && strcmp(current_path(), "/a.txt") == 0);
     CHECK(app_key('3', MODIFIER_COMMAND) && strcmp(current_path(), "/b.txt") == 0);
 
-    // A place without a tab changes nothing.
     CHECK(app_key('4', MODIFIER_COMMAND) && app_key('9', MODIFIER_COMMAND) && strcmp(current_path(), "/b.txt") == 0);
 
-    // It works from the field to find something too.
     app_command(COMMAND_FIND);
     CHECK(app_key('2', MODIFIER_COMMAND) && strcmp(current_path(), "/c.txt") == 0);
     app_command(COMMAND_CANCEL);
 
-    // Text that is still being composed doesn't come along.
     app_compose("x", 1, 1);
     app_command(COMMAND_FIRST_TAB);
     CHECK(app_input_context().composition->length == 0);
     app_command(COMMAND_FIRST_TAB + 1);
     CHECK(app_input_context().composition->length == 0 && holds("sea"));
 
-    // The window and its text may change in the meantime.
     app_resize(500, 400, 2);
     app_command(COMMAND_ZOOM_IN);
     app_open("/a.txt");
     CHECK(app.left.view.width == 500 && app.left.view.scroll_y > scrolled && app_draw()->count > 0);
 
-    // So may a file.
     fake_file("/c.txt", "ocean");
     app_open("/c.txt");
     CHECK(holds("ocean"));
 
-    // Only the current one closes, and the next one takes its place.
     CHECK(app_close_tab() && strcmp(current_path(), "/b.txt") == 0 && tab_count() == 2);
     fake_answer(CANCEL);
     CHECK(app_close_tab() && tab_count() == 2);
@@ -529,7 +503,6 @@ static void test_opening_several(void) {
     fake_file("/e.txt", "e");
     fake_file_bytes("/bad.txt", "\xFF\xFE" "a", 3);
 
-    // The folder is left out, and the last file is in front.
     start(NULL);
     app_open_all(NULL, 0);
     CHECK(tab_count() == 0 && fake.start_shown);
@@ -537,7 +510,6 @@ static void test_opening_several(void) {
     CHECK(has_tabs((const char *[]){"/a.txt", "/b.txt", "/c.txt"}, 3));
     CHECK(strcmp(current_path(), "/c.txt") == 0 && !workspace_folder() && fake.questions == 0);
 
-    // The new ones come together after the current one. Those that are there stay where they are, with their changes.
     type("my ");
     app_command(COMMAND_FIRST_TAB);
     app_open_all((const char *[]){"/d.txt", "/c.txt", "/e.txt"}, 3);
@@ -546,14 +518,12 @@ static void test_opening_several(void) {
     app_open_all((const char *[]){"/a.txt", "/c.txt", "/two"}, 3);
     CHECK(strcmp(current_path(), "/c.txt") == 0 && fake.modified && holds("my c") && tab_count() == 5);
 
-    // One that can't be opened says so, and doesn't stop the others.
     app_command(COMMAND_FIRST_TAB);
     CHECK(app_close_tab() && tab_count() == 4 && fake.questions == 0);
     app_open_all((const char *[]){"/bad.txt", "/a.txt", "/bad.txt"}, 3);
     CHECK(fake.questions == 2 && strstr(fake.last_question, "Couldn’t open “bad.txt”"));
     CHECK(tab_count() == 5 && strcmp(current_path(), "/a.txt") == 0);
 
-    // Only folders are like one folder, which asks before the tabs go.
     fake_answer(CANCEL);
     app_open_all((const char *[]){"/one", "/two"}, 2);
     CHECK(tab_count() == 5 && !workspace_folder());
@@ -564,7 +534,6 @@ static void test_opening_several(void) {
     CHECK(tab_count() == 1 && strcmp(workspace_folder(), "/one") == 0);
     stop();
 
-    // Swan can start with them too.
     fake_file("/one/", "");
     fake_file("/two/", "");
     fake_file("/a.txt", "a");
@@ -637,7 +606,6 @@ static void test_opening_many(void) {
     start("/a.txt");
     app_open("/b.txt");
 
-    // Another program replaced the file of a tab, before the files are opened or while an error is shown.
     replace_a();
     app_open_all((const char *[]){"/link.txt", "/c.txt"}, 2);
     CHECK(tab_count() == 3);
@@ -645,7 +613,6 @@ static void test_opening_many(void) {
     app_open_all((const char *[]){"/bad.txt", "/link.txt", "/c.txt"}, 3);
     CHECK(tab_count() == 3 && fake.questions == 1);
 
-    // Or it writes into the file while others are opened.
     fake_file("/new.txt", "new");
     fake.while_reading = write_into_a;
     app_open_all((const char *[]){"/a.txt", "/new.txt", "/link.txt"}, 3);
@@ -665,7 +632,6 @@ static void test_opening_many(void) {
     app_open("/disk/a.txt");
     CHECK(tab_count() == 5 && strcmp(current_path(), "/disk/a.txt") == 0);
 
-    // Two paths to a file that no tab has yet.
     fake_file("/d.txt", "d");
     fake_link("/also-d.txt", "/d.txt");
     app_open_all((const char *[]){"/d.txt", "/also-d.txt"}, 2);
@@ -699,14 +665,12 @@ static void test_saving_all(void) {
     type("scrap");
     app_open("/c.txt");
 
-    // One question names all of them, and cancelling keeps them.
     fake_answer(CANCEL);
     app_open("/project");
     CHECK(fake.questions == 1 && tab_count() == 4 && !workspace_folder());
     CHECK(strcmp(fake.last_question, "Save changes to 3 files?") == 0);
     CHECK(strstr(fake.last_detail, "a.txt\nb.txt\nUntitled\n"));
 
-    // So does not choosing where to save the new one. It is on screen by then.
     fake_answer(SAVE);
     app_open("/project");
     CHECK(strcmp(current_path(), "") == 0);
@@ -714,7 +678,6 @@ static void test_saving_all(void) {
     CHECK(tab_count() == 4 && fake.modified && !workspace_folder());
     CHECK(strcmp(fake_contents("/a.txt"), "my a") == 0 && strcmp(fake_contents("/b.txt"), "my b") == 0);
 
-    // A file that is open in another tab can't be written over.
     int questions = fake.questions;
     fake_choose("/a.txt");
     app_command(COMMAND_SAVE);
@@ -727,7 +690,6 @@ static void test_saving_all(void) {
     CHECK(tab_count() == 0 && strcmp(workspace_folder(), "/project") == 0);
     CHECK(strcmp(fake_contents("/d.txt"), "scrap") == 0);
 
-    // One that can't be saved keeps everything open.
     app_open("/a.txt");
     type("x");
     app_open("/b.txt");
@@ -739,7 +701,6 @@ static void test_saving_all(void) {
     CHECK(!fake.quit && tab_count() == 2 && fake.modified);
     fake.writes_fail = false;
 
-    // Text that was typed while it was being saved is asked about again.
     fake_answer(SAVE);
     CHECK(!app_may_close());
     type("y");
@@ -819,7 +780,6 @@ static void test_tab_bar(void) {
     fake_file("/second.c", "2");
     start("/first.c");
 
-    // It is there for a single file, above the text.
     float height = app.left.y;
     CHECK(height > 0 && shows("first.c") && app_cursor_box().y >= height && !app_over_text(100, height - 1));
     CHECK(app_over_text(100, height + 1));
@@ -832,7 +792,6 @@ static void test_tab_bar(void) {
     click(first, y);
     CHECK(strcmp(current_path(), "/first.c") == 0 && item_of("f", 0)->color == theme_for(false)->text);
 
-    // The × shows only under the mouse, and moves nothing.
     app_mouse_leave();
     CHECK(!is_drawn("×"));
     app_mouse_move(second, y);
@@ -844,7 +803,6 @@ static void test_tab_bar(void) {
     app_mouse_move(close, height + 50);
     CHECK(!is_drawn("×"));
 
-    // It closes a tab that isn't current, and asks first if it has to.
     click(second, y);
     type("my ");
     click(first, y);
@@ -855,11 +813,9 @@ static void test_tab_bar(void) {
     click(close, y);
     CHECK(tab_count() == 1 && strcmp(current_path(), "/first.c") == 0 && !is_drawn("×"));
 
-    // Clicking beside the tabs does nothing.
     click(700, y);
     CHECK(tab_count() == 1 && cursor_offset() == 0);
 
-    // Tabs that don't fit scroll, and the current one stays in sight until then.
     for (int i = 0; i < 12; i++) {
         app_command(COMMAND_NEW);
     }
@@ -882,7 +838,6 @@ static void test_tab_bar(void) {
 
     CHECK(app.left.y == 0 && app_draw()->count == 0);
 
-    // A long name ends early.
     app_open("/a-very-long-name-that-goes-on-and-on-until-nobody-wants-to-read-it.txt");
     CHECK(is_drawn("…") && !shows("wants"));
     stop();
@@ -911,7 +866,6 @@ static void test_dragging_tabs(void) {
     float b = item_of("b", 0)->x;
     float c = item_of("c", 0)->x;
 
-    // A click that moves a little only goes to the tab.
     app_mouse_move(a, y);
     app_mouse_down(a, y, 1, false);
     app_mouse_drag(a + 3, y);
@@ -920,7 +874,6 @@ static void test_dragging_tabs(void) {
     CHECK(in_order("a bbbbbbbbbb c ") && strcmp(current_path(), "/a") == 0);
     type("my ");
 
-    // The tab follows the mouse, also when that leaves the bar, and the others make room. The list waits.
     app_mouse_down(a, y, 1, false);
     app_mouse_drag(a + 20, y);
     CHECK(item_of("a", 0)->x == a + 20 && item_of("b", 0)->x == b && !is_drawn("×"));
@@ -928,7 +881,6 @@ static void test_dragging_tabs(void) {
     CHECK(item_of("a", 0)->x == b + 20 && item_of("b", 0)->x == a && item_of("c", 0)->x == c);
     CHECK(in_order("a bbbbbbbbbb c "));
 
-    // Escape puts it back and does nothing else, and the mouse no longer holds it.
     app_command(COMMAND_FIND);
     CHECK(app_key(KEY_ESCAPE, 0) && item_of("a", 0)->x == a && item_of("b", 0)->x == b && shows("Find"));
     app_mouse_drag(c, y);
@@ -936,7 +888,6 @@ static void test_dragging_tabs(void) {
     CHECK(in_order("a bbbbbbbbbb c "));
     app_key(KEY_ESCAPE, 0);
 
-    // Letting go keeps the new order, and the tab has its text, cursor, undo and unsaved changes.
     app_mouse_down(a, y, 1, false);
     app_mouse_drag(700, y);
     app_mouse_up();
@@ -948,14 +899,12 @@ static void test_dragging_tabs(void) {
     app_command(COMMAND_UNDO);
     CHECK(holds("1") && !fake.modified);
 
-    // The other way, past only one of them.
     float last = item_of("a", 0)->x;
     app_mouse_down(last, y, 1, false);
     app_mouse_drag(item_of("c", 0)->x, y);
     app_mouse_up();
     CHECK(in_order("bbbbbbbbbb a c "));
 
-    // Going to another tab, another app or the command panel puts it back, and so does a mouse without its button down.
     for (int i = 0; i < 4; i++) {
         app_mouse_down(a, y, 1, false);
         app_mouse_drag(700, y);
@@ -976,14 +925,12 @@ static void test_dragging_tabs(void) {
         CHECK(in_order("bbbbbbbbbb a c "));
     }
 
-    // Closing it during the drag leaves the others alone.
     app_mouse_down(a, y, 1, false);
     app_mouse_drag(700, y);
     CHECK(app_close_tab());
     app_mouse_up();
     CHECK(in_order("a c "));
 
-    // At the edge of the bar it scrolls until there is no more, while the mouse stays still.
     app_key('2', MODIFIER_COMMAND);
 
     for (int i = 0; i < 20; i++) {
@@ -1003,7 +950,6 @@ static void test_dragging_tabs(void) {
     app_mouse_up();
     CHECK(current_tab() == tab_at(tab_count() - 1) && strcmp(current_path(), "/a") == 0 && is_drawn("a"));
 
-    // Escape also scrolls back to it.
     float end = item_of("a", 0)->x;
     app_mouse_down(end, y, 1, false);
     app_mouse_drag(-100, y);
@@ -1015,7 +961,6 @@ static void test_dragging_tabs(void) {
     CHECK(is_drawn("c") && app_key(KEY_ESCAPE, 0) && !is_drawn("c") && item_of("a", 0)->x == end);
     app_mouse_up();
 
-    // A tab that is wider than the bar follows the mouse too, and scrolls only while the mouse is at an edge.
     fake_file("/wwwwwwwwwwwwwwwwwwwwwwwwwwwwww", "4");
     app_key('1', MODIFIER_COMMAND);
     app_open("/wwwwwwwwwwwwwwwwwwwwwwwwwwwwww");
@@ -1059,7 +1004,7 @@ typedef struct {
     uint32_t color;
 } Word;
 
-// Where the sidebar has a name, which it doesn't if x is less than 0.
+// `x` is less than 0 if the sidebar doesn't have the name.
 static Word listed(const char *name) {
     const Frame *frame = app_draw();
     size_t length = strlen(name);
@@ -1068,7 +1013,7 @@ static Word listed(const char *name) {
         const DrawItem *first = &frame->items[i];
         size_t matched = 0;
 
-        // It draws one character at a time, and each row on a line of its own.
+        // The sidebar draws one character at a time, and each row on a line of its own.
         for (size_t j = i; j < frame->count && matched < length; j++) {
             const DrawItem *item = &frame->items[j];
 
@@ -1113,7 +1058,6 @@ static bool is_icon(const char *file, size_t length, const char *icon) {
     return length == name + 4 && memcmp(file, icon, name) == 0 && memcmp(file + name, ".svg", 4) == 0;
 }
 
-// The icon before a name.
 static bool has_icon(const char *name, const char *icon) {
     const Frame *frame = app_draw();
     Word word = listed(name);
@@ -1149,7 +1093,6 @@ static void fake_icons(const char *name) {
 }
 
 static void test_file_icons(void) {
-    // Without its icons, Swan still works.
     CHECK(icon_is("main.c", "file"));
     stop_file_icons();
     fake_icons("material-icons.json");
@@ -1161,11 +1104,9 @@ static void test_file_icons(void) {
     CHECK(icon_is("a.erl", "erlang") && icon_is("a.hrl", "erlang") && icon_is("a.el", "lisp"));
     CHECK(icon_is("a.service", "systemd") && icon_is("devcontainer.json", "container.clone"));
 
-    // The whole name counts for more than its ending, and a long ending for more than a short one.
     CHECK(icon_is("a.txt", "document") && icon_is("CMakeLists.txt", "cmake"));
     CHECK(icon_is("a.ts", "typescript") && icon_is("a.d.ts", "typescript-def") && icon_is("tsconfig.json", "tsconfig"));
 
-    // What comes after a known name doesn't hide it.
     CHECK(icon_is("Dockerfile.unheard-of", "docker") && icon_is("LICENSE-MIT", "license"));
     CHECK(icon_is("main.c.unheard-of", "c") && icon_is("license.c", "c"));
 
@@ -1218,13 +1159,11 @@ static void test_sidebar(void) {
         fake_file(path, "");
     }
 
-    // Without a workspace it isn't there.
     start("/other/a.txt");
     CHECK(app.left.x == 0);
     app_open("/project");
     CHECK(app.left.x > 0 && !fake.start_shown && tab_count() == 0 && fake.lists == 1);
 
-    // The folders come first and then the files, by name.
     CHECK(!is_listed("project") && strcmp(fake.title, "/project") == 0 && is_above("Bar", "empty") && is_above("empty", "zoo") && is_above("zoo", ".env"));
     CHECK(is_above(".env", ".gitignore") && is_above(".gitignore", "A.txt") && is_above("A.txt", "b.txt"));
     CHECK(!is_listed("cat.txt") && !is_listed("HEAD"));
@@ -1235,7 +1174,6 @@ static void test_sidebar(void) {
         CHECK(!is_listed(name));
     }
 
-    // Folders open and close, and only then are they read.
     click_name("zoo");
     CHECK(fake.lists == 2 && is_above("zoo", "ape") && is_above("ape", "cat.txt") && is_above("cat.txt", ".env"));
     CHECK(listed("ape").x > listed("zoo").x && !is_listed("deep.txt"));
@@ -1248,7 +1186,6 @@ static void test_sidebar(void) {
     CHECK(listed(".env").y == below && fake.questions == 0);
     click_name("empty");
 
-    // A file opens in a tab of its own, or its tab comes back.
     CHECK(!is_highlighted("A.txt"));
     click_name("A.txt");
     CHECK(strcmp(current_path(), "/project/A.txt") == 0 && is_highlighted("A.txt") && !is_highlighted("b.txt"));
@@ -1259,7 +1196,6 @@ static void test_sidebar(void) {
     click_name("b.txt");
     CHECK(tab_count() == 2 && strcmp(fake.title, "/project") == 0 && fake.modified && holds("my bee") && fake.questions == 0);
 
-    // Neither a file from elsewhere nor one in a closed folder has a row.
     app_open("/other/a.txt");
     CHECK(!is_highlighted("A.txt") && !is_highlighted("b.txt"));
     app_open("/project/zoo/cat.txt");
@@ -1267,7 +1203,6 @@ static void test_sidebar(void) {
     click_name("zoo");
     CHECK(is_highlighted("cat.txt"));
 
-    // Clicking the empty space below does nothing.
     click(30, 590);
     CHECK(tab_count() == 4 && strcmp(current_path(), "/project/zoo/cat.txt") == 0);
     CHECK(!app_over_text(30, 100) && app_over_text(app.left.x + 50, 100));
@@ -1275,7 +1210,6 @@ static void test_sidebar(void) {
     click(listed("A.txt").x, listed("A.txt").y + 1);
     CHECK(strcmp(current_path(), "/project/zoo/cat.txt") == 0);
 
-    // The same workspace again starts with a fresh list, and closing it takes the list away.
     fake_answer(DONT_SAVE);
     app_open("/project");
     CHECK(is_listed("zoo") && !is_listed("cat.txt") && tab_count() == 0);
@@ -1294,7 +1228,6 @@ static void test_sidebar_changes(void) {
     click_name("b");
     click_name("c");
 
-    // A new file shows once it is saved.
     app_command(COMMAND_NEW);
     type("new");
     fake_choose("/project/a/new.txt");
@@ -1304,7 +1237,6 @@ static void test_sidebar_changes(void) {
     CHECK(is_above("two.txt", "new.txt") && is_above("new.txt", "one.txt") && is_highlighted("new.txt"));
     CHECK(is_listed("three.txt"));
 
-    // What others change shows after coming back, and open folders stay open.
     app_set_active(false);
     platform_delete("/project/a/one.txt");
     platform_delete("/project/c/three.txt");
@@ -1316,14 +1248,12 @@ static void test_sidebar_changes(void) {
     CHECK(!is_listed("one.txt") && !is_listed("three.txt") && is_listed("two.txt") && is_listed("new.txt"));
     CHECK(is_above("d", "c") && !is_listed("four.txt") && is_highlighted("new.txt"));
 
-    // A file that went away since isn't opened as a new one.
     size_t open = tab_count();
     platform_delete("/project/z.txt");
     click_name("z.txt");
     fake_finish_work();
     CHECK(tab_count() == open && !is_listed("z.txt") && strstr(fake.last_question, "Couldn’t open “z.txt”"));
 
-    // One that is a folder by now isn't opened as a workspace.
     platform_delete("/project/c");
     fake_file("/project/c/three.txt", "3");
     click_name("c");
@@ -1332,13 +1262,11 @@ static void test_sidebar_changes(void) {
     click_name("c");
     CHECK(is_listed("three.txt"));
 
-    // Its tab still has the text of a file that is gone.
     platform_delete("/project/a/new.txt");
     app_open("/project/c/three.txt");
     click_name("new.txt");
     CHECK(strcmp(current_path(), "/project/a/new.txt") == 0 && holds("new"));
 
-    // Folders that can't be read say so, and stay closed.
     int questions = fake.questions;
     fake.unreadable = "/project/d";
     click_name("d");
@@ -1355,7 +1283,6 @@ static void test_sidebar_changes(void) {
     fake_finish_work();
     CHECK(fake.questions == questions + 2 && !is_listed("d"));
 
-    // The same goes for the workspace itself.
     fake.unreadable = "/project";
     app_open("/project");
     CHECK(fake.questions == questions + 3 && !is_listed("a"));
@@ -1372,14 +1299,12 @@ static void test_sidebar_links(void) {
     fake_folder_link("/project/loop", "/project");
     start("/project");
 
-    // A link back to the workspace can be opened again and again.
     click_name("loop");
     app_set_active(true);
     CHECK(shows("looploopa.txtalso.txta.txtalso.txt"));
     click(listed("a.txt").x + 1, listed("a.txt").y + 1);
     CHECK(strcmp(current_path(), "/project/loop/a.txt") == 0 && is_highlighted("a.txt"));
 
-    // Two paths to one file are one tab.
     click_name("also.txt");
     CHECK(tab_count() == 1);
     stop();
@@ -1415,7 +1340,7 @@ static void shift_click(const char *name) {
     app_mouse_up();
 }
 
-// Unlike holds, it leaves the selection and the clipboard alone.
+// Unlike holds, this leaves the selection and the clipboard alone.
 static bool text_is(const char *text) {
     size_t length = buffer_length(app.left.editor.buffer);
     char *own = malloc(length + 1);
@@ -1434,7 +1359,6 @@ static void test_selecting_files(void) {
     fake_file("/project/y.txt", "y");
     start("/project");
 
-    // A folder is selected when it opens. A file that opens takes the keys to its text.
     click_name("a");
     CHECK(is_selected("a") && is_listed("one.txt"));
     click_name("x.txt");
@@ -1451,13 +1375,11 @@ static void test_selecting_files(void) {
     shift_click("b");
     CHECK(is_selected("one.txt") && is_selected("two.txt") && is_selected("b") && !is_selected("a") && !is_selected("y.txt"));
 
-    // It stays after a refresh, and typing goes back to the text.
     app_set_active(true);
     CHECK(is_selected("two.txt") && !is_selected("x.txt"));
     type("own ");
     CHECK(text_is("my own x") && !is_selected("two.txt"));
 
-    // The arrows go through the rows.
     click_name("a");
     CHECK(!is_listed("one.txt") && app_key(KEY_RIGHT, 0) && is_listed("one.txt") && is_selected("a"));
     CHECK(app_key(KEY_RIGHT, 0) && is_selected("one.txt") && app_key(KEY_DOWN, MODIFIER_SHIFT));
@@ -1499,7 +1421,6 @@ static void test_moving_files(void) {
     type("my ");
     app_open("/project/a/one.c");
 
-    // Its tabs go along, with what isn't saved. What is there already stays.
     copy_and_paste("a", "b", true);
     CHECK(is_there("/project/b/a/one.c") && !is_there("/project/a") && fake.questions == 0);
     CHECK(strcmp(current_path(), "/project/b/a/one.c") == 0 && is_selected("a"));
@@ -1509,7 +1430,6 @@ static void test_moving_files(void) {
     fake_finish_work();
     CHECK(strcmp(fake_contents("/project/b/a/deep/two.txt"), "my 2") == 0 && !is_there("/project/a/deep/two.txt"));
 
-    // The clipboard is empty after that, and undoing brings everything back.
     CHECK(!platform_has_files());
     command_click("c.txt");
     app_key('z', MODIFIER_COMMAND);
@@ -1519,7 +1439,6 @@ static void test_moving_files(void) {
     CHECK(is_there("/project/b/a/one.c") && !is_there("/project/a"));
     app_key('z', MODIFIER_COMMAND);
 
-    // A taken name gets another, and a folder can't go into itself.
     app_key(KEY_ESCAPE, 0);
     click_name("a");
     app_key(KEY_ESCAPE, 0);
@@ -1531,7 +1450,6 @@ static void test_moving_files(void) {
     copy_and_paste("a", "deep", true);
     CHECK(fake.questions == questions + 1 && strstr(fake.last_detail, "into itself") && is_there("/project/a/deep"));
 
-    // What fails says so, and leaves everything as it was.
     fake.changes_fail = true;
     app_key(KEY_ESCAPE, 0);
     copy_and_paste("c.txt", "b", true);
@@ -1541,7 +1459,6 @@ static void test_moving_files(void) {
     stop();
 }
 
-// The save must not bring the file back to where it was.
 static void test_moving_saved_file(void) {
     fake_file("/project/a.txt", "a");
     fake_file("/project/b/", "");
@@ -1575,7 +1492,6 @@ static void test_copying_files(void) {
     fake_finish_work();
     CHECK(is_there("/project/b/one copy.txt") && is_there("/project/b/one copy 2.txt"));
 
-    // The copy of a copy only counts on, and a name that is all ending stays whole.
     app_command(COMMAND_COPY);
     app_command(COMMAND_PASTE);
     fake_finish_work();
@@ -1584,25 +1500,21 @@ static void test_copying_files(void) {
     copy_and_paste(".env", ".env", false);
     CHECK(is_there("/project/.env copy"));
 
-    // A folder that is copied onto itself goes beside itself.
     app_key(KEY_ESCAPE, 0);
     copy_and_paste("a", "a", false);
     CHECK(is_there("/project/a copy/one.txt") && !is_there("/project/a/a"));
 
-    // Undoing takes the copies to the trash, and doing it again brings them back.
     app_key('z', MODIFIER_COMMAND);
     CHECK(!is_there("/project/a copy") && fake.questions == 0);
     app_key('z', MODIFIER_COMMAND | MODIFIER_SHIFT);
     CHECK(is_there("/project/a copy/one.txt"));
 
-    // Another program can have copied files too.
     const char *const far[] = {"/far/file.txt", "/far/gone.txt"};
     platform_copy_files(far, 2, false);
     app_command(COMMAND_PASTE);
     fake_finish_work();
     CHECK(is_there("/project/a copy/file.txt") && strstr(fake.last_question, "Couldn’t copy “gone.txt”"));
 
-    // Going back to the text while it runs is no problem.
     app_open("/project/.env");
     command_click("b");
     app_command(COMMAND_PASTE);
@@ -1613,7 +1525,7 @@ static void test_copying_files(void) {
     CHECK(text_is("my own e"));
     command_click("b");
 
-    // One that is still running when the workspace closes does no harm.
+    // A copy can finish after its workspace has closed.
     app_command(COMMAND_PASTE);
     fake_answer(DONT_SAVE);
     run_action("workspace: close");
@@ -1639,7 +1551,6 @@ static void test_deleting_files(void) {
     CHECK(strcmp(fake.last_question, "Are you sure you want to permanently delete 2 items?") == 0);
     CHECK(strstr(fake.last_detail, "b.txt") && strstr(fake.last_detail, "This cannot be undone."));
 
-    // What fails stays, and so does its tab.
     fake_answer(0);
     fake.changes_fail = true;
     app_key(KEY_BACKSPACE, MODIFIER_COMMAND);
@@ -1653,11 +1564,9 @@ static void test_deleting_files(void) {
     CHECK(!is_there("/project/a") && !is_there("/project/b.txt") && tab_count() == 1 && is_selected("c.txt"));
     CHECK(strcmp(current_path(), "/project/c.txt") == 0);
 
-    // Undo doesn't bring it back.
     app_key('z', MODIFIER_COMMAND);
     CHECK(!is_there("/project/a") && !is_there("/project/b.txt"));
 
-    // Whoever goes on typing while it runs keeps the cursor.
     fake_file("/project/d.txt", "d");
     app_set_active(true);
     fake_finish_work();
@@ -1674,7 +1583,6 @@ static void test_deleting_files(void) {
     type("own ");
     CHECK(text_is("my own c"));
 
-    // Changes that aren't saved are lost too.
     command_click("c.txt");
     fake_answer(0);
     app_key(KEY_BACKSPACE, MODIFIER_COMMAND);
@@ -1692,7 +1600,6 @@ static void test_undoing_copies(void) {
     app_open("/project/a copy.txt");
     type("my ");
 
-    // Only what would be lost is worth a question.
     command_click("a.txt");
     fake_answer(1);
     app_key('z', MODIFIER_COMMAND);
@@ -1703,7 +1610,6 @@ static void test_undoing_copies(void) {
     app_key('z', MODIFIER_COMMAND);
     CHECK(!is_there("/project/a copy.txt") && tab_count() == 0);
 
-    // What can't come back says so.
     fake.changes_fail = true;
     app_key('z', MODIFIER_COMMAND | MODIFIER_SHIFT);
     CHECK(strstr(fake.last_question, "Couldn’t bring back") && !is_there("/project/a copy.txt"));
@@ -1717,7 +1623,7 @@ static void right_click(const char *name) {
     app_right_click(word.x + 1, word.y + 1);
 }
 
-// Where a word is drawn last, as the menu is on top.
+// The menu is on top, so the last one that is drawn counts.
 static Word drawn_word(const char *name) {
     const Frame *frame = app_draw();
     size_t length = strlen(name);
@@ -1782,21 +1688,18 @@ static void test_menu(void) {
     fake_file("/project/b.txt", "b");
     start("/project");
 
-    // Without a selection it is about the workspace.
     app_right_click(30, 500);
     CHECK(may_choose("New File") && may_choose("New Folder") && drawn_word("Rename").x < 0 && drawn_word("Delete").x < 0);
     CHECK(!app_over_text(app.left.x + 50, 100));
     click(700, 500);
     CHECK(drawn_word("New File").x < 0);
 
-    // The space above the first row belongs to it.
     app_right_click(30, 100);
     click(31, 101);
     type("new.c");
     CHECK(is_listed("new.c") && drawn_word("New File").x < 0);
     app_key(KEY_ESCAPE, 0);
 
-    // On a row it is about that row, or all that are selected.
     right_click("b.txt");
     CHECK(is_selected("b.txt") && tab_count() == 0 && may_choose("Rename") && may_choose("Delete"));
     CHECK(app_key(KEY_ESCAPE, 0) && drawn_word("Delete").x < 0 && is_selected("b.txt"));
@@ -1806,7 +1709,6 @@ static void test_menu(void) {
     choose("Rename");
     CHECK(drawn_word("Delete").x >= 0);
 
-    // The keys skip what can't be done, and go around.
     fake_answer(0);
     CHECK(app_key(KEY_UP, 0) && app_key(KEY_UP, 0) && app_key(KEY_DOWN, 0) && app_key(KEY_ENTER, 0));
     fake_finish_work();
@@ -1815,7 +1717,6 @@ static void test_menu(void) {
     app_set_active(true);
     fake_finish_work();
 
-    // It fits into a window that is lower than it is, and closes with it.
     right_click("b.txt");
     app_resize(360, 100, 2);
     CHECK(drawn_word("Delete").x < 0);
@@ -1834,7 +1735,6 @@ static void test_naming_files(void) {
     fake_file("/project/b.txt", "b");
     start("/project");
 
-    // The field is at the top of the folder, which opens. The icon is that of the name so far.
     right_click("a");
     choose("New File");
     CHECK(is_listed("one.txt"));
@@ -1849,7 +1749,6 @@ static void test_naming_files(void) {
     type("int a;");
     CHECK(text_is("int a;"));
 
-    // Names that can't be used are red, and Enter does nothing.
     static const char *const wrong[] = {"one.txt", " a", "a ", ".", "..", "x/y", " "};
     static const char *const right[] = {".gitignore", "a b", "...", ".env", "æ漢字"};
     right_click("one.txt");
@@ -1866,7 +1765,6 @@ static void test_naming_files(void) {
         CHECK(!is_red());
     }
 
-    // It can close while the button is down.
     app_mouse_down(listed("æ漢字").x, listed("æ漢字").y + 1, 1, false);
     app_command(COMMAND_CANCEL);
     app_mouse_drag(0, 0);
@@ -1874,7 +1772,6 @@ static void test_naming_files(void) {
     right_click("one.txt");
     choose("New File");
 
-    // It stays while the list is read again, and what others made in the meantime counts.
     retype("late.txt");
     fake_file("/project/a/late.txt", "");
     app_set_active(false);
@@ -1882,7 +1779,6 @@ static void test_naming_files(void) {
     fake_finish_work();
     CHECK(is_red() && listed("late.txt").x >= 0 && fake.questions == files);
 
-    // Going away drops it. So does an empty name.
     CHECK(app_key(KEY_ESCAPE, 0) && !is_red());
     app_right_click(30, 500);
     choose("New Folder");
@@ -1895,7 +1791,6 @@ static void test_naming_files(void) {
     app_key(KEY_ENTER, 0);
     CHECK(app_key(KEY_ESCAPE, 0) && is_listed("a"));
 
-    // A click in the list only drops it, as the rows move under the mouse.
     app_right_click(30, 500);
     choose("New Folder");
     size_t open = tab_count();
@@ -1910,7 +1805,6 @@ static void test_naming_files(void) {
     app_key('z', MODIFIER_COMMAND);
     CHECK(!platform_is_folder("/project/new"));
 
-    // What can't be made says so, and the name stays.
     fake.changes_fail = true;
     app_right_click(30, 500);
     choose("New Folder");
@@ -1919,7 +1813,6 @@ static void test_naming_files(void) {
     CHECK(strstr(fake.last_question, "Couldn’t create “no”") && is_listed("no"));
     fake.changes_fail = false;
 
-    // Its folder can go away.
     app_key(KEY_ESCAPE, 0);
     right_click("one.txt");
     choose("New File");
@@ -1944,7 +1837,6 @@ static void test_renaming_files(void) {
     app_open("/project/a/one.txt");
     type("my ");
 
-    // Only what comes before the ending is selected.
     right_click("one.txt");
     choose("Rename");
     type("two");
@@ -1952,7 +1844,6 @@ static void test_renaming_files(void) {
     CHECK(!is_there("/project/a/one.txt") && strcmp(current_path(), "/project/a/two.txt") == 0 && fake.modified);
     CHECK(text_is("my 1") && is_selected("two.txt"));
 
-    // A folder keeps what is open in it. The same name, or none, changes nothing.
     command_click("two.txt");
     command_click("a");
     CHECK(app_key(KEY_ENTER, 0) && app_key(KEY_ENTER, 0) && is_selected("a") && !is_red());
@@ -1999,7 +1890,6 @@ static void test_dragging_files(void) {
     fake_file("/project/d.txt", "d");
     start("/project");
 
-    // A press that hardly moves is a click, and only counts when it ends.
     Word word = listed("a");
     app_mouse_down(word.x + 1, word.y + 1, 1, false);
     CHECK(!is_listed("one.txt"));
@@ -2007,7 +1897,6 @@ static void test_dragging_files(void) {
     app_mouse_up();
     CHECK(is_listed("one.txt"));
 
-    // The folder that is under the mouse shows, and a file in it counts for it.
     word = listed("one.txt");
     drag_name("c.txt", word.x, word.y + 1);
     CHECK(is_drop_shown() && is_selected("c.txt") && tab_count() == 0);
@@ -2016,19 +1905,16 @@ static void test_dragging_files(void) {
     app_key('z', MODIFIER_COMMAND);
     CHECK(is_there("/project/c.txt"));
 
-    // Everything that is selected goes along.
     command_click("d.txt");
     word = listed("b");
     drag_name("c.txt", word.x, word.y + 1);
     app_mouse_up();
     CHECK(is_there("/project/b/c.txt") && is_there("/project/b/d.txt") && is_listed("deep"));
 
-    // The space below the list is the workspace.
     drag_name("c.txt", 30, 550);
     app_mouse_up();
     CHECK(is_there("/project/c.txt") && is_there("/project/d.txt"));
 
-    // Nothing happens beside the list, in the folder that it is in, or in itself.
     drag_name("c.txt", 700, 300);
     CHECK(!is_drop_shown());
     app_mouse_up();
@@ -2041,14 +1927,12 @@ static void test_dragging_files(void) {
     app_mouse_up();
     CHECK(is_there("/project/c.txt") && is_there("/project/b/deep") && fake.questions == 0);
 
-    // Escape puts them back.
     word = listed("a");
     drag_name("c.txt", word.x, word.y + 1);
     CHECK(app_key(KEY_ESCAPE, 0) && !is_drop_shown());
     app_mouse_up();
     CHECK(is_there("/project/c.txt"));
 
-    // A folder that they are held over opens.
     word = listed("deep");
     drag_name("c.txt", word.x, word.y + 1);
     fake_wait(1);
@@ -2067,7 +1951,6 @@ static void test_sidebar_shortcuts(void) {
     CHECK(!app_allows(COMMAND_SIDEBAR));
     app_open("/project");
 
-    // It begins at the current file, and goes back to its text.
     app_key('e', MODIFIER_COMMAND | MODIFIER_SHIFT);
     CHECK(is_selected("a"));
     app_open("/project/b.txt");
@@ -2080,7 +1963,6 @@ static void test_sidebar_shortcuts(void) {
     CHECK(is_there("/project/b copy.txt"));
     app_key(KEY_ESCAPE, 0);
 
-    // The panel can do the same without a selection.
     run_action("sidebar: undo");
     CHECK(!is_there("/project/b copy.txt"));
     run_action("sidebar: redo");
@@ -2105,36 +1987,30 @@ static void test_ignored(void) {
     fake.ignored = "./out";
     start("/project");
 
-    // The list doesn't wait for Git.
     CHECK(is_listed("out") && !is_grey("out") && fake.filters == 0);
     fake_finish_work();
     CHECK(is_grey("out") && is_listed("main.c") && !is_grey("main.c") && has_icon("out", "arrow_right"));
 
-    // What is in an ignored folder is grey from the start.
     click_name("out");
     CHECK(is_grey("a.o") && is_grey("deep"));
 
-    // It stays grey under the mouse and as the current file, which can be opened as usual.
     click_name("a.o");
     CHECK(strcmp(current_path(), "/project/out/a.o") == 0 && is_highlighted("a.o") && is_grey("a.o"));
     fake_finish_work();
     CHECK(is_grey("a.o") && is_grey("deep") && !is_grey("main.c"));
 
-    // Coming back keeps the colors until Git has answered.
     fake.ignored = "./main.c";
     app_set_active(true);
     CHECK(is_grey("out") && !is_grey("main.c"));
     fake_finish_work();
     CHECK(!is_grey("out") && !is_grey("a.o") && is_grey("main.c"));
 
-    // An answer about other rows is left out, and Git is asked again.
     fake.ignored = "./out";
     app_set_active(true);
     click_name("out");
     fake_finish_work();
     CHECK(is_grey("out") && !is_grey("main.c") && !is_listed("a.o"));
 
-    // The same goes for another workspace, and for none.
     app_set_active(true);
     fake_file("/other/out/a.o", "");
     fake_answer(DONT_SAVE);
@@ -2147,7 +2023,6 @@ static void test_ignored(void) {
     fake_finish_work();
     CHECK(app.left.x == 0);
 
-    // Without Git nothing is grey.
     fake.programs_missing = true;
     app_open("/project");
     int filters = fake.filters;
@@ -2171,14 +2046,12 @@ static void test_git_states(void) {
     CHECK(listed("new.c").color == theme->added && listed("same.c").color == theme->file_name);
     CHECK(listed("src").color == theme->changed);
 
-    // It stays in color under the mouse and as the current file.
     click_name("new.c");
     CHECK(is_highlighted("new.c") && listed("new.c").color == theme->added);
     click_name("src");
     fake_wait(5);
     CHECK(listed("a.c").color == theme->changed);
 
-    // A commit from the terminal changes only what Git keeps for itself, here outside the workspace.
     int lists = fake.lists;
     fake.status = "u UU N... 1 1 1 1 a b c src/a.c\n";
     fake_change("/repository/.git/worktrees/project/logs");
@@ -2190,7 +2063,6 @@ static void test_git_states(void) {
     click_name("src");
     fake_wait(5);
 
-    // So does another program in a folder that isn't open, but not in one that is ignored.
     fake.status = "";
     fake_change("/project/out/deep");
     fake_wait(5);
@@ -2233,7 +2105,7 @@ static void test_git_states(void) {
     stop();
 }
 
-// The bar beside a line, or the mark for lines that are gone above it.
+// Also finds the mark for lines that are gone above this one.
 static uint32_t bar_at(size_t line) {
     const Frame *frame = app_draw();
     float height = app.left.view.font.line_height;
@@ -2273,7 +2145,7 @@ static void test_line_marks(void) {
     fake_finish_work();
     CHECK(bar_at(0) == 0 && bar_at(1) == theme->changed && bar_at(2) == 0 && bar_at(3) == theme->deleted);
 
-    // They follow what is typed, before it is saved. All of the text fits, so there is no map.
+    // There is no map while all of the text fits.
     app_command(COMMAND_DOCUMENT_START);
     type("new\n");
     app_draw();
@@ -2285,14 +2157,12 @@ static void test_line_marks(void) {
     fake_finish_work();
     CHECK(bar_at(0) == 0 && bar_at(1) == theme->changed);
 
-    // Another tab has its own, and never those of the one before.
     fake.committed = "";
     click_name("b.txt");
     CHECK(bar_at(0) == 0);
     fake_finish_work();
     CHECK(bar_at(0) == theme->added);
 
-    // Another program commits, or moves the last commit while Git is still being asked.
     fake.committed = "one\n";
     fake_change("/project/.git");
     fake_wait(5);
@@ -2303,13 +2173,11 @@ static void test_line_marks(void) {
     fake_wait(5);
     CHECK(bar_at(0) == theme->added);
 
-    // Git doesn't have the file.
     fake.committed = NULL;
     app_set_active(true);
     fake_wait(5);
     CHECK(bar_at(0) == 0);
 
-    // A long text shows where they are.
     enum { LINES = 1000 };
     static char text[LINES * 6];
     static char old[LINES * 6];
@@ -2330,7 +2198,7 @@ static void test_line_marks(void) {
     app_command(COMMAND_DOCUMENT_END);
     CHECK(bar_at(LINES - 1) == theme->changed && count_map(theme->added) == 1);
 
-    // Closing the tab while they are being found does no harm.
+    // The marks can be ready after their tab has closed.
     type("x");
     app_draw();
     fake_answer(DONT_SAVE);
@@ -2353,7 +2221,6 @@ static void test_waiting_for_git(void) {
     fake_file("/project/out.o", "");
     start("/project");
 
-    // The next question doesn't wait for long.
     answer_late();
     CHECK(!is_grey("out.o"));
     fake.ignored = "./out.o";
@@ -2361,7 +2228,6 @@ static void test_waiting_for_git(void) {
     fake_wait(1.1);
     CHECK(is_grey("out.o"));
 
-    // A Git that is slow itself gets twice as much rest.
     int filters = fake.filters;
     fake.filter_seconds = 1;
     app_set_active(true);
@@ -2376,7 +2242,6 @@ static void test_waiting_for_git(void) {
     fake_wait(0.2);
     CHECK(fake.filters > filters && !is_grey("out.o"));
 
-    // Even a fast one gets a second.
     fake.ignored = "./out.o";
     fake_change("/project/.git");
     fake_wait(0.8);
@@ -2384,7 +2249,6 @@ static void test_waiting_for_git(void) {
     fake_wait(0.3);
     CHECK(is_grey("out.o"));
 
-    // The same goes for a list of changes.
     fake_file("/project/new.txt", "a new line\n");
     run_action("git: show changes");
     answer_late();
@@ -2434,7 +2298,6 @@ static void test_watching(void) {
     CHECK(strcmp(fake.watched, "/project") == 0);
     fake_wait(5);
 
-    // Also while another window is in front.
     app_set_active(false);
     fake_file("/project/new.txt", "");
     fake.ignored = "./out.o";
@@ -2443,7 +2306,6 @@ static void test_watching(void) {
     fake_wait(0.01);
     CHECK(is_listed("new.txt") && is_grey("out.o") && !is_grey("new.txt"));
 
-    // Many changes in a row are read together, and the last one isn't missed.
     int lists = fake.lists;
 
     for (int i = 0; i < 200; i++) {
@@ -2457,7 +2319,6 @@ static void test_watching(void) {
     fake_wait(1.1);
     CHECK(is_listed("last.txt"));
 
-    // Nothing is read for a folder that isn't open, nor for what Git does for itself.
     fake_wait(5);
     lists = fake.lists;
     int filters = fake.filters;
@@ -2466,7 +2327,6 @@ static void test_watching(void) {
     fake_wait(5);
     CHECK(fake.lists == lists && fake.filters == filters);
 
-    // But Git may have another answer.
     fake_change("/project/a");
     fake_change("/project/a/b");
     fake_change("/project/.git");
@@ -2484,7 +2344,6 @@ static void test_watching(void) {
     fake_wait(1);
     CHECK(is_listed("two.txt"));
 
-    // A refresh that was planned for a workspace that is gone does no harm.
     fake_change("/project");
     run_action("workspace: close");
     CHECK(!fake.watched[0]);
@@ -2508,7 +2367,6 @@ static void test_refreshing_in_background(void) {
     fake_wait(5);
     CHECK(is_grey("old.o"));
 
-    // The window doesn't wait for the list, which shows as it was until then.
     int lists = fake.lists;
     fake.busy = true;
     fake_file("/project/new.txt", "");
@@ -2517,7 +2375,6 @@ static void test_refreshing_in_background(void) {
     app_set_active(true);
     CHECK(fake.lists == lists && !is_listed("new.txt") && is_listed("b.txt"));
 
-    // What is selected meanwhile stays selected.
     click_name("b.txt");
     app_command(COMMAND_SIDEBAR);
     CHECK(is_selected("b.txt"));
@@ -2526,7 +2383,6 @@ static void test_refreshing_in_background(void) {
     CHECK(is_listed("new.txt") && is_grey("old.o") && !is_grey("new.txt"));
     CHECK(is_selected("b.txt") && !is_selected("new.txt"));
 
-    // A folder that is opened meanwhile stays open.
     fake_wait(5);
     fake.busy = true;
     fake_file("/project/newer.txt", "");
@@ -2609,7 +2465,6 @@ static void test_changes_before_shown(void) {
     start("/project");
     fake_wait(5);
 
-    // The change came after the folder was read, so it is read once more.
     app_set_active(false);
     app_set_active(true);
     fake.before_shown = add_late_file;
@@ -2715,7 +2570,6 @@ static void test_long_sidebar(void) {
     float y = listed("12.txt").y;
     CHECK(!is_listed("00.txt") && y > 0);
 
-    // Coming back, opening a file and larger text leave it where it was.
     app_set_active(false);
     app_set_active(true);
     fake_finish_work();
@@ -2726,7 +2580,6 @@ static void test_long_sidebar(void) {
     CHECK(is_listed("12.txt") && !is_listed("00.txt") && listed("11.txt").y < 3 * row);
     app_command(COMMAND_ZOOM_RESET);
 
-    // It stops at both ends. The last row is whole.
     app_mouse_move(50, 300);
     app_scroll(0, 100000);
     CHECK(is_drawn("漢") && is_drawn("Æ") && !is_listed("12.txt") && item_of("漢", 0)->y + row <= 600);
@@ -2734,7 +2587,6 @@ static void test_long_sidebar(void) {
     app_scroll(0, -100000);
     CHECK(listed("01.txt").y - row > 0 && is_listed("00.txt"));
 
-    // Fewer files than before can't leave it past its end.
     app_scroll(0, 100000);
 
     for (int i = 0; i < 98; i++) {
@@ -2762,14 +2614,12 @@ static void test_sidebar_width(void) {
     CHECK(app_over_edge(before - 1, 300) && app_over_edge(before + 1, 300) && !app_over_edge(before - 20, 300));
     CHECK(shows("…"));
 
-    // Also without a file.
     drag(before - 2, before + 98);
     CHECK(app.left.x == before + 100 && app.left.view.width == 800 - app.left.x);
     CHECK(!shows("…") && shows("a name of quite some length.c"));
     click(30, 15);
     CHECK(tab_count() == 1 && app_cursor_box().x > app.left.x && app.left.x == before + 100);
 
-    // The text beside it doesn't select, and works as before.
     drag(app.left.x + 1, before + 51);
     CHECK(app.left.x == before + 50 && cursor_offset() == 0);
     Box cursor = app_cursor_box();
@@ -2778,20 +2628,17 @@ static void test_sidebar_width(void) {
     app_command(COMMAND_COPY);
     CHECK(strcmp(fake.clipboard, "one") == 0 && !app_over_edge(cursor.x, 300));
 
-    // Neither side can be dragged away.
     drag(app.left.x, -100);
     CHECK(app.left.x > 50);
     drag(app.left.x, 5000);
     CHECK(app.left.x > before && app.left.view.width >= 200);
 
-    // A narrow window takes from it for a while.
     float wide = app.left.x;
     app_resize(360, 200, 2);
     CHECK(app.left.x < before && app.left.view.width >= 200);
     app_resize(800, 600, 2);
     CHECK(app.left.x == wide);
 
-    // It goes on into the next workspace.
     app_open("/project");
     CHECK(app.left.x == wide);
 
@@ -2803,7 +2650,6 @@ static void test_sidebar_width(void) {
     stop();
 }
 
-// What opens at a place in the text has to be beside the sidebar too.
 static void test_beside_sidebar(void) {
     fake_file("/project/a.c", "int one;\nint two = one;\n");
     fake_file("/project/b.h", "int three;\n");
@@ -2826,7 +2672,6 @@ static void test_beside_sidebar(void) {
     fake_wait(1);
     CHECK(!is_drawn("%"));
 
-    // Nothing is asked about what is under the sidebar.
     app_mouse_move(30, y);
     fake_wait(1);
     CHECK(!say_result("textDocument/hover", "null"));
@@ -2856,7 +2701,6 @@ static void test_beside_sidebar(void) {
     CHECK(!app_over_link() && !say_result("textDocument/definition", "null"));
     app_hold_command(false);
 
-    // The edge shows no cursor for text, and scrolling there moves only the list.
     app_mouse_move(30, 300);
     app_scroll(0, 1000);
     CHECK(app.left.view.scroll_y == 0 && is_listed("a.c"));
@@ -2864,7 +2708,6 @@ static void test_beside_sidebar(void) {
     app_scroll(0, 20);
     CHECK(app.left.view.scroll_y > 0);
 
-    // Tabs that are scrolled to the side don't take its clicks.
     for (int i = 0; i < 12; i++) {
         app_command(COMMAND_NEW);
     }
@@ -2889,7 +2732,6 @@ static void test_panel(void) {
     CHECK(box.color == theme_for(false)->panel);
     CHECK(box.x + box.width / 2 == 400 && box.y > 0 && box.y < 100);
 
-    // It has the keyboard, also without a document.
     type("ab");
     CHECK(app_input_context().length == 2 && shows("ab") && !shows("Execute"));
     CHECK(!shows("settings") && !shows("workspace"));
@@ -2902,7 +2744,6 @@ static void test_panel(void) {
     type("SETT");
     CHECK(shows("settings: open") && !shows("workspace") && app_draw()->items[0].height < box.height);
 
-    // Without a workspace this one has nothing to do, so all that happens is that the panel closes.
     app_command(COMMAND_SELECT_ALL);
     type("workspace: close");
     CHECK(app_key(KEY_ENTER, 0) && app_draw()->count == 0);
@@ -2911,7 +2752,6 @@ static void test_panel(void) {
     CHECK(fake.start_shown && !fake.modified);
     stop();
 
-    // The document stays as it is, and typing goes back to it afterwards.
     fake_file("/a.txt", "text");
     start("/a.txt");
     size_t before = app_draw()->count;
@@ -2930,7 +2770,6 @@ static void test_panel(void) {
     type("my ");
     CHECK(fake.modified && app_input_context().length == 7);
 
-    // Any other command closes it first.
     app_command(COMMAND_PANEL);
     app_command(COMMAND_SAVE);
     fake_finish_work();
@@ -2943,7 +2782,6 @@ static void test_reload(void) {
     start("/a.txt");
     fake_file("/a.txt", "new\ntext");
 
-    // The arrows select, and stop at both ends.
     app_command(COMMAND_PANEL);
     app_key(KEY_UP, 0);
 
@@ -2954,7 +2792,6 @@ static void test_reload(void) {
     CHECK(app_key(KEY_ENTER, 0));
     CHECK(shows("new") && !shows("one") && !fake.modified && fake.questions == 0);
 
-    // A click runs the option that is there, which is the last one here.
     fake_file("/a.txt", "newer");
     app_command(COMMAND_PANEL);
     type("workspace");
@@ -2971,7 +2808,6 @@ static void test_reload(void) {
     app_mouse_up();
     CHECK(shows("newer"));
 
-    // Changes stay, unless they may go.
     type("my ");
     int answers[] = {CANCEL, DONT_SAVE};
 
@@ -2983,7 +2819,6 @@ static void test_reload(void) {
         CHECK(fake.modified == (i == 0) && shows("my newer") == (i == 0));
     }
 
-    // They also stay if there is nothing to read.
     type("my ");
     platform_delete("/a.txt");
     app_command(COMMAND_PANEL);
@@ -2992,7 +2827,6 @@ static void test_reload(void) {
     CHECK(fake.modified && shows("my newer") && strstr(fake.last_question, "Couldn’t reload"));
     stop();
 
-    // The server starts again too, and without a document nothing happens.
     fake_file("/a.c", "int a;");
     start("/a.c");
     int started = fake.programs_started;
@@ -3009,7 +2843,6 @@ static void test_reload(void) {
     app_key(KEY_ENTER, 0);
     CHECK(fake.start_shown && fake.questions == 0);
 
-    // A window with room for one option shows the selected one.
     app_resize(400, 120, 2);
     app_command(COMMAND_PANEL);
     CHECK(shows("git: compare to main") && !shows("git: show changes"));
@@ -3088,7 +2921,6 @@ static void test_changed_on_disk(void) {
     fake_finish_work();
     CHECK(strcmp(fake_contents("/a.txt"), "mine one\ntwo") == 0);
 
-    // Without edits of our own, the new version is simply picked up.
     fake_file("/a.txt", "fresh");
     app_set_active(true);
     app_command(COMMAND_SELECT_ALL);
@@ -3107,7 +2939,6 @@ static size_t cursor_line(void) {
     return buffer_line_at(app.left.editor.buffer, app.left.editor.selections[0].head);
 }
 
-// Another program changes the file while Swan is open beside it.
 static void test_live_file(void) {
     enum { LINES = 200 };
     char text[LINES * 10] = "";
@@ -3126,14 +2957,12 @@ static void test_live_file(void) {
     editor_select(&app.left.editor, buffer_line_start(app.left.editor.buffer, 100), buffer_line_start(app.left.editor.buffer, 100) + 4);
     app.left.view.scroll_y = 90 * (double)app.left.view.font.line_height;
 
-    // The same lines stay in the window, and the same words selected, in a folder that isn't open in the sidebar.
     snprintf(longer, sizeof longer, "new\nnew\nnew\n%.*send\n", (int)length - 9, text);
     fake_file("/project/src/a.txt", longer);
     fake_change("/project/src");
     CHECK(cursor_line() == 103 && selected() == 4 && !fake.modified);
     CHECK(fabs(app.left.view.scroll_y - 93 * (double)app.left.view.font.line_height) < 1);
 
-    // Undo brings the old text back, as a change that can be saved.
     app_command(COMMAND_UNDO);
     CHECK(fake.modified && buffer_length(app.left.editor.buffer) == length);
     fake_file("/project/src/a.txt", "other");
@@ -3142,11 +2971,9 @@ static void test_live_file(void) {
     app_command(COMMAND_REDO);
     CHECK(!fake.modified);
 
-    // The cursor's line is gone.
     fake_change("/project/src");
     CHECK(buffer_length(app.left.editor.buffer) == 5 && cursor_offset() == 0 && app.left.view.scroll_y <= 0);
 
-    // Nothing happens to a text that is the same, nor to what an input method is still writing.
     uint64_t revision = app.left.editor.revision;
     fake_file("/project/src/a.txt", "other");
     fake_change("/project/src");
@@ -3159,7 +2986,6 @@ static void test_live_file(void) {
     fake_change("/project/src");
     CHECK(shows("another"));
 
-    // A tab that isn't in sight has the new text when it comes back.
     app_open("/project/src/b.txt");
     fake_file("/project/src/a.txt", "latest");
     fake_change("/project/src");
@@ -3167,7 +2993,6 @@ static void test_live_file(void) {
     app_open("/project/src/a.txt");
     CHECK(shows("latest"));
 
-    // A file that is gone stays open.
     platform_delete("/project/src/a.txt");
     fake_change("/project/src");
     CHECK(shows("latest"));
@@ -3175,8 +3000,7 @@ static void test_live_file(void) {
     stop();
 }
 
-// Whether the text begins like this.
-static bool lists(const char *start) {
+static bool text_begins(const char *start) {
     char text[256];
     size_t length = strlen(start);
     CHECK(length <= sizeof text);
@@ -3185,7 +3009,7 @@ static bool lists(const char *start) {
 }
 
 static bool has_text(const char *text) {
-    return buffer_length(app.left.editor.buffer) == strlen(text) && lists(text);
+    return buffer_length(app.left.editor.buffer) == strlen(text) && text_begins(text);
 }
 
 static void add_indented_line(void) {
@@ -3194,7 +3018,7 @@ static void add_indented_line(void) {
     app_command(COMMAND_TAB);
 }
 
-// Whether a line added at the end of the text has these line endings and this indentation.
+// `line` is the line ending and the indentation of a line that is added at the end.
 static bool adds(const char *text, const char *line) {
     char wanted[64];
     snprintf(wanted, sizeof wanted, "%s%s", text, line);
@@ -3206,7 +3030,6 @@ static bool adds(const char *text, const char *line) {
     return added && has_text(text);
 }
 
-// Another program can change how a file is written, and not only what is in it.
 static void test_style_of_newer_text(void) {
     static const struct {
         const char *before;
@@ -3243,7 +3066,6 @@ static void test_style_of_newer_text(void) {
             CHECK(false);
         }
 
-        // Undo and redo go across the change, each to a text with its own style.
         app_command(COMMAND_UNDO);
         CHECK(has_text(before));
         app_command(COMMAND_REDO);
@@ -3254,7 +3076,6 @@ static void test_style_of_newer_text(void) {
         stop();
     }
 
-    // Reloading is like opening the file again, even if the text is the same.
     fake_file("/a.txt", "");
     start("/a.txt");
     platform_copy("a\n\tb\n", 5);
@@ -3289,7 +3110,6 @@ static void test_old_lines(void) {
     const Theme *theme = theme_for(false);
     float line_height = app.left.view.font.line_height;
 
-    // A click shows the old lines above the new one, and leaves the text alone.
     float below = view_line_top(&app.left.view, 2);
     click_bar(1);
     CHECK(old_rows() == 2 && cursor_line() == 1 && shows("TWO") && shows("AND") && !fake.modified);
@@ -3302,7 +3122,6 @@ static void test_old_lines(void) {
     app_mouse_move(app.left.x + 100, app.left.y + 2);
     CHECK(!app_over_link());
 
-    // The mouse finds the right line around them, and the first one below them when it is on them.
     float text = app.left.x + view_text_left(&app.left.view, &app.left.editor) + 1;
     app_mouse_down(text, app.left.y + view_line_top(&app.left.view, 3) + 2, 1, false);
     app_mouse_up();
@@ -3311,7 +3130,6 @@ static void test_old_lines(void) {
     app_mouse_up();
     CHECK(cursor_line() == 1);
 
-    // They follow what is typed above them.
     app_command(COMMAND_DOCUMENT_START);
     type("x\ny\n");
     app_draw();
@@ -3322,7 +3140,6 @@ static void test_old_lines(void) {
     fake_finish_work();
     CHECK(old_rows() == 2 && app.left.view.gap_line == 1);
 
-    // Another click closes them, and one on another bar opens those instead. New lines have no old ones.
     click_bar(1);
     CHECK(old_rows() == 0 && !shows("TWO"));
     click_bar(1);
@@ -3333,7 +3150,6 @@ static void test_old_lines(void) {
     click_bar(4);
     CHECK(old_rows() == 0 && !shows("gone") && cursor_line() == 4);
 
-    // They stay while another program is in front, also when Git is asked again before it has answered.
     click_bar(1);
     app_set_active(false);
     CHECK(old_rows() == 2);
@@ -3348,7 +3164,6 @@ static void test_old_lines(void) {
     click_bar(1);
     CHECK(old_rows() == 0);
 
-    // Each tab has its own, which stays while others are in sight, and follows what happened to the file since.
     click_bar(1);
     click_name("b.txt");
     CHECK(old_rows() == 0 && !shows("TWO"));
@@ -3370,7 +3185,6 @@ static void test_old_lines(void) {
     fake_finish_work();
     CHECK(old_rows() == 6 && app_close_tab());
 
-    // Closing the tab forgets them.
     CHECK(strcmp(current_path(), "/project/a.txt") == 0 && old_rows() == 2 && app_close_tab());
     fake_file("/project/a.txt", "one\ntwo\nthree\nfour\nnew\n");
     app_open("/project/a.txt");
@@ -3378,14 +3192,12 @@ static void test_old_lines(void) {
     fake_finish_work();
     CHECK(old_rows() == 0 && !shows("TWO"));
 
-    // Restoring takes the change at the cursor, before the bars have caught up too, and undo brings it back.
     click_bar(1);
     run_action("git: restore");
     CHECK(has_text("one\nTWO\nAND\nthree\nfour\nnew\n") && fake.modified && old_rows() == 0 && cursor_line() == 1);
     app_command(COMMAND_UNDO);
     CHECK(has_text("one\ntwo\nthree\nfour\nnew\n") && !fake.modified);
 
-    // The button does the same for the open change, wherever the cursor is. It goes away with the change.
     app_draw();
     fake_finish_work();
     CHECK(!shows("Restore"));
@@ -3406,7 +3218,6 @@ static void test_old_lines(void) {
     app_command(COMMAND_UNDO);
     CHECK(has_text("one\ntwo\nthree\nfour\nnew\n") && !fake.modified);
 
-    // It takes all changes that are selected, as one edit.
     app_command(COMMAND_SELECT_ALL);
     run_action("git: restore");
     CHECK(has_text(fake.committed));
@@ -3417,7 +3228,6 @@ static void test_old_lines(void) {
     app_command(COMMAND_UNDO);
     CHECK(has_text("one\ntwo\nthree\nfour\nnew\n"));
 
-    // After a commit there is nothing to show any more.
     app_draw();
     fake_finish_work();
     click_bar(1);
@@ -3429,7 +3239,6 @@ static void test_old_lines(void) {
     stop();
 }
 
-// The breaks at the ends of both texts are what they were, too.
 static void test_restoring_ends(void) {
     static const struct {
         const char *committed;
@@ -3450,7 +3259,6 @@ static void test_restoring_ends(void) {
         {"a\n", "a", NULL},
         {"a\n\n", "a", NULL},
         {"a\r\nb\r\n", "a\r\nc\r\n", NULL},
-        // Each line has the break that it had.
         {"a\r\nb\r\nc\nd\r\ne\r\n", "a\r\nb\r\nC\nd\r\ne\r\n", "a\r\nb\r\nc\r\nd\r\ne\r\n"},
         {"a\nb\r\nc\nd\n", "a\nc\nd\n", NULL},
         {"a\nb\nc\r\nd\r\n", "a\nb\n", NULL},
@@ -3515,7 +3323,6 @@ static void test_line_endings(void) {
     app_draw();
     fake_finish_work();
 
-    // A line that only ends differently differs, and has its old one in the same place.
     CHECK(bar_at(0) == 0 && bar_at(1) == theme->changed && bar_at(2) == 0 && bar_at(3) == theme->changed);
     click_bar(1);
     CHECK(old_rows() == 1);
@@ -3526,14 +3333,12 @@ static void test_line_endings(void) {
     CHECK(state_of(4) == LINE_SAME && state_of(5) == LINE_REMOVED && state_of(6) == LINE_ADDED);
     CHECK(app_close_tab());
 
-    // What is typed counts before it is saved.
     app_command(COMMAND_DOCUMENT_END);
     app_command(COMMAND_NEWLINE);
     app_draw();
     fake_finish_work();
     CHECK(bar_at(1) == theme->changed && bar_at(3) == 0);
 
-    // The open change takes back only its own line.
     click_bar(1);
     click_bar(1);
     Box button = restore_button(&app.left.view, &(LineChange){1, 1, 1, 1});
@@ -3543,7 +3348,6 @@ static void test_line_endings(void) {
     fake_answer(DONT_SAVE);
     stop();
 
-    // Where Git converts the endings, only what else differs is a change.
     fake.committed = "one\ntwo\nthree\n";
     fake.compared = ":100644 100644 aa 00 M\na.txt\n";
     fake.endings_converted = true;
@@ -3559,7 +3363,6 @@ static void test_line_endings(void) {
     check_returns(true);
     check_returns(false);
 
-    // The cursor follows its line when another program also changes how that ends.
     fake.committed = NULL;
     static const char *const edits[][2] = {
         {"one\ntwo\nlast", "one\ntwo\nnew\nmore\nlast\n"},
@@ -3600,13 +3403,13 @@ static void test_changes(void) {
     run_action("git: show changes");
     fake_finish_work();
     CHECK(current_listing() && strcmp(display_name(current_tab()), "Changes") == 0 && !is_modified(current_tab()));
-    CHECK(lists("new.txt\nfresh\n\nsrc/a.txt\n4\n5\n6\n7\nseven\nnew\n8\n9\n10\n\n12\n13\n14\n15\n\nsrc/gone.txt\n1\n2\n"));
+    CHECK(text_begins("new.txt\nfresh\n\nsrc/a.txt\n4\n5\n6\n7\nseven\nnew\n8\n9\n10\n\n12\n13\n14\n15\n\n"
+                      "src/gone.txt\n1\n2\n"));
     CHECK(state_of(0) == LINE_ADDED && state_of(1) == LINE_ADDED && state_of(3) == LINE_CHANGED);
     CHECK(state_of(6) == LINE_SAME && state_of(7) == LINE_REMOVED && state_of(8) == LINE_REMOVED);
     CHECK(state_of(9) == LINE_ADDED && state_of(10) == LINE_SAME && state_of(17) == LINE_ADDED);
     CHECK(state_of(19) == LINE_REMOVED && state_of(20) == LINE_REMOVED);
 
-    // The keys go from change to change. An old line leads to what is there now, and a file that is gone nowhere.
     CHECK(cursor_line() == 1);
     app_command(COMMAND_DOWN);
     CHECK(cursor_line() == 7);
@@ -3622,25 +3425,22 @@ static void test_changes(void) {
     app_command(COMMAND_UP);
     CHECK(cursor_line() == 17);
 
-    // The list follows the files, and stays in the same place.
     fake_file("/project/new.txt", "fresh\nmore\n");
     fake_change("/project");
     fake_wait(5);
-    CHECK(lists("new.txt\nfresh\nmore\n\nsrc") && cursor_line() == 18);
+    CHECK(text_begins("new.txt\nfresh\nmore\n\nsrc") && cursor_line() == 18);
     uint64_t revision = app.left.editor.revision;
     fake_change("/project");
     fake_wait(5);
     CHECK(app.left.editor.revision == revision && cursor_line() == 18);
 
-    // It has what isn't saved, once it is in sight again.
     app_open("/project/new.txt");
     app_command(COMMAND_DOCUMENT_START);
     type("typed ");
     run_action("git: show changes");
     fake_finish_work();
-    CHECK(lists("new.txt\ntyped fresh\nmore\n") && tab_count() == tabs + 1);
+    CHECK(text_begins("new.txt\ntyped fresh\nmore\n") && tab_count() == tabs + 1);
 
-    // The other comparison has a tab of its own.
     run_action("git: compare to main");
     fake_wait(5);
     CHECK(strcmp(display_name(current_tab()), "Changes since origin/main") == 0 && tab_count() == tabs + 2);
@@ -3649,7 +3449,6 @@ static void test_changes(void) {
     CHECK(strcmp(display_name(current_tab()), "Changes since origin/main") == 0);
     CHECK(app_close_tab());
 
-    // Files that can't be shown have only their names, and a list can become empty.
     fake_file_bytes("/project/new.bin", "a\0b", 3);
     fake.compared = "";
     fake.fresh = "new.bin\n";
@@ -3663,7 +3462,6 @@ static void test_changes(void) {
     app_command(COMMAND_DOWN);
     CHECK(app_key(KEY_ENTER, 0) && current_listing());
 
-    // Without a main branch there is nothing to compare with.
     fake.main_missing = true;
     int questions = fake.questions;
     fake_answer(0);
@@ -3679,7 +3477,6 @@ static void test_changes(void) {
     CHECK(fake.questions == questions + 2 && strstr(fake.last_detail, "temporary copy"));
     fake.changes_fail = false;
 
-    // Closing everything while Git is being asked does no harm.
     run_action("git: show changes");
     fake_answer(DONT_SAVE);
     run_action("workspace: close");
@@ -3700,7 +3497,6 @@ static void test_new_document(void) {
     fake_finish_work();
     CHECK(strcmp(fake_contents("/new.txt"), "text") == 0 && strcmp(current_path(), "/new.txt") == 0);
 
-    // Save As while another save runs still asks where to save.
     type("more ");
     app_command(COMMAND_SAVE);
     fake_choose("/other.txt");
@@ -3719,7 +3515,6 @@ static void test_recovery(void) {
     CHECK(recovery && strstr(recovery, "/a.txt") && strstr(recovery, "unsaved saved"));
     fake_file("/recovery/crashed", recovery);
 
-    // Saving makes the recovery file pointless, so it goes away.
     app_command(COMMAND_SAVE);
     fake_finish_work();
     CHECK(!fake_contents("/recovery/1"));
@@ -3736,7 +3531,6 @@ static void test_recovery(void) {
     fake_wait(1.1);
     CHECK(strstr(fake_contents("/recovery/crashed"), "more unsaved saved") && !fake_contents("/recovery/1"));
 
-    // The file moved on after the crash, so saving over it needs a decision.
     fake_answer(0);
     app_command(COMMAND_SAVE);
     fake_finish_work();
@@ -3766,7 +3560,6 @@ static void test_saving_shared(void) {
     fake.shared = "/a.txt";
     start("/a.txt");
 
-    // Undo brings back what the file has, but the copy stays while the save writes into it.
     type("my ");
     fake_wait(1.1);
     CHECK(fake_contents("/recovery/1") && !fake_contents("/recovery/2"));
@@ -3782,7 +3575,6 @@ static void test_saving_shared(void) {
     fake_finish_work();
     CHECK(!fake_contents("/recovery/1"));
 
-    // So does typing, and that is recovered too.
     app_command(COMMAND_DOCUMENT_START);
     type("1");
     app_command(COMMAND_SAVE);
@@ -3945,6 +3737,30 @@ static void test_reloading_half_written(void) {
     stop();
 }
 
+static void test_failing_save_as(void) {
+    fake_file("/a.txt", "a");
+    fake_file("/b.txt", "b");
+    start("/a.txt");
+    fake.writes_fail = true;
+    fake_choose("/b.txt");
+    app_command(COMMAND_SAVE_AS);
+    fake_finish_work();
+    CHECK(strstr(fake.last_question, "Couldn’t save “b.txt”") && fake.modified && text_is("a"));
+    fake_wait(5);
+    CHECK(strstr(fake_contents("/recovery/1"), "/b.txta"));
+    fake_answer(CANCEL);
+    CHECK(app_close_tab() && tab_count() == 1);
+
+    type("my ");
+    app_command(COMMAND_UNDO);
+    CHECK(text_is("a") && fake.modified);
+    fake.writes_fail = false;
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(!fake.modified && strcmp(fake_contents("/b.txt"), "a") == 0 && !fake_contents("/recovery/1"));
+    stop();
+}
+
 static void test_recovery_after_save_as(void) {
     fake_file("/a.txt", "a");
     fake_file("/b.txt", "b");
@@ -3974,7 +3790,6 @@ static void test_recovering_tabs(void) {
     fake_wait(1.1);
     CHECK(strstr(fake_contents("/recovery/1"), "my a") && strstr(fake_contents("/recovery/2"), "my b"));
 
-    // A tab that closes takes its recovery file along, and the next one uses the place again.
     fake_answer(DONT_SAVE);
     app_close_tab();
     CHECK(!fake_contents("/recovery/2") && fake_contents("/recovery/1"));
@@ -3985,7 +3800,6 @@ static void test_recovering_tabs(void) {
 
     app_stop();
 
-    // One question brings all of them back, next to the file that Swan was started with.
     int questions = fake.questions;
     fake.orphans[0] = "/recovery/1";
     fake.orphans[1] = "/recovery/2";
@@ -4041,7 +3855,6 @@ static void test_find(void) {
     CHECK(!fake.modified);
     stop();
 
-    // Editing while the bar is open must not leave it pointing past the text.
     fake_file("/a.txt", "some words here");
     start("/a.txt");
     app_key(KEY_END, 0);
@@ -4065,7 +3878,7 @@ static void test_find(void) {
 static const struct {
     const char *bytes;
     size_t width; // 0 for a tab.
-    char letter;  // The same in both cases.
+    char letter;  // The same in both cases, and for signs that count as the same letter.
 } symbols[] = {{"a", 1, 'a'},  {"A", 1, 'a'},  {"b", 1, 'b'},           {"k", 1, 'k'},
                {"\t", 0, '\t'}, {"中", 2, 'z'}, {"\xE2\x84\xAA", 1, 'k'}};
 
@@ -4081,7 +3894,6 @@ static size_t write_symbols(const unsigned char *text, size_t length, char *out)
     return size;
 }
 
-// Searches through the whole line, and sets which columns are in a match.
 static void match_columns(const unsigned char *text, size_t length, const unsigned char *query, size_t query_length,
                           bool *columns) {
     size_t tab_width = (size_t)app.left.editor.tab_width;
@@ -4188,6 +4000,55 @@ static void test_hidden_characters(void) {
     stop();
 }
 
+static bool draws(const char *text, const char *sign) {
+    fake_file("/signs.txt", text);
+    start("/signs.txt");
+    bool drawn = is_drawn(sign);
+    stop();
+
+    return drawn;
+}
+
+static void test_invisible_characters(void) {
+    static const char *const newlines[] = {"\xC2\x85", "\xE2\x80\xA8", "\xE2\x80\xA9"};
+    static const char *const others[] = {"\xC2\x80", "\xC2\x9F", "\xC2\xAD", "\xE2\x80\x8B", "\xE2\x80\xAE",
+                                         "\xE2\x81\xA0", "\xEF\xBB\xBF", "\xF3\xA0\x80\x81", "\xE3\x85\xA4",
+                                         "\xEF\xBF\xBC"};
+    char text[16];
+
+    for (size_t i = 0; i < sizeof newlines / sizeof *newlines; i++) {
+        snprintf(text, sizeof text, "a%sb", newlines[i]);
+        CHECK(draws(text, "␤") && !draws(text, newlines[i]));
+    }
+
+    for (size_t i = 0; i < sizeof others / sizeof *others; i++) {
+        snprintf(text, sizeof text, "a%sb", others[i]);
+        CHECK(draws(text, "⬚") && !draws(text, others[i]));
+    }
+
+    static const char *const groups[] = {"\xE2\x80\x8D", "\t\xE2\x80\x8C\xE2\x80\x8C", "\xEF\xBF\xBC\xEF\xB8\x8F",
+                                         "\t\xF3\xA0\x81\x81\xF3\xA0\x81\x82", "\xE1\x85\x9F\xE1\x85\xA0"};
+
+    for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
+        CHECK(draws(groups[i], "⬚"));
+    }
+
+    static const char *const ordinary[] = {
+        "👨\xE2\x80\x8D👩\xE2\x80\x8D👧",
+        "ی\xE2\x80\x8C",
+        "क\xE0\xA5\x8D\xE2\x80\x8Dष",
+        "🏴\xF3\xA0\x81\xA7\xF3\xA0\x81\xBF",
+        "\xE1\x84\x80\xE1\x85\xA0\xE1\x86\xA8",
+        "\xE1\xA0\x8E",
+        "\xC2\xA0",
+        "\xE3\x80\x80",
+    };
+
+    for (size_t i = 0; i < sizeof ordinary / sizeof *ordinary; i++) {
+        CHECK(draws(ordinary[i], ordinary[i]) && !draws(ordinary[i], "⬚"));
+    }
+}
+
 static void test_input_methods(void) {
     fake_file("/a.txt", "caf");
     start("/a.txt");
@@ -4215,7 +4076,6 @@ static void test_pairs(void) {
     type(")");
     app_key(KEY_ENTER, 0);
 
-    // What an input method produces is left as it is.
     app_compose("(", 1, 1);
     type("(");
     app_text("[", 1, 4, 5);
@@ -4264,7 +4124,6 @@ static void test_pairs_in_code(void) {
     check_typing("/a.md", "```js\nf(", "```js\nf()");
     check_typing("/a.md", "```js\n// (", "```js\n// (");
 
-    // Selected text is still wrapped.
     fake_file("/a.c", "// a");
     start("/a.c");
     app_command(COMMAND_SELECT_ALL);
@@ -4318,7 +4177,6 @@ static uint32_t color_of(char character) {
     return 0;
 }
 
-// What a frame has no time for has its colours in the next one.
 static void test_colors_of_next_frame(void) {
     fake_file("/a.md", "p *a*\n\nq *b*\n\nr *c*\n\ns *d*\n");
     start("/a.md");
@@ -4342,7 +4200,6 @@ static void test_installed_language(void) {
     language_installed();
     CHECK(color_of('c') != color_of('1'));
 
-    // The file in another tab has its colours too, once that is in sight again.
     language->installed = language->prepared = false;
     language->rules = NULL;
     language_installed();
@@ -4485,7 +4342,6 @@ static void test_colors(void) {
         CHECK(color_of('x') == theme->text && color_of('r') == theme->text);
     }
 
-    // Saving it under another name decides the language again.
     type("/");
     fake_choose("/a.c");
     app_command(COMMAND_SAVE_AS);
@@ -4512,13 +4368,11 @@ static void test_idle(void) {
     stop();
 }
 
-// With and without the sidebar.
 static void test_zoomed_sidebar(void) {
     fake_file("/project/twenty characters.c", "");
     fake_file("/project/a name that never fits beside the text.c", "");
     start("/project");
 
-    // The same characters fit in every size, and the way back ends where it began.
     for (int dragged = 0; dragged < 2; dragged++) {
         if (dragged) {
             drag(app.left.x, app.left.x + 33);
@@ -4536,13 +4390,12 @@ static void test_zoomed_sidebar(void) {
             }
         }
 
-        // By now the text needs the room.
+        // The text always keeps this much room.
         CHECK(app.font_size == 39 && app.left.view.width == 240);
         app_command(COMMAND_ZOOM_RESET);
         CHECK(app.left.x == before && app.font_size == 13);
     }
 
-    // A narrow window limits it only for as long as it is narrow.
     float wide = app.left.x;
     app_resize(400, 300, 2);
     CHECK(app.left.x == 160);
@@ -4557,7 +4410,6 @@ static void test_zoomed_sidebar(void) {
     app_resize(800, 600, 2);
     CHECK(app.left.x == wide);
 
-    // What is dragged while the text is large scales from there.
     app_command(COMMAND_ZOOM_IN);
     drag(app.left.x, 300);
     app_command(COMMAND_ZOOM_RESET);
@@ -4601,7 +4453,7 @@ static void change_settings(const char *text) {
     fake_change("build/home/.swan");
 }
 
-// The dot has the message only while the mouse is on it.
+// NULL if there is no dot. It has the message only while the mouse is on it.
 static bool complains(const char *wanted) {
     const Frame *frame = app_draw();
     const DrawItem *dot = NULL;
@@ -4628,11 +4480,9 @@ static void test_settings(void) {
     start("/a.txt");
     CHECK(app.font_size == 20 && app.left.view.font.cell_width == 12 && fake.appearance == APPEARANCE_DARK);
 
-    // Another program saves it.
     change_settings("theme = \"light\"\n");
     CHECK(app.font_size == 13 && fake.appearance == APPEARANCE_LIGHT && complains(NULL));
 
-    // What is wrong keeps the last value that worked. The rest applies, unless the file isn't TOML.
     static const struct {
         const char *text;
         const char *problem;
@@ -4659,13 +4509,11 @@ static void test_settings(void) {
     change_settings("theme = \"dark\"\n");
     CHECK(complains(NULL) && fake.appearance == APPEARANCE_DARK);
 
-    // Nothing in the folder but this file matters, and a missing one is like an empty one.
     change_settings("font_size = 30\ntheme = \"dark\"\n");
     CHECK(app.font_size == 30);
     change_settings(NULL);
     CHECK(app.font_size == 13 && fake.appearance == APPEARANCE_SYSTEM && complains(NULL));
 
-    // If the system didn't notice, becoming active is enough.
     fake_file(settings_path, "font_size = 10\n");
     app_set_active(true);
     CHECK(app.font_size == 10);
@@ -4678,7 +4526,6 @@ static void test_opening_settings(void) {
     CHECK(strcmp(current_path(), settings_path) == 0 && shows("# font_size: ") && shows("# theme: "));
     CHECK(!fake.modified && complains(NULL) && app.font_size == 13);
 
-    // It applies once it is saved.
     app_command(COMMAND_DOCUMENT_END);
     type("font_size = 22\n");
     CHECK(app.font_size == 13);
@@ -4694,7 +4541,6 @@ static void test_opening_settings(void) {
     fake_finish_work();
     CHECK(complains(NULL));
 
-    // The next time it is there already.
     run_action("settings: open");
     CHECK(tab_count() == 1 && shows("font_size = 22"));
     stop();
@@ -4711,7 +4557,6 @@ static void test_saving_zoom(void) {
     fake_file(settings_path, "# Mine\nfont_size = 13 # small\n\ntheme = \"dark\"\n");
     start("/a.txt");
 
-    // The file waits until the key is let go.
     for (int i = 0; i < 20; i++) {
         app_command(COMMAND_ZOOM_IN);
         fake_wait(0.1);
@@ -4723,7 +4568,6 @@ static void test_saving_zoom(void) {
     app_command(COMMAND_ZOOM_RESET);
     CHECK(app_may_close() && saved_as("# Mine\nfont_size = 13 # small\n\ntheme = \"dark\"\n"));
 
-    // Somebody else's change to the rest is kept, and one to the size wins.
     app_command(COMMAND_ZOOM_IN);
     change_settings("theme = \"light\"\n");
     CHECK(app.font_size == 14 && fake.appearance == APPEARANCE_LIGHT);
@@ -4734,7 +4578,6 @@ static void test_saving_zoom(void) {
     fake_wait(1);
     CHECK(app.font_size == 30 && saved_as("font_size = 30\n"));
 
-    // A file that is wrong stays as it is. Once it is right, the size goes in.
     change_settings("font_size = 30\ntheme = \n");
     app_command(COMMAND_ZOOM_IN);
     fake_wait(1);
@@ -4743,7 +4586,6 @@ static void test_saving_zoom(void) {
     fake_wait(1);
     CHECK(saved_as("font_size = 31\n") && app.font_size == 31 && complains(NULL));
 
-    // So it is if only the size is wrong, while the rest applies.
     change_settings("font_size = \"20\"\ntheme = \"light\"\n");
     CHECK(app.font_size == 31 && fake.appearance == APPEARANCE_LIGHT);
     app_command(COMMAND_ZOOM_IN);
@@ -4755,7 +4597,6 @@ static void test_saving_zoom(void) {
     fake_wait(1);
     CHECK(saved_as("font_size = 32\n") && app.font_size == 32 && complains(NULL));
 
-    // A mistake elsewhere holds back neither somebody else's size nor the one from zooming.
     app_command(COMMAND_ZOOM_IN);
     change_settings("font_size = 25\ntheme = 1\n");
     fake_wait(1);
@@ -4776,7 +4617,6 @@ static void test_saving_zoom(void) {
     CHECK(saved_as("font_size = 33\n") && complains(NULL));
     stop();
 
-    // A file appears only when it has something to say.
     start(NULL);
     app_command(COMMAND_ZOOM_IN);
     app_command(COMMAND_ZOOM_OUT);
@@ -4788,7 +4628,6 @@ static void test_saving_zoom(void) {
     stop();
 }
 
-// On a slow disk, a lot can happen before the file is written.
 static void test_slow_zoom(void) {
     fake_file("/a.txt", "a");
     fake_file(settings_path, "font_size = 13\n");
@@ -4798,7 +4637,6 @@ static void test_slow_zoom(void) {
     fake_wait(1);
     CHECK(is_saving_zoom() && saved_as("font_size = 13\n"));
 
-    // Zooming further is saved after that, and the first write doesn't bring its size back.
     app_command(COMMAND_ZOOM_IN);
     fake_wait(1);
     fake.busy = false;
@@ -4807,7 +4645,6 @@ static void test_slow_zoom(void) {
     fake_wait(1);
     CHECK(saved_as("font_size = 15\n") && app.font_size == 15);
 
-    // So is the tab with the file.
     fake.busy = true;
     app_command(COMMAND_ZOOM_IN);
     fake_wait(1);
@@ -4821,7 +4658,6 @@ static void test_slow_zoom(void) {
     CHECK(saved_as("font_size = 16\ntheme = \"dark\"\n") && !fake.modified && fake.questions == 0);
     CHECK(app.font_size == 16 && fake.appearance == APPEARANCE_DARK);
 
-    // A tab with unsaved changes can go meanwhile.
     type("# more\n");
     fake.busy = true;
     app_command(COMMAND_ZOOM_IN);
@@ -4832,7 +4668,6 @@ static void test_slow_zoom(void) {
     fake_wait(1);
     CHECK(saved_as("font_size = 17\ntheme = \"dark\"\n"));
 
-    // Quitting waits for it, and saves what is new since.
     fake.busy = true;
     app_command(COMMAND_ZOOM_IN);
     fake_wait(1);
@@ -4843,7 +4678,6 @@ static void test_slow_zoom(void) {
     CHECK(fake.quit && app_may_close() && saved_as("font_size = 19\ntheme = \"dark\"\n"));
     stop();
 
-    // So does opening a file that is being made.
     start(NULL);
     fake.busy = true;
     app_command(COMMAND_ZOOM_IN);
@@ -4856,7 +4690,26 @@ static void test_slow_zoom(void) {
     stop();
 }
 
-// Swan can only follow the folder if it is there.
+static void test_canceled_save_as(void) {
+    fake_file("/a.txt", "a");
+    fake_file(settings_path, "font_size = 13\n");
+    start("/a.txt");
+    fake.busy = true;
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    fake_file(settings_path, "font_size = 20\n");
+    fake_choose(settings_path);
+    app_command(COMMAND_SAVE_AS);
+    fake_file(settings_path, "font_size = 21 # changed\n");
+    fake_answer(1);
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(strstr(fake.last_question, "changed on disk") && fake.modified && text_is("a"));
+    fake_wait(5);
+    CHECK(fake_contents("/recovery/1") && strstr(fake_contents("/recovery/1"), "settings.toml"));
+    stop();
+}
+
 static void test_missing_settings_folder(void) {
     char home[] = "build/new-home-XXXXXX";
     char folder[64];
@@ -4873,12 +4726,10 @@ static void test_zoom_in_open_settings(void) {
     fake_file(settings_path, "\xEF\xBB\xBF" "font_size = 13\n");
     start(settings_path);
 
-    // Without unsaved changes the tab stays the same as the file.
     app_command(COMMAND_ZOOM_IN);
     fake_wait(1);
     CHECK(saved_as("\xEF\xBB\xBF" "font_size = 14\n") && shows("font_size = 14") && !fake.modified);
 
-    // Unsaved ones stay in the tab, and saving them asks nothing.
     app_command(COMMAND_DOCUMENT_END);
     type("theme = \"dark\"\n");
     app_command(COMMAND_ZOOM_IN);
@@ -4886,7 +4737,6 @@ static void test_zoom_in_open_settings(void) {
     CHECK(saved_as("\xEF\xBB\xBF" "font_size = 15\n") && fake.modified);
     CHECK(shows("font_size = 15") && shows("theme = \"dark\"") && fake.appearance == APPEARANCE_SYSTEM);
 
-    // Also in a tab that isn't shown.
     app_open("/a.txt");
     app_command(COMMAND_ZOOM_IN);
     fake_wait(1);
@@ -4898,7 +4748,6 @@ static void test_zoom_in_open_settings(void) {
     CHECK(saved_as("\xEF\xBB\xBF" "font_size = 16\ntheme = \"dark\"\n") && fake.questions == 0);
     CHECK(app.font_size == 16 && fake.appearance == APPEARANCE_DARK && !fake.modified);
 
-    // A save that is still running comes first.
     app_command(COMMAND_DOCUMENT_END);
     type("# more\n");
     app_command(COMMAND_ZOOM_IN);
@@ -5000,7 +4849,6 @@ static void fuzz(uint64_t seed) {
     stop();
 }
 
-// Files come and go while everything is clicked.
 static void fuzz_sidebar(uint64_t seed) {
     static const char *const paths[] = {"/w/a/b/c.txt", "/w/a/b/d/e.txt", "/w/a/f.c", "/w/é/漢字.txt", "/w/empty/",
                                         "/w/g.txt", "/w/a", "/w/a/b", "/w/.git/x", "/w/\xFF\x01\t.txt",
@@ -5082,7 +4930,7 @@ static void fuzz_sidebar(uint64_t seed) {
         fake_finish_work();
         fake_forget_answers();
 
-        // The panel can close it.
+        // The command panel can close the workspace.
         if (!workspace_folder()) {
             app_open("/w");
         }
@@ -5107,7 +4955,6 @@ static size_t cursor_offset(void) {
     return context.base + context.selection_start;
 }
 
-// How many pieces the underlines of the mistakes are drawn in.
 static size_t underlined(void) {
     const Frame *frame = app_draw();
     size_t steps = 0;
@@ -5135,7 +4982,6 @@ static void test_problems_on_long_line(void) {
     app_command(COMMAND_DOCUMENT_END);
     CHECK(underlined() == 0);
 
-    // One that begins before what is in sight and ends after it.
     const SaidProblem across[] = {{0, 10, 2990, 1, "across"}, {0}};
     say_problems("file:///a.c", 1, across);
     app.left.view.scroll_x /= 2;
@@ -5149,7 +4995,6 @@ static void test_problems(void) {
     begin_server("{\"textDocumentSync\":2}");
     const SaidProblem problems[] = {{0, 8, 11, 1, "one is unknown"}, {1, 8, 11, 2, "two is unknown"}, {0}};
     say_problems("file:///a.c", 1, problems);
-    // The message of the cursor's line is next to it.
     CHECK(shows("one is unknown") && !shows("two is unknown"));
     CHECK(app_key(KEY_DOWN, 0) && shows("two is unknown") && !shows("one is unknown"));
 
@@ -5157,11 +5002,9 @@ static void test_problems(void) {
     CHECK(app_key(KEY_F8, 0) && cursor_offset() == 8 && shows("one is unknown"));
     CHECK(app_key(KEY_F8, MODIFIER_SHIFT) && cursor_offset() == 21);
 
-    // Escape closes what F8 opened, and keeps the cursor.
     size_t open = app_draw()->count;
     CHECK(app_key(KEY_ESCAPE, 0) && app_draw()->count != open && cursor_offset() == 21);
 
-    // The mouse has to rest on a problem.
     app_command(COMMAND_DOCUMENT_END);
     Box cursor = app_cursor_box();
     CHECK(!shows("one is unknown"));
@@ -5179,7 +5022,6 @@ static void test_problems(void) {
     fake_wait(1);
     CHECK(!shows("one is unknown"));
 
-    // While typing, the message waits.
     CHECK(app_key(KEY_UP, 0) && shows("two is unknown"));
     type("x");
     CHECK(!shows("two is unknown"));
@@ -5214,7 +5056,6 @@ static void test_suggestions(void) {
     type("p");
     type("r");
     CHECK(say_suggestions(items) && shows("printf int") && shows("primes") && !shows("zebra"));
-    // The first answer was complete, so Swan doesn't ask again.
     type("i");
     CHECK(!say_suggestions(items) && shows("private"));
     type("v");
@@ -5227,7 +5068,6 @@ static void test_suggestions(void) {
     CHECK(app_key(KEY_ENTER, 0));
     check_document("int a;\nprintf\n");
 
-    // One that needs a change elsewhere is undone in one step.
     type("p");
     CHECK(say_suggestions(items) && app_key(KEY_TAB, 0));
     check_document("#use primes\nint a;\nprintf\nprimes");
@@ -5235,19 +5075,16 @@ static void test_suggestions(void) {
     app_command(COMMAND_UNDO);
     check_document("int a;\nprintf\np");
 
-    // Nothing to add, so Enter is a new line.
     type("rintf");
     CHECK(say_suggestions(items) && shows("printf int") && app_key(KEY_ENTER, 0));
     check_document("int a;\nprintf\nprintf\n");
 
-    // Escape and moving away close the list. The shortcut opens it anywhere.
     app_command(COMMAND_SUGGEST);
     CHECK(say_suggestions(items) && shows("zebra") && app_key(KEY_ESCAPE, 0) && !shows("zebra"));
     CHECK(app_key(' ', MODIFIER_CONTROL) && say_suggestions(items) && shows("zebra"));
     CHECK(app_key(KEY_LEFT, 0) && !shows("zebra"));
     app_command(COMMAND_DOCUMENT_END);
 
-    // Not in comments or numbers.
     type("// p");
     CHECK(!say_suggestions(items));
     app_command(COMMAND_DELETE_LINE_LEFT);
@@ -5263,7 +5100,6 @@ static void test_suggestions(void) {
     CHECK(app_key(KEY_ENTER, 0));
     check_document("int a;\nprintf\nprintf\n\"file.h\"");
 
-    // A click takes what it is on, and a crash leaves nothing behind.
     app_command(COMMAND_NEWLINE);
     app_command(COMMAND_SUGGEST);
     CHECK(say_suggestions(items));
@@ -5307,7 +5143,6 @@ static void test_suggested_values(void) {
     stop();
 }
 
-// These leave a place open for what comes next.
 static void test_suggested_snippets(void) {
     static const char property[] =
         "[{\"label\":\"align-content\",\"insertTextFormat\":2,\"textEdit\":{\"newText\":\"align-content: $0;\",\"range\":"
@@ -5335,14 +5170,12 @@ static void test_suggested_snippets(void) {
     type("<p ");
     type("c");
     CHECK(say_suggestions(attribute) && app_key(KEY_ENTER, 0));
-    // The quote that is there already is passed.
     type("a");
     type("\"");
     type(">");
     CHECK(holds("<p class=\"a\">"));
     stop();
 
-    // What stands in the place is typed over.
     fake_file("/a.c", "");
     start("/a.c");
     begin_server(suggesting);
@@ -5353,7 +5186,6 @@ static void test_suggested_snippets(void) {
     stop();
 }
 
-// The server doesn't know which line endings the file has.
 static void test_suggested_line_endings(void) {
     static const char *const items[] = {
         "[{\"label\":\"block\",\"insertTextFormat\":2,\"insertText\":\"{\\n  ${1:body}\\n}\",\"additionalTextEdits\":[{"
@@ -5398,7 +5230,6 @@ static void test_suggested_line_endings(void) {
     }
 }
 
-// Several letters can come before the next frame, and Swan still knows that they are in a string.
 static void test_no_suggestions_in_string(void) {
     fake_file("/a.html", "<script>let a = 'b';</script>\n");
     start("/a.html");
@@ -5419,7 +5250,6 @@ static void test_no_suggestions_in_string(void) {
     stop();
 }
 
-// The first Objective-C in a header must not change what the open list is for.
 static void test_suggestions_in_header(void) {
     static const char items[] = "[{\"label\":\"classes\"}]";
     fake_file("/a.h", "int a;\n");
@@ -5456,7 +5286,6 @@ static void test_information(void) {
     app_mouse_move(x + 7, y);
     CHECK(shows("intone"));
 
-    // The popup stays while the mouse is on it, or outside for just a moment.
     float height = app_cursor_box().height;
     app_mouse_move(x, y + 2.5f * height);
     fake_wait(1);
@@ -5473,7 +5302,6 @@ static void test_information(void) {
     fake_wait(0.35);
     CHECK(!shows("intone"));
 
-    // A long one can be scrolled, but not past its end.
     app_mouse_move(x, y);
     fake_wait(0.5);
     CHECK(say_result("textDocument/hover", "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"first\\n2\\n3\\n4\\n5\\n6\\n7\\n8\\n9\\n10\\n11\\n12\\n13\\n14"
@@ -5486,13 +5314,11 @@ static void test_information(void) {
     CHECK(shows("first") && app_key(KEY_ESCAPE, 0) && !shows("first"));
     fake_wait(0.5);
 
-    // An answer that comes after the mouse has left isn't shown.
     app_mouse_move(x, y);
     fake_wait(0.5);
     app_mouse_move(x, y + 100);
     CHECK(say_result("textDocument/hover", answer) && !shows("intone"));
 
-    // What is wrong comes first.
     const SaidProblem problems[] = {{0, 8, 11, 1, "unknown"}, {0}};
     say_problems("file:///a.c", 1, problems);
     app_mouse_move(x, y);
@@ -5500,7 +5326,6 @@ static void test_information(void) {
     CHECK(shows("unknown") && say_result("textDocument/hover", answer) && shows("unknownintone"));
     CHECK(app_key(KEY_ESCAPE, 0) && !shows("unknownintone"));
 
-    // With the keyboard, also right after a word, and always with an answer.
     app_command(COMMAND_LINE_END);
     app_command(COMMAND_LEFT);
     CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", answer) && shows("intone"));
@@ -5534,7 +5359,6 @@ static void test_information_nearby(void) {
         fake_wait(0.5);
         CHECK(say_result("textDocument/hover", first) && shows("first word"));
 
-        // Between the two it stays, also on a space or on a word without information.
         float space = x + 2 * 13 * 0.6f;
         app_mouse_move(space, next);
         fake_wait(1);
@@ -5546,7 +5370,6 @@ static void test_information_nearby(void) {
         fake_wait(1);
         CHECK(shows("first word") && app_over_text(x, popup));
 
-        // An answer that comes after the mouse has gone on to the popup isn't shown.
         app_mouse_move(x, next);
         fake_wait(0.5);
         app_mouse_move(x, popup);
@@ -5557,7 +5380,6 @@ static void test_information_nearby(void) {
         CHECK(say_result("textDocument/hover", "{\"contents\":\"next word\"}"));
         CHECK(shows("next word") && !shows("first word"));
 
-        // And back again, from the other direction.
         app_mouse_move(x, y);
         fake_wait(1);
         CHECK(say_result("textDocument/hover", first) && shows("first word"));
@@ -5569,7 +5391,7 @@ static bool server_runs(void) {
     return fake_program_write("", 0);
 }
 
-// The name there has three letters.
+// The definition has a name of three letters.
 static void answer_definition(const char *path, int line, int character) {
     char answer[256];
     snprintf(answer, sizeof answer,
@@ -5594,11 +5416,9 @@ static void test_definition(void) {
     app_follow(x, y);
     answer_definition("/b.h", 2, 4);
 
-    // Another file opens in a tab, and the one before keeps its changes without a question.
     CHECK(strcmp(fake.title, "/b.h") == 0 && !fake.modified && tab_count() == 2 && fake.programs_started == 1);
     CHECK(cursor_offset() == 6 && shows("int two") && !shows("//int one"));
 
-    // The next one does too, and the way back leads through all of them.
     CHECK(app_key(KEY_F12, 0));
     answer_definition("/c.h", 0, 4);
     CHECK(strcmp(fake.title, "/c.h") == 0 && tab_count() == 3 && cursor_offset() == 4);
@@ -5608,7 +5428,6 @@ static void test_definition(void) {
     type("y");
     CHECK(shows("//int oyne"));
 
-    // A file that is open already gets no second tab, and one that was closed comes back.
     app_command(COMMAND_DEFINE);
     answer_definition("/b.h", 2, 4);
     CHECK(strcmp(fake.title, "/b.h") == 0 && tab_count() == 3);
@@ -5621,14 +5440,12 @@ static void test_definition(void) {
     type("x");
     CHECK(fake.modified && shows("int twox") && app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/a.c") == 0);
 
-    // What can't be opened says why.
     app_command(COMMAND_DEFINE);
     answer_definition("/missing.h", 0, 0);
     CHECK(shows("/missing.h") && tab_count() == 3 && strcmp(fake.title, "/a.c") == 0);
     CHECK(app_key(KEY_F12, 0) && say_result("textDocument/definition", "null") && shows("No definition found."));
     CHECK(fake.programs_started == 1 && fake.programs_stopped == 0);
 
-    // An answer that comes after going to another tab leads nowhere.
     app_command(COMMAND_DEFINE);
     app_open("/c.h");
     answer_definition("/a.c", 0, 0);
@@ -5649,7 +5466,7 @@ static void test_same_file(void) {
     app_resize(800, 600, 2);
     begin_server(extras);
 
-    // A definition in the open file only moves the cursor. Servers follow links.
+    // Servers follow links, so the answer has the other path of this file.
     app_command(COMMAND_RIGHT);
     app_command(COMMAND_DEFINE);
     answer_definition("/private/a.c", 150, 4);
@@ -5659,7 +5476,6 @@ static void test_same_file(void) {
     stop();
 }
 
-// The answer itself leads to a file that needs another server, or none.
 static void test_definition_elsewhere(void) {
     fake.folder = "/one";
     fake_file("/one/.clangd", "");
@@ -5685,7 +5501,6 @@ static void test_definition_elsewhere(void) {
     answer_definition("/one/n.txt", 0, 2);
     CHECK(strcmp(fake.title, "/one/n.txt") == 0 && cursor_offset() == 2 && fake.programs_stopped == 2 && server_runs());
 
-    // Another workspace is a new beginning.
     app_open("/one");
     app_open("/two/b.c");
     CHECK(app_key('-', MODIFIER_CONTROL) && tab_count() == 1 && strcmp(current_path(), "/two/b.c") == 0);
@@ -5719,11 +5534,9 @@ static void test_uses(void) {
     CHECK(app_key(KEY_RIGHT, MODIFIER_OPTION) && app_key(KEY_RIGHT, 0));
     fake_wait(1);
 
-    // What was asked while the server started comes once it is ready.
     begin_server("{\"textDocumentSync\":2,\"definitionProvider\":true,\"documentHighlightProvider\":true}");
     CHECK(drawn_in(color) == 0 && say_result(method, uses_of_one) && drawn_in(color) == 2 && selected() == 0);
 
-    // They stay while the cursor does, and go once it is on something else.
     CHECK(app_key(KEY_RIGHT, 0) && app_key(KEY_RIGHT, 0) && app_key(KEY_RIGHT, 0) && drawn_in(color) == 2);
     fake_wait(1);
     CHECK(!say_result(method, uses_of_one));
@@ -5731,7 +5544,6 @@ static void test_uses(void) {
     fake_wait(1);
     CHECK(!say_result(method, uses_of_one));
 
-    // Passing over a name doesn't ask.
     CHECK(app_key(KEY_LEFT, 0));
     fake_wait(0.05);
     CHECK(app_key(KEY_DOWN, 0));
@@ -5742,13 +5554,11 @@ static void test_uses(void) {
     fake_wait(0.1);
     CHECK(say_result(method, uses_of_one) && drawn_in(color) == 2);
 
-    // Neither an edit nor another tab leaves them where the name no longer is.
     type("x");
     CHECK(drawn_in(color) == 0);
     fake_wait(1);
     CHECK(say_result(method, uses_of_one) && drawn_in(color) == 2 && app_key('z', MODIFIER_COMMAND) && drawn_in(color) == 0);
 
-    // A definition is selected and the uses in its file show, here or in another tab.
     float x;
     float y;
     point_at(11, 1, &x, &y);
@@ -5766,7 +5576,6 @@ static void test_uses(void) {
     fake_wait(1);
     CHECK(!say_result(method, uses_of_one));
 
-    // A whole definition instead of a name isn't selected.
     app_command(COMMAND_DEFINE);
     CHECK(say_result("textDocument/definition", "{\"uri\":\"file:///a.c\",\"range\":{\"start\":{\"line\":0,"
                                                 "\"character\":0},\"end\":{\"line\":2,\"character\":0}}}"));
@@ -5789,7 +5598,6 @@ static void test_link(void) {
     point_at(11, 1, &x, &y);
     float height = app_cursor_box().height;
 
-    // Only Command makes a link, also under a mouse that doesn't move, and only once it leads somewhere.
     app_mouse_move(x, y);
     CHECK(!say_result(method, "null"));
     app_hold_command(true);
@@ -5801,7 +5609,6 @@ static void test_link(void) {
     app_hold_command(false);
     CHECK(!app_over_link() && drawn_in(color) == 0 && item_of("o", 2)->color != color);
 
-    // It goes away with the mouse, and an answer that comes later changes nothing.
     app_hold_command(true);
     app_mouse_move(x + 3 * cell, y);
     answer_definition("/folder/b.h", 0, 4);
@@ -5823,7 +5630,6 @@ static void test_link(void) {
     CHECK(!app_over_link());
     app_set_active(true);
 
-    // The name of a file is one link, and a click goes there without asking again.
     app_mouse_move(x + 2 * cell, y - height);
     app_hold_command(true);
     answer_definition("/folder/b.h", 0, 4);
@@ -5834,7 +5640,6 @@ static void test_link(void) {
     CHECK(!say_result(method, "null"));
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(fake.title, "/a.c") == 0);
 
-    // Going there with the keyboard isn't disturbed by the mouse.
     app_mouse_move(x + 100 * cell, y);
     app_command(COMMAND_DOWN);
     app_command(COMMAND_DEFINE);
@@ -5898,7 +5703,6 @@ static void test_references(void) {
     float y;
     point_at(5, 0, &x, &y);
 
-    // The definition leads to the header, and still it shows where the name is used.
     app_follow(x, y);
     answer_definition("/w/a.h", 0, 4);
     CHECK(tab_count() == 1 && lists_references(all, uses, false) && tab_count() == 2);
@@ -5908,7 +5712,6 @@ static void test_references(void) {
     copy_all();
     CHECK(strcmp(fake.clipboard, expected) == 0);
 
-    // It can't be changed or saved, and closes without a question.
     type("x");
     app_compose("x", 1, 1);
     CHECK(app_key(KEY_BACKSPACE, 0) && app_key(KEY_TAB, 0) && app_key('x', MODIFIER_COMMAND) && app_key('v', MODIFIER_COMMAND));
@@ -5918,7 +5721,6 @@ static void test_references(void) {
     copy_all();
     CHECK(strcmp(fake.clipboard, expected) == 0 && !is_modified(current_tab()));
 
-    // Up and Down go from place to place, and Enter opens one.
     app_command(COMMAND_DOCUMENT_START);
     CHECK(app_key(KEY_DOWN, 0) && app_key(KEY_DOWN, 0) && app_key(KEY_ENTER, 0));
     CHECK(strcmp(current_path(), "/w/src/b.c") == 0 && selected() == 3 && cursor_offset() == 6);
@@ -5926,7 +5728,6 @@ static void test_references(void) {
     CHECK(strcmp(current_path(), "/w/src/b.c") == 0 && cursor_offset() == 23);
     CHECK(app_key('-', MODIFIER_CONTROL) && app_key(KEY_DOWN, 0) && app_key(KEY_DOWN, 0) && app_key(KEY_UP, 0));
 
-    // A click goes to a use, to the line around one, or from the name of a file to its first use.
     click_row(15);
     CHECK(selected() == 3 && app_key('-', MODIFIER_CONTROL) && current_listing());
     click_row(3);
@@ -5943,7 +5744,6 @@ static void test_references(void) {
     click_row(1);
     CHECK(current_listing() && shows("/w/gone.c") && app_key(KEY_ESCAPE, 0));
 
-    // Nothing is asked about what the mouse is on, and the row under it stands out.
     app_mouse_move(app.left.x + 100, app.left.y + VIEW_TOP + 6.5f * app.left.view.font.line_height);
     app_hold_command(true);
     fake_wait(1);
@@ -5953,12 +5753,10 @@ static void test_references(void) {
     app_hold_command(false);
     app_mouse_leave();
 
-    // It can be searched.
     app_command(COMMAND_FIND);
     type("l11");
     CHECK(shows("l11") && drawn_in(theme->search_result) == 1 && app_key(KEY_ESCAPE, 0));
 
-    // The way back leads to the definition, and the same name gets no second tab.
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0 && cursor_offset() == 5);
     app_command(COMMAND_DEFINE);
     answer_definition("/w/a.c", 0, 4);
@@ -5966,7 +5764,6 @@ static void test_references(void) {
     CHECK(lists_references(all, list_places(uses, (SaidPlace[]){{"/w/a.c", 1, 10, 13}, {0}}), true) && tab_count() == before);
     CHECK(current_listing() && shows("a.c") && shows("int two = one;"));
 
-    // Unsaved changes of the file count too. A tab that was closed is skipped on the way back.
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0);
     app_command(COMMAND_DOCUMENT_START);
     type("//");
@@ -6069,20 +5866,17 @@ static void test_colors_of_many_files(void) {
     stop();
 }
 
-// The files are read in the background, and until that is done the user can go on with something else.
 static void test_waiting_for_references(void) {
     start_with_uses();
 
-    // It has the text from when it was asked for, also under another name of the file.
     app_command(COMMAND_DOCUMENT_END);
     type("// unsaved");
     find_uses(0);
     CHECK(tab_count() == 1 && strcmp(current_path(), "/w/a.c") == 0);
     fake_finish_work();
-    CHECK(tab_count() == 2 && lists("b.c\none;\ntwo;\n\nlink.c\nint one;\nint two;\n// unsaved"));
+    CHECK(tab_count() == 2 && text_begins("b.c\none;\ntwo;\n\nlink.c\nint one;\nint two;\n// unsaved"));
     CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 7);
 
-    // Only the last name counts, from the moment it is asked about.
     find_uses(0);
     find_uses(1);
     fake_finish_work();
@@ -6098,18 +5892,16 @@ static void test_waiting_for_references(void) {
     fake_answer(DONT_SAVE);
     stop();
 
-    // A change by another program doesn't get in the way, even if the place to go back to is gone.
     start_with_uses();
     find_uses(1);
     fake_file("/w/a.c", "new");
     app_set_active(true);
     CHECK(shows("new"));
     fake_finish_work();
-    CHECK(current_listing() && lists("b.c\none;\ntwo;\n\nlink.c\nint one;\nint two;"));
+    CHECK(current_listing() && text_begins("b.c\none;\ntwo;\n\nlink.c\nint one;\nint two;"));
     CHECK(app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0 && cursor_offset() == 3);
     stop();
 
-    // Nor before the server has answered, whichever of the questions it is at. It is asked again about the new text.
     for (int i = 0; i < 2; i++) {
         start_with_uses();
         define_on(1);
@@ -6127,7 +5919,6 @@ static void test_waiting_for_references(void) {
         stop();
     }
 
-    // But a name that is gone has no uses.
     start_with_uses();
     define_on(1);
     Sent sent = take_sent();
@@ -6148,7 +5939,6 @@ static void test_waiting_for_references(void) {
     fake_answer(DONT_SAVE);
     stop();
 
-    // What leaves the user in place doesn't end the wait.
     for (int step = 0; step < 3; step++) {
         start_with_uses();
         define_on(0);
@@ -6180,7 +5970,6 @@ static void test_waiting_for_references(void) {
         stop();
     }
 
-    // Nor does a key that means nothing in the sidebar, where the keyboard stays after a click with Cmd.
     float x;
     float y;
     start_with_uses();
@@ -6194,7 +5983,6 @@ static void test_waiting_for_references(void) {
     CHECK(current_listing());
     stop();
 
-    // Closing ends the wait even if it has to wait for a save itself.
     for (int i = 0; i < 6; i++) {
         bool quits = i >= 3;
         int step = i % 3;
@@ -6225,7 +6013,6 @@ static void test_waiting_for_references(void) {
         stop();
     }
 
-    // A tab that closes late doesn't end what was asked for since.
     start_with_uses();
     app_open("/w/b.c");
     app_command(COMMAND_SAVE);
@@ -6236,7 +6023,6 @@ static void test_waiting_for_references(void) {
     CHECK(current_listing() && tab_count() == 2);
     stop();
 
-    // Selecting ends it too, with a button that was down before.
     start_with_uses();
     point_at(5, 0, &x, &y);
     app_mouse_down(x, y, 1, false);
@@ -6248,7 +6034,6 @@ static void test_waiting_for_references(void) {
     CHECK(!current_listing());
     stop();
 
-    // So can another save, which then asks for a path.
     start_with_uses();
     type("//");
     app_command(COMMAND_SAVE);
@@ -6388,7 +6173,6 @@ static void test_waiting_for_references(void) {
         stop();
     }
 
-    // Swan can stop before the list is there.
     start_with_uses();
     find_uses(0);
     app_stop();
@@ -6413,13 +6197,11 @@ static void test_no_references(void) {
     float y;
     point_at(5, 0, &x, &y);
 
-    // A name that isn't used is only selected, without a word.
     app_follow(x, y);
     answer_definition("/w/a.c", 0, 4);
     CHECK(say_references(own, "[]", false) && tab_count() == 1 && selected() == 3 && cursor_offset() == 4);
     CHECK(!has_popup());
 
-    // A use still leads to the definition.
     app_command(COMMAND_DOCUMENT_END);
     app_follow(x + 7 * 13 * 0.6f, y + app_cursor_box().height);
     answer_definition("/w/b.h", 0, 4);
@@ -6432,7 +6214,6 @@ static void test_no_references(void) {
     CHECK(lists_references(own, use, false) && strcmp(fake.title, "one") == 0 && app_close_tab());
     app_open("/w/a.c");
 
-    // An answer that comes after going to another tab leads nowhere.
     app_command(COMMAND_DOCUMENT_START);
     app_follow(x, y);
     answer_definition("/w/a.c", 0, 4);
@@ -6486,7 +6267,6 @@ static void look_for_one(void) {
     CHECK(say_references(list_places(own, here), "[]", false) && !current_listing());
 }
 
-// Without a project, Swan finds the files itself.
 static void test_references_without_project(void) {
     static const SaidPlace use[] = {{"/w/b.c", 2, 0, 3}, {0}};
     static const SaidProblem none[] = {{0}};
@@ -6515,7 +6295,6 @@ static void test_references_without_project(void) {
     CHECK(has_option(&sent, "/w/src/a.c", "-idirafter/w/own") && has_option(&sent, "/w/src/a.c", "-xc"));
     free_sent(&sent);
 
-    // The server reads every file with the word before it is asked again, and closes each one that it has read.
     look_for_one();
     fake_finish_work();
     sent = take_sent();
@@ -6535,7 +6314,6 @@ static void test_references_without_project(void) {
     CHECK(lists_references(uses, uses, false) && current_listing() && shows("b.c") && !has_popup());
     CHECK(app_close_tab() && strcmp(current_path(), "/w/src/a.c") == 0);
 
-    // What it has read already isn't read again, unless it or the headers have changed.
     look_for_one();
     fake_finish_work();
     CHECK(lists_references(uses, uses, false) && current_listing() && app_close_tab());
@@ -6559,12 +6337,11 @@ static void test_references_without_project(void) {
     look_for_one();
     fake_finish_work();
 
-    // A server that never says that it has read a file isn't waited for forever.
+    // Swan stops waiting for a server that never says that it has read a file.
     CHECK(!say_references(uses, uses, false));
     fake_wait(11);
     CHECK(lists_references(uses, uses, false) && current_listing() && app_close_tab());
 
-    // Going to another tab or typing ends the search, before and after the files are found.
     for (int i = 0; i < 4; i++) {
         look_for_one();
 
@@ -6619,7 +6396,6 @@ static void test_index_links(void) {
     stop();
 }
 
-// Opening something by hand works wherever its link leads.
 static void test_index_folder_links(void) {
     fake_file("/w/a.c", "#include <far.h>\nint one;");
     fake_file("/workspace/escape.c", "int two;");
@@ -6659,7 +6435,6 @@ static void test_index_linked_root(void) {
     stop();
 }
 
-// The server reads the project before anybody asks.
 static void test_reading_ahead(void) {
     static const char token[] = "backgroundIndexProgress";
     static const SaidPlace use[] = {{"/w/b.c", 0, 0, 3}, {0}};
@@ -6689,7 +6464,6 @@ static void test_reading_ahead(void) {
         snprintf(answer, sizeof answer, "{\"id\":%d,\"result\":[]}", request_id(last));
         free_sent(&sent);
 
-        // The end of earlier work says nothing about these files, and neither does that of other work.
         say_progress(token, "end");
         start_progress(token);
 
@@ -6707,7 +6481,6 @@ static void test_reading_ahead(void) {
         look_for_one();
         fake_finish_work();
 
-        // Without a file to read, it is asked right away.
         if (early || changed) {
             sent = take_sent();
             CHECK(was_told(&sent, "textDocument/didOpen", "/w/b.c") == early);
@@ -6720,7 +6493,6 @@ static void test_reading_ahead(void) {
 
         CHECK(lists_references(uses, uses, false) && current_listing() && shows("b.c"));
 
-        // It is told only once, until it has to start again.
         CHECK(app_close_tab());
         app_open("/w/b.c");
         fake_finish_work();
@@ -6758,7 +6530,7 @@ static void finish_index(yyjson_val *message) {
     say_progress("backgroundIndexProgress", "end");
 }
 
-// Waits for the next question about references, and answers it before the server has read more.
+// Answers the next question about references before the server has read more.
 static void answer_early(const char *places) {
     fake_wait(5);
     Sent sent = take_sent();
@@ -6782,8 +6554,7 @@ static void answer_early(const char *places) {
     fake_finish_work();
 }
 
-// Lets the server read all that it is told to, and answers each question about references with the places.
-// Returns how many questions that were.
+// Returns how many questions about references there were.
 static size_t read_all(const char *places) {
     static const SaidProblem none[] = {{0}};
     size_t questions = 0;
@@ -6827,7 +6598,7 @@ static void path_of_many(char path[32], size_t i) {
     snprintf(path, 32, i > 250 ? "/w/more/f%03zu.c" : "/w/f%03zu.c", i);
 }
 
-// In some of many files. The first one is a.c.
+// The caller frees it. The first file is a.c.
 static char *say_many(size_t first, size_t count) {
     size_t size = count * 160;
     char *text = malloc(size);
@@ -6873,7 +6644,6 @@ static bool shows_more(void) {
     return shows("...");
 }
 
-// All of them come into the list, however many there are, and it shows whether it has them all.
 static void test_many_references(void) {
     static const SaidPlace here[] = {{"/w/a.c", 0, 4, 7}, {0}};
     char own[PLACES_LIMIT];
@@ -6910,7 +6680,7 @@ static void test_many_references(void) {
             free(text);
         }
 
-        // What is in the other folder doesn't fit in the first part then, or only what is in a third one.
+        // The files in the other folder then don't fit in the first part, or only those in a third one.
         for (int i = 0; i < (parts ? 160 : rest ? 100 : 0); i++) {
             char path[32];
             snprintf(path, sizeof path, "/w/other%03d.c", i);
@@ -6936,7 +6706,8 @@ static void test_many_references(void) {
         }
 
         if (from_large) {
-            // The server has it already, so nothing is missing.
+            // The server has the open file already, so nothing is missing, although Swan leaves out other files this
+            // large.
             size_t size = 5 * 1024 * 1024;
             char *text = malloc(size + 1);
             memset(text, '\n', size);
@@ -6957,9 +6728,8 @@ static void test_many_references(void) {
             type("// unsaved");
         }
 
-        // The first part is read before anybody asks.
         read_all("[]");
-        // Some have changed since, so they have to be read again.
+        // The text is the same, but its new time makes the server read the file again.
         for (size_t i = 300; i <= 320; i++) {
             char path[32];
             path_of_many(path, i);
@@ -6973,13 +6743,12 @@ static void test_many_references(void) {
         answer_definition("/w/a.c", 0, 4);
         CHECK(say_references(own, "[]", false) && !current_listing());
 
-        // What is known early is there early.
         answer_early(few);
         CHECK(current_listing() && listed_files() == 6 && shows_more());
         size_t tabs = tab_count();
 
         if (edited) {
-            CHECK(lists("a.c\nint one;\n// unsaved"));
+            CHECK(text_begins("a.c\nint one;\n// unsaved"));
         }
 
         app_command(COMMAND_DOCUMENT_START);
@@ -7007,10 +6776,9 @@ static void test_many_references(void) {
         }
 
         if (edited) {
-            CHECK(lists("a.c\nint one;\n// unsaved"));
+            CHECK(text_begins("a.c\nint one;\n// unsaved"));
         }
 
-        // Going back leads to where it was asked.
         CHECK(leave || (app_key('-', MODIFIER_CONTROL) && strcmp(current_path(), "/w/a.c") == 0));
         fake_answer(DONT_SAVE);
         stop();
@@ -7032,7 +6800,6 @@ static void read_line_above(char text[32]) {
     text[buffer_read(buffer, start, 6, text)] = 0;
 }
 
-// Whoever reads the list, or selects something in it, isn't disturbed by the uses that come in above.
 static void test_growing_list(void) {
     static const SaidPlace here[] = {{"/w/a.c", 0, 4, 7}, {0}};
     char own[PLACES_LIMIT];
@@ -7058,7 +6825,7 @@ static void test_growing_list(void) {
         fake_finish_work();
         read_all("[]");
 
-        // Some have changed since, so they have to be read again.
+        // The text is the same, but its new time makes the server read the file again.
         for (size_t i = 300; i <= 320; i++) {
             char path[32];
             path_of_many(path, i);
@@ -7086,7 +6853,6 @@ static void test_growing_list(void) {
         char same_file[32];
         read_line_above(file);
 
-        // The server has to read it again first. Until then, what comes after it takes its place.
         if (changed) {
             char path[32];
             snprintf(path, sizeof path, "/w/%.6s", file);
@@ -7251,7 +7017,7 @@ static void test_slow_list(void) {
     list_places(uses, use);
     fake_file("/w/a.c", "int one;\n");
 
-    // The server reads a changed file again, one at a time here.
+    // Files that are written again after the start have a new time, so the server reads them again.
     for (int i = 0; i < 8; i++) {
         fake_file(others[i % 4], "one;\n");
 
@@ -7274,7 +7040,6 @@ static void test_slow_list(void) {
     fake_wait(5);
     CHECK(say_references(uses, uses, false) && !current_listing());
     read_one();
-    // Swan already wanted to know more before it began to make the list.
     CHECK(say_references(uses, uses, false));
     read_one();
     fake.busy = true;
@@ -7288,7 +7053,6 @@ static void test_slow_list(void) {
     stop();
 }
 
-// With Objective-C in the list, every header is in it, for the colours and the server alike.
 static void test_headers(void) {
     fake_file("/w/a.c", "#include \"plain.h\"\n");
     fake_file("/w/plain.h", "int plain;\n");
@@ -7298,6 +7062,7 @@ static void test_headers(void) {
     begin_server(finds_references);
     fake_finish_work();
     Sent sent = take_sent();
+    // With Objective-C in the list, Swan takes every header for it.
     CHECK(has_option(&sent, "/w/a.c", "-xc") && has_option(&sent, "/w/plain.h", "-xobjective-c"));
     CHECK(has_option(&sent, "/w/view.h", "-xobjective-c") && has_option(&sent, "/w/view.h", "-fobjc-arc"));
     free_sent(&sent);
@@ -7322,7 +7087,6 @@ static void test_nowhere_to_go(void) {
     float height = app_cursor_box().height;
     app_command(COMMAND_DOWN);
 
-    // Without a definition, only a note shows, and it is at the word.
     app_follow(x + 12 * cell, y);
     CHECK(say_result("textDocument/definition", "null") && shows("No definition found.") && cursor_offset() == 23);
     const DrawItem *letter = item_of("N", 0);
@@ -7337,7 +7101,6 @@ static void test_nowhere_to_go(void) {
         CHECK(!shows("No definition found."));
     }
 
-    // A name at its own definition is selected, also from a keyword before it, and there is no way back from there.
     app_follow(x + 5 * cell, y);
     answer_definition("/a.c", 0, 4);
     CHECK(cursor_offset() == 4 && selected() == 3);
@@ -7346,7 +7109,6 @@ static void test_nowhere_to_go(void) {
     CHECK(cursor_offset() == 35 && selected() == 3);
     CHECK(app_key('-', MODIFIER_CONTROL) && cursor_offset() == 35);
 
-    // Clicking brings no information, however often, until the mouse has been somewhere else.
     CHECK(app_key(KEY_ESCAPE, 0));
     static const char information[] = "{\"contents\":\"int one\"}";
     app_mouse_move(x + 5 * cell, y);
@@ -7372,14 +7134,13 @@ static void test_nowhere_to_go(void) {
     fake_wait(1);
     CHECK(!say_result("textDocument/hover", information));
 
-    // Back goes to the word that was clicked.
     app_follow(x + 5 * cell, y);
     answer_definition("/a.c", 2, 11);
     CHECK(cursor_offset() == 35 && app_key('-', MODIFIER_CONTROL) && cursor_offset() == 5);
     stop();
 }
 
-// What the server was told last about the text of a file. It has to ask for full texts.
+// The server has to ask for full texts.
 static void check_told(const char *uri, const char *wanted) {
     Sent sent = take_sent();
     const char *text = NULL;
@@ -7419,7 +7180,6 @@ static void test_server_across_tabs(void) {
     say_problems("file:///a.c", 1, problems);
     CHECK(shows("it is wrong"));
 
-    // Another tab gets nothing from the server, also not from an answer that comes late.
     CHECK(app_key('i', MODIFIER_COMMAND));
     app_open("/n.txt");
     CHECK(fake.programs_started == 1 && fake.programs_stopped == 0);
@@ -7441,7 +7201,6 @@ static void test_server_across_tabs(void) {
     Sent sent = take_sent();
     CHECK(sent.count == 0);
 
-    // It gets the text as it is by then, whether that changed on the disk or in Swan.
     fake_file("/a.c", "int changed;\n");
     app_open("/a.c");
     check_told("file:///a.c", "int changed;\n");
@@ -7452,7 +7211,6 @@ static void test_server_across_tabs(void) {
     CHECK(app_key('i', MODIFIER_COMMAND) && say_result("textDocument/hover", "{\"contents\":\"again\"}") && shows("again"));
     CHECK(fake.programs_started == 1 && fake.programs_stopped == 0);
 
-    // It stops with the last tab that needs it, also if that isn't the current one.
     fake_answer(SAVE);
     CHECK(app_close_tab() && tab_count() == 3);
     app_open("/n.txt");
@@ -7463,7 +7221,6 @@ static void test_server_across_tabs(void) {
     CHECK(fake.programs_started == 2 && app_close_tab() && fake.programs_stopped == 2 && tab_count() == 2);
     stop();
 
-    // A file that is saved as another kind doesn't need it any more.
     fake_file("/a.c", "a");
     fake_file("/n.txt", "n");
     start("/n.txt");
@@ -7479,7 +7236,6 @@ static void find_programs(void) {
     fake.found_programs();
 }
 
-// Only the file in front needs one, however many languages and projects are opened with it.
 static void test_server_for_several(void) {
     const char *const mixed[] = {"/a.c", "/b.py", "/c.c", "/one/d.c", "/two/e.c", "/one/f.c"};
     fake_file("/a.c", "a");
@@ -7496,7 +7252,6 @@ static void test_server_for_several(void) {
     app_open_all(mixed, 6);
     CHECK(tab_count() == 7 && fake.programs_started == 1 && fake.programs_stopped == 0 && server_runs());
 
-    // The one that runs stays if it fits, and also if the file in front needs none.
     app_open_all((const char *[]){"/b.py", "/a.c"}, 2);
     CHECK(strcmp(current_path(), "/a.c") == 0 && fake.programs_started == 1 && fake.programs_stopped == 0);
     app_open_all((const char *[]){"/b.py", "/n.txt"}, 2);
@@ -7506,12 +7261,10 @@ static void test_server_for_several(void) {
     app_open_all((const char *[]){"/bad.txt"}, 1);
     CHECK(strcmp(current_path(), "/b.py") == 0 && fake.programs_started == 2 && server_runs());
 
-    // After that, going to another tab starts what it needs again.
     app_open("/c.c");
     CHECK(fake.programs_started == 3 && server_runs());
     stop();
 
-    // At the start they still wait for the programs of the user.
     fake.programs_unknown = true;
     fake_file("/a.c", "a");
     fake_file("/b.py", "b");
@@ -7523,7 +7276,6 @@ static void test_server_for_several(void) {
     CHECK(fake.programs_started == 1 && server_runs());
     stop();
 
-    // Those can be found while a file that couldn't be opened is being told about.
     fake.programs_unknown = true;
     fake_file("/a.c", "a");
     fake_file("/b.py", "b");
@@ -7538,7 +7290,6 @@ static void test_server_for_several(void) {
 }
 
 static void test_stopping_server(void) {
-    // Closing or changing the workspace and quitting leave nothing behind while no tab shows the server's file.
     fake.folder = "/project";
     fake_file("/project/a.c", "a");
     fake_file("/n.txt", "n");
@@ -7566,7 +7317,6 @@ static void test_stopping_server(void) {
     CHECK(fake.programs_started == 3 && fake.programs_stopped == 3 && !server_runs());
     fake_reset();
 
-    // Another project replaces it as before, and only a tab of the same project keeps it.
     fake_file("/one/.clangd", "");
     fake_file("/two/.clangd", "");
     fake_file("/one/a.c", "a");
@@ -7587,7 +7337,6 @@ static void test_stopping_server(void) {
     CHECK(fake.programs_stopped == 4 && !server_runs());
     stop();
 
-    // Reloading a file without one leaves it alone.
     fake_file("/a.c", "a");
     fake_file("/n.txt", "n");
     start("/a.c");
@@ -7598,7 +7347,6 @@ static void test_stopping_server(void) {
     run_action("workspace: reload");
     CHECK(fake.programs_started == 2 && fake.programs_stopped == 1 && server_runs());
 
-    // A crash while another tab is current counts like any other.
     app_open("/n.txt");
     CHECK(fake_program_end() && fake.programs_started == 3);
     begin_server("{\"textDocumentSync\":1}");
@@ -7616,7 +7364,7 @@ static void test_stopping_server(void) {
     stop();
 }
 
-// Shows an answer under the word at 9, 0 of /a.c, whose popup begins at the given place.
+// The word is at column 9 of the first line of /a.c, and `left` and `top` are where its popup begins.
 static void open_answer(const char *result, float *left, float *top) {
     float x;
     float y;
@@ -7682,7 +7430,6 @@ static void test_markdown(void) {
     check_answer("### field `a`\\n\\n---\\nType: `int`  \\nSize: 4 bytes\\n\\nNote: this.\\n\\n---\\n```cpp\\nint a\\n```",
                  "field a\n\nint a\n\nType: int\nSize: 4 bytes\n\nNote: this.");
 
-    // Without a heading everything keeps its place.
     check_answer("```c\\nint a\\n```\\n---\\nOne\\ntwo.\\n\\n```\\nlast\\n```", "int a\n\nOne two.\n\nlast");
     check_answer("1. a\\n2) b\\n   more\\n  * c\\n\\n# Big\\n**bold** 2 ** 3 __x__ a_b_c", "1. a\n2) b more\n  • c\n\nBig\nbold 2 ** 3 __x__ a_b_c");
     check_answer("a &lt;b&gt; &copy; [l](u) `` x ` `` `open", "a <b> &copy; [l](u) x ` `open");
@@ -7691,7 +7438,6 @@ static void test_markdown(void) {
     check_answer("    code", "code");
     check_answer("```c\\n```\\na", "a");
 
-    // Looks.
     const Theme *theme = theme_for(false);
     char result[2048];
     float left;
@@ -7714,7 +7460,6 @@ static void test_markdown(void) {
     // The name, the file, the code and what is in the sentence.
     CHECK(boxes == 4);
 
-    // The same text as plain text stays as it is.
     open_answer("{\"contents\":{\"kind\":\"plaintext\",\"value\":\"# `a`\"}}", &left, &top);
     CHECK(shows("#`a`"));
     stop();
@@ -7730,7 +7475,6 @@ static void test_selecting_information(void) {
     float top;
     open_answer("{\"contents\":\"first word\\n\\nlast\"}", &left, &top);
 
-    // Without a selection, copying is about the document.
     app_command(COMMAND_COPY);
     CHECK(fake.clipboard_length == 13 && !shows("last"));
 
@@ -7753,7 +7497,6 @@ static void test_selecting_information(void) {
     app_mouse_up();
     CHECK(copies("first word\n\nl"));
 
-    // It stays while something is selected, also when the mouse is elsewhere.
     app_mouse_move(20, 500);
     fake_wait(2);
     CHECK(shows("last") && copies("first word\n\nl"));
@@ -7764,7 +7507,6 @@ static void test_selecting_information(void) {
     fake_wait(2);
     CHECK(!shows("last"));
 
-    // An answer that comes while the problem is selected leaves that selected.
     const SaidProblem problems[] = {{0, 8, 11, 1, "an unknown"}, {0}};
     say_problems("file:///a.c", 1, problems);
     float x;
@@ -7778,7 +7520,6 @@ static void test_selecting_information(void) {
     app_mouse_up();
     CHECK(copies("unknown") && app_key(KEY_ESCAPE, 0) && !shows("more"));
 
-    // Another text takes its place while the button is down.
     open_answer("{\"contents\":\"first word\\n\\nlast\"}", &left, &top);
     app_mouse_down(left + 3 * cell, top + 2.5f * height, 1, false);
     app_command(COMMAND_DESCRIBE);
@@ -7857,7 +7598,6 @@ static void check_server_is_needed(void) {
     CHECK(server_runs() == needed);
 }
 
-// A server that answers at any time, also with nonsense.
 static void fuzz_server(uint64_t seed) {
     static const char *const words[] = {"a", "ab", "b", ".", "\"", "\n", " ", "(", "\xC3\xA6", "x"};
     static const uint32_t keys[] = {KEY_UP, KEY_DOWN, KEY_ENTER, KEY_TAB, KEY_BACKSPACE, KEY_ESCAPE, KEY_LEFT, KEY_PAGE_DOWN,
@@ -8041,7 +7781,7 @@ static uint64_t fnv(uint64_t hash, const void *data, size_t length) {
     return hash;
 }
 
-// Everything on screen between the line numbers and the right edge, moved to where it is without scrolling.
+// Everything between the line numbers and the right edge, moved to where it is without scrolling.
 static void take_picture(Picture *picture, const Frame *frame, const View *view, float text_left, double from,
                          double to) {
     memset(picture, 0, sizeof *picture);
@@ -8259,18 +7999,17 @@ static void fuzz_sideways(uint64_t seed) {
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
 
-        // What is composed is there as well as the text around it, unless that is inside a character.
+        // Inside a character, what is composed is there as if the cursor were before it.
         Place cursor = walk_to_offset(editor.buffer, buffer_line_at(editor.buffer, head), head, editor.tab_width);
-        bool shows = *composition && cursor.offset == head;
         size_t text_alone = count_characters(&frame);
         editor_compose(&editor, composition, strlen(composition), strlen(composition));
         frame_begin(&frame, 0);
         draw_editor(&frame, &view, &editor, theme, options);
-        CHECK(count_characters(&frame) >= text_alone + shows);
-        size_t added = shows ? strlen(composition) : 0;
+        size_t added = strlen(composition);
+        CHECK(count_characters(&frame) > text_alone || added == 0);
         Buffer *copy = buffer_copy(editor.buffer);
-        buffer_replace(copy, head, head, composition, added);
-        Typed typed = {copy, head, added, editor.tab_width};
+        buffer_replace(copy, cursor.offset, cursor.offset, composition, added);
+        Typed typed = {copy, cursor.offset, added, editor.tab_width};
         static Marked marked;
         memset(&marked, 0, sizeof marked);
 
@@ -8377,6 +8116,7 @@ int main(int count, char **arguments) {
     test_saving_zoom();
     test_zoom_in_open_settings();
     test_slow_zoom();
+    test_canceled_save_as();
     test_missing_settings_folder();
     test_beside_sidebar();
     test_opening_several();
@@ -8401,6 +8141,7 @@ int main(int count, char **arguments) {
     test_failing_shared();
     test_failing_shared_while_recovering();
     test_reloading_half_written();
+    test_failing_save_as();
     test_recovery_after_save_as();
     test_recovering_tabs();
     test_encodings();
@@ -8411,6 +8152,7 @@ int main(int count, char **arguments) {
     }
 
     test_hidden_characters();
+    test_invisible_characters();
     test_input_methods();
     test_pairs();
     test_pairs_in_code();

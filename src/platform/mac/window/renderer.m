@@ -7,6 +7,7 @@
 #include <math.h>
 #include <simd/simd.h>
 
+// shapes.metal has this struct too.
 typedef struct {
     simd_float4 box;
     simd_float4 source;
@@ -74,7 +75,6 @@ static simd_float4 premultiplied(uint32_t color) {
     return (FontSize){(float)_characters.cellWidth / scale, (float)_characters.cellHeight / scale};
 }
 
-// Stops at the first character without room, unless there can't be more room.
 - (BOOL)buildQuads:(const Frame *)frame {
     BOOL complete = YES;
     uint32_t height = _characters.cellHeight;
@@ -120,7 +120,7 @@ static simd_float4 premultiplied(uint32_t color) {
     return complete;
 }
 
-// Whether most of the characters in the textures are on screen, so that starting over would hardly make room.
+// If most of the characters are on screen, starting over would hardly make room.
 - (BOOL)showsMost:(const Frame *)frame {
     NSMutableSet<NSNumber *> *shown = [NSMutableSet new];
 
@@ -140,7 +140,6 @@ static simd_float4 premultiplied(uint32_t color) {
         return;
     }
 
-    // When the textures fill up, start over with only what is on screen now. They grow if that doesn't fit either.
     [_characters forgetAll];
 
     while (![self buildQuads:frame] && !_characters.full) {

@@ -57,7 +57,6 @@ static TSQuery *compile_rules(const Language *language, const TSLanguage *gramma
     return rules;
 }
 
-// The names that grammars use for the same kinds.
 static const struct {
     const char *name;
     Kind kind;
@@ -75,7 +74,6 @@ static const struct {
 };
 
 static int kind_named(const char *name) {
-    // A name such as function.method narrows down the one before the dot.
     size_t length = strcspn(name, ".");
 
     for (int kind = KIND_TEXT; kind < NO_KIND; kind++) {
@@ -121,7 +119,6 @@ static bool is_condition(const TSQuery *rules, TSQueryPredicateStep step) {
     return length > 0 && name[length - 1] == '?';
 }
 
-// Those that compare a part of the code with one text, or with several.
 static bool can_check(const TSQuery *rules, const TSQueryPredicateStep *steps, uint32_t count) {
     bool one = is_named(rules, steps[0], "eq?") || is_named(rules, steps[0], "not-eq?");
     bool several = is_named(rules, steps[0], "any-of?") || is_named(rules, steps[0], "not-any-of?");
@@ -267,7 +264,7 @@ typedef struct Prepared {
     const TSLanguage *grammar;
     TSQuery *rules;
     unsigned char *kinds;
-    char problem[ERROR_LIMIT]; // Empty if there is none.
+    char problem[ERROR_LIMIT];
 } Prepared;
 
 static Prepared *prepare(const Language *language) {

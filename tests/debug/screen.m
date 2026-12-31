@@ -105,7 +105,6 @@ static const char *color_name(uint32_t color, bool of_text) {
     return NULL;
 }
 
-// Characters that touch, or have only spaces between them.
 static size_t run_end(size_t first, char *text, size_t room, float *right) {
     const DrawItem *items = frame->items;
     size_t length = 0;
@@ -140,7 +139,7 @@ static void add_screen(Json *json) {
     float right;
     json_open(json, "kinds", '{');
 
-    // Several can have the same colour, and then a text has the name of the first.
+    // Several can have the same colour, and color_name then gives the name of the first.
     for (size_t i = 0; i < KIND_COUNT; i++) {
         json_text(json, kind_name((Kind)i), color_name(theme()->kinds[i], true));
     }
@@ -218,7 +217,7 @@ static bool has_ink(const uint32_t *data, const DrawItem *item) {
     return false;
 }
 
-// Such as the text of a tab that goes on under the button beside it.
+// A tab can go on under the button beside it.
 static bool covered(size_t index) {
     const DrawItem *item = &frame->items[index];
     float x = item->x + item->width / 2;
@@ -236,7 +235,6 @@ static bool covered(size_t index) {
     return false;
 }
 
-// What was drawn, but can't be seen.
 static void add_blank(Json *json) {
     NSData *data = pixels();
     size_t checked = 0;
@@ -301,7 +299,7 @@ static void add_menus(Json *json) {
 
 bool answer_from_screen(Json *json, const char *what) {
     if (strcmp(what, "screen") == 0) {
-        // Another frame could have what is missing in the one that stays in the window.
+        // Another frame could have what is missing in the one that stays in the window, so this draws only if it must.
         if (!frame || pending.dirty) {
             draw_now();
         }
@@ -330,7 +328,6 @@ bool text_place(const char *words, float *x, float *y) {
     for (size_t i = frame->count; i-- > 0;) {
         const DrawItem *item = &frame->items[i];
 
-        // From every character on, so that words in the middle of a line are found too.
         if (item->text_length > 0 && !item->icon && !covered(i)) {
             run_end(i, text, sizeof text, &right);
 

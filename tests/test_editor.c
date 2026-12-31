@@ -152,7 +152,6 @@ static const TypeCase type_cases[] = {
     {"a |;", "`", "a `|`;"},
     {"|\r\nb", "'", "'|'\r\nb"},
 
-    // Only where nothing is about to be enclosed by mistake.
     {"|a", "(", "(|a"},
     {"|漢", "(", "(|漢"},
     {"|(a)", "(", "(|(a)"},
@@ -162,7 +161,6 @@ static const TypeCase type_cases[] = {
     {"é|", "\"", "é\"|"},
     {"f|", "(", "f(|)"},
 
-    // Stepping over what was added, and nothing else.
     {"|", "f(a)", "f(a)|"},
     {"|", "([{}])", "([{}])|"},
     {"|", "\"a b\";", "\"a b\";|"},
@@ -172,7 +170,6 @@ static const TypeCase type_cases[] = {
     {"|", "\"\\\"", "\"\\\"|\""},
     {"|", "(]", "(]|)"},
 
-    // Selected text is wrapped and stays selected.
     {"a ^b c| d", "(", "a (^b c|) d"},
     {"a |b\nc^ d", "{", "a {|b\nc^} d"},
     {"^a|", "\"'", "\"'^a|'\""},
@@ -195,7 +192,6 @@ static void test_pairs(void) {
 static void test_pair_tracking(void) {
     Editor editor;
 
-    // Moving inside the pair keeps it, and leaving forgets it.
     set(&editor, "x|");
     type(&editor, "(ab");
     editor_run(&editor, COMMAND_LEFT, false, 1);
@@ -209,7 +205,6 @@ static void test_pair_tracking(void) {
     expect(&editor, "x(ab)()|)");
     editor_close(&editor);
 
-    // A line break or a change around the pair ends it too.
     set(&editor, "|");
     type(&editor, "(");
     editor_run(&editor, COMMAND_NEWLINE, false, 1);
@@ -218,7 +213,6 @@ static void test_pair_tracking(void) {
     expect(&editor, "(\n    )|)");
     editor_close(&editor);
 
-    // Pasted text is left as it is.
     set(&editor, "|");
     platform_copy("(", 1);
     editor_run(&editor, COMMAND_PASTE, false, 1);
@@ -242,7 +236,6 @@ static void test_pair_deletion(void) {
     expect(&editor, "a(b|)");
     editor_close(&editor);
 
-    // A pair the user typed out themselves loses only one side.
     set(&editor, "(|)");
     editor_run(&editor, COMMAND_DELETE_LEFT, false, 1);
     expect(&editor, "|)");
@@ -275,7 +268,7 @@ static void test_pair_undo(void) {
     expect(&editor, "a ^b| c");
     editor_close(&editor);
 
-    // The closing bracket is still known after undoing part of what is inside.
+    // Undoing a part of what is inside must not forget the closing bracket.
     set(&editor, "|");
     type(&editor, "(one two");
     editor_undo(&editor);
@@ -287,7 +280,6 @@ static void test_pair_undo(void) {
     expect(&editor, "(one )|");
     editor_close(&editor);
 
-    // Undoing the pair forgets it, so the bracket already there isn't skipped.
     set(&editor, "|)");
     type(&editor, "(");
     expect(&editor, "(|))");
@@ -347,7 +339,6 @@ static void test_clipboard(void) {
     expect(&editor, "a\r\nx\r\ny\r\nz|");
     editor_close(&editor);
 
-    // So does a whole line, as often as it is pasted.
     set(&editor, "li|ne\r\n");
     editor_run(&editor, COMMAND_COPY, false, 1);
     CHECK(strcmp(fake.clipboard, "line\r\n") == 0);
@@ -403,7 +394,6 @@ static void test_find_other_forms(void) {
     CHECK(find_last(buffer, "k", 1, 0, 11, &match) && match.start == 2);
     buffer_free(buffer);
 
-    // Every letter outside ASCII that has an ASCII form.
     for (uint32_t point = 0x80; point < 0x10000; point++) {
         char letter = (char)unicode_fold(point);
 
@@ -529,7 +519,6 @@ static void fuzz_find(uint64_t seed) {
         char query[256];
         size_t query_length = random_text(&random, 1 + random_number(&random) % 3, query);
 
-        // Text that is really there, in the other case.
         if (i % 2 == 0 && length > 0) {
             size_t start = random_number(&random) % length;
             size_t longest = length - start < 100 ? length - start : 100;
@@ -590,7 +579,7 @@ static uint64_t instructions(void) {
     return usage.ri_instructions;
 }
 
-// The search changes its way in between, and may not lose a match that begins just there.
+// The search changes its way after such a run, and must not lose a match that begins just there.
 static void test_find_at_end_of_run(void) {
     enum { LONGEST = 4000, BEFORE = 40 };
     char query[BEFORE + 1];
@@ -609,7 +598,6 @@ static void test_find_at_end_of_run(void) {
     buffer_free(buffer);
 }
 
-// However often a query nearly matches, a search reads the text only a few times.
 static void test_work_in_repeating_text(void) {
     enum { LENGTH = 60000, RUN = 5000, MOST = 5 };
     static const struct {
@@ -667,7 +655,6 @@ static void test_command_names(void) {
         CHECK(name && strstr(name, ": "));
     }
 
-    // Two with the same name would both be found as the first.
     for (int i = COMMAND_NONE + 1; i < COMMAND_COUNT; i++) {
         CHECK(command_named(command_name((Command)i)) == (Command)i);
     }
@@ -721,7 +708,7 @@ static void test_reading_keys(void) {
     CHECK(shows_shortcut(COMMAND_ZOOM_IN, '=', MODIFIER_COMMAND));
     CHECK(shows_shortcut(COMMAND_SAVE_AS, 's', MODIFIER_COMMAND | MODIFIER_SHIFT));
 
-    // The first one in a list is what the menus show.
+    // The menus show the first one in a list.
     static const char several[] = "[edit]\nredo = ['shift+cmd++', 'a']\nundo = 'f8'\nnew_line = []\n";
     CHECK(keymap_read(several, strlen(several), problem));
     bool extend;
@@ -744,11 +731,10 @@ static void test_reading_keys(void) {
     CHECK(complains("[edit]\nredo = 'a'\nredo = 'b'\n", "line 3: duplicate key: redo = 'b'"));
     CHECK(complains("[edit]\nundo = 'cmd+shift+a'\nredo = 'shift+cmd+a'\n",
                     "line 3: “shift+cmd+a” is already the shortcut of “edit: undo”: redo = 'shift+cmd+a'"));
-    // Only one way to write a name, or a command could be there twice.
+    // If a name could be written in two ways, a command could be there twice.
     CHECK(complains("[edit]\nnew_line = 'a'\n'new line' = 'b'\n",
                     "line 3: there is no command called “new line” in [edit]: 'new line' = 'b'"));
 
-    // A text that is wrong changes nothing.
     CHECK(shows_shortcut(COMMAND_REDO, '+', MODIFIER_COMMAND | MODIFIER_SHIFT));
     CHECK(keymap_read(keys, length, problem));
     free(keys);

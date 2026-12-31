@@ -8,7 +8,7 @@ enum { TRIAL_SECONDS = 60 };
 
 static struct {
     Server server;
-    void (*done)(bool works); // NULL if none is running.
+    void (*done)(bool works);
     size_t number;
 } trial;
 
@@ -57,7 +57,7 @@ static void receive(void *context, const char *bytes, size_t length) {
 
 static void ended(void *context) {
     (void)context;
-    // It is gone already, so nothing is left to stop.
+    // The process is gone already, and must not be stopped.
     trial.server.process = NULL;
     finish(false);
 }

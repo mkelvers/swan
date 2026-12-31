@@ -96,7 +96,7 @@ void close_unneeded_server(void) {
 }
 
 static bool servers_started;
-// How many times several files are being opened. The system can ask for more while an error is shown.
+// A count, because the system can ask for more files while an error is shown.
 static size_t openings;
 
 void show_language(void) {
@@ -104,7 +104,7 @@ void show_language(void) {
         open_syntax();
     }
 
-    // The files before the last one would each start a server that nobody needs.
+    // Each file before the last one would start a server that nobody needs.
     if (openings > 0) {
         server_rest(app.server);
         return;
@@ -205,7 +205,6 @@ void app_open(const char *path) {
     leave_rows();
     char error[ERROR_LIMIT];
 
-    // A path that doesn't exist yet becomes a new document that saves there.
     if (!tab_of(path) && !exists(platform_stamp(path))) {
         add_tab();
         set_document(NULL, 0, duplicate(path), (FileStamp){0}, false);
@@ -299,7 +298,6 @@ static bool same_line(const Buffer *old, size_t old_line, const Buffer *now, siz
     return same;
 }
 
-// How a line ends doesn't matter for where it went.
 static char *text_to_follow(const Buffer *buffer, size_t *length) {
     char *text = allocate(buffer_length(buffer) + 1);
     *length = unify_endings(text, buffer_read(buffer, 0, buffer_length(buffer), text));
@@ -312,7 +310,6 @@ static char *text_to_follow(const Buffer *buffer, size_t *length) {
 }
 
 static void follow_lines(const Buffer *old, const Buffer *now, size_t *lines, size_t line_count) {
-    // Reading so much would hold up the window.
     if (buffer_length(old) > FOLLOW_LIMIT || buffer_length(now) > FOLLOW_LIMIT) {
         return;
     }
@@ -345,7 +342,7 @@ void show_newer(LoadedFile file) {
     app.left.stamp = file.stamp;
     tab->byte_order_mark = file.byte_order_mark;
 
-    // It is an edit like any other, so that the colors stay and undo can bring the old text back.
+    // An edit like any other, so that the colors stay and undo can bring the old text back.
     if (buffer_difference(editor->buffer, newer, &change)) {
         leave_link();
         clear_uses();
@@ -381,7 +378,6 @@ void show_newer(LoadedFile file) {
         editor_change(editor, change.start, change.old_end, text, change.new_end - change.start);
         free(text);
 
-        // A selection of several lines moves with the text around it.
         if (one_line) {
             size_t last = buffer_line_count(editor->buffer) - 1;
             cursor = cursor < last ? cursor : last;
@@ -389,7 +385,7 @@ void show_newer(LoadedFile file) {
             editor_select(editor, kept ? start + anchor : start, kept ? start + head : start);
         }
 
-        // At the very top, what is added there comes into sight.
+        // Without this, lines that are added at the very top would stay out of sight.
         if (view->scroll_y > 0) {
             view->scroll_y = fmax(0, view->scroll_y + ((double)top - (double)old_top) * line_height);
         }

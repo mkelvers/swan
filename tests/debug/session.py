@@ -1,12 +1,10 @@
-"""Runs swan-debug in a process of its own, keeps everything that it says, and explains how it ended."""
-
 import base64, collections, contextlib, ctypes, fcntl, glob, hashlib, json, os, queue, re, select, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
-# What AppKit says when it looks for the other programs and finds the walls.
+# AppKit says this when it looks for the other programs and finds the walls.
 WALLED = re.compile(r"_LSModifyNotification|com\.apple\.hiservices-xpcservice|message reply handler: Connection invalid")
-# What Swan reads while it runs, with where a checkout has it. The icons are downloaded, so they come from this one.
+# Where a checkout has what Swan reads while it runs. The icons are downloaded, so they come from this one.
 RESOURCES = {"icons": "build/icons", "keys": "resources/keys", "recipes": "resources/languages", "shaders": "src/platform/mac/shaders", "themes": "resources/themes"}
 RUNS = os.path.join(REPOSITORY, "build/debug/runs")
 CHECKED = "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
@@ -14,7 +12,7 @@ FAST = "-g -O2"
 LARGE = 3000  # Files.
 SHELL_SECONDS = 120
 TURN_SECONDS = 50  # How long others wait at most.
-PLACES = 2  # For the checks of all worktrees together, and as many for single runs, which then never wait for a check.
+PLACES = 2  # For the checks of all worktrees together. Single runs have as many of their own, so that they never wait for a check.
 PLACE_MB = 1536
 MOST_MB = PLACES * PLACE_MB
 KEPT_SECONDS = 3 * 24 * 3600
@@ -27,13 +25,13 @@ QUIET = {"file.stamp", "file.is_folder", "file.is_link", "file.resolve", "file.c
          "clipboard.has_files", "recovery.orphan", "input.received", "state.first", "server.printed"}
 MOST_CHANGES = 40  # In one event of the output.
 SAME = 5  # How many events of one kind a single input shows.
-# Whose failure is an answer like any other.
+# The failure of these is an answer like any other.
 QUESTIONS = {"file.stamp", "file.resolve", "program.look", "recovery.orphan"}
 
 
-# Found before a run that could change it.
+# A run could change where it is found.
 GIT = shutil.which("git")
-# Its file monitor would write into the project of the user, and stay after the run.
+# The file monitor of Git would write into the project of the user, and stay after the run.
 UNWATCHED = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "false"}
 
 
@@ -76,7 +74,7 @@ def may_read_link(path):
 
 
 def closed_in(source):
-    """What nobody may read, so that the copy can only have its name. A link counts by itself, not by where it leads."""
+    """A link counts by itself, not by where it leads."""
     closed = []
     shut = lambda path, how: not may_read_link(path) if os.path.islink(path) else not os.access(path, how)
 
@@ -92,7 +90,7 @@ def closed_in(source):
 
 
 def copy_git(source, target):
-    """For a project whose files of Git are in another folder, such as a worktree, which shares them."""
+    """For a project whose files of Git are in another folder, such as a worktree."""
     ask = lambda what: os.path.realpath(subprocess.check_output([GIT, "-C", source, "rev-parse", "--path-format=absolute", what], text=True).strip())
     common, own = ask("--git-common-dir"), ask("--absolute-git-dir")
     link = target + "/.git"
@@ -100,7 +98,7 @@ def copy_git(source, target):
     remove(link + "/worktrees")
 
     if own != common:
-        # What the main checkout is in the middle of, such as a merge, isn't shared.
+        # A merge or anything else that the main checkout is in the middle of isn't shared.
         inside = ["info/sparse-checkout", "logs/HEAD", "refs/bisect"]
 
         for name in os.listdir(link) + inside:
@@ -142,14 +140,14 @@ def git_is_lost(source, target):
 
 
 def made_here(folder):
-    """The path in this project to what swan-debug makes. The copies in it would be copied as well, more of them each time."""
+    """A project can be the checkout itself, and then every copy would have the older copies in it."""
     made = os.path.realpath(REPOSITORY + "/build/debug")
 
     return os.path.relpath(made, folder) if made.startswith(folder + "/") else None
 
 
 def clone_without(source, target, left_out):
-    """The paths in it that are left out can be thousands, each in a folder that has more."""
+    """There can be thousands of paths to leave out, each in a folder that has more, so whole folders are cloned where possible."""
     inside = collections.defaultdict(list)
 
     for path in left_out:
@@ -183,13 +181,13 @@ def clone_project(source, target, left_out=()):
 
 
 def part_from_swan(folder):
-    """What is copied into the folder isn't in the repository of Swan. Git gives up at a file like this, and Swan drops every variable that could tell Git."""
+    """Git would look for a repository further up, and find Swan's. It gives up at a file like this, and Swan drops every variable that could tell Git."""
     with open(folder + "/.git", "w") as file:
         file.write("not a repository\n")
 
 
 def is_large(folder, left_out=()):
-    """Whether copying it for every run would keep the whole computer busy with its files."""
+    """Copying a large project for every run would keep the whole computer busy with its files."""
     count = 0
     left_out = {os.path.join(folder, path) for path in (made_here(folder) or ".git", *left_out)}
 
@@ -204,7 +202,7 @@ def is_large(folder, left_out=()):
 
 
 def kept_copy(source):
-    """A copy that is used again and again: only what differs from the project is written. Returns it with its lock."""
+    """Returns the copy with its lock. Only what differs from the project is written."""
     folder = REPOSITORY + "/build/debug/projects/" + hashlib.sha1(source.encode()).hexdigest()[:12]
     os.makedirs(folder, exist_ok=True)
     lock = open(folder + "/lock", "w")
@@ -229,7 +227,7 @@ def kept_copy(source):
 
 
 def update(source, target):
-    """Makes the copy like the project again. Returns False if that didn't work."""
+    """Returns False if that didn't work."""
     left_out = made_here(source)
     sync = lambda one, other, *more: subprocess.run(["/usr/bin/rsync", "-a", "--delete", *more, one + "/", other + "/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
     link = source + "/.git"
@@ -250,7 +248,6 @@ def update(source, target):
 
 
 def forget_old(folder):
-    """What nobody has used for days."""
     for name in os.listdir(folder) if os.path.isdir(folder) else ():
         path = os.path.join(folder, name)
 
@@ -282,7 +279,7 @@ def version_of(source, flags):
 
 
 def build(source, flags):
-    """The folder with the program for this source and all that it needs. Each version of it is made once."""
+    """Each version is made once."""
     programs = REPOSITORY + "/build/debug/programs"
     os.makedirs(programs, exist_ok=True)
 
@@ -304,7 +301,7 @@ def build(source, flags):
             done = subprocess.run(["just", "--justfile", REPOSITORY + "/justfile", "compile-debug", source, made, flags],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
 
-            if version_of(source, flags) != version:  # Someone changed it meanwhile, so what this is made of isn't known.
+            if version_of(source, flags) != version:  # Someone changed the code meanwhile, so nobody knows what this is made of.
                 shutil.rmtree(made)
                 continue
 
@@ -352,7 +349,7 @@ def born(pid):
 
 
 def usage_of(pid):
-    """Memory in use, and instructions and processor time so far."""
+    """Bytes of memory, instructions, and processor time in the units of mach_absolute_time."""
     room = (ctypes.c_uint64 * 40)()
 
     if libc.proc_pid_rusage(pid, 4, room) != 0:
@@ -362,9 +359,9 @@ def usage_of(pid):
 
 
 def stack_of(pid):
-    """Every thread with what it is doing, from the outside: this works after a crash and during a hang."""
+    """This works from the outside, so also after a crash and during a hang."""
     try:
-        with tempfile.NamedTemporaryFile() as file:  # Without one, it leaves its own in /tmp.
+        with tempfile.NamedTemporaryFile() as file:  # Without a file, sample leaves its own in /tmp.
             subprocess.run(["/usr/bin/sample", str(pid), "1", "20", "-mayDie", "-file", file.name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
             text = open(file.name, errors="replace").read()
     except subprocess.TimeoutExpired:
@@ -383,7 +380,7 @@ def stack_of(pid):
         if what.startswith("Thread_"):
             threads.append({"thread": "main" if "main-thread" in what else what.split()[0], "frames": []})
             deepest = 0
-        elif threads and depth > deepest:  # Only the first branch, which is where it was most of the time.
+        elif threads and depth > deepest:  # The first branch is where it was most of the time.
             deepest = depth
             place = re.match(r"(.+?)\s+\(in ([^)]*)\).*?(\S+\.[cmh]:\d+)?$", what)
             name = place.group(1) if place else what
@@ -422,13 +419,13 @@ def changes_between(old, new):
     before, after = dict(flatten(old)), dict(flatten(new))
     places = [place for place in list(before) + [new for new in after if new not in before] if before.get(place) != after.get(place)]
     inside = {place[:i] for place in places for i in range(len(place))}
-    places = [place for place in places if place not in inside]  # Something that is no longer empty.
+    places = [place for place in places if place not in inside]  # A list that was empty, or is now.
 
     return [{"path": list(place), "from": json.loads(before.get(place, "null")), "to": json.loads(after.get(place, "null"))} for place in places]
 
 
 def languages_of(source):
-    """From languages.toml, with only what is needed here, as this Python can't read TOML."""
+    """This Python can't read TOML."""
     found = collections.OrderedDict()
     current = None
 
@@ -452,7 +449,7 @@ def languages_of(source):
 
 
 def missing_servers(source, languages):
-    """Those of these languages whose server isn't here. Swan would download it in every run."""
+    """Swan would download these servers in every run."""
     known = languages_of(source)
     has = lambda name: name is None or (name == "clangd" and shutil.which("clangd")) or glob.glob("%s/build/debug/servers/%s-*" % (REPOSITORY, name))
 
@@ -460,7 +457,7 @@ def missing_servers(source, languages):
 
 
 def identity(folder):
-    """Which folder it is. None if there is none, or a link to one, which a script can have put in its place."""
+    """None if there is none, or a link to one, which a script can have put in its place."""
     try:
         about = os.lstat(folder)
     except FileNotFoundError:
@@ -470,7 +467,7 @@ def identity(folder):
 
 
 def remove(folder):
-    """Never what a link leads to."""
+    """Never removes what a link leads to."""
     if os.path.lexists(folder) and not identity(folder):
         os.unlink(folder)
         return
@@ -499,11 +496,11 @@ def open_folders(folder):
 
 
 stopping = threading.Event()
-waited = {"line": [], "memory": []}  # From when until when.
+waited = {"line": [], "memory": []}  # Pairs of a start and an end.
 
 
 def seconds_waited():
-    """For how long this command stood still, by what it waited for. Two of its checks can wait at the same time."""
+    """Two checks of this command can wait at the same time, which counts once."""
     total, until = {}, 0
 
     for start, end, what in sorted((*times, what) for what, all in waited.items() for times in all):
@@ -602,12 +599,12 @@ class Turn:
                 self.give_back()
 
     def next(self):
-        """The number of the turn in which a Swan that starts now can work."""
+        """The turn in which a Swan that starts now can work."""
         with self.changed:
             return self.number + self.is_over()
 
     def keep(self, held):
-        """Another command would take the places after each short check, and this one would have waited in line for a few seconds of work."""
+        """Without this, another command would take the places after each short check, and this one would have waited in line for a few seconds of work."""
         with self.changed:
             # A long check gets a new turn again and again, but its places go to the others in between.
             if self.is_over() or held[0].turn != self.number:
@@ -628,7 +625,7 @@ class Turn:
         before = time.time()
 
         with self:
-            session.until += time.time() - before  # Waiting for others doesn't count.
+            session.until += time.time() - before
             return act(*arguments)
 
 
@@ -636,7 +633,7 @@ turn = Turn()
 
 
 class Places:
-    """The memory that all worktrees share for one kind of run. A run that is killed leaves its place, because the system ends its locks."""
+    """A run that is killed leaves its place, because the system ends its locks."""
 
     def __init__(self, kind):
         self.paths = ["%s/swan-debug-%s-%d.lock" % (os.confstr(65537), kind, i) for i in range(PLACES)]  # _CS_DARWIN_USER_TEMP_DIR
@@ -645,7 +642,7 @@ class Places:
         self.changed = threading.Lock()
 
     def take(self, memory, line=None):
-        """A run with much memory needs all of them. They are always taken in the same order, so two of those can't wait for each other."""
+        """A run with much memory needs all places. They are always taken in the same order, so two such runs can't wait for each other."""
         whole = memory > PLACE_MB
         count = PLACES if whole else 1
         held = []
@@ -659,7 +656,7 @@ class Places:
                 held = kept
                 break
 
-            time.sleep(max(0, self.freed + 0.3 - time.time()))  # Another command that waits looks more often than this.
+            time.sleep(max(0, self.freed + 0.3 - time.time()))  # Longer than another command that waits sleeps between two tries, so that it gets in.
             left = self.paths[len(held):]
 
             for path in left[:1] if whole else left:
@@ -717,12 +714,10 @@ def say(event):
     try:
         print(json.dumps(event, ensure_ascii=False), flush=True)
     except BrokenPipeError:
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())  # Such as head, which has seen enough. The run still has to clean up.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())  # The reader has seen enough, such as head, but the run still has to clean up.
 
 
 class Log:
-    """The file has every event. Its reader gets those that matter, and how many were left out."""
-
     def __init__(self, path, show):
         self.file = open(path, "ab", buffering=0)
         self.show = show
@@ -782,7 +777,7 @@ class Log:
 
 
 class Stream:
-    """Takes all that Swan says right away. If nobody did, the pipe would be full at some time and Swan would stand still."""
+    """Takes all that Swan says right away. Otherwise the pipe would be full at some time and Swan would stand still."""
 
     def __init__(self, source):
         self.source = source
@@ -803,7 +798,7 @@ class Stream:
         return self.ready
 
     def read(self):
-        """The next part, which is empty at the end."""
+        """Empty at the end."""
         os.read(self.ready, 1)
 
         return self.data.get()
@@ -847,7 +842,7 @@ class Session:
         self.errors_read = {}
         self.last_words = {}
         self.diagnostics = {}
-        self.offered = {}  # What the last server can do.
+        self.offered = {}
         self.log = log or Log(self.run + "/events.jsonl", show)
         self.inputs = open(self.run + "/inputs.jsonl", "a")
 
@@ -905,14 +900,14 @@ class Session:
             clone(REPOSITORY + "/build/debug/servers", data + "/Servers")
 
             with open(data + "/Servers/checked", "w") as file:
-                file.write("%d" % time.time())  # Every run would look for newer ones after a day.
+                file.write("%d" % time.time())  # Without this, every run would look for newer ones after a day.
 
         with open(self.home + "/.gitconfig", "w") as file:
-            # The copies are other files to Git, which would otherwise read them all again for every question.
+            # A copy has other times and numbers of files, so Git would read all of them again for every question.
             file.write("[user]\n\tname = swan-debug\n\temail = debug@example.com\n[core]\n\tcheckStat = minimal\n\ttrustctime = false\n")
 
     def own_language(self, name):
-        """An entry like Swan's, but without a server, which would be downloaded."""
+        """Swan would download a server."""
         text = open(self.program + "/recipes/languages.toml").read()
         section = re.search(r"^\[language\.%s\]\n(?:(?!\[).*\n)*" % re.escape(name), text, re.M).group()
         shutil.copytree(self.program + "/recipes/queries/" + name, self.home + "/.swan/queries/" + name)
@@ -951,8 +946,7 @@ class Session:
         return self.wait_done(answers)
 
     def walls(self):
-        """What the system allows Swan, Git, a server or a script, so that a mistake in one of them can't change anything of the user. The last
-        rule that fits is the one that counts."""
+        """The last rule that fits is the one that counts."""
         name = lambda kind, *names: " ".join("(%s %s)" % (kind, json.dumps(name, ensure_ascii=False)) for name in names)
         services = ["com.apple.FSEvents", "com.apple.system.opendirectoryd.libinfo"]
         network = "(deny network*)"
@@ -986,7 +980,7 @@ class Session:
             pass  # How it ended is found while waiting.
 
     def do(self, message, answers=()):
-        """Sends one input and waits until Swan is done with it. Returns the event that says how it went."""
+        """Waits until Swan is done with the input. Returns the event that says how it went."""
         self.inputs.write(json.dumps(message) + "\n")
 
         for answer in answers:
@@ -1062,12 +1056,12 @@ class Session:
         return self.after_others(None, answers, start, path=path, bytes=len(data))
 
     def shell(self, message, answers):
-        """What another program does meanwhile. It can go on in the background until the run ends."""
+        """The script can go on in the background until the run ends."""
         start = time.time()
         self.events = []
         self.answers = list(answers)
         environment = {**self.surroundings, "PROJECT": self.project}
-        # All that it starts ends with this pipe, also if the supervisor is killed.
+        # All that the script starts ends with this pipe, also if the supervisor is killed.
         script = 'exec 3<&0 </dev/null; ({ cat <&3; kill -KILL 0; } >/dev/null 2>&1 &); exec 3<&-; exec /bin/sh -c "$1"'
 
         with tempfile.TemporaryFile() as output:
@@ -1195,7 +1189,7 @@ class Session:
             self.held = []
 
     def remove_made(self):
-        """Only the folders that this run has made. A script can have put others in their places, and those stay."""
+        """A script can have put other folders in the places of those that this run has made, and those stay."""
         still = lambda folder: self.made[folder] and identity(self.run) == self.made[self.run] and identity(folder) == self.made[folder]
 
         if still(self.run + "/project"):
@@ -1220,13 +1214,12 @@ class Session:
         self.family.update((pid, born(pid)) for pid in children_of(self.child.pid))
 
     def end_family(self):
-        """What Swan started. A server that stands still doesn't notice that Swan is gone."""
+        """A server that stands still doesn't notice that Swan is gone."""
         for pid, start in self.family.items():
             if start and born(pid) == start:
                 os.kill(pid, signal.SIGKILL)
 
     def wait_done(self, answers=()):
-        """Reads events until the input is done."""
         self.events = []
         answers = list(answers)
         self.done = None
@@ -1411,7 +1404,7 @@ class Session:
         return False
 
     def explain(self, code, number):
-        """It stands still and waits to be looked at."""
+        """Swan stands still and waits to be looked at."""
         stacks = stack_of(self.child.pid)
         os.set_blocking(self.child.stdout.fileno(), False)
         self.printed += self.child.stdout.read() or b""
