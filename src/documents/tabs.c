@@ -9,6 +9,7 @@
 #include "language/uses.h"
 #include "mouse.h"
 #include "opening.h"
+#include "paths.h"
 #include "recovering.h"
 #include "searching.h"
 #include "starting.h"
@@ -72,6 +73,16 @@ static bool may_have(Tab *tab, FileStamp stamp) {
     return tab->file == stamp.file;
 }
 
+static bool leads_to(Tab *tab, const char *path, FileStamp stamp) {
+    const char *own = side_of(tab)->path;
+
+    if (exists(stamp)) {
+        return may_have(tab, stamp) && same_stamp(stamp, platform_stamp(own));
+    }
+
+    return would_be_same(own, path) && !exists(platform_stamp(own));
+}
+
 Tab *tab_of(const char *path) {
     FileStamp stamp = platform_stamp(path);
     tabs.round += !tabs.keeps_stamps;
@@ -79,7 +90,7 @@ Tab *tab_of(const char *path) {
     for (size_t i = 0; i < tabs.count; i++) {
         const char *own = side_of(tabs.list[i])->path;
 
-        if (own && (strcmp(own, path) == 0 || (may_have(tabs.list[i], stamp) && same_stamp(stamp, platform_stamp(own))))) {
+        if (own && (strcmp(own, path) == 0 || leads_to(tabs.list[i], path, stamp))) {
             return tabs.list[i];
         }
     }

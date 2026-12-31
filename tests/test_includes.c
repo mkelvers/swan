@@ -36,6 +36,7 @@ static const Rule folders[] = {
 };
 static const Rule libraries[] = {
     {"src/language/syntax/languages.c", {"tomlc17.h"}},
+    {"src/documents/paths.", {"strings.h"}},
     {"src/settings/building/", {"ctype.h", "stdarg.h", "tomlc17.h"}},
     {"src/settings/settings.", {"tomlc17.h"}},
     {"src/editor/keymap.", {"tomlc17.h"}},
