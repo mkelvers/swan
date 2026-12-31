@@ -11,7 +11,7 @@ typedef enum {
     KIND_WORD,
 } Kind;
 
-// Without branches, so that the compiler can compare many bytes at once.
+// Without branches, the compiler can compare many bytes at once.
 static bool is_plain(char byte) {
     return (byte >= 0x20) & (byte < 0x7F);
 }
@@ -24,7 +24,7 @@ size_t walk_cluster(const Buffer *buffer, size_t offset, char *out) {
         return 0;
     }
 
-    // Nothing can join two plain characters, so most text needs no table lookup.
+    // Nothing can join two plain characters, so most text needs no table.
     if (available > 1 && is_plain(chunk[0]) && is_plain(chunk[1])) {
         out[0] = chunk[0];
         return 1;
@@ -41,7 +41,7 @@ size_t walk_next(const Buffer *buffer, size_t offset) {
     return offset + walk_cluster(buffer, offset, cluster);
 }
 
-// Clusters can only be told apart going forward, but between some characters every walk stops, wherever it started.
+// Clusters can only be told apart going forward. But between some characters every walk stops, wherever it started.
 static bool always_stops(const Buffer *buffer, size_t from, size_t offset) {
     char text[8];
     size_t start = offset - from > 4 ? offset - 4 : from;
@@ -74,7 +74,6 @@ static bool always_stops(const Buffer *buffer, size_t from, size_t offset) {
            unicode_breaks(point, unicode_decode(text + middle, length - middle, &next_size));
 }
 
-// The last one up to the offset, or else `from`.
 static size_t safe_stop_before(const Buffer *buffer, size_t from, size_t offset) {
     while (offset > from && !always_stops(buffer, from, offset)) {
         offset--;
@@ -120,10 +119,10 @@ size_t walk_previous(const Buffer *buffer, size_t offset) {
     }
 }
 
-// Without branches, so that the compiler can compare many bytes at once.
 static Kind kind_of(char character) {
     unsigned char byte = (unsigned char)character;
     unsigned char lower = byte | 0x20;
+    // Without branches, the compiler can compare many bytes at once.
     bool newline = (byte == '\n') | (byte == '\r');
     bool space = (byte == ' ') | (byte == '\t');
     bool name = ((lower >= 'a') & (lower <= 'z')) | ((byte >= '0') & (byte <= '9')) | (byte == '_');
@@ -171,8 +170,8 @@ static size_t count_kind(const char *text, size_t length, Kind kind, bool backwa
     return count;
 }
 
-// A cluster is of the kind of its first byte, but the rest of it can look like another kind. So these go over the bytes of
-// a kind at once, and then over the clusters where they end.
+// A cluster is of the kind of its first byte, but the rest of it can look like another kind. So these go over the bytes
+// of a kind at once, and then over the clusters where they end.
 static size_t run_start(const Buffer *buffer, size_t offset, Kind kind) {
     size_t counted = offset;
 
@@ -221,7 +220,6 @@ static size_t run_end(const Buffer *buffer, size_t offset, Kind kind) {
             counted += count;
         } while (counted < length && count == available);
 
-        // One byte is walked over as quickly as it is checked.
         if (counted - offset > 1) {
             offset = safe_stop_before(buffer, offset, counted);
         }
@@ -246,7 +244,6 @@ void walk_word(const Buffer *buffer, size_t offset, size_t *start, size_t *end) 
 
     Kind kind = kind_at(buffer, line_over ? walk_previous(buffer, offset) : offset);
 
-    // Clicking just after a word means the word, not the gap that follows it.
     if (!line_over && kind != KIND_WORD && offset > line_start) {
         Kind before = kind_at(buffer, walk_previous(buffer, offset));
         kind = before == KIND_WORD ? before : kind;
@@ -335,12 +332,12 @@ static Place walk_line(const Buffer *buffer, size_t line, size_t offset_limit, s
         room = columns_left < room ? columns_left : room;
         size_t plain = count_plain(chunk, room);
 
-        // The last one may join with what follows, so leave it to the slow path.
+        // The last character may join with what follows, so the slow path takes it.
         if (plain > 1) {
             place.offset += plain - 1;
             place.column += plain - 1;
         } else if (room > 1 && alone && (unsigned char)chunk[0] >= 0x20) {
-            // Not further than the next place to remember, as this isn't as fast as plain text.
+            // Not further than the next place to remember, because this isn't as fast as plain text.
             size_t limit = remember_from - place.offset;
             size_t columns;
             place.offset += unicode_simple(chunk, available, limit < room ? limit : room, &columns);
