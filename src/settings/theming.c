@@ -249,7 +249,7 @@ void show_theme(const char *name, AppearanceSetting appearance) {
 }
 
 const char *shown_theme(void) {
-    return own.shown;
+    return theme_named(own.shown) ? own.shown : own_theme()->name;
 }
 
 void preview_theme(const char *name) {

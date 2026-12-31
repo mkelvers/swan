@@ -5414,6 +5414,18 @@ static void test_theme_beside_unfinished_settings(void) {
     stop();
 }
 
+static void test_choosing_instead_of_missing_theme(void) {
+    fake_file("/a.txt", "a");
+    fake_file(settings_path, "theme = \"Gone\"\n");
+    fake_file(THEMES "nord.toml", NORD);
+    start("/a.txt");
+    run_action("theme: choose");
+    CHECK(looks(0xFFFFFFFF, SYSTEM_APPEARANCE));
+    app_key(KEY_UP, 0);
+    CHECK(looks(0x2E3440FF, DARK_APPEARANCE));
+    stop();
+}
+
 static void start_somewhere(uint64_t seed) {
     fake.folder = "/";
     start(seed % 2 ? "/" : "/a.c");
@@ -9003,6 +9015,7 @@ int main(int count, char **arguments) {
     test_choosing_theme();
     test_theme_in_open_settings();
     test_theme_beside_unfinished_settings();
+    test_choosing_instead_of_missing_theme();
     test_beside_sidebar();
     test_opening_several();
     test_opening_many();
