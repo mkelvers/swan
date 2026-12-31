@@ -805,6 +805,16 @@ static void test_text_clipboard(void) {
     pasted = platform_paste(&length);
     CHECK(length == 2 && memcmp(pasted, "é", 2) == 0);
     free(pasted);
+
+    static const char *const marked[] = {"\xEF\xBB\xBF" "two\n", "\xEF\xBB\xBF", "\xEF\xBB\xBF\xEF\xBB\xBF" "é",
+                                         "\xEF\xBB\xBF\xE9"};
+
+    for (size_t i = 0; i < sizeof marked / sizeof *marked; i++) {
+        platform_copy(marked[i], strlen(marked[i]));
+        pasted = platform_paste(&length);
+        CHECK(length == strlen(marked[i]) && memcmp(pasted, marked[i], length) == 0);
+        free(pasted);
+    }
 }
 
 static void test_file_clipboard(NSString *folder) {
