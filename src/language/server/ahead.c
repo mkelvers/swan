@@ -71,8 +71,7 @@ void stop_ahead(Server *server) {
     finish(server, false);
 }
 
-// Keeps only those that can't be read.
-static void check_files(void *context) {
+static void keep_unreadable(void *context) {
     CheckJob *job = context;
     size_t kept = 0;
 
@@ -103,7 +102,6 @@ static void files_checked(void *context) {
     }
 
     for (size_t i = 0; i < job->count; i++) {
-        // It can have been opened since.
         if (server && find_read(server, job->files[i].path)) {
             read_changed(server, job->files[i].path, job->files[i].stamp);
             doubt_read(server, job->files[i].path);
@@ -132,7 +130,7 @@ static void check_ahead(Server *server) {
 
     forget_ahead(server);
     server->checking = job;
-    platform_background(check_files, files_checked, job);
+    platform_background(keep_unreadable, files_checked, job);
 }
 
 void begin_ahead(Server *server) {
@@ -167,7 +165,6 @@ void server_read_ahead(Server *server, const ServerFile *files, size_t count) {
     }
 
     server->reads_ahead = true;
-    // A search can have left some that are still being read.
     server->ahead = reallocate(server->ahead, (server->ahead_count + count) * sizeof *server->ahead);
 
     for (size_t i = 0; i < count; i++) {

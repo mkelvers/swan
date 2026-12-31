@@ -26,14 +26,12 @@ static bool is_quote(char byte) {
 }
 
 static bool may_close(const Buffer *buffer, size_t head, char open) {
-    // Otherwise apostrophes would get a partner.
     if (is_quote(open) && head > 0 && walk_is_word(buffer, head - 1)) {
         return false;
     }
 
     char before[2];
 
-    // Python and Markdown have marks of three, which begin with what looks like a pair.
     if (is_quote(open) && head > 1 && buffer_read(buffer, head - 2, 2, before) == 2 && before[0] == open &&
         before[1] == open) {
         return false;
@@ -56,7 +54,6 @@ static bool steps_over(const Editor *editor, char typed) {
         return false;
     }
 
-    // A quote after a backslash is part of the text.
     return around[1] == typed && !(is_quote(typed) && around[0] == '\\');
 }
 
@@ -97,7 +94,6 @@ void pairs_type(Editor *editor, const char *text, size_t length, bool may_add) {
         EditKind last_edit = editor->last_edit;
         editor_select(editor, head + 1, head + 1);
 
-        // Typing on belongs to the same undo step.
         if (last_edit == EDIT_TYPE) {
             editor->last_edit = EDIT_TYPE;
             editor->last_edit_end = head + 1;
@@ -118,8 +114,8 @@ void pairs_type(Editor *editor, const char *text, size_t length, bool may_add) {
         return;
     }
 
-    // A pair begins its own undo step, so undo takes back both sides at once.
     char pair[] = {typed, close};
+    // Otherwise undo would also take back what was typed before the pair.
     editor->last_edit = EDIT_NONE;
     editor_checkpoint(editor, EDIT_TYPE, head);
     editor_change(editor, head, head, pair, 2);

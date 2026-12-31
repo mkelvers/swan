@@ -194,7 +194,6 @@ Kind syntax_kind_now(Syntax *syntax, size_t offset) {
     return kind;
 }
 
-// Also finds the language there, which can be another one than that of the file.
 static bool in_string_or_comment(Syntax *syntax, size_t offset, const Language **language) {
     *language = syntax->language;
 

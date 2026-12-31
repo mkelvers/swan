@@ -63,7 +63,7 @@ void delete_lines(Editor *editor) {
     size_t start = buffer_line_start(buffer, lines.first);
     size_t end = line_limit(buffer, lines.last);
 
-    // The last line has no newline of its own, so take the one before it.
+    // The last line has no newline of its own, so the one before it goes.
     if (lines.last + 1 == buffer_line_count(buffer) && lines.first > 0) {
         start = buffer_line_end(buffer, lines.first - 1);
     }
@@ -89,7 +89,6 @@ void move_lines(Editor *editor, bool down) {
         return;
     }
 
-    // Swap the block with its neighbour, keeping the newline between them.
     size_t upper = down ? lines.first : lines.first - 1;
     size_t middle = down ? lines.last : lines.first - 1;
     size_t lower = down ? lines.last + 1 : lines.last;
@@ -163,7 +162,6 @@ void newline(Editor *editor) {
         length += width;
     }
 
-    // The closing bracket goes on a line of its own, below the cursor.
     char after;
     size_t below = 0;
 

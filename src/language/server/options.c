@@ -47,7 +47,6 @@ static yyjson_mut_val *text_value(const Context *context, const char *pattern) {
     return value;
 }
 
-// Returns NULL for what JSON doesn't have.
 static yyjson_mut_val *value_of(const Context *context, const toml_datum_t *option) {
     yyjson_mut_val *value = NULL;
 

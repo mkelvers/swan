@@ -19,9 +19,9 @@ typedef struct {
     const char *start;
     const char *end;
     size_t indent;
-    const char *marker; // Of an item, up to its text.
-    bool named;         // Says which language the code is in.
-    bool apart;         // An empty line comes before it.
+    const char *marker; // NULL unless it is an item. It ends at `start`.
+    bool named;
+    bool apart;
 } Block;
 
 typedef struct {
@@ -32,7 +32,7 @@ typedef struct {
 
 typedef struct {
     const char *begin;
-    const char *start; // After the indent.
+    const char *start;
     const char *end;
     const char *next;
     size_t indent;
@@ -131,7 +131,6 @@ static size_t marker_length(Line line) {
     return digits + 1;
 }
 
-// Returns the text after it.
 static const char *add_fenced(Blocks *blocks, Line opening, size_t length) {
     bool named = false;
 
@@ -165,7 +164,7 @@ static const char *add_fenced(Blocks *blocks, Line opening, size_t length) {
 static Blocks find_blocks(const char *text) {
     Blocks blocks = {0};
     bool apart = true;
-    bool in_text = false; // The line before it was text that can go on.
+    bool in_text = false;
 
     while (*text) {
         Line line = line_at(text);
@@ -221,7 +220,6 @@ static Blocks find_blocks(const char *text) {
     return blocks;
 }
 
-// The length of a label such as "Type:", or 0.
 static size_t label_length(const char *start, const char *end) {
     size_t length = 0;
 
@@ -250,8 +248,8 @@ static void append(Blocks *blocks, const Block *items, size_t count) {
     }
 }
 
-// clangd writes a heading, details, the documentation and then the code, with rules between them. The code says the
-// most, so it goes to the top and the details to the end. Other answers keep their order.
+// clangd writes a heading, details, the documentation and then the code, with rules between them. Other answers keep
+// their order.
 static void put_code_first(Blocks *blocks) {
     const Block *items = blocks->items;
     size_t count = blocks->count;
@@ -305,7 +303,6 @@ static const char *find_run(const char *start, const char *end, char byte, size_
     return NULL;
 }
 
-// Where the ** that ends the bold text is.
 static const char *find_bold_end(const char *start, const char *end) {
     if (start == end || is_space(*start)) {
         return NULL;
@@ -343,7 +340,6 @@ static bool ends_with(const Note *note, size_t from, const char *ending) {
     return note->length - from >= length && memcmp(note->text + note->length - length, ending, length) == 0;
 }
 
-// What a bullet, a label or an arrow points at, and not code in the middle of a sentence.
 static bool is_value(const Note *note, size_t line_start, const char *after, const char *end) {
     while (after < end && (*after == ' ' || *after == '\\')) {
         after++;
@@ -395,7 +391,6 @@ typedef struct {
     const char *path;
 } Style;
 
-// Returns the text after the line break, which is a space in the note unless it was meant as one.
 static const char *add_line_break(Note *note, const char *start, const char *byte, const char *end, unsigned look,
                                   size_t *line_start) {
     bool hard = byte > start && (byte[-1] == '\\' || (byte - start > 1 && byte[-1] == ' ' && byte[-2] == ' '));
@@ -405,7 +400,6 @@ static const char *add_line_break(Note *note, const char *start, const char *byt
         next++;
     }
 
-    // The rows of a table and a quotation stay apart.
     hard |= next < end && (*next == '|' || *next == '>');
 
     while (note->length > *line_start && note->text[note->length - 1] == ' ') {
@@ -529,7 +523,6 @@ void add_markdown(Note *note, const char *text, const char *path) {
 
         if (before) {
             bool ruled = block->kind == BLOCK_RULE || before->kind == BLOCK_RULE;
-            // A rule is an empty line, and its line break has the look.
             note_add(note, "\n\n", block->apart && !ruled ? 2 : 1, before->kind == BLOCK_RULE ? LOOK_RULE : 0);
         }
 

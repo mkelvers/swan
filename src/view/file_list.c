@@ -8,7 +8,7 @@
 
 enum { INDENT_COLUMNS = 2, ICON_COLUMNS = 2, NAME_COLUMN = 3, SHORTEST_NAME = 8 };
 
-// Solid shapes look bolder than the names beside them in the same color.
+// In the same color, solid shapes look bolder than the names beside them.
 static const uint32_t icon_opacity = 0x9E;
 
 float file_row_height(const View *view) {
@@ -21,26 +21,25 @@ void draw_file_list(Frame *frame, const Theme *theme, float width, float height)
 }
 
 static float columns_across(const View *view, float width) {
-    return floorf((width - 2 * FILE_LIST_SIDE) / view->font.cell_width);
+    return floorf((width - 2 * FILE_LIST_SIDE_PADDING) / view->font.cell_width);
 }
 
 static float indent_of(const View *view, float width, size_t depth) {
-    // Names that are very deep stay in sight.
     return fmaxf(0, fminf((float)(INDENT_COLUMNS * depth), columns_across(view, width) - NAME_COLUMN - SHORTEST_NAME));
 }
 
 static void draw_row_icon(Frame *frame, const View *view, float y, float width, FileRow row, uint32_t color) {
     const char *icon = row.folder ? row.open ? "arrow_down.svg" : "arrow_right.svg" : file_icon(row.name);
     uint32_t icon_color = row.folder ? color : (color & 0xFFFFFF00) | icon_opacity;
-    float x = FILE_LIST_SIDE + indent_of(view, width, row.depth) * view->font.cell_width;
+    float x = FILE_LIST_SIDE_PADDING + indent_of(view, width, row.depth) * view->font.cell_width;
     frame_icon(frame, view_snap(view, (double)x), y + 2, ICON_COLUMNS * view->font.cell_width, view->font.line_height,
                icon_color, icon);
 }
 
 Box name_text_box(const View *view, float y, float width, size_t depth) {
-    float x = FILE_LIST_SIDE + (indent_of(view, width, depth) + NAME_COLUMN) * view->font.cell_width;
+    float x = FILE_LIST_SIDE_PADDING + (indent_of(view, width, depth) + NAME_COLUMN) * view->font.cell_width;
 
-    return (Box){x, y + 2, fmaxf(width - FILE_LIST_SIDE - x, view->font.cell_width), view->font.line_height};
+    return (Box){x, y + 2, fmaxf(width - FILE_LIST_SIDE_PADDING - x, view->font.cell_width), view->font.line_height};
 }
 
 void draw_name_row(Frame *frame, const View *view, const Theme *theme, float y, float width, FileRow row,
@@ -73,10 +72,10 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
     float height = file_row_height(view);
     float room = columns_across(view, width);
 
-    // It covers the line beside the list, so that the current file and its text are one surface.
     if (row.selected) {
         frame_rectangle(frame, 0, y, width - 1, height, theme->selection);
     } else if (row.current) {
+        // Not width - 1, so that it covers the line beside the list.
         frame_rectangle(frame, 0, y, width, height, theme->background);
     } else if (row.under_mouse) {
         frame_rectangle(frame, 0, y, width - 1, height, (theme->border & 0xFFFFFF00) | 0x80);
@@ -87,6 +86,6 @@ void draw_file_row(Frame *frame, const View *view, const Theme *theme, float y, 
                                                                       : theme->file_name;
     float used = indent_of(view, width, row.depth) + NAME_COLUMN;
     draw_row_icon(frame, view, y, width, row, color);
-    draw_words(frame, view, FILE_LIST_SIDE + used * view->font.cell_width, y + 2, row.name,
+    draw_words(frame, view, FILE_LIST_SIDE_PADDING + used * view->font.cell_width, y + 2, row.name,
                room > used ? (size_t)(room - used) : 0, name_color(theme, row.state, color));
 }

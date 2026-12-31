@@ -16,25 +16,25 @@
 #include <string.h>
 
 #define FILE_NAME "settings.toml"
-// Long enough to hold the keys without a write for every step.
+// A shorter time would write the file for every step while the keys are held.
 #define SAVE_SECONDS 0.5
 
 static struct {
-    char *folder; // NULL if there is no place for it.
+    char *folder;
     char *path;
     PlatformWatch *watch;
-    // The folder that has the file itself if the one in ours is a link, or NULL.
+    // NULL unless the file in our folder is a link. Then this is the folder of the file itself.
     char *linked;
     PlatformWatch *linked_watch;
     FileStamp stamp;
-    Settings working; // For each setting the last value that worked.
-    bool unsaved;     // The size of the text isn't in the file yet.
+    Settings working;
+    bool size_unsaved;
     double zoomed;
     bool waiting;
-    SaveJob *writing; // NULL unless the size is on its way to the file.
+    SaveJob *writing;
     FileStamp replaced;
     double written;
-    bool opens; // As soon as it is written.
+    bool open_when_written;
 } own;
 
 static void report(const char *problem) {
@@ -50,7 +50,7 @@ static void save_size(bool now);
 static void save_when_quiet(void *unused) {
     (void)unused;
     double left = own.zoomed + SAVE_SECONDS - platform_time();
-    own.waiting = own.unsaved && left > 0;
+    own.waiting = own.size_unsaved && left > 0;
 
     if (own.waiting) {
         platform_after(left, save_when_quiet, NULL);
@@ -60,7 +60,7 @@ static void save_when_quiet(void *unused) {
 }
 
 static void save_soon(void) {
-    own.unsaved = true;
+    own.size_unsaved = true;
     own.zoomed = platform_time();
 
     if (!own.waiting) {
@@ -74,8 +74,8 @@ static void apply(Settings settings) {
     own.working = settings;
 
     if (settings.view.font_size != before.view.font_size) {
-        own.unsaved = false;
-    } else if (own.unsaved) {
+        own.size_unsaved = false;
+    } else if (own.size_unsaved) {
         // The file may have been wrong when the text was zoomed.
         save_soon();
     }
@@ -84,7 +84,7 @@ static void apply(Settings settings) {
 }
 
 static void read_settings(void) {
-    // Swan's own write isn't news. The file is read when it is done.
+    // While Swan writes the file itself, it isn't news. It is read when that is done.
     if (own.writing) {
         return;
     }
@@ -104,7 +104,7 @@ static void read_settings(void) {
         char error[ERROR_LIMIT];
 
         if (!document_load(own.path, &file, error)) {
-            // Fits no file, so that the next check tries again.
+            // No file has this stamp, so the next check tries again.
             own.stamp = (FileStamp){.file = -1};
             report(error);
             return;
@@ -125,7 +125,8 @@ static void read_settings(void) {
 }
 
 static void linked_changed(void *context, const char *path) {
-    // It may be a large project, where only this folder matters. A watch can't end itself, so the link isn't followed.
+    // Only this folder matters, not the rest of what may be a large project. A watch can't end itself, so the link
+    // isn't followed again here.
     if (strcmp(path, own.linked) == 0) {
         read_settings();
     }
@@ -156,7 +157,7 @@ static void follow_linked_file(void) {
 
 void check_settings(void) {
     if (own.path) {
-        // Watching begins first, so that no change is missed.
+        // Watching begins before the file is read, so that no change is missed.
         own.watch = own.watch ? own.watch : platform_watch(own.folder, folder_changed, NULL);
         follow_linked_file();
         read_settings();
@@ -171,7 +172,7 @@ void start_settings(void) {
         size_t size = strlen(own.folder) + sizeof "/" FILE_NAME;
         own.path = allocate(size);
         snprintf(own.path, size, "%s/" FILE_NAME, own.folder);
-        // A folder that isn't there can't be watched.
+        // Only a folder that exists can be watched.
         platform_make_folder(own.folder);
     }
 
@@ -182,7 +183,7 @@ static SaveJob *job_for(char *bytes, size_t length, bool byte_order_mark) {
     Buffer *text = buffer_new(bytes, length);
     SaveJob *job = save_job_new(own.path, text, byte_order_mark, 0);
     buffer_free(text);
-    // If this fails, the write says why.
+    // If this fails, the write reports it.
     platform_make_folder(own.folder);
 
     return job;
@@ -194,7 +195,7 @@ void open_settings(void) {
     }
 
     if (own.writing) {
-        own.opens = true;
+        own.open_when_written = true;
         return;
     }
 
@@ -225,7 +226,7 @@ void zoom_to(float size) {
     save_soon();
 }
 
-// Makes the same change in an open tab, so that saving it later doesn't take the change back.
+// Without this, saving the tab later would take the change back.
 static void change_tab(Tab *tab, FileStamp stamp) {
     Side *side = side_of(tab);
     Editor *editor = &side->editor;
@@ -269,9 +270,9 @@ static void size_written(void *context) {
 
     Tab *tab = tab_of(own.path);
     bool waits = tab && tab->save == job;
-    bool opens = own.opens;
+    bool opens = own.open_when_written;
     own.writing = NULL;
-    own.opens = false;
+    own.open_when_written = false;
 
     if (job->succeeded) {
         own.working.view.font_size = (float)own.written;
@@ -280,7 +281,7 @@ static void size_written(void *context) {
             change_tab(tab, job->stamp);
         }
     } else {
-        own.unsaved = true;
+        own.size_unsaved = true;
     }
 
     check_settings();
@@ -308,7 +309,7 @@ static void save_size(bool now) {
     // A size that somebody wrote into the file since then wins.
     check_settings();
 
-    if (!own.unsaved || !own.path) {
+    if (!own.size_unsaved || !own.path) {
         return;
     }
 
@@ -333,17 +334,17 @@ static void save_size(bool now) {
     SettingEdit edit;
     bool possible = settings_edit(file.bytes, file.length, SETTING_FONT_SIZE, (double)app.font_size, &edit);
 
-    // If it isn't possible, Swan tries again once the file is right.
+    // It stays unsaved if the file is wrong, so that Swan tries again once it is right.
     if (!possible || !edit.text[0]) {
         free(file.bytes);
-        own.unsaved = !possible;
+        own.size_unsaved = !possible;
         return;
     }
 
     size_t length;
     char *edited = settings_edited(file.bytes, file.length, &edit, &length);
     free(file.bytes);
-    own.unsaved = false;
+    own.size_unsaved = false;
     own.replaced = file.stamp;
     own.written = (double)app.font_size;
     own.writing = job_for(edited, length, file.byte_order_mark);

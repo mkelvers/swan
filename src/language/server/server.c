@@ -67,7 +67,6 @@ void server_rest(Server *server) {
     }
 }
 
-// Returns NULL if the file gets no server.
 static const Language *served_language(const char *path, const Buffer *text) {
     const Language *language = path && *path == '/' ? language_for(path) : NULL;
 
