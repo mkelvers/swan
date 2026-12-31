@@ -26,7 +26,7 @@ struct LoadJob {
     WrittenMessage message;
 };
 
-static const Document *asked_about(const Server *server) {
+const Document *asked_about(const Server *server) {
     return server->search.about.path ? &server->search.about : &server->edited;
 }
 

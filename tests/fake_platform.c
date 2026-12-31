@@ -32,7 +32,7 @@ typedef struct {
     void *context;
 } Timer;
 
-enum { FOLDER_LINK_LIMIT = 4, JOB_LIMIT = 16, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
+enum { FOLDER_LINK_LIMIT = 8, JOB_LIMIT = 16, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
 
 static FakeFile files[FILE_LIMIT];
 static FolderLink folder_links[FOLDER_LINK_LIMIT];
