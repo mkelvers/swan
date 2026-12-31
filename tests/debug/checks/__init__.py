@@ -1,4 +1,4 @@
-"""Each compares what Swan says with an answer that Swan has no part in."""
+"""Each check compares what Swan says with an answer that Swan has no part in."""
 
 from checks.colors import check_colors
 from checks.commands import check_commands
@@ -10,7 +10,7 @@ from checks.server import check_server
 from checks.sidebar import check_file_actions, check_outside_changes, check_sidebar
 from checks.speed import check_speed
 
-# What no run of this program can show, so that a pass doesn't seem to cover it.
+# Listed in every summary, so that a pass doesn't seem to cover these.
 NEEDS_THE_APP = {
     "keyboard layouts and real input methods": "keys come from a fixed layout, and composed text from the script",
     "the pointer, focus rings and full screen": "the window never shows, so the system draws none of it",
@@ -22,7 +22,7 @@ NEEDS_THE_APP = {
     "accessibility and VoiceOver": "nothing asks the hidden window",
     "signing, icons and the app bundle": "only the code is built",
 }
-# Each with whether it changes files. Those that don't read the project where it is.
+# True if the check changes files. False if it only reads, and can use the project where it is.
 CHECKS = [
     ("sidebar", check_sidebar, False), ("outside changes", check_outside_changes, True), ("file actions", check_file_actions, True),
     ("icons", check_icons, False), ("line marks", check_marks, True), ("changes list", check_changes_list, True), ("colours", check_colors, False),
