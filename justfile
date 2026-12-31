@@ -114,6 +114,7 @@ run-tests: compile-tests
         echo build/theme
         echo "build/make_settings_test $(mktemp -d "$TMPDIR/make_settings.XXXXXX")"
         echo build/lines 0 5000
+        echo build/closing 0 2000
     } | run 2
     wait $large
     wait $waiting
@@ -180,6 +181,7 @@ compile-tests: compile-libraries make-settings
     text_small | {{memory_checks}} {{small}} | {{text}} tests/test_text.c
     editor | {{memory_checks}} {{small}} | {{editor}} {{fake_platform}} tests/test_editor.c {{libraries}}
     app | {{memory_checks}} {{small}} -DSEARCH_PART=400 -DKEPT_LIMIT=100 -DREAD_AGAIN_LIMIT=100 | {{core}} {{fake_platform}} tests/test_app.c {{libraries}}
+    closing | {{memory_checks}} {{small}} | {{core}} {{fake_platform}} tests/test_closing.c {{libraries}}
     includes | {{memory_checks}} | tests/test_includes.c
     grammars | {{memory_checks}} | {{text}} {{mac_files}} src/language/syntax/languages.c tests/test_grammars.c {{libraries}}
     syntax | {{memory_checks}} {{small_syntax}} | {{syntax_test}} {{libraries}}

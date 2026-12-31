@@ -32,7 +32,7 @@ typedef struct {
     void *context;
 } Timer;
 
-enum { FOLDER_LINK_LIMIT = 8, JOB_LIMIT = 16, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
+enum { FOLDER_LINK_LIMIT = 8, JOB_LIMIT = 64, TIMER_LIMIT = 4096, ANSWER_LIMIT = 16 };
 
 static FakeFile files[FILE_LIMIT];
 static FolderLink folder_links[FOLDER_LINK_LIMIT];
@@ -96,12 +96,16 @@ static void follow_folders(const char *path, char target[256]) {
     }
 }
 
+static bool same_name(const char *one, const char *other, size_t length) {
+    return (fake.ignores_case ? strncasecmp(one, other, length) : strncmp(one, other, length)) == 0;
+}
+
 static FakeFile *file_at(const char *given) {
     char path[256];
     follow_folders(given, path);
 
     for (size_t i = 0; i < FILE_LIMIT; i++) {
-        if (files[i].bytes && strcmp(files[i].path, path) == 0) {
+        if (files[i].bytes && same_name(files[i].path, path, sizeof path)) {
             return &files[i];
         }
     }
@@ -118,7 +122,7 @@ static void store(const char *path, char *bytes, size_t length) {
 
     CHECK(file);
     free(file->bytes);
-    snprintf(file->path, sizeof file->path, "%s", path);
+    follow_folders(path, file->path);
     file->target[0] = 0;
     file->bytes = bytes;
     file->length = length;
@@ -160,14 +164,19 @@ const char *fake_contents(const char *path) {
     return file ? file->bytes : NULL;
 }
 
+const char *fake_path(size_t index) {
+    return files[index].bytes ? files[index].path : NULL;
+}
+
 bool fake_finish_one(void) {
     if (job_count == 0 || fake.busy) {
         return false;
     }
 
-    Job job = jobs[0];
+    size_t next = fake.newest_first ? job_count - 1 : 0;
+    Job job = jobs[next];
     job_count--;
-    memmove(jobs, jobs + 1, job_count * sizeof *jobs);
+    memmove(jobs + next, jobs + next + 1, (job_count - next) * sizeof *jobs);
     job.work(job.context);
 
     if (fake.before_shown) {
@@ -323,6 +332,11 @@ char *platform_choose_open(const char *folder) {
 
 char *platform_choose_save(const char *folder, const char *suggested) {
     CHECK(suggested);
+
+    if (fake.while_choosing) {
+        fake.while_choosing();
+    }
+
     snprintf(fake.chosen_in, sizeof fake.chosen_in, "%s", folder ? folder : "");
 
     return take_choice();
@@ -338,6 +352,10 @@ int platform_ask(const char *title, const char *detail, const char *const *butto
         void (*happens)(void) = fake.while_asking;
         fake.while_asking = NULL;
         happens();
+    }
+
+    if (fake.answers) {
+        return fake.answers(title, detail, count);
     }
 
     if (count == 1) {
@@ -373,7 +391,7 @@ static const char *inside_folder(const char *folder, const char *path) {
     size_t length = strlen(folder);
     length -= length > 0 && folder[length - 1] == '/';
 
-    return strncmp(path, folder, length) == 0 && path[length] == '/' ? path + length + 1 : NULL;
+    return same_name(path, folder, length) && path[length] == '/' ? path + length + 1 : NULL;
 }
 
 static bool is_locked(const char *path) {
@@ -421,6 +439,7 @@ FileStamp platform_stamp(const char *path) {
 
 char *platform_resolve(const char *path) {
     char target[256];
+    fake.resolved++;
     follow_folders(path, target);
     FakeFile *file = file_at(target);
 
@@ -566,10 +585,23 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
     return true;
 }
 
+static void parent_of(const char *path, char folder[256]) {
+    snprintf(folder, 256, "%s", path);
+    *strrchr(folder, '/') = 0;
+}
+
 bool platform_write(const char *path, WriteKind kind, const char *prefix, size_t prefix_length, const Buffer *text,
                     FileStamp *stamp, char error[ERROR_LIMIT]) {
     if ((fake.writes_fail && kind <= WRITE_SHARED) || (fake.copies_fail && kind == WRITE_COPY)) {
         snprintf(error, ERROR_LIMIT, "The disk is full.");
+        return false;
+    }
+
+    char folder[256];
+    parent_of(path, folder);
+
+    if (kind <= WRITE_SHARED && !in_home(path) && *folder && !platform_is_folder(folder)) {
+        snprintf(error, ERROR_LIMIT, "The folder no longer exists.");
         return false;
     }
 
@@ -610,11 +642,6 @@ void platform_delete(const char *path) {
     }
 }
 
-static void parent_of(const char *path, char folder[256]) {
-    snprintf(folder, 256, "%s", path);
-    *strrchr(folder, '/') = 0;
-}
-
 static bool may_put(const char *path, char error[ERROR_LIMIT]) {
     char folder[256];
     parent_of(path, folder);
@@ -649,18 +676,30 @@ bool platform_new_folder(const char *path, char error[ERROR_LIMIT]) {
     return may;
 }
 
+static void keep_parent(const char *path) {
+    char folder[256];
+    parent_of(path, folder);
+
+    if (*folder && !platform_is_folder(folder)) {
+        strcat(folder, "/");
+        fake_file(folder, "");
+    }
+}
+
 static bool put(const char *from, const char *given, bool copy, char error[ERROR_LIMIT]) {
     char to[256];
     follow_folders(given, to);
     bool taken[FILE_LIMIT];
     bool found = false;
 
-    if (!may_put(to, error)) {
+    bool renames_itself = fake.ignores_case && !fake.changes_fail && !copy && strcasecmp(from, to) == 0;
+
+    if (!renames_itself && !may_put(to, error)) {
         return false;
     }
 
     for (size_t i = 0; i < FILE_LIMIT; i++) {
-        taken[i] = files[i].bytes && (strcmp(files[i].path, from) == 0 || inside_folder(from, files[i].path));
+        taken[i] = files[i].bytes && (same_name(files[i].path, from, sizeof files[i].path) || inside_folder(from, files[i].path));
         found |= taken[i];
     }
 
@@ -687,13 +726,7 @@ static bool put(const char *from, const char *given, bool copy, char error[ERROR
         }
     }
 
-    char folder[256];
-    parent_of(from, folder);
-
-    if (*folder && !platform_is_folder(folder)) {
-        strcat(folder, "/");
-        fake_file(folder, "");
-    }
+    keep_parent(from);
 
     return true;
 }
@@ -701,6 +734,12 @@ static bool put(const char *from, const char *given, bool copy, char error[ERROR
 bool platform_rename(const char *from, const char *to, char error[ERROR_LIMIT]) {
     char real[256];
     follow_folders(from, real);
+
+    if (fake.while_renaming) {
+        void (*happens)(void) = fake.while_renaming;
+        fake.while_renaming = NULL;
+        happens();
+    }
 
     return put(real, to, false, error);
 }
@@ -732,9 +771,23 @@ bool platform_trash(const char *path, char **where, char error[ERROR_LIMIT]) {
 }
 
 bool platform_erase(const char *path, char error[ERROR_LIMIT]) {
-    char *place;
+    char real[256];
+    follow_folders(path, real);
 
-    return platform_trash(path, &place, error) && (free(place), true);
+    if (fake.changes_fail || platform_stamp(real).file == 0) {
+        snprintf(error, ERROR_LIMIT, fake.changes_fail ? "You don’t have permission." : "The file no longer exists.");
+        return false;
+    }
+
+    for (size_t i = 0; i < FILE_LIMIT; i++) {
+        if (files[i].bytes && (same_name(files[i].path, real, sizeof files[i].path) || inside_folder(real, files[i].path))) {
+            platform_delete(files[i].path);
+        }
+    }
+
+    keep_parent(real);
+
+    return true;
 }
 
 char *platform_resource(const char *name) {

@@ -2518,6 +2518,7 @@ static void test_quitting_much_later(void) {
 
     fake.quit = false;
     quit_during_copy();
+    app_key(KEY_ESCAPE, 0);
     command_click("b.txt");
     fake.while_asking = finish_behind_question;
     fake_answer(1);
@@ -2824,6 +2825,57 @@ static void test_changes_behind_waiting_one(void) {
     fake.busy = false;
     fake_wait(1);
     CHECK(strcmp(fake_contents("/project/c.txt"), "my a") == 0 && !is_there("/project/a.txt"));
+    stop();
+}
+
+static void test_typing_during_deletion(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    fake_file("/other/o.txt", "o");
+    start("/project");
+    click_name("a.txt");
+    type("my ");
+    delete_a();
+    CHECK(strstr(fake.last_detail, "Unsaved changes will be lost."));
+    type("new ");
+    fake.busy = false;
+    fake_wait(5);
+    CHECK(!is_there("/project/a.txt") && tab_count() == 1 && fake.modified);
+    CHECK(strstr(fake_contents(current_tab()->recovery_path), "my new a"));
+    app_command(COMMAND_SAVE);
+    fake_wait(5);
+    CHECK(strcmp(fake_contents("/project/a.txt"), "my new a") == 0 && !fake.modified);
+
+    delete_a();
+    fake_choose("/other/kept.txt");
+    app_command(COMMAND_SAVE_AS);
+    fake.writes_fail = true;
+    fake.newest_first = true;
+    fake.busy = false;
+    fake_wait(5);
+    CHECK(!is_there("/project/a.txt") && tab_count() == 1 && fake.modified);
+    CHECK(strcmp(current_path(), "/other/kept.txt") == 0);
+    CHECK(strstr(fake_contents(current_tab()->recovery_path), "my new a"));
+    stop();
+}
+
+static void test_renaming_during_save(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    click_name("a.txt");
+    type("my ");
+    fake.busy = true;
+    fake_choose("/project/new.txt");
+    app_command(COMMAND_SAVE_AS);
+    right_click("b.txt");
+    choose("Rename");
+    type("new");
+    app_key(KEY_ENTER, 0);
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(strcmp(fake_contents("/project/new.txt"), "my a") == 0 && strcmp(fake_contents("/project/b.txt"), "b") == 0);
+    CHECK(strstr(fake.last_detail, "The name is already taken."));
     stop();
 }
 
@@ -8747,6 +8799,8 @@ int main(int count, char **arguments) {
     test_deleting_behind_question();
     test_closing_several_during_save();
     test_changes_behind_waiting_one();
+    test_typing_during_deletion();
+    test_renaming_during_save();
     test_changes_during_copy();
     test_changes_before_shown();
     test_own_changes_without_reading();
