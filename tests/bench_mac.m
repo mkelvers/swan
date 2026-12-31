@@ -146,7 +146,7 @@ static bool window_on_screen(pid_t process) {
     return false;
 }
 
-static void measure_launch(const char *app, const char *path) {
+static bool measure_launch(const char *app, const char *path) {
     double best = 1e9;
     double worst = 0;
 
@@ -157,7 +157,13 @@ static void measure_launch(const char *app, const char *path) {
         CHECK(posix_spawn(&child, app, NULL, NULL, arguments, environ) == 0);
 
         while (!window_on_screen(child)) {
-            CHECK(milliseconds() - start < 10000);
+            if (milliseconds() - start > 10000) {
+                printf("    The window never came on the screen. An app in full screen can keep it away.\n");
+                kill(child, SIGTERM);
+                waitpid(child, NULL, 0);
+                return false;
+            }
+
             usleep(500);
         }
 
@@ -183,6 +189,7 @@ static void measure_launch(const char *app, const char *path) {
     }
 
     printf("    %-22s fastest %6.0f ms   slowest %5.0f ms\n", "window on screen", best, worst);
+    return true;
 }
 
 int main(int count, char **arguments) {
@@ -200,7 +207,7 @@ int main(int count, char **arguments) {
         snprintf(path, sizeof path, "%s/file.c", arguments[2]);
         make_file(path, 1, false);
         printf("  launch with a 1 MB file\n");
-        measure_launch(arguments[1], path);
+        bool launched = measure_launch(arguments[1], path);
         measure_apart(arguments[0], "1 MB file", path);
         make_file(path, 100, false);
         measure_apart(arguments[0], "100 MB file", path);
@@ -209,5 +216,6 @@ int main(int count, char **arguments) {
         make_file(path, 50, true);
         measure_apart(arguments[0], "50 MB on a single line", path);
         unlink(path);
+        return launched ? 0 : 1;
     }
 }

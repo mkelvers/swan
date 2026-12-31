@@ -62,8 +62,10 @@ typedef struct {
     void (*while_choosing)(void); // Each time that a place to save is chosen.
     int (*answers)(const char *title, const char *detail, int count); // Instead of fake_answer.
     void (*while_reading)(void);
+    void (*while_renaming)(void);
     char last_question[256];
     char last_detail[256];
+    bool ignores_case; // The names of files, as most disks of a Mac do.
     const char *orphans[4];
     int recoveries;
     const char *folder; // One that is empty, unless files are in it.
@@ -72,6 +74,7 @@ typedef struct {
     char watched[256]; // Empty while nothing is watched, apart from the home folder.
     int lists;
     int stamps;
+    int resolved;
     const char *ignored; // What Git ignores in the workspace, such as ./out.
     const char *status; // What Git says about the files that differ from the last commit, one on each line.
     const char *committed; // Every file in the last commit, or NULL if it has none.

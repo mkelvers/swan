@@ -6,6 +6,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 char *real_place(const char *path) {
     char *folder = folder_of(path);
@@ -29,8 +30,22 @@ bool are_together(const char *one, const char *other) {
     return (size_t)(name_of(other) - other) == length && strncmp(one, other, length) == 0;
 }
 
+bool would_be_same(const char *one, const char *other) {
+    if (strcasecmp(name_of(one), name_of(other)) != 0) {
+        return false;
+    }
+
+    char *real = real_path(one);
+    char *real_other = real_path(other);
+    bool same = strcasecmp(real, real_other) == 0;
+    free(real);
+    free(real_other);
+
+    return same;
+}
+
 static int compare_paths(const void *one, const void *other) {
-    return strcmp(*(char *const *)one, *(char *const *)other);
+    return strcasecmp(*(char *const *)one, *(char *const *)other);
 }
 
 Paths find_paths(const char *const *list, size_t count) {
