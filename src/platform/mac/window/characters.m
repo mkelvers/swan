@@ -89,7 +89,7 @@ static bool reserve(Atlas *atlas, uint32_t width, uint32_t height, Slot *slot) {
     return true;
 }
 
-static bool has_color(CTLineRef line) {
+static bool uses_color_font(CTLineRef line) {
     for (id run in (__bridge NSArray *)CTLineGetGlyphRuns(line)) {
         CFDictionaryRef attributes = CTRunGetAttributes((__bridge CTRunRef)run);
         CTFontRef font = CFDictionaryGetValue(attributes, kCTFontAttributeName);
@@ -100,6 +100,31 @@ static bool has_color(CTLineRef line) {
     }
 
     return false;
+}
+
+// Fonts with colors also have characters without any, such as digits, which have to follow the color of the text.
+static bool keep_only_mask(unsigned char *pixels, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        const unsigned char *pixel = pixels + i * 4;
+
+        for (size_t channel = 0; channel < 3; channel++) {
+            if (abs(pixel[channel] * 2 - pixel[3]) > 2) {
+                return false;
+            }
+        }
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        pixels[i] = pixels[i * 4 + 3];
+    }
+
+    return true;
+}
+
+static NSString *without_joiners(NSString *text) {
+    NSCharacterSet *joiners = [NSCharacterSet characterSetWithCharactersInString:@"\uFE0F\u200D"];
+
+    return [[text componentsSeparatedByCharactersInSet:joiners] componentsJoinedByString:@""];
 }
 
 @implementation Characters {
@@ -252,8 +277,44 @@ static bool has_color(CTLineRef line) {
         advance = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
     }
 
-    bool color = has_color(line);
+    bool color = uses_color_font(line);
     uint32_t width = cells * _cellWidth + 2 * _margin;
+    size_t stride = color ? width * 4 : width;
+    unsigned char *pixels = calloc(_cellHeight, stride);
+    CGColorSpaceRef space = color ? CGColorSpaceCreateWithName(kCGColorSpaceSRGB) : NULL;
+    CGBitmapInfo info = color ? (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little
+                              : (CGBitmapInfo)kCGImageAlphaOnly;
+    CGContextRef context = pixels ? CGBitmapContextCreate(pixels, width, _cellHeight, 8, stride, space, info) : NULL;
+
+    bool drawn = context;
+
+    if (drawn) {
+        CGContextSetShouldSmoothFonts(context, false);
+        // Next to a color, as in a letter with a skin tone, this shade stays, and both themes have to show it.
+        CGFloat shade = color ? 0.5 : 1;
+        CGContextSetRGBFillColor(context, shade, shade, shade, 1);
+        double x = _margin + (length == 1 ? 0 : round((room - advance) / 2));
+        CGContextSetTextPosition(context, x, (CGFloat)_baseline);
+        CTLineDraw(line, context);
+        CGContextRelease(context);
+    }
+
+    CGColorSpaceRelease(space);
+    CFRelease(line);
+
+    if (color && drawn && keep_only_mask(pixels, (size_t)width * _cellHeight)) {
+        NSString *plain = without_joiners(text);
+
+        // These chose the font with colors for nothing, and its digits are tiny.
+        if (plain.length > 0 && plain.length < text.length) {
+            free(pixels);
+            return [self rasterise:plain.UTF8String length:strlen(plain.UTF8String) cells:cells bold:bold into:slot];
+        }
+
+        color = false;
+        stride = width;
+    }
+
     Atlas *atlas = color ? &_colors : &_masks;
 
     if (color && !atlas->texture) {
@@ -261,24 +322,11 @@ static bool has_color(CTLineRef line) {
     }
 
     if (!reserve(atlas, width, _cellHeight, slot)) {
-        CFRelease(line);
+        free(pixels);
         return NO;
     }
 
-    size_t stride = color ? width * 4 : width;
-    void *pixels = calloc(_cellHeight, stride);
-    CGColorSpaceRef space = color ? CGColorSpaceCreateWithName(kCGColorSpaceSRGB) : NULL;
-    CGBitmapInfo info = color ? (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little
-                              : (CGBitmapInfo)kCGImageAlphaOnly;
-    CGContextRef context = pixels ? CGBitmapContextCreate(pixels, width, _cellHeight, 8, stride, space, info) : NULL;
-
-    if (context) {
-        CGContextSetShouldSmoothFonts(context, false);
-        CGContextSetGrayFillColor(context, 1, 1);
-        double x = _margin + (length == 1 ? 0 : round((room - advance) / 2));
-        CGContextSetTextPosition(context, x, (CGFloat)_baseline);
-        CTLineDraw(line, context);
-        CGContextRelease(context);
+    if (drawn) {
         [atlas->texture replaceRegion:MTLRegionMake2D(slot->x, slot->y, width, _cellHeight)
                           mipmapLevel:0
                             withBytes:pixels
@@ -287,8 +335,6 @@ static bool has_color(CTLineRef line) {
 
     slot->kind = color ? KIND_COLOR : KIND_MASK;
     slot->ready = true;
-    CGColorSpaceRelease(space);
-    CFRelease(line);
     free(pixels);
 
     return YES;

@@ -66,6 +66,10 @@ def hidden_characters(folder):
     write(folder, "hidden.txt", "a \u0301b\ndelete \x7f and start \x01\nnext line \x85 and separator \u2028\nno width \u200b and mark \ufeff\nad\u200cmin and ad\U000e0041min\nPDF\u200c\u0647\u0627\n")
 
 
+def digits_in_emoji_font(folder):
+    write(folder, "digits.txt", "first\n1\u200d2 3\ufe0f4 #\ufe0f *\ufe0f 5\ufe0f\u20e3\nflag \U0001f1e9 and sign \u2640\ufe0f\n")
+
+
 def many_changes(folder):
     for i in range(2_000):
         write(folder, "%02d/%d.txt" % (i % 100, i), prose(30_000, i % 50))
@@ -141,6 +145,7 @@ CASES = {
     "searching for letters with a second sign": (other_letters, "c", "search", "the matches there are beside wide characters"),
     "a screen full of different characters": (many_characters, "c", "drawing"),
     "an accent after a space, and characters without a picture": (hidden_characters, "c", "drawing"),
+    "digits and signs that the emoji font has without a colour": (digits_in_emoji_font, "c", "drawing"),
     "copying text that isn't UTF-8": (damaged_text, "c", "editing"),
     "thousands of changed files": (many_changes, "c", "speed"),
     "restoring a line with another line ending": (mixed_line_endings, "c", "line marks"),

@@ -242,11 +242,17 @@ static void draw_composition(const Row *row, float y, size_t column) {
     frame_rectangle(row->frame, x, y + row->view->font.line_height - 2, column_x(row, column) - x, 1, row->theme->text);
 }
 
+static bool is_accent_or_symbol_mark(uint32_t point) {
+    return (point >= 0x1AB0 && point <= 0x1AFF) || (point >= 0x1DC0 && point <= 0x1DFF) ||
+           (point >= 0x20D0 && point <= 0x20FF) || (point >= 0xFE20 && point <= 0xFE2F);
+}
+
 static bool may_join(uint32_t point) {
     enum { FIRST_THAT_JOINS = 0x590, COPYRIGHT = 0xA9, REGISTERED = 0xAE };
     bool latin_or_greek = point >= 0x1E00 && point <= 0x1FFF;
 
-    return (point >= FIRST_THAT_JOINS && !latin_or_greek) || point == COPYRIGHT || point == REGISTERED;
+    return (point >= FIRST_THAT_JOINS && !latin_or_greek && !is_accent_or_symbol_mark(point)) || point == COPYRIGHT ||
+           point == REGISTERED;
 }
 
 static bool has_stray_joiner(const char *cluster, size_t size) {
