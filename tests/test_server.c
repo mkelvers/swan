@@ -551,6 +551,15 @@ static void test_start_settings(void) {
         fake_reset();
     }
 
+    Buffer *script = text_of("#!/bin/sh\n");
+    Server *of_script = server_open(NULL, "/pre-push", script);
+    Sent opened = take_sent();
+    CHECK(server_exists("/pre-push", script) && server_fits(of_script, "/pre-push", script) && fake.programs_started == 1);
+    free_sent(&opened);
+    server_close(of_script);
+    buffer_free(script);
+    fake_reset();
+
     Buffer *text = text_of("");
     Server *server = server_open(NULL, "/a.tsx", text);
     begin_server("{\"textDocumentSync\":2}");
