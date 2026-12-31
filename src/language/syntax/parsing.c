@@ -66,9 +66,9 @@ static void parse_job(Job *job) {
     }
 }
 
-// The old tree still has what was removed, so the text gets a hole there that the parser skips. What is left of it in the
-// new tree is small enough to take out. A few grammars look at columns or at where a range begins, and broken code is
-// weighed up with the hole in it, so this is only the first step.
+// The old tree still has what was removed, so the text gets a hole there that the parser skips. What is left of it in
+// the new tree is small enough to take out. A few grammars look at columns or at where a range begins, and broken code
+// is weighed up with the hole in it, so this is only the first step.
 static void parse_around_gap(Job *job, const Buffer *before, Change gap) {
     TSTree *previous = job->previous;
     TSPoint point = point_at(job->text, gap.new_end);

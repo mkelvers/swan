@@ -3,9 +3,8 @@
 #include "documents/listing.h"
 #include "server/server.h"
 
-// Lists the places where a name is used, in the background. It takes them, and leaves out those that declare the name. The
-// path is that of the file that the server was asked from, and only for that one does it know a text that isn't saved.
-// Ready takes the list. It is never called if the list was forgotten in the meantime.
+// Works in the background. Takes the places, and leaves out those that declare the name. `text` is that of `path`, with
+// its unsaved changes. `ready` takes the list, and is never called after forget_reference_list.
 void list_references(const char *name, const char *path, const Buffer *text, ReferenceList places,
                      void (*ready)(Listing *list));
 void forget_reference_list(void);

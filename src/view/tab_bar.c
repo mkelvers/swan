@@ -10,7 +10,6 @@ float tab_bar_height(const View *view) {
     return ceilf(view->font.line_height) + 11;
 }
 
-// The same on both sides of the name, so that it stays in the middle whether or not the × shows.
 static float around_name(const View *view) {
     return ceilf(view->font.cell_width) + 14;
 }
@@ -37,14 +36,13 @@ void draw_tab(Frame *frame, const View *view, const Theme *theme, float x, const
     float width = tab_width(view, name);
     float height = tab_bar_height(view);
 
-    // It covers the line below the bar, so that the current tab and its text are one surface.
     if (state.current) {
+        // It covers the line below the bar too.
         frame_rectangle(frame, x, 0, width, height, theme->background);
     }
 
     frame_rectangle(frame, x + width - 1, 0, 1, height, theme->border);
 
-    // The tab before it may not end where it begins.
     if (state.dragged) {
         frame_rectangle(frame, x - 1, 0, 1, height, theme->border);
     }

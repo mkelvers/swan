@@ -1,22 +1,20 @@
 #!/bin/sh
-# Runs a check, unless it passed before with everything the same. Without a command it only says whether it did.
-# Usage: unless_passed.sh [command...]
+# Usage: unless_passed.sh [command...], where no command only says whether everything passed before.
 set -eu
 
 passes=build/passed
 
-# Everything that can change the result. What can't be seen here, such as the state of the Mac, is why a pass only lasts
-# for the day.
 content() {
     # A missing tool or a link to nothing is a part of the content too.
     set +e
     {
+        # The state of the Mac can't be seen here, so a pass only lasts for the day.
         date +%F
         pwd -P
-        # Paths, kinds, permissions and links, and then the text of all files, also of those that Git doesn't know.
+        # Files that Git doesn't know count too.
         find . \( -path ./build -o -path ./.git \) -prune -o -exec stat -f '%N %Sp %Y' {} +
         find . \( -path ./build -o -path ./.git \) -prune -o \( -type f -o -type l \) -print0 | xargs -0 sha256sum
-        # Libraries and languages, which are only made once.
+        # These are only made once, so their sizes and times are enough.
         find build/sources build/languages build/home -exec stat -f '%N %z %Fm %Y' {} +
         sw_vers
         xcrun --show-sdk-build-version
@@ -37,8 +35,7 @@ fi
 [ $# -gt 0 ] || exit 1
 "$@"
 
-# A file may have changed and changed back while the check ran, or while libraries and languages were made before it.
-# The guard made its temporary folder before all of that.
+# A file may have changed and changed back since the guard made $TMPDIR.
 if [ "$(content)" = "$before" ] &&
     [ -z "$(find . \( -path ./build -o -path ./.git \) -prune -o -newercB "$TMPDIR" -print)" ]; then
     echo "$before" >> $passes

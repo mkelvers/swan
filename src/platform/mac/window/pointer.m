@@ -10,7 +10,6 @@
 }
 
 - (void)mouseDown:(NSEvent *)event {
-    // Clicking elsewhere accepts what is being composed, as in other Mac apps.
     [self unmarkText];
     [self.inputContext discardMarkedText];
     NSPoint point = [self pointOf:event];
@@ -82,7 +81,6 @@
         y *= 20;
     }
 
-    // Fingers never move perfectly straight, so follow only the main direction.
     if (fabs(x) > fabs(y)) {
         y = 0;
     } else {

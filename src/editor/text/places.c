@@ -5,8 +5,8 @@
 #include <stdbool.h>
 #include <string.h>
 
-// All lines of a tall screen should fit, or each frame walks through them again. The history has a copy for every step,
-// so that only has the longer ones of the lines used last, with a few places of each.
+// LINE_LIMIT has room for all lines of a tall screen, or each frame would walk through them again. The copies are
+// small, because the history has one for every step.
 enum {
     LINE_LIMIT = 256,
     COPY_LINES = 64,
@@ -16,15 +16,15 @@ enum {
     COPY_PLACES = COPY_PARTS + 2 * COPY_NEAR + 2,
 };
 
-// Copies share these for as long as nobody changes them. One with more than COPY_PLACES is never shared.
+// Copies share these until somebody changes them. One with more than COPY_PLACES is never shared.
 typedef struct Set Set;
 struct Set {
     int owners;
     int tab_width;
     size_t count;
     size_t capacity;
-    size_t recent; // Where the last place was found, which is close to what the view shows.
-    Set *few;      // What copies get in place of this one, or NULL.
+    size_t recent;
+    Set *few;      // NULL until a copy needs it.
     Place places[]; // Counted from the start of the line.
 };
 
@@ -55,7 +55,7 @@ static void release(Set *set) {
     free(set);
 }
 
-// Makes room to change it.
+// Call this before changing the set of a line.
 static Set *own(Line *line, size_t capacity) {
     Set *set = line->set;
 
@@ -100,7 +100,6 @@ void places_free(Places *places) {
     free(places);
 }
 
-// How many places are at or before the offset, and at or before the column.
 static size_t count_until(const Set *set, size_t offset, size_t column) {
     size_t low = 0;
     size_t high = set->count;
@@ -118,12 +117,11 @@ static size_t count_until(const Set *set, size_t offset, size_t column) {
     return low;
 }
 
-// The first place in each part of the line, the last one, and those around the view. As the parts depend only on the
-// length, doing it again after undo doesn't lose any more.
+// The parts depend only on the length of the line, so doing this again after undo doesn't lose any more places.
 static Set *few_of(Set *set) {
     size_t part = set->places[set->count - 1].offset / COPY_PARTS + 1;
 
-    // In a shorter line the parts are close enough, and scrolling sideways would make a new one for every line.
+    // In a shorter line the parts are close enough, and scrolling sideways would make a new set for every line.
     if (set->few && (part <= COPY_BYTES || set->few->recent == set->recent)) {
         return set->few;
     }
@@ -174,8 +172,7 @@ Places *places_copy(const Places *places) {
 }
 
 void places_edit(Places *places, size_t start, size_t end, size_t length) {
-    // A place depends on the text before it and on the one code point after it,
-    // which decides whether a new character begins there.
+    // A place also depends on the code point after it, which decides whether a new character begins there.
     enum { LONGEST_CODE_POINT = 4 };
 
     for (size_t i = places->count; i > 0; i--) {

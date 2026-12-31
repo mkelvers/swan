@@ -25,7 +25,7 @@ static bool complains(const char *text, const char *wanted) {
     return memcmp(&theme, &before, sizeof theme) == 0;
 }
 
-// The text with one line replaced, which the caller frees.
+// The caller frees it.
 static char *with_line(const char *text, int number, const char *line) {
     const char *start = text;
 
@@ -57,7 +57,6 @@ static void test_shipped(const char *path) {
     int section_line = 0;
     size_t count = 0;
 
-    // Swan can't do without any of them.
     for (int number = 1; (line = strsep(&rest, "\n")); number++) {
         char name[32];
         char wanted[ERROR_LIMIT];

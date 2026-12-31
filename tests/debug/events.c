@@ -36,7 +36,7 @@ static void add(Json *json, const char *bytes, size_t length) {
     json->length += length;
 }
 
-// Swan's own decoder isn't used, because a mistake in it has to show here.
+// A mistake in Swan's own decoder has to show here, so this can't use it.
 static size_t valid_character(const char *text, size_t length) {
     unsigned char first = (unsigned char)text[0];
     size_t size = first < 0x80 ? 1 : first >= 0xC2 && first < 0xE0 ? 2 : first >= 0xE0 && first < 0xF0 ? 3 : 4;
@@ -227,7 +227,7 @@ static void write_all(const char *bytes, size_t length) {
         ssize_t written = write(events.file, bytes, length);
 
         if (written < 0 && errno != EINTR) {
-            _exit(1); // Nobody listens any more.
+            _exit(1);
         }
 
         bytes += written > 0 ? written : 0;
