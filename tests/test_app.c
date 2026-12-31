@@ -24,6 +24,7 @@
 enum { SAVE = 0, DONT_SAVE = 1, CANCEL = 2 };
 
 static void start(const char *path) {
+    fake.may_quit = app_may_close;
     app_start(&path, path ? 1 : 0);
     app_resize(800, 600, 2);
 }
@@ -2517,13 +2518,14 @@ static void test_quitting_much_later(void) {
 
     fake.quit = false;
     quit_during_copy();
+    app_key(KEY_ESCAPE, 0);
     command_click("b.txt");
     fake.while_asking = finish_behind_question;
     fake_answer(1);
     app_command(COMMAND_DELETE_LINE_LEFT);
-    CHECK(!fake.while_asking && is_there("/project/b.txt") && progress() == 0);
+    CHECK(!fake.while_asking && is_there("/project/b.txt"));
     fake_wait(1);
-    CHECK(fake.quit);
+    CHECK(fake.quit && progress() == 0);
 
     fake.quit = false;
     quit_during_copy();
@@ -2577,6 +2579,7 @@ static void test_cancelled_quit(void) {
     fake_file("/project/a.txt", "a");
     fake_file("/project/b.txt", "b");
     fake_file("/project/c.txt", "c");
+    fake_file("/other/o.txt", "o");
     start("/project");
     click_name("c.txt");
     type("my ");
@@ -2587,16 +2590,27 @@ static void test_cancelled_quit(void) {
     app_command(COMMAND_SAVE);
     CHECK(!app_may_close());
     quit_during_copy();
-    fake_answer(CANCEL);
     fake.busy = false;
     int questions = fake.questions;
-    CHECK(fake_finish_one() && fake.questions == questions + 1);
-    fake_wait(1);
+    CHECK(fake_finish_one() && fake.questions == questions && !is_there("/project/a copy.txt"));
+    fake_answer(CANCEL);
+    app_open("/other");
+    CHECK(fake.questions == questions + 1 && strcmp(workspace_folder(), "/project") == 0);
+    fake_wait(5);
     CHECK(!fake.quit && fake.questions == questions + 1 && is_there("/project/a copy.txt"));
-    click_name("c.txt");
-    app_command(COMMAND_SAVE);
+    CHECK(is_modified(tab_of("/project/c.txt")) && strstr(fake_contents("/recovery/1"), "my c"));
+
+    quit_during_copy();
+    fake_answer(CANCEL);
+    fake.busy = false;
     fake_wait(1);
-    CHECK(!fake.quit);
+    CHECK(!fake.quit && fake.questions == questions + 2 && is_there("/project/a copy 2.txt"));
+    click_name("c.txt");
+    quit_during_copy();
+    fake_answer(DONT_SAVE);
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(fake.quit && fake.questions == questions + 3 && app_may_close());
     stop();
 }
 
@@ -2619,9 +2633,249 @@ static void test_closing_behind_question(void) {
     fake.while_asking = close_behind_question;
     fake_answer(0);
     app_command(COMMAND_DELETE_LINE_LEFT);
-    CHECK(!workspace_folder());
-    fake_finish_work();
+    fake.busy = true;
+    fake_wait(0);
+    CHECK(!workspace_folder() && is_there("/project/b.txt"));
+    fake.busy = false;
+    fake_wait(1);
     CHECK(!is_there("/project/b.txt") && is_there("/project/a copy.txt"));
+    stop();
+}
+
+static void delete_a(void) {
+    app_key(KEY_ESCAPE, 0);
+    command_click("a.txt");
+    fake.busy = true;
+    fake_answer(0);
+    app_command(COMMAND_DELETE_LINE_LEFT);
+    app_key(KEY_ESCAPE, 0);
+}
+
+static void test_saving_during_deletion(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    click_name("a.txt");
+    type("my ");
+    delete_a();
+    app_command(COMMAND_SAVE);
+    run_action("workspace: close");
+    fake_wait(5);
+    CHECK(workspace_folder() && strcmp(fake_contents("/project/a.txt"), "a") == 0);
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(!workspace_folder() && strcmp(fake_contents("/project/a.txt"), "my a") == 0);
+
+    app_open("/project");
+    click_name("a.txt");
+    delete_a();
+    app_command(COMMAND_SAVE);
+    fake.writes_fail = true;
+    fake.busy = false;
+    fake_wait(5);
+    CHECK(!is_there("/project/a.txt") && strstr(fake.last_question, "Couldn’t save"));
+    CHECK(tab_count() == 1 && fake.modified && current_tab()->recovery_on_disk);
+    fake.writes_fail = false;
+
+    app_command(COMMAND_SAVE);
+    fake_wait(5);
+    CHECK(strcmp(fake_contents("/project/a.txt"), "my a") == 0 && !fake.modified);
+    app_close_tab();
+    click_name("b.txt");
+    type("my ");
+    delete_a();
+    fake_choose("/project/a.txt");
+    app_command(COMMAND_SAVE_AS);
+    fake.busy = false;
+    fake_wait(5);
+    CHECK(strcmp(fake_contents("/project/a.txt"), "my b") == 0 && !fake.modified);
+    stop();
+}
+
+static void test_refused_save_during_deletion(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    click_name("b.txt");
+    type("my ");
+    click_name("a.txt");
+    type("my ");
+    fake_rewrite("/project/b.txt", "theirs");
+    delete_a();
+    fake_answer(SAVE);
+    fake_answer(1);
+    run_action("workspace: close");
+    CHECK(strstr(fake.last_question, "changed on disk"));
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(workspace_folder() && tab_of("/project/a.txt") && tab_of("/project/b.txt"));
+    CHECK(strcmp(fake_contents("/project/a.txt"), "my a") == 0);
+    CHECK(strcmp(fake_contents("/project/b.txt"), "theirs") == 0);
+    stop();
+}
+
+static void quit_behind_message(void) {
+    CHECK(strstr(fake.last_question, "Couldn’t save") && !app_may_close());
+}
+
+static void test_quitting_behind_failed_save(void) {
+    fake_file("/project/a.txt", "a");
+    start("/project");
+    click_name("a.txt");
+    type("my ");
+    fake.writes_fail = true;
+    fake.while_asking = quit_behind_message;
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(!fake.quit);
+    fake_answer(DONT_SAVE);
+    fake_wait(1);
+    CHECK(strstr(fake.last_question, "Save changes") && fake.quit);
+    stop();
+}
+
+static void finish_deletion(void) {
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(!is_there("/project/a.txt") && tab_of("/project/b.txt") && tab_count() > 1);
+}
+
+static void open_during_question(void) {
+    app_open("/project/c.txt");
+    type("my ");
+    finish_deletion();
+}
+
+static void test_deleting_behind_question(void) {
+    static const char *const actions[] = {"workspace: close", "workspace: reload"};
+
+    for (int i = 0; i < 4; i++) {
+        fake_file("/project/a.txt", "a");
+        fake_file("/project/b.txt", "b");
+        fake_file("/project/c.txt", "c");
+        start("/project");
+        click_name("b.txt");
+        click_name("a.txt");
+        type("my ");
+        delete_a();
+        fake.while_asking = finish_deletion;
+
+        if (i == 0) {
+            fake_answer(SAVE);
+            app_close_tab();
+        } else if (i == 1) {
+            fake_choose("/project/new.txt");
+            app_command(COMMAND_SAVE_AS);
+            finish_deletion();
+        } else {
+            fake.while_asking = i == 3 ? open_during_question : finish_deletion;
+            fake_answer(i == 3 ? DONT_SAVE : SAVE);
+            run_action(actions[i - 2]);
+        }
+
+        fake_wait(1);
+        const char *path = i == 1 ? "/project/new.txt" : "/project/a.txt";
+        CHECK(i == 3 ? !is_there(path) : strcmp(fake_contents(path), "my a") == 0);
+        CHECK(i != 3 || is_modified(tab_of("/project/c.txt")));
+        CHECK(!fake.quit && tab_count() == (i == 0 ? 1 : i == 2 ? 0 : 2));
+        fake.while_asking = NULL;
+        stop();
+    }
+}
+
+static void test_closing_several_during_save(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    fake.busy = true;
+
+    for (int i = 0; i < 2; i++) {
+        click_name(i == 0 ? "a.txt" : "b.txt");
+        type("my ");
+        app_command(COMMAND_SAVE);
+    }
+
+    app_close_tab();
+    click_name("a.txt");
+    app_close_tab();
+    CHECK(tab_count() == 2);
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(tab_count() == 0 && strcmp(fake_contents("/project/a.txt"), "my a") == 0);
+    stop();
+}
+
+static void test_changes_behind_waiting_one(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    click_name("a.txt");
+    type("my ");
+    fake.busy = true;
+    app_command(COMMAND_SAVE);
+    right_click("a.txt");
+    choose("Rename");
+    type("c");
+    app_key(KEY_ENTER, 0);
+    right_click("b.txt");
+    choose("Rename");
+    type("d");
+    app_key(KEY_ENTER, 0);
+    CHECK(is_there("/project/a.txt") && is_there("/project/d.txt"));
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(strcmp(fake_contents("/project/c.txt"), "my a") == 0 && !is_there("/project/a.txt"));
+    stop();
+}
+
+static void test_typing_during_deletion(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    fake_file("/other/o.txt", "o");
+    start("/project");
+    click_name("a.txt");
+    type("my ");
+    delete_a();
+    CHECK(strstr(fake.last_detail, "Unsaved changes will be lost."));
+    type("new ");
+    fake.busy = false;
+    fake_wait(5);
+    CHECK(!is_there("/project/a.txt") && tab_count() == 1 && fake.modified);
+    CHECK(strstr(fake_contents(current_tab()->recovery_path), "my new a"));
+    app_command(COMMAND_SAVE);
+    fake_wait(5);
+    CHECK(strcmp(fake_contents("/project/a.txt"), "my new a") == 0 && !fake.modified);
+
+    delete_a();
+    fake_choose("/other/kept.txt");
+    app_command(COMMAND_SAVE_AS);
+    fake.writes_fail = true;
+    fake.newest_first = true;
+    fake.busy = false;
+    fake_wait(5);
+    CHECK(!is_there("/project/a.txt") && tab_count() == 1 && fake.modified);
+    CHECK(strcmp(current_path(), "/other/kept.txt") == 0);
+    CHECK(strstr(fake_contents(current_tab()->recovery_path), "my new a"));
+    stop();
+}
+
+static void test_renaming_during_save(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    click_name("a.txt");
+    type("my ");
+    fake.busy = true;
+    fake_choose("/project/new.txt");
+    app_command(COMMAND_SAVE_AS);
+    right_click("b.txt");
+    choose("Rename");
+    type("new");
+    app_key(KEY_ENTER, 0);
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(strcmp(fake_contents("/project/new.txt"), "my a") == 0 && strcmp(fake_contents("/project/b.txt"), "b") == 0);
+    CHECK(strstr(fake.last_detail, "The name is already taken."));
     stop();
 }
 
@@ -8540,6 +8794,14 @@ int main(int count, char **arguments) {
     test_cancelled_quit();
     test_closing_during_changes();
     test_closing_behind_question();
+    test_saving_during_deletion();
+    test_refused_save_during_deletion();
+    test_quitting_behind_failed_save();
+    test_deleting_behind_question();
+    test_closing_several_during_save();
+    test_changes_behind_waiting_one();
+    test_typing_during_deletion();
+    test_renaming_during_save();
     test_changes_during_copy();
     test_changes_before_shown();
     test_own_changes_without_reading();

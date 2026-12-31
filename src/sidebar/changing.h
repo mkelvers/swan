@@ -14,10 +14,11 @@ void move_files(char *const *paths, size_t count, const char *folder);
 // The copies are there once a background task is done.
 void copy_files(char *const *paths, size_t count, const char *folder);
 void duplicate_files(char *const *paths, size_t count);
-// Also while the user is asked about one.
 bool has_waiting_change(void);
 // Also while files are copied or deleted in the background.
 bool is_changing_files(void);
+// Whether a deletion in the background is about it.
+bool is_being_deleted(const char *path);
 void paste_files(const char *folder);
 bool can_undo_change(void);
 bool can_redo_change(void);

@@ -52,7 +52,7 @@ void seen_platform_hide_start(void) {
 void seen_platform_quit(void) {
     Event event = event_begin("app.quit");
     event_now(&event);
-    pending.quit = app_may_close(); // macOS asks this again before an app ends.
+    pending.quit = app_may_close(); // macOS asks this before an app ends.
 }
 
 _Noreturn void seen_platform_broken(const char *path, const char *problem) {
