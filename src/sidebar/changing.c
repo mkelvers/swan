@@ -571,6 +571,12 @@ static void wait_with(Batch *batch) {
 
     *last = batch;
 
+    // By the time it moves, something else may have been copied.
+    if (batch->empties_clipboard) {
+        platform_copy_files(NULL, 0, false);
+        batch->empties_clipboard = false;
+    }
+
     if (!history.looks_again) {
         history.looks_again = true;
         platform_after(SAVING_SECONDS, run_waiting, NULL);

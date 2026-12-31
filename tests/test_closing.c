@@ -206,6 +206,22 @@ static void test_moving_onto_file_saved_through_link(void) {
     end();
 }
 
+static void test_copying_text_before_waiting_move(void) {
+    char *const cut[] = {"/project/f"};
+    fake_file("/project/f/a.txt", "a");
+    fake_file("/project/g/b.txt", "b");
+    begin("/project");
+    fake.busy = true;
+    duplicate_files(cut, 1);
+    platform_copy_files((const char *const *)cut, 1, true);
+    paste_files("/project/g");
+    platform_copy("kept", 4);
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(fake_contents("/project/g/f/a.txt") && strcmp(fake.clipboard, "kept") == 0 && fake.clipboard_length == 4);
+    end();
+}
+
 static struct {
     uint64_t random;
     unsigned words;
@@ -793,6 +809,7 @@ int main(int count, char **arguments) {
     test_deleting_copied();
     test_deleting_folder_copied_into();
     test_several_waiting();
+    test_copying_text_before_waiting_move();
     test_copying_into_deletion();
     test_moving_before_second_deletion();
 
