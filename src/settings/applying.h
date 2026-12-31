@@ -18,4 +18,6 @@ bool is_saving_settings(void);
 bool wait_for_settings(Tab *tab);
 // Call it before a tab is saved. Its text may lack a choice that is in the file already.
 void complete_settings(Tab *tab);
+// Call it when a tab has got the text of its file.
+void settings_reloaded(Tab *tab);
 void stop_settings(void);

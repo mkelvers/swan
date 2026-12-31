@@ -14,6 +14,7 @@
 #include "language/uses.h"
 #include "recovering.h"
 #include "searching.h"
+#include "settings/applying.h"
 #include "sidebar/sidebar.h"
 #include "starting.h"
 #include "tabs.h"
@@ -398,6 +399,7 @@ void show_newer(LoadedFile file) {
     editor_detect_style(editor);
     buffer_free(newer);
     tab->saved = editor->revision;
+    settings_reloaded(tab);
     refresh(before);
     server_saved(app.server);
     drop_recovery(tab);

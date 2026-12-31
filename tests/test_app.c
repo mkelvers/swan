@@ -5433,6 +5433,46 @@ static void test_theme_beside_unfinished_settings(void) {
     stop();
 }
 
+static void save_settings_tab(const char *text) {
+    app_command(COMMAND_SELECT_ALL);
+    type(text);
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+}
+
+static void test_newer_settings_in_the_tab(void) {
+    fake_file(settings_path, "font_size = 14\nappearance = \"system\"\n");
+    start(settings_path);
+    app_command(COMMAND_SELECT_ALL);
+    type("font_size = ");
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    app_command(COMMAND_ZOOM_IN);
+    run_action("theme: light");
+    fake_wait(1);
+    CHECK(saved_as("font_size = 16\nappearance = \"light\"\n"));
+    save_settings_tab("font_size = 20\n");
+    CHECK(saved_as("font_size = 20\nappearance = \"light\"\n") && app.font_size == 20 && !fake.modified);
+
+    type("x =\n");
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    save_settings_tab("x =\n");
+    save_settings_tab("font_size = 99\n");
+    CHECK(saved_as("font_size = 99\n"));
+
+    save_settings_tab("appearance = \"dark\"\n");
+    type("x =\n");
+    run_action("theme: light");
+    fake_wait(1);
+    fake_answer(DONT_SAVE);
+    run_action("workspace: reload");
+    CHECK(shows("appearance = \"light\"") && !fake.modified);
+    save_settings_tab("appearance = \"dark\"\n");
+    CHECK(saved_as("appearance = \"dark\"\n") && fake.appearance == DARK_APPEARANCE);
+    stop();
+}
+
 static void test_theme_that_only_the_tab_lacks(void) {
     fake_file(settings_path, "appearance = \"light\"\n");
     start(settings_path);
@@ -9048,6 +9088,7 @@ int main(int count, char **arguments) {
     test_choosing_theme();
     test_theme_in_open_settings();
     test_theme_beside_unfinished_settings();
+    test_newer_settings_in_the_tab();
     test_theme_that_only_the_tab_lacks();
     test_choosing_instead_of_missing_theme();
     test_beside_sidebar();

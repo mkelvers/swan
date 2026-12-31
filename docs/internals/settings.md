@@ -33,7 +33,7 @@ That write and a save of the same file in a tab must never cross, or one would u
 
 Swan finds the value through the parser, replaces it in the text, and parses the result before it writes. If the file isn't TOML, or has another kind of value there, it stays untouched, and the new value goes in once the file is right. If somebody else changes the same setting in the file meanwhile, theirs wins.
 
-If the file is open in a tab, the tab gets the same edit. Its unsaved changes stay unsaved, and saving them later keeps the new value. While you are in the middle of a line, the text of the tab often isn't TOML and can't take the edit. The file gets the value anyway, and Swan remembers that the tab lacks it and adds it when you save the tab. Holding the value back until the tab is right would be worse, because a crash would lose it.
+If the file is open in a tab, the tab gets the same edit. Its unsaved changes stay unsaved, and saving them later keeps the new value. While you are in the middle of a line, the text of the tab often isn't TOML and can't take the edit. The file gets the value anyway, and Swan remembers that the tab lacks it and adds it when you save the tab, unless you gave the setting another value there meanwhile. Holding the value back until the tab is right would be worse, because a crash would lose it.
 
 ## Add a setting
 
