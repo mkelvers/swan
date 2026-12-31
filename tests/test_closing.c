@@ -284,6 +284,23 @@ static void test_moving_tab_onto_tab_without_files(void) {
     end();
 }
 
+static void test_moving_onto_deletion_in_other_case(void) {
+    char *const deleted[] = {"/project/One.txt"};
+    fake.ignores_case = true;
+    fake_file("/project/One.txt", "one");
+    fake_file("/project/two.txt", "two");
+    begin("/project");
+    fake.busy = true;
+    fake_answer(0);
+    delete_files(deleted, 1);
+    platform_delete("/project/One.txt");
+    change_name("/project/two.txt", "/project/one.txt");
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(fake_contents("/project/one.txt") && strcmp(fake_contents("/project/one.txt"), "two") == 0);
+    end();
+}
+
 static struct {
     uint64_t random;
     unsigned words;
@@ -876,6 +893,7 @@ int main(int count, char **arguments) {
     test_moving_beside_tab_without_file();
     test_moving_onto_name_in_other_case();
     test_moving_tab_onto_tab_without_files();
+    test_moving_onto_deletion_in_other_case();
     test_copying_into_deletion();
     test_moving_before_second_deletion();
 

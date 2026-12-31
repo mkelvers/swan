@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-// Paths as they are written and where they really are, in order.
+// Paths as they are written and where they really are, in order. Case doesn't count, because most disks ignore it.
 typedef struct {
     char **list;
     size_t count;
