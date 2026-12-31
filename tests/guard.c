@@ -47,8 +47,8 @@ static bool is_guard(pid_t process, struct proc_bsdinfo *info) {
            strcmp(info->pbi_comm, "guard") == 0;
 }
 
-// The processes themselves are the queue, so one that is killed leaves nothing behind. It includes the guards of older
-// branches, which don't keep to it.
+// The processes themselves are the queue, so one that is killed leaves nothing behind. Guards of older branches are in
+// it too, but don't wait for their turn.
 static bool is_next(const struct stat *lock) {
     struct proc_bsdinfo own;
     pid_t processes[4096];
@@ -61,7 +61,7 @@ static bool is_next(const struct stat *lock) {
     for (size_t i = 0; i < bytes / sizeof(pid_t); i++) {
         struct proc_bsdinfo other;
         struct proc_bsdinfo parent;
-        // A keeper is a child of its guard.
+        // A keeper is a child of its guard, and not in the queue.
         if (!is_guard(processes[i], &other) || other.pbi_status == SSTOP || is_guard((pid_t)other.pbi_ppid, &parent)) {
             continue;
         }
@@ -70,7 +70,7 @@ static bool is_next(const struct stat *lock) {
                        : other.pbi_start_tvusec != own.pbi_start_tvusec ? other.pbi_start_tvusec < own.pbi_start_tvusec
                                                                         : other.pbi_pid < own.pbi_pid;
         pid_t child;
-        // One with a child has the lock already.
+        // A guard with a child has the lock already.
         if (earlier && proc_listpids(PROC_PPID_ONLY, other.pbi_pid, &child, sizeof child) <= 0 &&
             has_open(processes[i], lock)) {
             return false;
@@ -146,7 +146,7 @@ static void remove_scratch(char *path) {
 static void make_scratch(char path[PATH_MAX]) {
     find_temporary(path, "swan-check-scratch");
     remove_scratch(path);
-    // What can't be removed must not stop every check after it.
+    // What can't be removed must not stop every later check.
     if ((mkdir(path, 0700) < 0 && errno != EEXIST) || setenv("TMPDIR", path, 1) < 0) {
         err(1, "cannot make %s", path);
     }
@@ -210,7 +210,7 @@ static pid_t start(char **command, int line) {
     _exit(1);
 }
 
-// The one that hangs or takes too much is among these. The time is how long each has run, and the memory is in KiB.
+// The columns are the time that each has run, and its memory in KiB.
 static void list_programs(pid_t group) {
     char command[128];
     snprintf(command, sizeof command, "ps -o etime=,rss=,command= -g %d | grep '[0-9] build/' | cut -c 1-120 >&2", group);
@@ -269,7 +269,8 @@ static void cleanup(pid_t group) {
     killpg(group, SIGKILL);
 }
 
-// Cleans up once the guard ends, also if it was killed. The keeper has the lock too, so the next check waits for it.
+// Another process, because the guard can be killed. It holds the lock too, so that the next check waits until it is
+// done.
 static pid_t start_keeper(char *scratch, int *line) {
     int ends[2];
     if (pipe(ends) < 0 || fcntl(ends[1], F_SETFD, FD_CLOEXEC) < 0) {
@@ -285,7 +286,7 @@ static pid_t start_keeper(char *scratch, int *line) {
         return keeper;
     }
 
-    // What stops the guard must not stop this.
+    // What stops the group of the guard must not stop this.
     setpgid(0, 0);
     close(ends[1]);
     pid_t group;
@@ -338,7 +339,7 @@ int main(int count, char **args) {
             break;
         }
     }
-    // The keeper itself can be killed too.
+    // The keeper can be killed too.
     if (kept != 0) {
         cleanup(child);
         remove_scratch(scratch);

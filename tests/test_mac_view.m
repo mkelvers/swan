@@ -50,7 +50,7 @@ static NSMutableData *pixels_of(Renderer *drawing, const Frame *frame, size_t wi
 }
 
 static void write_picture(NSString *path, float width, float height, bool dark) {
-    // One takes many megabytes, which would stay until the program ends.
+    // A picture takes many megabytes, which would stay until the program ends.
     @autoreleasepool {
         app_resize(width, height, 2);
         app_set_dark(dark);
@@ -112,7 +112,7 @@ static void test_input_methods(EditorView *view) {
     [view insertText:@"é" replacementRange:letter];
     CHECK([line_before_cursor() isEqualToString:@"👍日本é"]);
 
-    // The emoji takes two units, so removing it checks that both are counted.
+    // The emoji takes two units, so this checks that both are counted.
     NSUInteger start = view.selectedRange.location - 5;
     [view insertText:@"" replacementRange:NSMakeRange(start, 2)];
     app_command(COMMAND_LINE_END);
@@ -197,7 +197,7 @@ static void test_signs_on_layouts(EditorView *view) {
         CHECK(app_cursor_box().height < height);
         press(view, kVK_ANSI_0, command);
 
-        // [ and ] need Option here. VS Code also wants Control.
+        // This layout needs Option for [ and ]. VS Code also wants Control.
         NSString *line = line_before_cursor();
         press(view, kVK_ANSI_9, command | option);
         CHECK(line_before_cursor().length > line.length);
@@ -209,7 +209,7 @@ static void test_signs_on_layouts(EditorView *view) {
         CHECK([line_before_cursor() isEqualToString:line]);
     }
 
-    // Option types plain letters here, and those must not select the line.
+    // This layout types plain letters with Option, and those must not select the line.
     use_layout(@"Bulgarian");
     press(view, kVK_ANSI_L, command | option);
     CHECK(app_input_context().selection_start == app_input_context().selection_end);
@@ -272,14 +272,12 @@ static void test_dead_keys(EditorView *view) {
     [view keyDown:key(@"\uF702", kVK_LeftArrow, 0)];
     CHECK([line_before_cursor() isEqualToString:@""]);
 
-    // Shortcuts with Command are not reported at all.
     app_command(COMMAND_LINE_END);
     app_compose("´", 2, 2);
     reported = NULL;
     [view keyDown:key(@"\uF702", kVK_LeftArrow, NSEventModifierFlagCommand)];
     CHECK([line_before_cursor() isEqualToString:@""]);
 
-    // Return that only accepts a Japanese word is not reported either.
     app_command(COMMAND_LINE_END);
     app_compose("´", 2, 2);
     [view keyDown:key(@"\r", kVK_Return, 0)];
@@ -360,7 +358,7 @@ static bool screen_is_off(void) {
 
 static bool lifts_to(StartView *start, double lift) {
     return soon(^bool {
-        // A screen that is off or locked doesn't tick.
+        // A screen that is off or locked doesn't tick, so this does it.
         if (screen_is_off() && [start valueForKey:@"animation"]) {
             [start animate:(CADisplayLink *)[Tick new]];
         }
@@ -387,7 +385,6 @@ static void test_start_view(NSString *folder) {
     CHECK(window.firstResponder == window_view());
     CHECK([window.backgroundColor isEqual:color_from(theme_for(view_is_dark(window_view()))->background)]);
 
-    // It stays in the middle, and fits in the smallest window.
     NSSize sizes[] = {{900, 640}, {360, 172}, {900, 640}};
 
     for (int i = 0; i < 3; i++) {
@@ -396,7 +393,6 @@ static void test_start_view(NSString *folder) {
         CHECK(NSContainsRect(bounds, start.frame) && fabs(NSMidX(start.frame) - NSMidX(bounds)) <= 1);
     }
 
-    // The wings lift under the mouse, and come down again.
     bool still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     [window orderBack:nil];
     [start mouseEntered:[NSEvent new]];
@@ -463,7 +459,6 @@ static void test_settings(NSString *folder) {
     NSString *path = [folder stringByAppendingPathComponent:@".swan/settings.toml"];
     CHECK(becomes(path, @"theme = \"light\"\nfont_size = 13\n"));
 
-    // The file can also be a link to one that is somewhere else.
     NSString *elsewhere = [folder stringByAppendingPathComponent:@"elsewhere"];
     change(folder, "mkdir \"$1/elsewhere\" && mv \"$1/.swan/settings.toml\" \"$1/elsewhere/mine.toml\" && "
                    "ln -s ../elsewhere/mine.toml \"$1/.swan/settings.toml\"");
@@ -513,7 +508,7 @@ static void test_tab_clicks(NSString *folder) {
     app_open(other.fileSystemRepresentation);
     CHECK([current_name() isEqualToString:@"other.txt"]);
 
-    // The first tab is for sample.c. Its × is at its end, which is where the second one begins.
+    // The × of the first tab is at its end, which is where the second one begins.
     float cell = [renderer loadFont:13 scale:2].cell_width;
     float width = ceilf(8 * cell) + 2 * (ceilf(cell) + 14);
     float left = app.left.x;
@@ -599,7 +594,6 @@ static NSString *make_project(NSString *folder) {
                                              "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit",
                                              "--quiet", "--message=test", NULL}));
 
-    // An agent has been here since.
     CHECK([@"#include \"lamp/lamp.h\"\n\nint main(void) {\n    light(4);\n    return 0;\n}\n"
           writeToFile:[project stringByAppendingPathComponent:@"src/main.c"]
            atomically:YES
@@ -657,7 +651,6 @@ static void test_sidebar(NSString *folder) {
     click(60, middle_of_row(6));
     CHECK([current_name() isEqualToString:@"main.c"]);
 
-    // The edge has a cursor of its own, and can be dragged.
     float edge = app.left.x;
     [window_view() mouseMoved:mouse_event(NSEventTypeMouseMoved, edge, 200)];
     CHECK(NSCursor.currentCursor == NSCursor.resizeLeftRightCursor);
@@ -724,7 +717,6 @@ static void take_list(Listing *list) {
     made = list;
 }
 
-// The files where the name is, in the order of their names.
 static Listing *list_uses(NSString *project, size_t first, size_t count) {
     static const char *const names[] = {"boiler.c", "burner.c", "engine.c", "kettle.c", "whistle.c"};
     static const char name[] = "open_valve";
@@ -830,7 +822,6 @@ static void test_file_clipboard(NSString *folder) {
     free(pasted[1]);
     free(pasted);
 
-    // Files from another program are never cut.
     [own_clipboard clearContents];
     [own_clipboard writeObjects:@[ [NSURL fileURLWithPath:file] ]];
     pasted = platform_paste_files(&count, &cut);
@@ -842,11 +833,11 @@ static void test_file_clipboard(NSString *folder) {
     platform_copy_files(NULL, 0, false);
     CHECK(!platform_has_files() && !platform_paste_files(&count, &cut));
 
-    // It comes back out of the trash, so that nothing is left there.
     char *where;
     char error[ERROR_LIMIT];
     CHECK(platform_trash(file.fileSystemRepresentation, &where, error));
     CHECK(![NSFileManager.defaultManager fileExistsAtPath:file] && platform_stamp(where).size == 4);
+    // The trash is the user's own, so the test takes its file out again.
     CHECK(platform_rename(where, file.fileSystemRepresentation, error));
     free(where);
     CHECK([NSFileManager.defaultManager removeItemAtPath:file error:NULL]);
@@ -859,7 +850,7 @@ static void test_file_clipboard(NSString *folder) {
 }
 
 static void test_clipboard(NSString *folder) {
-    // What the user has copied stays as it is.
+    // The user keeps what they have copied.
     own_clipboard = [NSPasteboard pasteboardWithUniqueName];
     Method general = class_getClassMethod(NSPasteboard.class, @selector(generalPasteboard));
     IMP before = method_setImplementation(general, (IMP)give_own_clipboard);
@@ -877,7 +868,7 @@ static void test_changing_files(NSString *folder) {
     NSString *project = [folder stringByAppendingPathComponent:@"changing"];
     change(project, "mkdir -p \"$1/docs\" \"$1/src\" && cd \"$1\" && touch src/app.c src/app.h README.md Makefile");
     app_open(project.fileSystemRepresentation);
-    app_resize(700, 420, 2); // Another size later would close the menu.
+    app_resize(700, 420, 2); // Another size would close the menu later.
     click(30, middle_of_row(1));
     right_click(60, middle_of_row(1));
     [window_view() keyDown:key(@"\uF701", 125, 0)];
@@ -897,7 +888,6 @@ static void test_changing_files(NSString *folder) {
     CHECK([current_name() isEqualToString:@"hello.c"]);
     CHECK([NSFileManager.defaultManager fileExistsAtPath:[project stringByAppendingPathComponent:@"src/hello.c"]]);
 
-    // Command adds to what is selected, and all of it is dragged.
     app_follow(60, middle_of_row(2));
     app_follow(60, middle_of_row(3));
     [window_view() mouseDown:mouse_event(NSEventTypeLeftMouseDown, 60, middle_of_row(2))];
@@ -938,14 +928,13 @@ static bool lists_soon(const char *name, uint32_t color) {
     return false;
 }
 
-// The changes come from another program, and Swan doesn't become active in between.
 static void test_watching(NSString *folder) {
     NSString *project = [folder stringByAppendingPathComponent:@"wätched"];
     NSString *link = [folder stringByAppendingPathComponent:@"link"];
     change(project, "mkdir -p \"$1/sub\" && git init --quiet \"$1\" && touch \"$1/first\"");
     CHECK([NSFileManager.defaultManager createSymbolicLinkAtPath:link withDestinationPath:project error:NULL]);
 
-    // A link to the workspace has other paths than the system reports.
+    // For a link, the system reports other paths than those that were opened.
     for (NSString *path in @[ project, link ]) {
         app_open(path.fileSystemRepresentation);
         [window_view() syncWithWindow];
@@ -964,7 +953,6 @@ static void test_watching(NSString *folder) {
         CHECK(lists_soon("third", theme_for(false)->added));
     }
 
-    // The workspace goes away and comes back.
     change(project, "rm -rf \"$1\" && sleep 0.3 && mkdir \"$1\" && touch \"$1/fourth\"");
     CHECK(lists_soon("fourth", theme_for(false)->file_name));
     app_open(folder.fileSystemRepresentation);
@@ -978,7 +966,7 @@ static void remember_folder(void *context, const char *path) {
     }
 }
 
-// All changes before it have been reported too.
+// All changes before the marker have then been reported too.
 static void pass_marker(NSString *folder, NSMutableArray *reported) {
     NSString *marker = [folder stringByAppendingPathComponent:@"marker"];
     change(marker, "touch \"$1/a\" && rm \"$1/a\"");
@@ -986,7 +974,7 @@ static void pass_marker(NSString *folder, NSMutableArray *reported) {
     [reported removeObject:marker];
 }
 
-// Swan looks again when something changes in the folder of Git, so a look that changes something there never ends.
+// Swan looks again when something changes in the folder of Git, so a look that changes something there would never end.
 static void test_unnoticed_looks(NSString *folder) {
     NSString *place = [folder stringByAppendingPathComponent:@"unnoticed"];
     change(place, "mkdir -p \"$1/marker\" && cd \"$1\" && for kind in plain sparse; do "
@@ -1038,7 +1026,6 @@ static size_t looks_in(NSString *log) {
     return [text componentsSeparatedByString:@" status "].count;
 }
 
-// Counts how often Swan asks Git after one change.
 static void test_looks_settle(NSString *folder) {
     NSString *place = [folder stringByAppendingPathComponent:@"settling"];
     NSString *log = [place stringByAppendingPathComponent:@"git/log"];
@@ -1063,7 +1050,7 @@ static void test_looks_settle(NSString *folder) {
         change(project, "echo new > \"$1/a.c\"");
         CHECK(soon(^bool { return looks_in(log) > before; }));
 
-        // More than one can come from opening the project. The next one would be about a second after the last.
+        // More than one look can come from opening the project. The next one would be about a second after the last.
         for (size_t quiet = 0, last = before; quiet < 25; quiet++) {
             wait_for(0.1);
             size_t looks = looks_in(log);
@@ -1101,7 +1088,6 @@ static bool is_empty(Characters *characters, const char *icon) {
     return true;
 }
 
-// Every file that the lists name has an icon that isn't empty.
 static void check_icons(Characters *characters, NSString *project, NSString *list) {
     NSData *json = [NSData dataWithContentsOfFile:[@"build/icons" stringByAppendingPathComponent:list]];
     NSDictionary *lists = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
@@ -1115,7 +1101,7 @@ static void check_icons(Characters *characters, NSString *project, NSString *lis
                 NSString *file = [key isEqual:@"fileNames"] ? name : [@"a." stringByAppendingString:name];
                 NSString *icon = @(file_icon(file.UTF8String));
                 CHECK(!is_empty(characters, icon.UTF8String));
-                // Some also need a folder, which Swan doesn't look at.
+                // For some names the icon also needs a folder, which Swan doesn't look at.
                 CHECK([name containsString:@"/"] || [lists[key][name] isEqual:@"file"] || ![icon isEqual:@"file.svg"]);
 
                 if (![name containsString:@"/"] && ![drawn containsObject:icon]) {
@@ -1146,7 +1132,6 @@ static void test_file_icons(NSString *folder) {
 
 enum { COLUMNS = 80 };
 
-// Puts different characters next to each other, from the first one on.
 static void fill_frame(Frame *frame, FontSize font, const uint32_t *characters, size_t first, size_t count) {
     frame_begin(frame, 0x000000FF);
 
@@ -1163,7 +1148,6 @@ static id<MTLTexture> texture_of(Renderer *drawing, NSString *name) {
     return [(Characters *)[drawing valueForKey:@"characters"] valueForKey:name];
 }
 
-// All of them at once look the same as a few at a time.
 static void check_screen(const uint32_t *characters, size_t count, NSString *texture) {
     enum { FEW = COLUMNS * 5 };
     Renderer *whole = [Renderer new];
@@ -1253,7 +1237,6 @@ static void test_too_many_characters(void) {
     pixels_of(drawing, &frame, 64, 64);
     CHECK(texture_of(drawing, @"masks") == before);
 
-    // The next screen needs little, so all of it is there.
     fill_frame(&frame, font, characters, COUNT - 4, 4);
     pixels_of(drawing, &frame, 64, 64);
     Characters *kept = [drawing valueForKey:@"characters"];
