@@ -11,14 +11,22 @@ system_headers = [
     "sys/spawn.h", "sys/stat.h", "sys/stdio.h", "sys/syslimits.h", "sys/syslog.h", "sys/termios.h", "sys/time.h",
     "sys/ttycom.h", "sys/types.h", "sys/unistd.h", "sys/wait.h",
 ]
-# Headers that come with clang, so they aren't in the folders below.
-compiler_headers = [
-    "cpuid.h", "stdalign.h", "stdatomic.h", "stdckdint.h", "stdcountof.h", "stdnoreturn.h", "varargs.h",
-]
 system_folders = [
     "/usr/local/include",
     "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include",
+    "/Library/Developer/CommandLineTools/usr/include",
     "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include",
+]
+# With a folder for each version of clang.
+compiler_folders = [
+    "/Library/Developer/CommandLineTools/usr/lib/clang",
+    "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/clang",
+]
+framework_folders = [
+    "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks",
+    "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/SubFrameworks",
+    "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks",
+    "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/SubFrameworks",
 ]
 
 [language.bash]

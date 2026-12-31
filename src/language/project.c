@@ -42,8 +42,8 @@ typedef struct {
     Strings includes; // Each begins with its quote or <.
     Strings headers; // Options for the folders that an #include counts from.
     Strings hiding; // Folders with a header that would take the place of one of the system.
-    Strings quoted; // Headers that are found by quotes, without the ../ before them.
     Strings hidden; // Headers of the project that one of the system takes the place of.
+    Strings hidden_folders; // The one of each, where the #include counts from.
     Strings ignored_read;
     ServerFile *read;
     size_t read_count;
@@ -524,10 +524,10 @@ static bool hides_system(const Search *search, const char *path, size_t length) 
     return hides;
 }
 
-static bool is_listed(const char *key, const char *include) {
+static bool is_listed(const char *include) {
     const char *name;
 
-    for (int i = 0; (name = clang_setting(key, i)); i++) {
+    for (int i = 0; (name = clang_setting("system_headers", i)); i++) {
         if (strcmp(name, include) == 0) {
             return true;
         }
@@ -536,46 +536,90 @@ static bool is_listed(const char *key, const char *include) {
     return false;
 }
 
+static bool is_in(const char *folder, const char *include) {
+    char *path = path_join(folder, include);
+    bool has = exists(platform_stamp(path));
+    free(path);
+
+    return has;
+}
+
 static bool system_has(const char *include) {
-    bool has = is_listed("system_headers", include) || is_listed("compiler_headers", include);
+    bool has = is_listed(include);
     const char *folder;
 
     for (int i = 0; !has && (folder = clang_setting("system_folders", i)); i++) {
-        char *path = path_join(folder, include);
-        has = exists(platform_stamp(path));
-        free(path);
+        has = is_in(folder, include);
     }
 
     return has;
 }
 
-static void add_quoted(Search *search, const char *include) {
-    while (strncmp(include, "./", 2) == 0 || strncmp(include, "../", 3) == 0) {
-        include = strchr(include, '/') + 1;
+static bool compiler_has(const char *include) {
+    char *inside = path_join("include", include);
+    bool has = false;
+    const char *folder;
+
+    for (int i = 0; !has && (folder = clang_setting("compiler_folders", i)); i++) {
+        char error[ERROR_LIMIT];
+        FolderEntry *versions;
+        size_t count;
+
+        if (!platform_list(folder, &versions, &count, error)) {
+            continue;
+        }
+
+        for (size_t j = 0; j < count; j++) {
+            char *version = path_join(folder, versions[j].name);
+            has = has || is_in(version, inside);
+            free(version);
+            free(versions[j].name);
+        }
+
+        free(versions);
     }
 
-    add(&search->quoted, duplicate(include));
+    free(inside);
+
+    return has;
 }
 
-static bool is_quoted(const Search *search, const char *path) {
-    for (size_t i = 0; i < search->quoted.count; i++) {
-        if (ends_with(path, search->quoted.items[i])) {
-            return true;
-        }
+static bool framework_has(const char *include) {
+    const char *slash = strchr(include, '/');
+
+    if (!slash) {
+        return false;
     }
 
-    return false;
+    size_t size = strlen(include) + sizeof ".framework/Headers";
+    char *inside = allocate(size);
+    snprintf(inside, size, "%.*s.framework/Headers%s", (int)(slash - include), include, slash);
+    bool has = false;
+    const char *folder;
+
+    for (int i = 0; !has && (folder = clang_setting("framework_folders", i)); i++) {
+        has = is_in(folder, inside);
+    }
+
+    free(inside);
+
+    return has;
 }
 
 static bool has_sought(const Search *search, const char *path) {
-    char *real = real_place(path);
-    bool has = false;
+    char error[ERROR_LIMIT];
+    LoadedFile file;
 
-    for (size_t i = 0; !has && i < search->found_count; i++) {
-        has = strcmp(search->found[i].path, real) == 0;
+    if (!search->name) {
+        return false;
     }
 
-    free(real);
+    if (!document_load(path, &file, error)) {
+        return true;
+    }
+
+    bool has = has_word(file.bytes, file.length, search->name);
+    free(file.bytes);
 
     return has;
 }
@@ -587,12 +631,16 @@ static void add_header(Search *search, char quote, const char *path, const char 
         add_option(search, "-iquote", path, length);
     } else if (hides_system(search, path, length) || !first_name) {
         add_option(search, "-idirafter", path, length);
+        bool in_system = system_has(include);
 
-        if (system_has(include)) {
-            add(&search->hidden, duplicate(path));
-        } else {
+        if (!in_system) {
             // Otherwise it counts as one of the system, and clangd leaves out the uses of its macros.
             add_option(search, "--no-system-header-prefix=", include, strlen(include));
+        }
+
+        if (in_system || compiler_has(include) || framework_has(include)) {
+            add(&search->hidden, duplicate(path));
+            add(&search->hidden_folders, part(path, length));
         }
     } else {
         add_option(search, "-I", path, length);
@@ -665,11 +713,6 @@ static void find_headers(Search *search) {
 
         for (size_t i = 0; i < includes.count; i++) {
             size_t nearest = SIZE_MAX;
-
-            if (includes.items[i][0] == '"') {
-                add_quoted(search, includes.items[i] + 1);
-            }
-
             find_header(search, includes.items[i], false, &nearest);
             find_header(search, includes.items[i], true, &nearest);
         }
@@ -681,10 +724,9 @@ static void find_headers(Search *search) {
     keep_different(&search->headers);
     keep_first_places(&search->headers);
 
-    // If quotes find the project's own, that is what the others want.
     for (size_t i = 0; !search->left_out && i < search->hidden.count; i++) {
-        const char *path = search->hidden.items[i];
-        search->left_out = has_sought(search, path) && !is_quoted(search, path);
+        search->left_out = !is_searched_first(&search->headers, search->hidden_folders.items[i]) &&
+                           has_sought(search, search->hidden.items[i]);
     }
 }
 
@@ -760,8 +802,8 @@ static void free_part(Search *search) {
     free_strings(&search->includes);
     free_strings(&search->headers);
     free_strings(&search->hiding);
-    free_strings(&search->quoted);
     free_strings(&search->hidden);
+    free_strings(&search->hidden_folders);
     free_strings(&search->ignored_folders);
     free_strings(&search->ignored_paths);
     free_strings(&search->ignored_read);
