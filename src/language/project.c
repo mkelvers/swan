@@ -42,6 +42,7 @@ typedef struct {
     Strings includes; // Each begins with its quote or <.
     Strings headers; // Options for the folders that an #include counts from.
     Strings hiding; // Folders with a header that would take the place of one of the system.
+    Strings compilers; // Folders with the headers of each version of clang.
     Strings hidden; // Headers of the project that one of the system takes the place of.
     Strings hidden_folders; // The one of each, where the #include counts from.
     Strings ignored_read;
@@ -555,12 +556,10 @@ static bool system_has(const char *include) {
     return has;
 }
 
-static bool compiler_has(const char *include) {
-    char *inside = path_join("include", include);
-    bool has = false;
+static void find_compilers(Search *search) {
     const char *folder;
 
-    for (int i = 0; !has && (folder = clang_setting("compiler_folders", i)); i++) {
+    for (int i = 0; (folder = clang_setting("compiler_folders", i)); i++) {
         char error[ERROR_LIMIT];
         FolderEntry *versions;
         size_t count;
@@ -571,15 +570,21 @@ static bool compiler_has(const char *include) {
 
         for (size_t j = 0; j < count; j++) {
             char *version = path_join(folder, versions[j].name);
-            has = has || is_in(version, inside);
+            add(&search->compilers, path_join(version, "include"));
             free(version);
             free(versions[j].name);
         }
 
         free(versions);
     }
+}
 
-    free(inside);
+static bool compiler_has(const Search *search, const char *include) {
+    bool has = false;
+
+    for (size_t i = 0; !has && i < search->compilers.count; i++) {
+        has = is_in(search->compilers.items[i], include);
+    }
 
     return has;
 }
@@ -610,10 +615,6 @@ static bool has_sought(const Search *search, const char *path) {
     char error[ERROR_LIMIT];
     LoadedFile file;
 
-    if (!search->name) {
-        return false;
-    }
-
     if (!document_load(path, &file, error)) {
         return true;
     }
@@ -638,7 +639,7 @@ static void add_header(Search *search, char quote, const char *path, const char 
             add_option(search, "--no-system-header-prefix=", include, strlen(include));
         }
 
-        if (in_system || compiler_has(include) || framework_has(include)) {
+        if (search->name && (in_system || compiler_has(search, include) || framework_has(include))) {
             add(&search->hidden, duplicate(path));
             add(&search->hidden_folders, part(path, length));
         }
@@ -704,6 +705,10 @@ static void find_headers(Search *search) {
     qsort(search->other_names.items, search->other_names.count, sizeof(char *), by_name);
     find_hiding(search);
 
+    if (search->name) {
+        find_compilers(search);
+    }
+
     // An ignored header can include more of them.
     while (search->includes.count > 0) {
         Strings includes = search->includes;
@@ -725,8 +730,11 @@ static void find_headers(Search *search) {
     keep_first_places(&search->headers);
 
     for (size_t i = 0; !search->left_out && i < search->hidden.count; i++) {
-        search->left_out = !is_searched_first(&search->headers, search->hidden_folders.items[i]) &&
-                           has_sought(search, search->hidden.items[i]);
+        const char *path = search->hidden.items[i];
+        const char *folder = search->hidden_folders.items[i];
+        // By any other name the project means its own, and what clangd misses there can break the code of every use.
+        bool meant = !is_listed(path + strlen(folder) + 1);
+        search->left_out = !is_searched_first(&search->headers, folder) && (meant || has_sought(search, path));
     }
 }
 
@@ -802,6 +810,7 @@ static void free_part(Search *search) {
     free_strings(&search->includes);
     free_strings(&search->headers);
     free_strings(&search->hiding);
+    free_strings(&search->compilers);
     free_strings(&search->hidden);
     free_strings(&search->hidden_folders);
     free_strings(&search->ignored_folders);
