@@ -69,7 +69,6 @@ static const char *text_at(yyjson_val *object, const char *key) {
     return yyjson_get_str(yyjson_obj_get(object, key));
 }
 
-// npm writes the bytes of a checksum as base64.
 static char *read_integrity(const char *text) {
     static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     enum { BYTES = 64 };
@@ -137,7 +136,7 @@ static char *node_file(const char *version) {
     return file;
 }
 
-// The newest one with long-term support. They come newest first.
+// They come newest first.
 static Release read_node(yyjson_val *root) {
     Release release = {0};
     yyjson_arr_iter versions = yyjson_arr_iter_with(root);

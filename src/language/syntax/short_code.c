@@ -18,10 +18,10 @@ struct ShortCode {
     ShortCode *newer;
     ShortCode *batch;
     const Language *language;
-    TSTree *tree; // NULL until it is parsed.
+    TSTree *tree;
     TSTree *result;
-    bool waiting; // For the background.
-    size_t used; // The count of uses when it was used last.
+    bool waiting;
+    size_t used;
     size_t length;
     const char *text;
     uint32_t range_count;
@@ -208,7 +208,6 @@ void syntax_frame_drawn(void) {
         frame.thrown_out = NULL;
     }
 
-    // A frame without any changes nothing.
     if (kept.shown < SIZE_MAX) {
         kept.shown_before = kept.shown;
         kept.shown = SIZE_MAX;

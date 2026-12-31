@@ -14,14 +14,14 @@ enum { LINES_AROUND = 2, FILES_AT_ONCE = 256 };
 #define KEPT_LIMIT ((size_t)8 * 1024 * 1024)
 #endif
 
-// It has what it works with to itself.
+// Another thread works with it, so it owns everything in it.
 typedef struct {
     Listing *list;
     ReferenceList places;
-    char *path; // Of the file that the server was asked from.
+    char *path;
     FileStamp stamp;
     Buffer *text;
-    size_t text_kept; // For the colors.
+    size_t text_kept;
     void (*ready)(Listing *list);
     atomic_bool cancelled;
 } Job;
@@ -39,7 +39,7 @@ typedef struct {
     File *files;
 } Reading;
 
-static Job *latest; // The one that somebody waits for.
+static Job *latest;
 
 static size_t last_line(const Buffer *text) {
     size_t last = buffer_line_count(text) - 1;
@@ -137,7 +137,7 @@ static Buffer *text_of(const Job *job, const char *path, FileStamp *stamp, char 
         return NULL;
     }
 
-    // A link can lead to that file.
+    // Another path can lead to the same file.
     if (exists(job->stamp) && same_stamp(job->stamp, file.stamp)) {
         free(file.bytes);
         return current_text(job);
@@ -178,7 +178,6 @@ static void add_file(Job *job, const File *file) {
     }
 }
 
-// How many of the places are in the same file as the first one.
 static size_t count_in_file(const Reference *places, size_t count) {
     size_t same = 1;
 

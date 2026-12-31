@@ -20,7 +20,7 @@ enum { OPEN_LIMIT = 8 };
 struct LoadJob {
     Server *server; // NULL once it doesn't wait for the text any more.
     char *(*load)(const char *path, size_t *length, FileStamp *stamp);
-    Document document; // Without a text if the file can't be read.
+    Document document;
     FileStamp stamp;
     bool missing;
     WrittenMessage message;
@@ -121,7 +121,6 @@ static void load_file(void *context) {
     }
 }
 
-// Any file if the path is NULL.
 static OpenFile *find_unloaded(Search *search, const char *path) {
     for (size_t i = 0; i < search->open_count; i++) {
         OpenFile *file = &search->open[i];
@@ -206,7 +205,7 @@ static void go_on(Server *server) {
     if (search->news && !waits_for_references(server) && (idle || search->hurried)) {
         search->news = false;
         search->hurried = false;
-        search->complete = idle && !search->more;
+        search->complete = idle && !search->more_files;
         ask_references(server, asked_about(server));
     }
 }
@@ -241,7 +240,6 @@ static void file_loaded(void *context) {
     free(job);
 }
 
-// The server can tell about a file more often, but then it is closed already.
 void file_was_read(Server *server, const char *path) {
     Search *search = &server->search;
 
@@ -336,7 +334,7 @@ bool server_search_references(Server *server, const char *path, size_t offset, R
         return false;
     }
 
-    server->search = (Search){.going = true, .by = search, .more = true, .moved = platform_time()};
+    server->search = (Search){.going = true, .by = search, .more_files = true, .moved = platform_time()};
     server->search.open = allocate(OPEN_LIMIT * sizeof *server->search.open);
 
     return true;
@@ -348,7 +346,7 @@ bool server_search_in(Server *server, const ServerFile *files, size_t count, boo
     }
 
     Search *search = &server->search;
-    search->more = more;
+    search->more_files = more;
 
     for (size_t i = 0; i < count; i++) {
         if (strcmp(files[i].path, asked_about(server)->path) != 0) {
