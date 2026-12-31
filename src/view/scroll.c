@@ -2,7 +2,17 @@
 
 #include <math.h>
 
+static double text_height(const View *view, const Editor *editor) {
+    size_t rows = buffer_line_count(editor->buffer) + view->gap_rows + view->dots_at_end;
+
+    return (double)rows * (double)view->font.line_height + 2 * (double)VIEW_TOP;
+}
+
 static double limit_y(const View *view, const Editor *editor) {
+    if (editor->read_only) {
+        return fmax(0, text_height(view, editor) - (double)view->height);
+    }
+
     return (double)(buffer_line_count(editor->buffer) - 1 + view->gap_rows) * (double)view->font.line_height;
 }
 
@@ -48,9 +58,8 @@ void scroll_to_cursor(View *view, const Editor *editor, Reveal reveal) {
 Box scroll_handle(const View *view, const Editor *editor) {
     double limit = limit_y(view, editor);
     double content = limit + (double)view->height;
-    double text = limit + (double)(view->font.line_height + 2 * VIEW_TOP);
 
-    if (text <= (double)view->height && view->scroll_y <= 0) {
+    if (text_height(view, editor) <= (double)view->height && view->scroll_y <= 0) {
         return (Box){0};
     }
 

@@ -6594,6 +6594,44 @@ static void start_with_uses(void) {
     fake_finish_work();
 }
 
+static void test_end_of_a_list(void) {
+    start_with_uses();
+    find_uses(0);
+    fake_finish_work();
+    CHECK(current_listing());
+    const View *view = &app.left.view;
+    const Editor *editor = &app.left.editor;
+    app_mouse_move(app.left.x + 100, app.left.y + 20);
+    app_scroll(0, 1000);
+    CHECK(view->scroll_y == 0 && scroll_handle(view, editor).height == 0);
+
+    float row = view->font.line_height;
+    size_t lines = buffer_line_count(editor->buffer);
+    app_resize(1000, app.left.y + 3 * row, 2);
+    app_scroll(0, 1000);
+    CHECK(fabsf(view_line_top(view, lines) + VIEW_TOP - view->height) < 1);
+    Box handle = scroll_handle(view, editor);
+    CHECK(handle.height > 0 && fabsf(handle.y + handle.height - view->height) < 1);
+
+    mark_listing(true);
+    app_scroll(0, 1000);
+    CHECK(shows("...") && fabsf(view_line_top(view, lines + 1) + VIEW_TOP - view->height) < 1);
+    mark_listing(false);
+    CHECK(!shows("...") && fabsf(view_line_top(view, lines) + VIEW_TOP - view->height) < 1);
+
+    app_scroll(0, -1000);
+    CHECK(view->scroll_y == 0);
+    drag_by(app.left.x + handle.x + 2, app.left.y + 1, 0, 1000);
+    CHECK(fabsf(view_line_top(view, lines) + VIEW_TOP - view->height) < 1);
+    app_resize(1000, 600, 2);
+    CHECK(view->scroll_y == 0);
+
+    app_open("/w/a.c");
+    app_scroll(0, 1000);
+    CHECK(view->scroll_y == (double)(buffer_line_count(editor->buffer) - 1) * (double)row);
+    stop();
+}
+
 static void test_colors_of_many_files(void) {
     start_with_uses();
     app_command(COMMAND_DOCUMENT_END);
@@ -9189,6 +9227,7 @@ int main(int count, char **arguments) {
     test_reading_ahead();
     test_many_references();
     test_growing_list();
+    test_end_of_a_list();
     test_colors_of_many_files();
     test_slow_list();
     test_colors_of_long_list();
