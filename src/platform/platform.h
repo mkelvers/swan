@@ -36,11 +36,11 @@ void platform_redraw(void);
 // NULL is a file without a name.
 void platform_title(const char *path, bool modified);
 typedef enum {
-    APPEARANCE_SYSTEM,
-    APPEARANCE_LIGHT,
-    APPEARANCE_DARK,
+    SYSTEM_APPEARANCE,
+    LIGHT_APPEARANCE,
+    DARK_APPEARANCE,
 } Appearance;
-// Swan hears about it through app_set_dark.
+// Swan hears about it through app_set_dark. Call it for other colours too, so that the title bar gets them.
 void platform_appearance(Appearance appearance);
 void platform_show_start(void);
 void platform_hide_start(void);
