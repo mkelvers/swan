@@ -11,6 +11,7 @@ void fake_file(const char *path, const char *text);
 void fake_link(const char *path, const char *target);
 // `target` can be the folder that `path` is in.
 void fake_folder_link(const char *path, const char *target);
+void fake_remove_folder_links(void);
 // Another program writing into a file that is there.
 void fake_rewrite(const char *path, const char *text);
 void fake_file_bytes(const char *path, const char *bytes, size_t length);

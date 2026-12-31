@@ -1,6 +1,7 @@
 #include "reading.h"
 
 #include "editor/text/allocate.h"
+#include "paths.h"
 
 #include <string.h>
 
@@ -77,8 +78,31 @@ void forget_all_read(Server *server) {
     free_files(&server->ahead, &server->ahead_count);
 }
 
-void doubt_read(Server *server, const char *path) {
-    add_read(server, (ReadFile){.path = duplicate(path), .outdated = true});
+void doubt_read(Server *server, const char *path, FileStamp tried) {
+    add_read(server, (ReadFile){.path = duplicate(path), .stamp = tried, .outdated = true});
+}
+
+void remember_link(Server *server, const char *path) {
+    char *real = language_for_clang(server->language) ? without_folder_links(path) : NULL;
+    bool linked = real && strcmp(real, path) != 0;
+    size_t i = 0;
+
+    while (i < server->linked_count && strcmp(server->linked[i].path, path) != 0) {
+        i++;
+    }
+
+    if (i < server->linked_count) {
+        free(server->linked[i].path);
+        free(server->linked[i].real);
+        server->linked[i] = server->linked[--server->linked_count];
+    }
+
+    if (linked) {
+        server->linked = reallocate(server->linked, (server->linked_count + 1) * sizeof *server->linked);
+        server->linked[server->linked_count++] = (LinkedFile){duplicate(path), real};
+    } else {
+        free(real);
+    }
 }
 
 void outdate_read(Server *server, const char *path) {

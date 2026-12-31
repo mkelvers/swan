@@ -15,5 +15,7 @@ void index_moved(Server *server, bool finished);
 // Call it only for a file that find_read knows, when it has changed or the server couldn't read it. A search doesn't
 // end before the file is read again.
 void read_changed(Server *server, const char *path, FileStamp stamp);
+// When its last answer came from a text that has to be read again.
+void continue_search(Server *server);
 // Takes the list.
 void answer_search(Server *server, ReferenceList list);

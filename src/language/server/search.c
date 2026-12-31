@@ -22,7 +22,6 @@ struct LoadJob {
     char *(*load)(const char *path, size_t *length, FileStamp *stamp);
     Document document;
     FileStamp stamp;
-    bool missing;
     WrittenMessage message;
 };
 
@@ -45,7 +44,7 @@ static void close_file(Server *server, Document *file) {
     free_document(file);
 }
 
-static void close_unread(Server *server) {
+static void close_unread(Server *server, bool gave_up) {
     Search *search = &server->search;
 
     if (search->loading) {
@@ -54,8 +53,9 @@ static void close_unread(Server *server) {
     }
 
     for (size_t i = 0; i < search->open_count; i++) {
-        doubt_read(server, search->open[i].document.path);
-        close_file(server, &search->open[i].document);
+        OpenFile *file = &search->open[i];
+        doubt_read(server, file->document.path, gave_up ? file->stamp : (FileStamp){0});
+        close_file(server, &file->document);
     }
 
     search->open_count = 0;
@@ -63,7 +63,7 @@ static void close_unread(Server *server) {
 
 void end_search(Server *server) {
     Search *search = &server->search;
-    close_unread(server);
+    close_unread(server, false);
 
     if (search->about.path) {
         close_file(server, &search->about);
@@ -113,11 +113,10 @@ static void load_file(void *context) {
     size_t length;
     char *text = job->load(job->document.path, &length, &job->stamp);
 
-    if (text) {
-        job->document.text = buffer_new(text, length);
+    // Without a new text, the server would keep the one that it had of a file that is gone.
+    if (text || platform_is_missing(job->document.path)) {
+        job->document.text = text ? buffer_new(text, length) : buffer_new(NULL, 0);
         job->message = write_opened(&job->document);
-    } else {
-        job->missing = platform_is_missing(job->document.path);
     }
 }
 
@@ -182,7 +181,7 @@ static void read_more(Server *server) {
 
         if (open) {
             forget_read(server, file.path);
-            search->open[search->open_count++] = (OpenFile){.document.path = file.path};
+            search->open[search->open_count++] = (OpenFile){.document.path = file.path, .stamp = file.stamp};
         } else {
             add_ahead(server, file);
             room--;
@@ -221,13 +220,14 @@ static void file_loaded(void *context) {
         free_document(&file->document);
 
         if (job->document.text) {
+            remember_link(server, job->document.path);
             send_written_opened(server, &job->document, job->message);
             *file = (OpenFile){job->document, job->stamp};
             job->document = (Document){0};
             job->message = (WrittenMessage){0};
         } else {
-            search->gave_up = search->gave_up || !job->missing;
-            doubt_read(server, job->document.path);
+            search->gave_up = true;
+            doubt_read(server, job->document.path, file->stamp);
             *file = search->open[--search->open_count];
             moved(search);
         }
@@ -293,7 +293,7 @@ bool server_hurry_search(Server *server) {
         }
 
         search->gave_up = search->gave_up || search->open_count > 0;
-        close_unread(server);
+        close_unread(server, true);
         moved(search);
     }
 
@@ -305,14 +305,17 @@ bool server_hurry_search(Server *server) {
 
 void read_changed(Server *server, const char *path, FileStamp stamp) {
     Search *search = &server->search;
-    const ReadFile *read = find_read(server, path);
 
-    if (search->going && has_stamp(stamp) && !read->outdated) {
+    if (search->going && has_stamp(stamp)) {
         outdate_read(server, path);
         add_file(search, (ReadFile){.path = duplicate(path), .stamp = stamp});
         search->complete = false;
         moved(search);
     }
+}
+
+void continue_search(Server *server) {
+    go_on(server);
 }
 
 void answer_search(Server *server, ReferenceList list) {
