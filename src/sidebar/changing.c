@@ -26,6 +26,7 @@ typedef struct {
     char *trash;
 } FileChange;
 typedef struct Batch {
+    uint64_t waits_for; // The number of a copy or deletion, or 0.
     FileChange *changes;
     size_t count;
     bool undoing;
@@ -35,10 +36,12 @@ typedef struct Batch {
     struct Batch *next;
 } Batch;
 typedef struct CopyJob {
+    uint64_t number;
     char **sources;
     Paths from;
     Paths to; // With the name that each gets if it is free.
     char **copies; // NULL for those that failed.
+    atomic_size_t finished; // Only these copies can be read on the main thread before all are done.
     size_t count;
     char *folder; // NULL for the one that each file is in.
     char (*errors)[ERROR_LIMIT];
@@ -46,6 +49,7 @@ typedef struct CopyJob {
     struct CopyJob *next;
 } CopyJob;
 typedef struct DeleteJob {
+    uint64_t number;
     Batch *batch;
     Followers *followers; // Found while the files are still there, as the paths are.
     Paths paths;
@@ -70,6 +74,7 @@ static struct {
 
 static struct {
     size_t jobs;
+    uint64_t last_number;
     size_t files;
     atomic_size_t finished;
 } working;
@@ -193,8 +198,89 @@ static const char *describe(const char *from, const char *to) {
                : "move";
 }
 
+typedef struct {
+    uint64_t *list;
+    size_t count;
+} TabIds;
+
+static TabIds find_tabs_without_file(void) {
+    TabIds tabs = {allocate(tab_count() * sizeof *tabs.list), 0};
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        const char *path = side_of(tab_at(i))->path;
+
+        if (path && !exists(platform_stamp(path))) {
+            tabs.list[tabs.count++] = tab_at(i)->id;
+        }
+    }
+
+    return tabs;
+}
+
+static bool has_follower_at(const Followers *followers, const char *to, const Tab *tab, const char *path) {
+    bool found = false;
+
+    for (size_t i = 0; i < followers->count && !found; i++) {
+        const Follower *follower = &followers->list[i];
+        size_t size = strlen(to) + strlen(follower->rest) + 1;
+        char *next = allocate(size);
+        snprintf(next, size, "%s%s", to, follower->rest);
+        found = follower->tab != tab->id && would_be_same(next, path);
+        free(next);
+    }
+
+    return found;
+}
+
+// Two tabs with one path would save over each other.
+static bool any_has_file(const TabIds *without_file, const Followers *followers, const char *to) {
+    bool found = false;
+
+    for (size_t i = 0; i < without_file->count && !found; i++) {
+        Tab *tab = tab_with(without_file->list[i]);
+        const char *path = side_of(tab)->path;
+        found = exists(platform_stamp(path)) || has_follower_at(followers, to, tab, path);
+    }
+
+    return found;
+}
+
+static bool leave_out_those_with_file(TabIds *tabs) {
+    size_t count = tabs->count;
+    tabs->count = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        if (!exists(platform_stamp(side_of(tab_with(tabs->list[i]))->path))) {
+            tabs->list[tabs->count++] = tabs->list[i];
+        }
+    }
+
+    return tabs->count < count;
+}
+
+// Only the disk knows which names are the same to it, so it is asked after the move.
+static bool move(const char *from, const char *to, const Followers *followers, TabIds *without_file,
+                 char error[ERROR_LIMIT]) {
+    if (!platform_rename(from, to, error)) {
+        return false;
+    }
+
+    if (!any_has_file(without_file, followers, to) || !platform_rename(to, from, error)) {
+        return true;
+    }
+
+    // A file that is still there came from another program.
+    if (leave_out_those_with_file(without_file)) {
+        return move(from, to, followers, without_file, error);
+    }
+
+    snprintf(error, ERROR_LIMIT, "The new name is open in another tab. Close that tab first, or choose another name.");
+
+    return false;
+}
+
 static bool apply(FileChange *change, const char *from, const char *to, const Followers *followers,
-                  char error[ERROR_LIMIT]) {
+                  TabIds *without_file, char error[ERROR_LIMIT]) {
     if (!from) {
         bool returned = platform_rename(change->trash, to, error);
 
@@ -207,7 +293,7 @@ static bool apply(FileChange *change, const char *from, const char *to, const Fo
         return returned;
     }
 
-    bool applied = to ? platform_rename(from, to, error) : platform_trash(from, &change->trash, error);
+    bool applied = to ? move(from, to, followers, without_file, error) : platform_trash(from, &change->trash, error);
 
     if (applied && to) {
         move_followers(followers, to);
@@ -282,9 +368,17 @@ static bool overlap(const Paths *some, const Paths *others) {
     return any_in_paths(some, others) || any_in_paths(others, some);
 }
 
+static bool collides_with_copy(const Paths *from, const CopyJob *job) {
+    Paths made = find_paths((const char *const *)job->copies, job->finished);
+    bool found = overlap(from, &job->from) || overlap(from, &made) || (job->folder && is_in_paths(from, job->folder));
+    release_paths(&made);
+
+    return found;
+}
+
 // A save would bring the file back to its old path or replace it at its new one, a deletion would take it along, and
 // a copy would miss what is gone.
-static bool must_wait(const Batch *batch, const Followers *followers) {
+static bool must_wait(Batch *batch, const Followers *followers) {
     for (size_t i = 0; followers && i < batch->count; i++) {
         if (any_follower_saving(&followers[i])) {
             return true;
@@ -302,12 +396,16 @@ static bool must_wait(const Batch *batch, const Followers *followers) {
     Paths to = paths_of(batch, target_of);
     bool waits = any_in_paths(&saved, &to);
 
+    batch->waits_for = 0;
+
     for (const DeleteJob *job = deletions; job && !waits; job = job->next) {
         waits = overlap(&to, &job->paths);
+        batch->waits_for = waits ? job->number : 0;
     }
 
     for (const CopyJob *job = copies; job && !waits; job = job->next) {
-        waits = overlap(&from, &job->from) || overlap(&from, &job->to);
+        waits = collides_with_copy(&from, job);
+        batch->waits_for = waits ? job->number : 0;
     }
 
     release_paths(&saved);
@@ -375,36 +473,9 @@ static void show_targets(const Batch *batch, size_t place) {
     free(paths);
 }
 
-static Paths paths_without_file(void) {
-    const char **paths = allocate(tab_count() * sizeof *paths);
-
-    for (size_t i = 0; i < tab_count(); i++) {
-        const char *path = side_of(tab_at(i))->path;
-        paths[i] = path && !exists(platform_stamp(path)) ? path : NULL;
-    }
-
-    Paths found = find_paths(paths, tab_count());
-    free(paths);
-
-    return found;
-}
-
-// Two tabs with one path would save over each other.
-static bool belongs_to_tab(const char *path, const Paths *without_file, char error[ERROR_LIMIT]) {
-    Paths place = find_paths(&path, 1);
-    bool found = any_in_paths(without_file, &place);
-    release_paths(&place);
-
-    if (found) {
-        snprintf(error, ERROR_LIMIT, "The new name is open in another tab. Close that tab first, or choose another name.");
-    }
-
-    return found;
-}
-
 static void apply_all(Batch *batch, const Followers *followers, Failures *failures) {
     size_t count = batch->count;
-    Paths without_file = paths_without_file();
+    TabIds without_file = find_tabs_without_file();
     batch->count = 0;
 
     // What failed can't be undone, so it is left out from now on. Undoing goes through them backwards.
@@ -415,16 +486,14 @@ static void apply_all(Batch *batch, const Followers *followers, Failures *failur
         const char *to = target_of(batch, change);
         char error[ERROR_LIMIT] = "";
 
-        bool blocked = from && to && without_file.count > 0 && belongs_to_tab(to, &without_file, error);
-
-        if (blocked || !apply(change, from, to, followers ? &followers[index] : NULL, error)) {
+        if (!apply(change, from, to, followers ? &followers[index] : NULL, &without_file, error)) {
             add_failure(failures, describe(from, to), from ? from : to, error);
             free_change(change);
             *change = (FileChange){0};
         }
     }
 
-    release_paths(&without_file);
+    free(without_file.list);
     const char **gone = allocate(count * sizeof *gone);
     size_t gone_count = 0;
 
@@ -530,7 +599,8 @@ static void deleted(void *context) {
 // Takes the batch and the followers.
 static void start_deleting(Batch *batch, Followers *followers) {
     DeleteJob *job = allocate(sizeof *job);
-    *job = (DeleteJob){batch,
+    *job = (DeleteJob){++working.last_number,
+                       batch,
                        followers,
                        paths_of(batch, source_of),
                        allocate(batch->count * sizeof *job->errors),
@@ -570,6 +640,12 @@ static void wait_with(Batch *batch) {
     }
 
     *last = batch;
+
+    // By the time it moves, something else may have been copied.
+    if (batch->empties_clipboard) {
+        platform_copy_files(NULL, 0, false);
+        batch->empties_clipboard = false;
+    }
 
     if (!history.looks_again) {
         history.looks_again = true;
@@ -620,8 +696,28 @@ static bool carry_out(Batch *batch, Followers *followers) {
     return changed;
 }
 
+static bool is_running(uint64_t number) {
+    bool found = false;
+
+    for (const DeleteJob *job = deletions; job && !found; job = job->next) {
+        found = job->number == number;
+    }
+
+    for (const CopyJob *job = copies; job && !found; job = job->next) {
+        found = job->number == number;
+    }
+
+    return found;
+}
+
 // Takes the batch. Returns false if nothing came of it.
 static bool run(Batch *batch) {
+    // Comparing thousands of paths again and again would hold up the window.
+    if (is_running(batch->waits_for)) {
+        wait_with(batch);
+        return true;
+    }
+
     Followers *followers = followers_of(batch);
 
     if (must_wait(batch, followers)) {
@@ -820,6 +916,7 @@ static void copy_in_background(void *context) {
         char *folder = job->folder ? duplicate(job->folder) : folder_of(job->sources[i]);
         job->copies[i] = copy_into(folder, job->sources[i], job->errors[i]);
         free(folder);
+        job->finished++;
         working.finished++;
     }
 }
@@ -898,8 +995,10 @@ static Paths paths_in(const char *folder, char *const *sources, size_t count) {
 
 static void start_copying(char *const *paths, size_t count, const char *folder) {
     CopyJob *job = allocate(sizeof *job);
-    *job = (CopyJob){.sources = allocate(count * sizeof *job->sources),
+    *job = (CopyJob){.number = ++working.last_number,
+                     .sources = allocate(count * sizeof *job->sources),
                      .from = find_paths((const char *const *)paths, count),
+                     .to = folder ? paths_in(folder, paths, count) : find_paths((const char *const *)paths, count),
                      .copies = allocate(count * sizeof *job->copies),
                      .count = count,
                      .folder = folder ? duplicate(folder) : NULL,
@@ -907,10 +1006,6 @@ static void start_copying(char *const *paths, size_t count, const char *folder) 
                      .session = history.session,
                      .next = copies};
     copies = job;
-
-    if (folder) {
-        job->to = paths_in(folder, paths, count);
-    }
 
     for (size_t i = 0; i < count; i++) {
         job->sources[i] = duplicate(paths[i]);

@@ -96,12 +96,16 @@ static void follow_folders(const char *path, char target[256]) {
     }
 }
 
+static bool same_name(const char *one, const char *other, size_t length) {
+    return (fake.ignores_case ? strncasecmp(one, other, length) : strncmp(one, other, length)) == 0;
+}
+
 static FakeFile *file_at(const char *given) {
     char path[256];
     follow_folders(given, path);
 
     for (size_t i = 0; i < FILE_LIMIT; i++) {
-        if (files[i].bytes && strcmp(files[i].path, path) == 0) {
+        if (files[i].bytes && same_name(files[i].path, path, sizeof path)) {
             return &files[i];
         }
     }
@@ -387,7 +391,7 @@ static const char *inside_folder(const char *folder, const char *path) {
     size_t length = strlen(folder);
     length -= length > 0 && folder[length - 1] == '/';
 
-    return strncmp(path, folder, length) == 0 && path[length] == '/' ? path + length + 1 : NULL;
+    return same_name(path, folder, length) && path[length] == '/' ? path + length + 1 : NULL;
 }
 
 static bool is_locked(const char *path) {
@@ -435,6 +439,7 @@ FileStamp platform_stamp(const char *path) {
 
 char *platform_resolve(const char *path) {
     char target[256];
+    fake.resolved++;
     follow_folders(path, target);
     FakeFile *file = file_at(target);
 
@@ -687,12 +692,14 @@ static bool put(const char *from, const char *given, bool copy, char error[ERROR
     bool taken[FILE_LIMIT];
     bool found = false;
 
-    if (!may_put(to, error)) {
+    bool renames_itself = fake.ignores_case && !fake.changes_fail && !copy && strcasecmp(from, to) == 0;
+
+    if (!renames_itself && !may_put(to, error)) {
         return false;
     }
 
     for (size_t i = 0; i < FILE_LIMIT; i++) {
-        taken[i] = files[i].bytes && (strcmp(files[i].path, from) == 0 || inside_folder(from, files[i].path));
+        taken[i] = files[i].bytes && (same_name(files[i].path, from, sizeof files[i].path) || inside_folder(from, files[i].path));
         found |= taken[i];
     }
 
@@ -727,6 +734,12 @@ static bool put(const char *from, const char *given, bool copy, char error[ERROR
 bool platform_rename(const char *from, const char *to, char error[ERROR_LIMIT]) {
     char real[256];
     follow_folders(from, real);
+
+    if (fake.while_renaming) {
+        void (*happens)(void) = fake.while_renaming;
+        fake.while_renaming = NULL;
+        happens();
+    }
 
     return put(real, to, false, error);
 }
@@ -767,7 +780,7 @@ bool platform_erase(const char *path, char error[ERROR_LIMIT]) {
     }
 
     for (size_t i = 0; i < FILE_LIMIT; i++) {
-        if (files[i].bytes && (strcmp(files[i].path, real) == 0 || inside_folder(real, files[i].path))) {
+        if (files[i].bytes && (same_name(files[i].path, real, sizeof files[i].path) || inside_folder(real, files[i].path))) {
             platform_delete(files[i].path);
         }
     }
