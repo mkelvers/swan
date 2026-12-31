@@ -44,7 +44,7 @@ static void close_file(Server *server, Document *file) {
     free_document(file);
 }
 
-static void close_unread(Server *server) {
+static void close_unread(Server *server, bool gave_up) {
     Search *search = &server->search;
 
     if (search->loading) {
@@ -54,7 +54,7 @@ static void close_unread(Server *server) {
 
     for (size_t i = 0; i < search->open_count; i++) {
         OpenFile *file = &search->open[i];
-        doubt_read(server, file->document.path, file->document.text ? file->stamp : (FileStamp){0});
+        doubt_read(server, file->document.path, gave_up ? file->stamp : (FileStamp){0});
         close_file(server, &file->document);
     }
 
@@ -63,7 +63,7 @@ static void close_unread(Server *server) {
 
 void end_search(Server *server) {
     Search *search = &server->search;
-    close_unread(server);
+    close_unread(server, false);
 
     if (search->about.path) {
         close_file(server, &search->about);
@@ -293,7 +293,7 @@ bool server_hurry_search(Server *server) {
         }
 
         search->gave_up = search->gave_up || search->open_count > 0;
-        close_unread(server);
+        close_unread(server, true);
         moved(search);
     }
 

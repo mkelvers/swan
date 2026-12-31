@@ -244,8 +244,8 @@ static int by_text(const void *a, const void *b) {
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
-// Nothing waits to be read at the end of a search, so what is still in doubt then is a file that the search didn't find
-// the name in.
+// Nothing waits to be read at the end of a search, so a file without a stamp is then one that the search didn't find the
+// name in.
 static bool read_if_old(Server *server, const char *path, FileStamp now, bool at_end) {
     const ReadFile *read = find_read(server, path);
 
@@ -262,6 +262,16 @@ static bool read_if_old(Server *server, const char *path, FileStamp now, bool at
     }
 
     return true;
+}
+
+static bool has_text_of(const Server *server, const char *path) {
+    bool has = find_read(server, path);
+
+    for (size_t i = 0; i < server->linked_count && !has; i++) {
+        has = strcmp(server->linked[i].real, path) == 0;
+    }
+
+    return has;
 }
 
 static void leave_out_gone(Server *server, ReferenceList *list, const FileNow *files) {
@@ -281,7 +291,7 @@ static void leave_out_gone(Server *server, ReferenceList *list, const FileNow *f
     for (size_t i = 0; i < list->path_count; i++) {
         char *path = list->paths[i];
         bool old = read_if_old(server, path, files[i].stamp, at_end);
-        bool gone = files[i].missing && find_read(server, path) && !is_open(server, path);
+        bool gone = files[i].missing && has_text_of(server, path) && !is_open(server, path);
 
         if (old || gone) {
             *path = 0;
