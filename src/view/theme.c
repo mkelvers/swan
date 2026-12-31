@@ -54,8 +54,8 @@ static const Color colors[] = {
 enum { COLOR_COUNT = sizeof colors / sizeof *colors };
 static_assert(COLOR_COUNT == sizeof(Theme) / sizeof(uint32_t), "every colour in a theme needs a name");
 
-static Theme dark_theme;
-static Theme light_theme;
+static ThemeFile own;
+static ThemeFile used;
 
 // `name` is NULL to ask about the section itself.
 static bool is_known(const char *section, const char *name) {
@@ -68,37 +68,45 @@ static bool is_known(const char *section, const char *name) {
     return false;
 }
 
+typedef struct {
+    const char *mode;
+    const char *section;
+    const char *name;
+} Part;
+
 // The line is 0 if there is none to point at.
-static bool complain(char problem[ERROR_LIMIT], int line, const char *section, const char *name, const char *what) {
-    char place[32] = "";
+static bool complain(char problem[ERROR_LIMIT], int line, Part part, const char *what) {
+    char number[32] = "";
 
     if (line > 0) {
-        snprintf(place, sizeof place, "line %d: ", line);
+        snprintf(number, sizeof number, "line %d: ", line);
     }
 
-    snprintf(problem, ERROR_LIMIT, "%s“%.40s%s%.80s” %s", place, section, *name ? "." : "", name, what);
+    snprintf(problem, ERROR_LIMIT, "%s“%.40s%s%.40s%s%.60s” %s", number, part.mode, *part.section ? "." : "",
+             part.section, *part.name ? "." : "", part.name, what);
 
     return false;
 }
 
-static bool check_names(toml_datum_t sections, char problem[ERROR_LIMIT]) {
+static bool check_names(toml_datum_t sections, const char *mode, char problem[ERROR_LIMIT]) {
     for (int i = 0; i < sections.u.tab.size; i++) {
         const char *section = sections.u.tab.key[i];
         toml_datum_t values = sections.u.tab.value[i];
 
         if (!is_known(section, NULL)) {
-            return complain(problem, values.lineno, section, "", "isn't a section of a theme");
+            return complain(problem, values.lineno, (Part){mode, section, ""}, "isn't a section of a theme");
         }
 
         if (values.type != TOML_TABLE) {
-            return complain(problem, values.lineno, section, "", "has to be a section");
+            return complain(problem, values.lineno, (Part){mode, section, ""}, "has to be a section");
         }
 
         for (int j = 0; j < values.u.tab.size; j++) {
             const char *name = values.u.tab.key[j];
 
             if (!is_known(section, name)) {
-                return complain(problem, values.u.tab.value[j].lineno, section, name, "isn't the name of a colour");
+                return complain(problem, values.u.tab.value[j].lineno, (Part){mode, section, name},
+                                "isn't the name of a colour");
             }
         }
     }
@@ -124,18 +132,23 @@ static bool read_color(toml_datum_t value, uint32_t *color) {
     return true;
 }
 
-static bool read_colors(toml_datum_t sections, Theme *theme, char problem[ERROR_LIMIT]) {
+// What is missing stays as it is, unless all of it is needed.
+static bool read_colors(toml_datum_t sections, const char *mode, bool all, Theme *theme, char problem[ERROR_LIMIT]) {
     for (size_t i = 0; i < COLOR_COUNT; i++) {
         const Color *color = &colors[i];
-        toml_datum_t section = toml_get(sections, color->section);
-        toml_datum_t value = toml_get(section, color->name);
+        Part part = {mode, color->section, color->name};
+        toml_datum_t value = toml_get(toml_get(sections, color->section), color->name);
+
+        if (value.type == TOML_UNKNOWN && !all) {
+            continue;
+        }
 
         if (value.type == TOML_UNKNOWN) {
-            return complain(problem, section.lineno, color->section, color->name, "is missing");
+            return complain(problem, sections.lineno, part, "is missing");
         }
 
         if (!read_color(value, (uint32_t *)((char *)theme + color->offset))) {
-            return complain(problem, value.lineno, color->section, color->name,
+            return complain(problem, value.lineno, part,
                             "has to be a colour such as \"#0B0B0E\", or \"#F1F1F433\" with opacity");
         }
     }
@@ -143,44 +156,122 @@ static bool read_colors(toml_datum_t sections, Theme *theme, char problem[ERROR_
     return true;
 }
 
-bool theme_read(const char *text, size_t length, Theme *theme, char problem[ERROR_LIMIT]) {
+static bool read_mode(toml_datum_t sections, const char *mode, const Theme *standard, Theme *theme,
+                      char problem[ERROR_LIMIT]) {
+    if (sections.type != TOML_TABLE) {
+        return complain(problem, sections.lineno, (Part){mode, "", ""}, "has to be a section");
+    }
+
+    if (standard) {
+        *theme = *standard;
+    }
+
+    return check_names(sections, mode, problem) && read_colors(sections, mode, !standard, theme, problem);
+}
+
+static bool read_name(toml_datum_t given, char name[THEME_MOST + 1], char problem[ERROR_LIMIT]) {
+    int length = given.type == TOML_STRING ? given.u.str.len : 0;
+    bool blank = true;
+    bool right = length <= THEME_MOST;
+
+    for (int i = 0; right && i < length; i++) {
+        unsigned char c = (unsigned char)given.u.s[i];
+        blank = blank && c == ' ';
+        right = c >= ' ' && c != 0x7F;
+    }
+
+    if (given.type == TOML_UNKNOWN) {
+        return complain(problem, 0, (Part){"name", "", ""}, "is missing");
+    }
+
+    if (!right || blank) {
+        snprintf(problem, ERROR_LIMIT, "line %d: “name” has to be text in quotes on one line, of up to %d bytes",
+                 given.lineno, THEME_MOST);
+        return false;
+    }
+
+    memcpy(name, given.u.s, (size_t)length);
+
+    return true;
+}
+
+static bool read_file(toml_datum_t text, const ThemeFile *standard, ThemeFile *file, char problem[ERROR_LIMIT]) {
+    for (int i = 0; i < text.u.tab.size; i++) {
+        const char *key = text.u.tab.key[i];
+
+        if (strcmp(key, "name") != 0 && strcmp(key, "dark") != 0 && strcmp(key, "light") != 0) {
+            return complain(problem, text.u.tab.value[i].lineno, (Part){key, "", ""}, "isn't a part of a theme");
+        }
+    }
+
+    toml_datum_t dark = toml_get(text, "dark");
+    toml_datum_t light = toml_get(text, "light");
+    file->has_dark = dark.type != TOML_UNKNOWN;
+    file->has_light = light.type != TOML_UNKNOWN;
+
+    if (!read_name(toml_get(text, "name"), file->name, problem)) {
+        return false;
+    }
+
+    if (!standard ? !file->has_dark || !file->has_light : !file->has_dark && !file->has_light) {
+        snprintf(problem, ERROR_LIMIT, "it needs [dark] %s [light]", standard ? "or" : "and");
+        return false;
+    }
+
+    if ((file->has_dark && !read_mode(dark, "dark", standard ? &standard->dark : NULL, &file->dark, problem)) ||
+        (file->has_light && !read_mode(light, "light", standard ? &standard->light : NULL, &file->light, problem))) {
+        return false;
+    }
+
+    file->dark = file->has_dark ? file->dark : file->light;
+    file->light = file->has_light ? file->light : file->dark;
+
+    return true;
+}
+
+bool theme_read(const char *text, size_t length, const ThemeFile *standard, ThemeFile *file,
+                char problem[ERROR_LIMIT]) {
     toml_result_t result = toml_parse(text, length < INT32_MAX ? (int)length : INT32_MAX);
-    Theme read;
+    ThemeFile read = {0};
 
     if (!result.ok) {
         snprintf(problem, ERROR_LIMIT, "%s", result.errmsg);
     }
 
-    bool right = result.ok && check_names(result.toptab, problem) && read_colors(result.toptab, &read, problem);
+    bool right = result.ok && read_file(result.toptab, standard, &read, problem);
     toml_free(result);
 
     if (right) {
-        *theme = read;
+        *file = read;
     }
 
     return right;
 }
 
-static void load(const char *name, Theme *theme) {
-    char *path = platform_resource(name);
+void start_themes(void) {
+    char *path = platform_resource("themes/swan.toml");
     char *text = NULL;
     size_t length;
     FileStamp stamp;
     char problem[ERROR_LIMIT];
 
-    if (!platform_read(path, &text, &length, &stamp, problem) || !theme_read(text, length, theme, problem)) {
+    if (!platform_read(path, &text, &length, &stamp, problem) || !theme_read(text, length, NULL, &own, problem)) {
         platform_broken(path, problem);
     }
 
+    use_theme(&own);
     free(text);
     free(path);
 }
 
-void start_themes(void) {
-    load("themes/dark.toml", &dark_theme);
-    load("themes/light.toml", &light_theme);
+const ThemeFile *own_theme(void) {
+    return &own;
+}
+
+void use_theme(const ThemeFile *file) {
+    used = *file;
 }
 
 const Theme *theme_for(bool dark) {
-    return dark ? &dark_theme : &light_theme;
+    return dark ? &used.dark : &used.light;
 }
