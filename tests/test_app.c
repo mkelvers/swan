@@ -6494,6 +6494,52 @@ static void test_index_links_inside(void) {
     stop();
 }
 
+static void test_names_of_system_headers(void) {
+    fake_file("/w/a.c", "#include <alloca.h>\n#include <port.h>\n#include <linked.h>\n"
+                        "#include <own.h>\n#include <poll.h>\n#include <made.h>");
+    fake_file("/w/compat/alloca.h", "#include <stdatomic.h>\n");
+    fake_file("/w/compat/stdatomic.h", "");
+    fake_file("/Library/Developer/CommandLineTools/usr/lib/clang/21/include/stdatomic.h", "");
+    fake_file("/w/port/port.h", "");
+    fake_file("/w/port/sys/time.h", "");
+    fake_file("/w/linked/linked.h", "");
+    fake_file("/w/other/types.h", "");
+    fake_folder_link("/w/linked/sys", "/w/other");
+    fake_file("/w/own/own.h", "");
+    fake_file("/w/own/time.h.c", "");
+    fake_file("/w/own/deep/time.h", "");
+    fake_file("/w/events/poll.h", "");
+    fake_file("/w/build/made.h", "");
+    fake_file("/w/build/stdio.h", "");
+    fake.ignored = "./build";
+    start("/w");
+    app_open("/w/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    static const char *const after[] = {"compat", "port", "linked", "build"};
+    static const char *const before[] = {"own", "events"};
+    char option[64];
+
+    for (size_t i = 0; i < sizeof after / sizeof *after; i++) {
+        snprintf(option, sizeof option, "-idirafter/w/%s", after[i]);
+        CHECK(has_option(&sent, "/w/a.c", option));
+    }
+
+    for (size_t i = 0; i < sizeof before / sizeof *before; i++) {
+        snprintf(option, sizeof option, "-I/w/%s", before[i]);
+        CHECK(has_option(&sent, "/w/a.c", option));
+    }
+
+    CHECK(!has_option(&sent, "/w/a.c", "--no-system-header-prefix=alloca.h"));
+    // The one of clang includes the next by its name, which is the project's.
+    CHECK(has_option(&sent, "/w/a.c", "--no-system-header-prefix=stdatomic.h"));
+    CHECK(has_option(&sent, "/w/a.c", "--no-system-header-prefix=port.h"));
+    CHECK(!has_option(&sent, "/w/a.c", "--no-system-header-prefix=own.h"));
+    free_sent(&sent);
+    stop();
+}
+
 static void test_reading_ahead(void) {
     static const char token[] = "backgroundIndexProgress";
     static const SaidPlace use[] = {{"/w/b.c", 0, 0, 3}, {0}};
@@ -6725,6 +6771,67 @@ static void test_references_through_link(void) {
         define_on(0);
         answer_definition("/link/a.c", 0, 4);
         CHECK(lists_references(only_other ? uses : own, uses, false) && current_listing() && listed_files() == 2);
+        stop();
+    }
+}
+
+#define TOOLS "/Library/Developer/CommandLineTools"
+
+// The server reads the system's string.h instead of the one of the project, and doesn't say so.
+static void test_names_in_hidden_headers(void) {
+    static const struct {
+        const char *include;
+        const char *text; // NULL if it can't be read.
+        bool ignored;
+        bool dots;
+    } cases[] = {
+        {"string.h", "int one;", false, true},
+        {"string.h", "// one", false, false},
+        {"string.h", "int one;", true, true},
+        {"string.h", NULL, true, true},
+        {"other.h", "int one;", false, false},
+        {"search.h", "int two;", false, true},
+        {"arm_neon.h", "int two;", false, true},
+        {"OpenGL/gl.h", "int two;", false, true},
+        {"OpenGL/own.h", "int one;", false, false},
+        {"sys/queue.h", "int one;", false, false},
+    };
+    static const SaidPlace use[] = {{"/w/b.c", 0, 0, 3}, {0}};
+    char uses[PLACES_LIMIT];
+    list_places(uses, use);
+
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        char text[64];
+        char path[64];
+        snprintf(text, sizeof text, "#include <%s>\nint one;\n", cases[i].include);
+        snprintf(path, sizeof path, "/w/compat/%s", cases[i].include);
+        fake_file(TOOLS "/SDKs/MacOSX.sdk/usr/include/search.h", "");
+        fake_file(TOOLS "/SDKs/MacOSX.sdk/usr/include/sys/queue.h", "");
+        fake_file(TOOLS "/SDKs/MacOSX.sdk/System/Library/Frameworks/OpenGL.framework/Headers/gl.h", "");
+        fake_file(TOOLS "/usr/lib/clang/21/include/arm_neon.h", "");
+        fake_file("/w/src/a.c", text);
+        fake_file("/w/b.c", "one;\n#include <x.h>\n#include \"compat/string.h\"\n");
+        fake_file(path, cases[i].text ? cases[i].text : "");
+        fake.unreadable = cases[i].text ? NULL : path;
+
+        if (strcmp(cases[i].include, "sys/queue.h") == 0) {
+            fake_file("/w/include/x.h", "");
+            fake_folder_link("/w/include/sys", "/w/compat/sys");
+        } else {
+            fake_file("/w/compat/alloca.h", "");
+        }
+
+        fake.ignored = cases[i].ignored ? "./compat" : NULL;
+        start("/w");
+        app_open("/w/src/a.c");
+        app_resize(1000, 600, 2);
+        begin_server(finds_references);
+        fake_finish_work();
+        look_for_one();
+        fake_finish_work();
+        read_all(uses);
+        CHECK(current_listing() && shows_more() == cases[i].dots);
+        fake.unreadable = NULL;
         stop();
     }
 }
@@ -8322,6 +8429,8 @@ int main(int count, char **arguments) {
     test_index_links_inside();
     test_folder_with_two_names();
     test_headers_behind_links();
+    test_names_of_system_headers();
+    test_names_in_hidden_headers();
     test_references_through_link();
     test_reading_ahead();
     test_many_references();
