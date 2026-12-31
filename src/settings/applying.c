@@ -38,10 +38,11 @@ static struct {
     FileStamp replaced;
     Settings written;
     bool writes[SETTING_COUNT];
+    char replaced_values[SETTING_COUNT][SETTING_VALUE_LIMIT];
     // What the text of this tab couldn't take yet. Saving the tab would remove it from the file.
     bool lacking[SETTING_COUNT];
-    // The values from before the choices that the tab lacks.
-    Settings outdated;
+    // What the file had before the choices that the tab lacks.
+    char outdated[SETTING_COUNT][SETTING_VALUE_LIMIT];
     uint64_t lacking_tab;
     bool open_when_written;
 } own;
@@ -277,11 +278,18 @@ void zoom_to(float size) {
     save_soon();
 }
 
-static bool find_edit(const Editor *editor, SettingId id, const Settings *wanted, SettingEdit *edit) {
-    size_t length = buffer_length(editor->buffer);
-    char *text = allocate(length);
-    buffer_read(editor->buffer, 0, length, text);
-    bool possible = settings_edit(text, length, id, wanted, edit);
+static char *text_in(const Editor *editor, size_t *length) {
+    *length = buffer_length(editor->buffer);
+    char *text = allocate(*length);
+    buffer_read(editor->buffer, 0, *length, text);
+
+    return text;
+}
+
+static bool find_edit(const Editor *editor, SettingId id, SettingEdit *edit) {
+    size_t length;
+    char *text = text_in(editor, &length);
+    bool possible = settings_edit(text, length, id, &own.working, edit);
     free(text);
 
     return possible;
@@ -289,7 +297,7 @@ static bool find_edit(const Editor *editor, SettingId id, const Settings *wanted
 
 static bool change_text(Editor *editor, SettingId id) {
     SettingEdit edit;
-    bool possible = find_edit(editor, id, &own.working, &edit);
+    bool possible = find_edit(editor, id, &edit);
 
     if (possible && edit.text[0]) {
         editor_checkpoint(editor, EDIT_OTHER, edit.start);
@@ -301,9 +309,13 @@ static bool change_text(Editor *editor, SettingId id) {
 
 // The user can have written another value into the tab since the choice, and then that one is newer.
 static bool has_newer_value(const Editor *editor, SettingId id) {
-    SettingEdit edit;
+    char value[SETTING_VALUE_LIMIT];
+    size_t length;
+    char *text = text_in(editor, &length);
+    settings_value(text, length, id, value);
+    free(text);
 
-    return find_edit(editor, id, &own.outdated, &edit) && edit.end > edit.start;
+    return *value && strcmp(value, own.outdated[id]) != 0;
 }
 
 static void show_filled_in(Tab *tab, uint64_t before) {
@@ -322,7 +334,7 @@ static void show_filled_in(Tab *tab, uint64_t before) {
 }
 
 // Without this, saving the tab later would take the change back.
-static void change_tab(Tab *tab, FileStamp stamp, const Settings *outdated) {
+static void change_tab(Tab *tab, FileStamp stamp) {
     Side *side = side_of(tab);
     bool modified = is_modified(tab);
     bool written = !same_stamp(side->stamp, stamp);
@@ -334,7 +346,7 @@ static void change_tab(Tab *tab, FileStamp stamp, const Settings *outdated) {
         own.lacking[id] = own.writes[id] ? !change_text(&side->editor, id) : lacked;
 
         if (own.lacking[id] && !lacked) {
-            settings_copy(id, outdated, &own.outdated);
+            memcpy(own.outdated[id], own.replaced_values[id], SETTING_VALUE_LIMIT);
         }
     }
 
@@ -373,7 +385,7 @@ void settings_reloaded(Tab *tab) {
     SettingEdit edit;
 
     for (SettingId id = 0; lacks_settings(tab) && id < SETTING_COUNT; id++) {
-        own.lacking[id] = own.lacking[id] && !find_edit(&side_of(tab)->editor, id, &own.working, &edit);
+        own.lacking[id] = own.lacking[id] && !find_edit(&side_of(tab)->editor, id, &edit);
     }
 }
 
@@ -397,8 +409,6 @@ static void settings_written(void *context) {
     own.open_when_written = false;
 
     if (job->succeeded) {
-        Settings outdated = own.working;
-
         for (SettingId id = 0; id < SETTING_COUNT; id++) {
             if (own.writes[id]) {
                 settings_copy(id, &own.written, &own.working);
@@ -406,7 +416,7 @@ static void settings_written(void *context) {
         }
 
         if (tab && exists(own.replaced) && same_stamp(side_of(tab)->stamp, own.replaced)) {
-            change_tab(tab, job->stamp, &outdated);
+            change_tab(tab, job->stamp);
         }
     } else {
         for (SettingId id = 0; id < SETTING_COUNT; id++) {
@@ -442,6 +452,7 @@ static bool edit_file(LoadedFile *file) {
 
     for (SettingId id = 0; id < SETTING_COUNT; id++) {
         SettingEdit edit;
+        settings_value(file->bytes, file->length, id, own.replaced_values[id]);
         own.writes[id] = own.unsaved[id] && settings_edit(file->bytes, file->length, id, &own.shown, &edit);
         own.unsaved[id] = own.unsaved[id] && !own.writes[id];
 
@@ -486,7 +497,7 @@ static void save(bool now) {
         free(file.bytes);
 
         if (tab && any(own.writes) && exists(file.stamp) && same_stamp(side_of(tab)->stamp, file.stamp)) {
-            change_tab(tab, file.stamp, &own.working);
+            change_tab(tab, file.stamp);
         }
 
         return;

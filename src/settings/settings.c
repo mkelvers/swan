@@ -229,12 +229,12 @@ static void find_value(const char *text, size_t length, toml_datum_t value, Sett
     }
 }
 
-static void write_value(const Setting *setting, const Settings *settings, char written[sizeof((SettingEdit *)0)->text]) {
+static void write_value(const Setting *setting, const Settings *settings, char written[SETTING_VALUE_LIMIT]) {
     const char *place = (const char *)settings + setting->place;
     const char *text = place;
 
     if (setting->kind == SETTING_NUMBER) {
-        snprintf(written, sizeof((SettingEdit *)0)->text, "%g", (double)*(const float *)(const void *)place);
+        snprintf(written, SETTING_VALUE_LIMIT, "%g", (double)*(const float *)(const void *)place);
         return;
     }
 
@@ -305,6 +305,19 @@ bool settings_edit(const char *text, size_t length, SettingId id, const Settings
     write_value(setting, wanted, edit->text);
 
     return gives(text, length, edit, id, wanted);
+}
+
+void settings_value(const char *text, size_t length, SettingId id, char value[SETTING_VALUE_LIMIT]) {
+    toml_result_t result = parse(text, length);
+    toml_datum_t given = result.ok ? toml_get(result.toptab, settings_table[id].name) : (toml_datum_t){0};
+    SettingEdit found = {0};
+
+    if (result.ok && same_kind(&settings_table[id], given)) {
+        find_value(text, length, given, &found);
+    }
+
+    toml_free(result);
+    snprintf(value, SETTING_VALUE_LIMIT, "%.*s", (int)(found.end - found.start), text + found.start);
 }
 
 char *settings_template(void) {

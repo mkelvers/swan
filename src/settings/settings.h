@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#define SETTING_VALUE_LIMIT 320
+
 typedef enum {
     SETTING_NUMBER,
     SETTING_CHOICE,
@@ -29,11 +31,13 @@ void settings_copy(SettingId id, const Settings *from, Settings *to);
 typedef struct {
     size_t start;
     size_t end;
-    char text[320];
+    char text[SETTING_VALUE_LIMIT];
 } SettingEdit;
 // Gives this one setting the value that it has in `wanted`. The edit is empty if it has that already. Returns false if
 // the text isn't TOML, or has another kind of value there.
 bool settings_edit(const char *text, size_t length, SettingId id, const Settings *wanted, SettingEdit *edit);
+// The value as the text has it, cut to the limit. Empty if the text isn't TOML, or has no value of the right kind there.
+void settings_value(const char *text, size_t length, SettingId id, char value[SETTING_VALUE_LIMIT]);
 // The caller frees the bytes.
 char *settings_edited(const char *text, size_t length, const SettingEdit *edit, size_t *new_length);
 // The caller frees it.

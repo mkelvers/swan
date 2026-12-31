@@ -5473,6 +5473,19 @@ static void test_newer_settings_in_the_tab(void) {
     stop();
 }
 
+static void test_choice_over_a_wrong_setting(void) {
+    fake_file(settings_path, "appearance = \"purple\"\nfont_size = 14.12345\n");
+    start(settings_path);
+    type("x =\n");
+    run_action("theme: light");
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    CHECK(saved_as("appearance = \"light\"\nfont_size = 15.12\n"));
+    save_settings_tab("appearance = \"purple\"\nfont_size = 20\n");
+    CHECK(saved_as("appearance = \"light\"\nfont_size = 20\n") && fake.appearance == LIGHT_APPEARANCE && complains(NULL));
+    stop();
+}
+
 static void test_theme_that_only_the_tab_lacks(void) {
     fake_file(settings_path, "appearance = \"light\"\n");
     start(settings_path);
@@ -9089,6 +9102,7 @@ int main(int count, char **arguments) {
     test_theme_in_open_settings();
     test_theme_beside_unfinished_settings();
     test_newer_settings_in_the_tab();
+    test_choice_over_a_wrong_setting();
     test_theme_that_only_the_tab_lacks();
     test_choosing_instead_of_missing_theme();
     test_beside_sidebar();
