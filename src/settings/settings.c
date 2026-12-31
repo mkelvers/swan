@@ -20,8 +20,31 @@ static double number_in(toml_datum_t value) {
     return value.type == TOML_INT64 ? (double)value.u.int64 : value.type == TOML_FP64 ? value.u.fp64 : (double)NAN;
 }
 
+static bool read_text(toml_datum_t given, char *place, size_t size) {
+    if (given.type != TOML_STRING || given.u.str.len < 1 || (size_t)given.u.str.len >= size) {
+        return false;
+    }
+
+    for (int i = 0; i < given.u.str.len; i++) {
+        unsigned char c = (unsigned char)given.u.s[i];
+
+        if (c < ' ' || c == 0x7F) {
+            return false;
+        }
+    }
+
+    memset(place, 0, size);
+    memcpy(place, given.u.s, (size_t)given.u.str.len);
+
+    return true;
+}
+
 static bool read_value(const Setting *setting, toml_datum_t given, Settings *settings) {
     void *place = (char *)settings + setting->place;
+
+    if (setting->kind == SETTING_TEXT) {
+        return read_text(given, place, setting->size);
+    }
 
     if (setting->kind == SETTING_NUMBER) {
         double number = number_in(given);
@@ -112,11 +135,24 @@ char *settings_edited(const char *text, size_t length, const SettingEdit *edit, 
     return edited;
 }
 
-static bool gives(const char *text, size_t length, const SettingEdit *edit, const char *name, double value) {
+bool settings_same(SettingId id, const Settings *one, const Settings *other) {
+    const Setting *setting = &settings_table[id];
+
+    return memcmp((const char *)one + setting->place, (const char *)other + setting->place, setting->size) == 0;
+}
+
+void settings_copy(SettingId id, const Settings *from, Settings *to) {
+    const Setting *setting = &settings_table[id];
+    memcpy((char *)to + setting->place, (const char *)from + setting->place, setting->size);
+}
+
+static bool gives(const char *text, size_t length, const SettingEdit *edit, SettingId id, const Settings *wanted) {
     size_t new_length;
     char *edited = settings_edited(text, length, edit, &new_length);
     toml_result_t result = parse(edited, new_length);
-    bool right = result.ok && number_in(toml_get(result.toptab, name)) == value;
+    Settings read;
+    bool right = result.ok && read_value(&settings_table[id], toml_get(result.toptab, settings_table[id].name), &read) &&
+                 settings_same(id, &read, wanted);
     toml_free(result);
     free(edited);
 
@@ -125,6 +161,25 @@ static bool gives(const char *text, size_t length, const SettingEdit *edit, cons
 
 static bool in_number(char c) {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c && strchr("+-._", c));
+}
+
+static size_t string_end(const char *text, size_t length, size_t start) {
+    char quote = text[start];
+    size_t quotes = length - start >= 3 && text[start + 1] == quote && text[start + 2] == quote ? 3 : 1;
+    size_t closing = 0;
+    size_t i = start + quotes;
+
+    while (i < length && closing < quotes) {
+        closing = text[i] == quote ? closing + 1 : 0;
+        i += quote == '"' && text[i] == '\\' ? 2 : 1;
+    }
+
+    // A string in three quotes can end with two of its own.
+    for (int own = 0; quotes == 3 && own < 2 && i < length && text[i] == quote; own++) {
+        i++;
+    }
+
+    return i < length ? i : length;
 }
 
 static size_t offset_of(const char *text, size_t length, toml_datum_t value) {
@@ -140,59 +195,97 @@ static size_t offset_of(const char *text, size_t length, toml_datum_t value) {
     return offset < length ? offset : length;
 }
 
-static bool add_line(const char *text, size_t length, const char *name, double value, SettingEdit *edit) {
+static size_t value_end(const char *text, size_t length, size_t start) {
+    size_t end = start;
+
+    if (start < length && (text[start] == '"' || text[start] == '\'')) {
+        return string_end(text, length, start);
+    }
+
+    while (end < length && in_number(text[end])) {
+        end++;
+    }
+
+    return end;
+}
+
+static void write_value(const Setting *setting, const Settings *settings, char written[sizeof((SettingEdit *)0)->text]) {
+    const char *place = (const char *)settings + setting->place;
+    const char *text = place;
+
+    if (setting->kind == SETTING_NUMBER) {
+        snprintf(written, sizeof((SettingEdit *)0)->text, "%g", (double)*(const float *)(const void *)place);
+        return;
+    }
+
+    if (setting->kind == SETTING_CHOICE) {
+        int choice;
+        memcpy(&choice, place, sizeof choice);
+        text = setting->choices[choice];
+    }
+
+    *written++ = '"';
+
+    for (; *text; text++) {
+        if (*text == '"' || *text == '\\') {
+            *written++ = '\\';
+        }
+
+        *written++ = *text;
+    }
+
+    memcpy(written, "\"", 2);
+}
+
+static bool add_line(const char *text, size_t length, SettingId id, const Settings *wanted, SettingEdit *edit) {
+    const char *name = settings_table[id].name;
     const char *first = memchr(text, '\n', length);
     const char *newline = first && first > text && first[-1] == '\r' ? "\r\n" : "\n";
     bool ends = length == 0 || text[length - 1] == '\n';
+    char value[sizeof edit->text];
+    write_value(&settings_table[id], wanted, value);
     *edit = (SettingEdit){.start = length, .end = length};
-    snprintf(edit->text, sizeof edit->text, "%s%s = %g%s", ends ? "" : newline, name, value, newline);
+    snprintf(edit->text, sizeof edit->text, "%s%s = %s%s", ends ? "" : newline, name, value, newline);
 
-    if (gives(text, length, edit, name, value)) {
+    if (gives(text, length, edit, id, wanted)) {
         return true;
     }
 
     // At the end, the line would belong to the last table.
     *edit = (SettingEdit){0};
-    snprintf(edit->text, sizeof edit->text, "%s = %g%s", name, value, newline);
+    snprintf(edit->text, sizeof edit->text, "%s = %s%s", name, value, newline);
 
-    return gives(text, length, edit, name, value);
+    return gives(text, length, edit, id, wanted);
 }
 
-bool settings_edit(const char *text, size_t length, SettingId id, double value, SettingEdit *edit) {
+static bool same_kind(const Setting *setting, toml_datum_t given) {
+    return setting->kind == SETTING_NUMBER ? !isnan(number_in(given)) : given.type == TOML_STRING;
+}
+
+bool settings_edit(const char *text, size_t length, SettingId id, const Settings *wanted, SettingEdit *edit) {
     const Setting *setting = &settings_table[id];
     toml_result_t result = parse(text, length);
     toml_datum_t given = result.ok ? toml_get(result.toptab, setting->name) : (toml_datum_t){0};
-    bool parses = result.ok;
-    double number = given.type == TOML_UNKNOWN ? setting->initial : number_in(given);
+    bool missing = given.type == TOML_UNKNOWN;
+    bool possible = result.ok && (missing || same_kind(setting, given));
+    Settings read = settings_default();
+    bool same = possible && (missing || read_value(setting, given, &read)) && settings_same(id, &read, wanted);
     toml_free(result);
     *edit = (SettingEdit){0};
-    // The file has fewer digits than the value, and is compared with it.
-    char written[32];
-    snprintf(written, sizeof written, "%g", value);
-    value = strtod(written, NULL);
 
-    if (!parses || isnan(number)) {
-        return false;
+    if (!possible || same) {
+        return possible;
     }
 
-    if (number == value) {
-        return true;
-    }
-
-    if (given.type == TOML_UNKNOWN) {
-        return add_line(text, length, setting->name, value, edit);
+    if (missing) {
+        return add_line(text, length, id, wanted, edit);
     }
 
     edit->start = offset_of(text, length, given);
-    edit->end = edit->start;
+    edit->end = value_end(text, length, edit->start);
+    write_value(setting, wanted, edit->text);
 
-    while (edit->end < length && in_number(text[edit->end])) {
-        edit->end++;
-    }
-
-    snprintf(edit->text, sizeof edit->text, "%s", written);
-
-    return gives(text, length, edit, setting->name, value);
+    return gives(text, length, edit, id, wanted);
 }
 
 char *settings_template(void) {

@@ -86,9 +86,10 @@ static void test_problems(void) {
 }
 
 static bool becomes(const char *text, double value, const char *wanted) {
+    Settings settings = {.view = {.font_size = (float)value}};
     SettingEdit edit;
 
-    if (!settings_edit(text, strlen(text), SETTING_FONT_SIZE, value, &edit)) {
+    if (!settings_edit(text, strlen(text), SETTING_FONT_SIZE, &settings, &edit)) {
         return !wanted;
     }
 
@@ -106,7 +107,7 @@ static void test_editing(void) {
     CHECK(becomes("a = \"\"\"\nfont_size = 13\n\"\"\"\nfont_size=13#\n", 20, "a = \"\"\"\nfont_size = 13\n\"\"\"\nfont_size=20#\n"));
     CHECK(becomes("font_size = 0xD\r\n#\r\n", 12, "font_size = 12\r\n#\r\n"));
     CHECK(becomes("font_size = 100\nother = 1\n", 14, "font_size = 14\nother = 1\n"));
-    CHECK(becomes("font_size = 13", (double)14.1f, "font_size = 14.1"));
+    CHECK(becomes("font_size = 13", 14.1, "font_size = 14.1"));
 
     CHECK(becomes("", 14, "font_size = 14\n"));
     CHECK(becomes("# font_size = 13", 14, "# font_size = 13\nfont_size = 14\n"));
