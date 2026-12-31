@@ -260,6 +260,7 @@ void platform_title(const char *path, bool modified) {
 
 void platform_appearance(Appearance appearance) {
     fake.appearance = appearance;
+    fake.appearances++;
 }
 
 void platform_show_start(void) {

@@ -85,6 +85,7 @@ typedef struct {
     const char *git_folder; // Only if it is outside the workspace.
     int filters;
     Appearance appearance;
+    int appearances; // How often it was set.
     bool start_shown;
     int redraws;
     char chosen_in[256];

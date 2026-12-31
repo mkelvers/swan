@@ -5308,8 +5308,9 @@ static void test_choosing_theme(void) {
     fake_file(THEMES "paper.toml", PAPER);
     start("/a.txt");
 
+    int before = fake.appearances;
     run_action("theme");
-    CHECK(shows("Choose") && shows("Nord") && shows("Paper") && shows("Swan") && !shows("workspace"));
+    CHECK(fake.appearances == before && shows("Choose") && shows("Nord") && shows("Paper") && shows("Swan") && !shows("workspace"));
     CHECK(looks(light, SYSTEM_APPEARANCE));
     app_key(KEY_UP, 0);
     CHECK(looks(0xF0F0E8FF, SYSTEM_APPEARANCE));
