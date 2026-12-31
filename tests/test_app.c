@@ -2518,6 +2518,7 @@ static void test_quitting_much_later(void) {
 
     fake.quit = false;
     quit_during_copy();
+    app_key(KEY_ESCAPE, 0);
     command_click("b.txt");
     fake.while_asking = finish_behind_question;
     fake_answer(1);

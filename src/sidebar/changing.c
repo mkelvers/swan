@@ -3,6 +3,7 @@
 #include "documents/closing.h"
 #include "documents/following.h"
 #include "documents/opening.h"
+#include "documents/paths.h"
 #include "documents/saving.h"
 #include "editor/text/allocate.h"
 #include "naming.h"
@@ -33,17 +34,21 @@ typedef struct Batch {
     bool permanent;
     struct Batch *next;
 } Batch;
-typedef struct {
+typedef struct CopyJob {
     char **sources;
+    Paths from;
+    Paths to; // With the name that each gets if it is free.
     char **copies; // NULL for those that failed.
     size_t count;
     char *folder; // NULL for the one that each file is in.
     char (*errors)[ERROR_LIMIT];
     uintptr_t session;
+    struct CopyJob *next;
 } CopyJob;
 typedef struct DeleteJob {
     Batch *batch;
-    Followers *followers; // Found while the files are still there.
+    Followers *followers; // Found while the files are still there, as the paths are.
+    Paths paths;
     char (*errors)[ERROR_LIMIT];
     size_t place;
     uintptr_t session;
@@ -70,6 +75,7 @@ static struct {
 } working;
 
 static DeleteJob *deletions;
+static CopyJob *copies;
 
 bool has_waiting_change(void) {
     return history.waiting;
@@ -240,61 +246,73 @@ bool is_being_deleted(const char *path) {
     bool found = false;
 
     for (const DeleteJob *job = deletions; job && !found; job = job->next) {
-        const char **paths = sources_of(job->batch);
-        found = is_in_any(paths, job->batch->count, path);
-        free(paths);
+        found = is_in_paths(&job->paths, path);
     }
 
     return found;
 }
 
-static bool goes_to(const Batch *batch, const char *path) {
-    for (size_t i = 0; i < batch->count; i++) {
-        const char *to = target_of(batch, &batch->changes[i]);
+static Paths paths_of(const Batch *batch, const char *(*path_of)(const Batch *batch, const FileChange *change)) {
+    const char **paths = allocate(batch->count * sizeof *paths);
 
-        if (to && rest_of_path(to, path)) {
+    for (size_t i = 0; i < batch->count; i++) {
+        paths[i] = path_of(batch, &batch->changes[i]);
+    }
+
+    Paths found = find_paths(paths, batch->count);
+    free(paths);
+
+    return found;
+}
+
+static Paths paths_being_saved(void) {
+    const char **paths = allocate(tab_count() * sizeof *paths);
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        paths[i] = is_being_saved(tab_at(i)) ? side_of(tab_at(i))->path : NULL;
+    }
+
+    Paths found = find_paths(paths, tab_count());
+    free(paths);
+
+    return found;
+}
+
+static bool overlap(const Paths *some, const Paths *others) {
+    return any_in_paths(some, others) || any_in_paths(others, some);
+}
+
+// A save would bring the file back to its old path or replace it at its new one, a deletion would take it along, and
+// a copy would miss what is gone.
+static bool must_wait(const Batch *batch, const Followers *followers) {
+    for (size_t i = 0; followers && i < batch->count; i++) {
+        if (any_follower_saving(&followers[i])) {
             return true;
         }
     }
 
-    return false;
-}
+    Paths saved = paths_being_saved();
 
-static bool goes_into_deletion(const Batch *batch) {
-    const char *last = NULL;
-    bool found = false;
-
-    for (size_t i = 0; deletions && i < batch->count && !found; i++) {
-        const char *to = target_of(batch, &batch->changes[i]);
-
-        if (to && (!last || !are_together(last, to))) {
-            char *folder = folder_of(to);
-            found = is_being_deleted(folder);
-            free(folder);
-            last = to;
-        }
+    if (!deletions && !copies && saved.count == 0) {
+        release_paths(&saved);
+        return false;
     }
 
-    for (const DeleteJob *job = deletions; job; job = job->next) {
-        for (size_t i = 0; i < job->batch->count && !found; i++) {
-            found = goes_to(batch, source_of(job->batch, &job->batch->changes[i]));
-        }
+    Paths from = paths_of(batch, source_of);
+    Paths to = paths_of(batch, target_of);
+    bool waits = any_in_paths(&saved, &to);
+
+    for (const DeleteJob *job = deletions; job && !waits; job = job->next) {
+        waits = overlap(&to, &job->paths);
     }
 
-    return found;
-}
-
-// A save would bring the file back to its old path or replace it at its new one, and a deletion would take it along.
-static bool must_wait(const Batch *batch, const Followers *followers) {
-    bool waits = goes_into_deletion(batch);
-
-    for (size_t i = 0; followers && i < batch->count; i++) {
-        waits |= any_follower_saving(&followers[i]);
+    for (const CopyJob *job = copies; job && !waits; job = job->next) {
+        waits = overlap(&from, &job->from);
     }
 
-    for (size_t i = 0; i < tab_count(); i++) {
-        waits |= is_being_saved(tab_at(i)) && goes_to(batch, side_of(tab_at(i))->path);
-    }
+    release_paths(&saved);
+    release_paths(&from);
+    release_paths(&to);
 
     return waits;
 }
@@ -433,6 +451,7 @@ static void end_deletion(DeleteJob *job) {
 
     *place = job->next;
     free_followers(job->followers, job->batch->count);
+    release_paths(&job->paths);
     free_batch(job->batch);
     free(job->errors);
     free(job);
@@ -480,8 +499,13 @@ static void deleted(void *context) {
 // Takes the batch and the followers.
 static void start_deleting(Batch *batch, Followers *followers) {
     DeleteJob *job = allocate(sizeof *job);
-    *job = (DeleteJob){batch, followers, allocate(batch->count * sizeof *job->errors), selected_place(),
-                       history.session, deletions};
+    *job = (DeleteJob){batch,
+                       followers,
+                       paths_of(batch, source_of),
+                       allocate(batch->count * sizeof *job->errors),
+                       selected_place(),
+                       history.session,
+                       deletions};
     deletions = job;
     free_batches(&history.undone);
     begin_work(batch->count);
@@ -769,6 +793,23 @@ static void copy_in_background(void *context) {
     }
 }
 
+static void end_copying(CopyJob *job) {
+    CopyJob **place = &copies;
+
+    while (*place != job) {
+        place = &(*place)->next;
+    }
+
+    *place = job->next;
+    free_paths(job->sources, job->count);
+    release_paths(&job->from);
+    release_paths(&job->to);
+    free(job->copies);
+    free(job->folder);
+    free(job->errors);
+    free(job);
+}
+
 static void copied(void *context) {
     if (wait_for_answer(copied, context)) {
         return;
@@ -793,23 +834,52 @@ static void copied(void *context) {
         free_batch(batch);
     }
 
-    free_paths(job->sources, job->count);
-    free(job->copies);
-    free(job->folder);
-    free(job->errors);
-    free(job);
+    end_copying(job);
     tell_failures(&failures);
     end_work();
+}
+
+static void copy_when_possible(void *context) {
+    CopyJob *job = context;
+
+    for (const DeleteJob *deletion = deletions; deletion; deletion = deletion->next) {
+        if (overlap(&job->to, &deletion->paths)) {
+            platform_after(SAVING_SECONDS, copy_when_possible, job);
+            return;
+        }
+    }
+
+    platform_background(copy_in_background, copied, job);
+}
+
+static Paths paths_in(const char *folder, char *const *sources, size_t count) {
+    char **paths = allocate(count * sizeof *paths);
+
+    for (size_t i = 0; i < count; i++) {
+        paths[i] = path_in_folder(folder, name_of(sources[i]));
+    }
+
+    Paths found = find_paths((const char *const *)paths, count);
+    free_paths(paths, count);
+
+    return found;
 }
 
 static void start_copying(char *const *paths, size_t count, const char *folder) {
     CopyJob *job = allocate(sizeof *job);
     *job = (CopyJob){.sources = allocate(count * sizeof *job->sources),
+                     .from = find_paths((const char *const *)paths, count),
                      .copies = allocate(count * sizeof *job->copies),
                      .count = count,
                      .folder = folder ? duplicate(folder) : NULL,
                      .errors = allocate(count * sizeof *job->errors),
-                     .session = history.session};
+                     .session = history.session,
+                     .next = copies};
+    copies = job;
+
+    if (folder) {
+        job->to = paths_in(folder, paths, count);
+    }
 
     for (size_t i = 0; i < count; i++) {
         job->sources[i] = duplicate(paths[i]);
@@ -817,7 +887,7 @@ static void start_copying(char *const *paths, size_t count, const char *folder) 
 
     stay_in_sidebar();
     begin_work(count);
-    platform_background(copy_in_background, copied, job);
+    copy_when_possible(job);
 }
 
 void copy_files(char *const *paths, size_t count, const char *folder) {

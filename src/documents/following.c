@@ -3,28 +3,13 @@
 #include "editor/text/allocate.h"
 #include "language/definitions.h"
 #include "opening.h"
+#include "paths.h"
 #include "recovering.h"
 #include "sides.h"
 #include "starting.h"
 #include "tabs.h"
 
 #include <string.h>
-
-char *real_place(const char *path) {
-    char *folder = folder_of(path);
-    char *real = platform_resolve(folder);
-    char *place = path_in_folder(real ? real : folder, name_of(path));
-    free(real);
-    free(folder);
-
-    return place;
-}
-
-static char *real_path(const char *path) {
-    char *real = platform_resolve(path);
-
-    return real ? real : real_place(path);
-}
 
 typedef struct {
     uint64_t tab;
@@ -53,37 +38,8 @@ static size_t find_near(NearTab *near, char *const *real_tabs, const char *folde
     return count;
 }
 
-bool are_together(const char *one, const char *other) {
-    size_t length = (size_t)(name_of(one) - one);
-
-    return (size_t)(name_of(other) - other) == length && strncmp(one, other, length) == 0;
-}
-
 static const char *rest_after(const char *name, size_t length, const char *path) {
     return path && strncmp(path, name, length) == 0 && (path[length] == '/' || !path[length]) ? path + length : NULL;
-}
-
-bool is_in_any(const char *const *paths, size_t count, const char *path) {
-    char *real = real_path(path);
-    char *real_folder = NULL;
-    bool found = false;
-
-    for (size_t i = 0; i < count && !found; i++) {
-        if (i == 0 || !are_together(paths[i - 1], paths[i])) {
-            char *folder = folder_of(paths[i]);
-            free(real_folder);
-            real_folder = real_path(folder);
-            free(folder);
-        }
-
-        const char *name = name_of(paths[i]);
-        found = rest_of_path(paths[i], path) || rest_after(name, strlen(name), rest_in(real_folder, real));
-    }
-
-    free(real);
-    free(real_folder);
-
-    return found;
 }
 
 Followers *find_followers(const char *const *paths, size_t count) {
