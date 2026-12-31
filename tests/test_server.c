@@ -1187,6 +1187,40 @@ static void free_files(ServerFile *files, size_t count) {
     free(files);
 }
 
+static void test_searching_behind_link(void) {
+    static const ReferenceSearch by = {load, searched};
+    fake_file("/real/a.c", "a;");
+    fake_file("/real/b.c", "a;");
+    fake_folder_link("/link", "/real");
+    Buffer *text = text_of("a;\n");
+    Server *server = server_open(NULL, "/link/b.c", text);
+    begin_server("{\"textDocumentSync\":2,\"referencesProvider\":{}}");
+    CHECK(server_open(server, "/real/a.c", text) == server);
+    hear();
+
+    for (size_t i = 0; i < 3; i++) {
+        if (i == 1) {
+            fake_file("/real/b.c", "changed;");
+        }
+
+        ServerFile file[] = {{"/real/b.c", platform_stamp("/real/b.c")}};
+        CHECK(server_search_references(server, "/real/a.c", 0, by) && server_search_in(server, file, 1, false));
+
+        if (i < 2) {
+            CHECK(hear().opened == i + 1);
+            index_says("end");
+            has_read("file:///link/b.c");
+            has_read("file:///real/b.c");
+        }
+
+        CHECK(answer_with(SEARCH_DONE));
+    }
+
+    server_close(server);
+    buffer_free(text);
+    fake_reset();
+}
+
 static void test_searching(void) {
     static const char offers[] = "{\"textDocumentSync\":2,\"referencesProvider\":{}}";
     static const ReferenceSearch by = {load, searched};
@@ -1650,6 +1684,7 @@ int main(int count, char **arguments) {
         test_references();
         test_large_answers();
         test_searching();
+        test_searching_behind_link();
     test_resting();
     }
 
