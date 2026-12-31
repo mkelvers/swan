@@ -57,7 +57,16 @@ static void find_choices(void) {
     }
 
     free(query);
-    select_row(0);
+}
+
+static size_t row_of(const char *name) {
+    for (size_t i = 0; name && i < panel.found_count; i++) {
+        if (strcmp(panel.found[i], name) == 0) {
+            return i;
+        }
+    }
+
+    return 0;
 }
 
 static void run_action(const char *name) {
@@ -161,13 +170,7 @@ void show_choices(Choices choices) {
     panel.choices = choices;
     panel.found = allocate(choices.count * sizeof *panel.found);
     find_choices();
-
-    for (size_t i = 0; choices.selected && i < panel.found_count; i++) {
-        if (strcmp(panel.found[i], choices.selected) == 0) {
-            select_row(i);
-        }
-    }
-
+    select_row(row_of(choices.selected));
     show_change();
 }
 
@@ -215,6 +218,7 @@ bool run_in_panel(Command command, bool extend) {
 
     if (panel.field.revision != before) {
         find_choices();
+        select_row(0);
     }
 
     show_change();
@@ -231,6 +235,7 @@ void type_in_panel(const char *text, size_t length, size_t start, size_t end) {
 
     editor_insert(&panel.field, text, length, start == NO_REPLACEMENT ? EDIT_TYPE : EDIT_OTHER);
     find_choices();
+    select_row(0);
     show_change();
 }
 
