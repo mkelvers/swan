@@ -15,7 +15,7 @@ const char *kind_name(Kind kind) {
     return kind_names[kind];
 }
 
-// Only what is long has a parse of its own, which can go on in the background.
+// Only long code has a parse of its own, which can go on in the background.
 static bool is_parsing(const Syntax *syntax) {
     bool parsing = syntax->job;
 
@@ -26,10 +26,10 @@ static bool is_parsing(const Syntax *syntax) {
     return parsing;
 }
 
-// Without what the window still waits for, as that depends on how busy the computer is.
+// What the window still waits for depends on how busy the computer is, so this waits for it.
 static Kind final_kind(const Side *side, size_t offset, double until) {
     for (;;) {
-#ifdef SHORT_CODE_BYTES // An older checkout never waits for short code.
+#ifdef SHORT_CODE_BYTES // Older checkouts never wait for short code.
         kept.needed = true;
 #endif
         Kind kind = syntax_kind_at(side->syntax, offset);

@@ -2,7 +2,6 @@
 
 #include "platform/platform.h"
 
-// An open panel is a save panel too.
 static void begin_in(NSSavePanel *panel, const char *folder) {
     if (folder) {
         panel.directoryURL = [NSURL fileURLWithFileSystemRepresentation:folder isDirectory:YES relativeToURL:nil];
@@ -36,7 +35,7 @@ int platform_ask(const char *title, const char *detail, const char *const *butto
 
     NSWindow *window = window_view().window;
 
-    // A window has one sheet at a time, and a question can come while another is open.
+    // A window can only have one sheet, and a question can come while another is open.
     if (!window.visible || window.attachedSheet) {
         return (int)([alert runModal] - NSAlertFirstButtonReturn);
     }

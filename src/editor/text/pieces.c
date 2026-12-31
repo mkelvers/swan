@@ -7,7 +7,7 @@ uint32_t count_newlines(const char *text, size_t length) {
     uint32_t count = 0;
     size_t i = 0;
 
-    // Counting a block in a single byte lets the compiler handle many more of them at once.
+    // The count of a block fits in a byte, and with bytes the compiler can count many of them at once.
     for (; i + BLOCK <= length; i += BLOCK) {
         uint8_t found = 0;
 

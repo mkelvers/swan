@@ -137,7 +137,6 @@ static bool add_shortcut(Keymap *keys, Command command, toml_datum_t shortcut, c
     return true;
 }
 
-// "edit: new line" is new_line in the section edit.
 static Command find_named(const char *section, const char *name) {
     char full[64];
     snprintf(full, sizeof full, "%s: %s", section, name);

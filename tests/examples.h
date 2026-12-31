@@ -33,7 +33,6 @@ static inline void link_folder(const char *folder, const char *home, const char 
     CHECK(symlink(target, path) == 0 || access(path, F_OK) == 0);
 }
 
-// Moves to another home folder, with the languages of this repository.
 static inline void use_languages(const char *home) {
     mkdir("build/languages", 0700);
     link_folder("resources/languages", home, ".swan");
@@ -41,7 +40,6 @@ static inline void use_languages(const char *home) {
     CHECK(setenv("HOME", home, 1) == 0);
 }
 
-// Moves to another home folder, with only the language whose server comes with the developer tools.
 static inline void use_c(const char *home) {
     char path[PATH_MAX];
     mkdir("build/languages", 0700);
@@ -67,7 +65,7 @@ static inline glob_t find_samples(void) {
     return samples;
 }
 
-// Every tests/languages/<name>/examples.txt has pairs of lines under each heading. The path is that of the sample.
+// In examples.txt a heading is "== <name>", with pairs of lines under it. The path is that of the sample.
 static inline void for_each_language(const char *heading, void (*test)(const char *path, const Example *, size_t)) {
     glob_t samples = find_samples();
 

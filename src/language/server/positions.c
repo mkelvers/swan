@@ -5,7 +5,6 @@
 
 #include <string.h>
 
-// Most code is ASCII, where every byte is one unit.
 static size_t skip_ascii(const char *text, size_t length) {
     size_t skipped = 0;
     uint64_t bytes;

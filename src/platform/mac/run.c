@@ -18,8 +18,7 @@ static bool is_for_git(const char *setting) {
     return strncmp(setting, "GIT_", 4) == 0;
 }
 
-// Git sets variables such as GIT_DIR for the editor it opens. They would point other git commands at that
-// project. It must not ask for a password either, because nobody would see the question.
+// Git sets variables such as GIT_DIR for the editor it opens, and they would point other git commands at that project.
 static char **environment_without_git(const char *const *added, size_t added_count) {
     size_t count = 0;
 
@@ -36,6 +35,7 @@ static char **environment_without_git(const char *const *added, size_t added_cou
         }
     }
 
+    // Nobody would see Git ask for a password, so it would wait forever.
     kept[length++] = "GIT_TERMINAL_PROMPT=0";
     // Git would fetch objects that are missing, with a program that the repository can choose.
     kept[length++] = "GIT_NO_LAZY_FETCH=1";
@@ -55,7 +55,7 @@ static bool can_run(const char *path) {
     return stat(path, &status) == 0 && S_ISREG(status.st_mode) && access(path, X_OK) == 0;
 }
 
-// Without them, the git that comes with macOS only asks to install them, each time it runs.
+// Without these tools, the git that comes with macOS only asks to install them, each time it runs.
 static bool has_developer_tools(void) {
     char *output;
     size_t length;
@@ -162,7 +162,7 @@ static FILE *open_temporary(void) {
     return stream;
 }
 
-// Pipes would have to be written and read at the same time, which files don't need.
+// Files, because pipes would have to be written and read at the same time.
 int platform_filter(const char *const *arguments, const char *input, size_t length, char **output,
                     size_t *output_length) {
     FILE *given = open_temporary();

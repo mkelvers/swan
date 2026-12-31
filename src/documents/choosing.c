@@ -8,7 +8,6 @@
 #include <math.h>
 #include <string.h>
 
-// A hand is never quite still when it clicks.
 #define DRAG_DISTANCE 5.0f
 #define EDGE_WIDTH 20.0f
 #define SLOWEST_SCROLL 2.0f
@@ -16,7 +15,7 @@
 
 static struct {
     float scroll;
-    // The bar follows the current tab only when one of these changes, so that it can be scrolled away from it.
+    // The bar scrolls to the current tab only when one of these changes, so that it can be scrolled away from it.
     uint64_t followed;
     size_t count;
     float width;
@@ -24,10 +23,10 @@ static struct {
     bool has_mouse;
     float x;
     float y;
-    bool dragging; // The current tab, once the mouse has moved far enough.
+    bool dragging;
     float pressed_x;
     float drag_x;
-    float grabbed; // Where in the tab the mouse holds it.
+    float grab_offset;
 } bar;
 
 static float bar_width(void) {
@@ -117,14 +116,13 @@ bool click_tab_bar(float x) {
     // This may scroll the tab into view, and it has to be dragged from there.
     follow_current();
     bar.pressed_x = x;
-    bar.grabbed = x - app.left.x + bar.scroll - left_of_current();
+    bar.grab_offset = x - app.left.x + bar.scroll - left_of_current();
 
     return true;
 }
 
-// Where the mouse holds the dragged tab, from the left of the bar. It can be outside.
 static float held_at(void) {
-    return bar.drag_x - app.left.x - bar.grabbed;
+    return bar.drag_x - app.left.x - bar.grab_offset;
 }
 
 static bool dragged_fits(void) {
@@ -138,19 +136,16 @@ static float dragged_left(void) {
     return view_snap(&app.left.view, (double)left);
 }
 
-// How far the tab is held past an edge of the bar, which is less than 0 on the left.
 static float held_past_edge(void) {
     if (dragged_fits()) {
         return held_at() - dragged_left();
     }
 
-    // The tab itself is always past an edge, so the mouse has to be at one.
     float x = bar.drag_x - app.left.x;
 
     return x < EDGE_WIDTH ? x - EDGE_WIDTH : fmaxf(0, x - (bar_width() - EDGE_WIDTH));
 }
 
-// The place that is nearest to the dragged tab.
 static size_t dragged_place(void) {
     float dragged = bar.scroll + dragged_left();
     float left = 0;
@@ -191,7 +186,6 @@ bool scroll_dragged_tab(void) {
 
     float over = held_past_edge();
 
-    // Less is only the rounding to whole pixels.
     if (fabsf(over) < 1) {
         return false;
     }
@@ -219,7 +213,6 @@ bool drop_tab(bool keep) {
     }
 
     bar.dragging = false;
-    // It may be partly out of view now.
     bar.followed = 0;
     platform_redraw();
 
