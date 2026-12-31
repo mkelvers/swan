@@ -39,6 +39,7 @@ typedef struct CopyJob {
     Paths from;
     Paths to; // With the name that each gets if it is free.
     char **copies; // NULL for those that failed.
+    atomic_size_t finished; // Only these copies can be read on the main thread before all are done.
     size_t count;
     char *folder; // NULL for the one that each file is in.
     char (*errors)[ERROR_LIMIT];
@@ -344,6 +345,14 @@ static bool overlap(const Paths *some, const Paths *others) {
     return any_in_paths(some, others) || any_in_paths(others, some);
 }
 
+static bool collides_with_copy(const Paths *from, const CopyJob *job) {
+    Paths made = find_paths((const char *const *)job->copies, job->finished);
+    bool found = overlap(from, &job->from) || overlap(from, &made) || (job->folder && is_in_paths(from, job->folder));
+    release_paths(&made);
+
+    return found;
+}
+
 // A save would bring the file back to its old path or replace it at its new one, a deletion would take it along, and
 // a copy would miss what is gone.
 static bool must_wait(const Batch *batch, const Followers *followers) {
@@ -369,7 +378,7 @@ static bool must_wait(const Batch *batch, const Followers *followers) {
     }
 
     for (const CopyJob *job = copies; job && !waits; job = job->next) {
-        waits = overlap(&from, &job->from) || (job->folder && is_in_paths(&from, job->folder));
+        waits = collides_with_copy(&from, job);
     }
 
     release_paths(&saved);
@@ -859,6 +868,7 @@ static void copy_in_background(void *context) {
         char *folder = job->folder ? duplicate(job->folder) : folder_of(job->sources[i]);
         job->copies[i] = copy_into(folder, job->sources[i], job->errors[i]);
         free(folder);
+        job->finished++;
         working.finished++;
     }
 }
@@ -939,6 +949,7 @@ static void start_copying(char *const *paths, size_t count, const char *folder) 
     CopyJob *job = allocate(sizeof *job);
     *job = (CopyJob){.sources = allocate(count * sizeof *job->sources),
                      .from = find_paths((const char *const *)paths, count),
+                     .to = folder ? paths_in(folder, paths, count) : (Paths){0},
                      .copies = allocate(count * sizeof *job->copies),
                      .count = count,
                      .folder = folder ? duplicate(folder) : NULL,
@@ -946,10 +957,6 @@ static void start_copying(char *const *paths, size_t count, const char *folder) 
                      .session = history.session,
                      .next = copies};
     copies = job;
-
-    if (folder) {
-        job->to = paths_in(folder, paths, count);
-    }
 
     for (size_t i = 0; i < count; i++) {
         job->sources[i] = duplicate(paths[i]);

@@ -35,6 +35,23 @@ static void type(const char *text) {
     app_text(text, strlen(text), NO_REPLACEMENT, NO_REPLACEMENT);
 }
 
+static bool on_disk_in_project(const char *text) {
+    for (size_t i = 0; i < FILE_LIMIT; i++) {
+        const char *path = fake_path(i);
+
+        if (path && strncmp(path, "/project/", 9) == 0 && strcmp(fake_contents(path), text) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void move_finished_copy(void) {
+    change_name("/project/f/a.txt", "/project/c.txt");
+    change_name("/project/g/a.txt", "/project/f/a.txt");
+}
+
 static void test_moving_into_deletion(void) {
     fake_file("/project/f/a.txt", "a");
     fake_file("/project/b.txt", "b");
@@ -250,6 +267,23 @@ static void test_moving_onto_name_in_other_case(void) {
     CHECK(strcmp(app.left.path, "/project/b.txt") == 0 && strcmp(fake_contents("/project/b.txt"), "b") == 0);
 
     CHECK(change_name("/project/b.txt", "/project/B.txt") && strcmp(app.left.path, "/project/B.txt") == 0);
+    end();
+}
+
+static void test_moving_finished_copy(void) {
+    char *const copied_files[] = {"/project/a.txt", "/project/b.txt"};
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    fake_file("/project/f/k.txt", "k");
+    fake_file("/project/g/a.txt", "own");
+    begin("/project");
+    fake_wait(1);
+    fake.before_shown = move_finished_copy;
+    copy_files(copied_files, 2, "/project/f");
+    fake_wait(1);
+    CHECK(!fake.before_shown);
+    undo_change();
+    CHECK(on_disk_in_project("own"));
     end();
 }
 
@@ -941,6 +975,7 @@ int main(int count, char **arguments) {
     test_copying_text_before_waiting_move();
     test_moving_beside_tab_without_file();
     test_moving_onto_name_in_other_case();
+    test_moving_finished_copy();
     test_saving_as_missing_file_of_tab();
     test_moving_onto_deletion_in_other_case();
     test_moving_tab_onto_tab_without_files();

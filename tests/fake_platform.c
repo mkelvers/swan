@@ -734,6 +734,12 @@ bool platform_rename(const char *from, const char *to, char error[ERROR_LIMIT]) 
     char real[256];
     follow_folders(from, real);
 
+    if (fake.while_renaming) {
+        void (*happens)(void) = fake.while_renaming;
+        fake.while_renaming = NULL;
+        happens();
+    }
+
     return put(real, to, false, error);
 }
 
