@@ -6598,16 +6598,20 @@ static void say_progress(const char *token, const char *kind) {
 }
 
 static void test_index_links(void) {
-    fake_file("/w/a.c", "int one;");
+    fake_file("/w/a.c", "#include <named.h>\nint one;");
+    fake_file("/w/src/b.txt", "int three;");
+    fake_file("/w/src/real.h", "int real;");
     fake_file("/workspace/escape.c", "int two;");
-    fake_link("/w/inside.c", "/w/a.c");
+    fake_link("/w/inside.c", "/w/src/b.txt");
+    fake_link("/w/include/named.h", "/w/src/real.h");
     fake_link("/w/outside.c", "/workspace/escape.c");
     start("/w");
     app_open("/w/a.c");
     begin_server(finds_references);
     fake_finish_work();
     Sent sent = take_sent();
-    CHECK(has_option(&sent, "/w/inside.c", "-xc"));
+    CHECK(has_option(&sent, "/w/inside.c", "-I/w/include") && !has_option(&sent, "/w/src/b.txt", "-c"));
+    CHECK(has_option(&sent, "/w/src/real.h", "-c") && has_option(&sent, "/w/include/named.h", "-c"));
     CHECK(!has_option(&sent, "/w/outside.c", "-xc"));
     free_sent(&sent);
     app_open("/w/outside.c");
@@ -6648,8 +6652,40 @@ static void test_index_linked_root(void) {
     begin_server(finds_references);
     fake_finish_work();
     Sent sent = take_sent();
-    CHECK(has_option(&sent, "/link/a.c", "-I/link/include") && has_option(&sent, "/link/src/b.c", "-xc"));
-    CHECK(!has_option(&sent, "/real/src/b.c", "-xc") && !has_option(&sent, "/link/outside/c.c", "-xc"));
+    CHECK(has_option(&sent, "/link/a.c", "-I/link/include") && has_option(&sent, "/real/src/b.c", "-xc"));
+    CHECK(!has_option(&sent, "/link/src/b.c", "-xc") && !has_option(&sent, "/real/outside/c.c", "-xc"));
+    CHECK(!has_option(&sent, "/link/outside/c.c", "-xc") && !has_option(&sent, "/far/c.c", "-xc"));
+    free_sent(&sent);
+    stop();
+}
+
+// clangd's index drops what it reads by the name of a link.
+static void test_index_links_inside(void) {
+    fake_file("/w/one.c", "#include <own/deep/one.h>\n#include <x/two/two.h>\n#include <made/three.h>\nint one;");
+    fake_file("/w/src/a.c", "int two;");
+    fake_file("/w/src/deep/one.h", "int one;");
+    fake_file("/w/src/two.h", "int two;");
+    fake_file("/w/src/three.h", "int three;");
+    // A folder without a file doesn't exist here.
+    fake_file("/w/include/text.txt", "");
+    fake_file("/w/lib/x/text.txt", "");
+    fake_file("/w/lib/y/text.txt", "");
+    fake_file("/w/build/include/text.txt", "");
+    fake_folder_link("/w/again", "/w/src");
+    fake_folder_link("/w/include/own", "/w/src");
+    fake_folder_link("/w/lib/x/two", "/w/src");
+    fake_folder_link("/w/lib/y/two", "/w/src");
+    fake_folder_link("/w/build/include/made", "/w/src");
+    fake.ignored = "./build";
+    start("/w");
+    app_open("/w/one.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/w/src/a.c", "-idirafter/w/include") && has_option(&sent, "/w/src/a.c", "-idirafter/w/lib"));
+    CHECK(has_option(&sent, "/w/src/a.c", "-idirafter/w/build/include") && !has_option(&sent, "/w/src/a.c", "-idirafter/w/lib/y"));
+    CHECK(has_option(&sent, "/w/src/deep/one.h", "-c") && !has_option(&sent, "/w/include/own/a.c", "-xc"));
+    CHECK(!has_option(&sent, "/w/again/a.c", "-xc") && !has_option(&sent, "/w/lib/x/two/a.c", "-xc"));
     free_sent(&sent);
     stop();
 }
@@ -6861,6 +6897,32 @@ static bool shows_more(void) {
     app_scroll(0, -100000);
 
     return shows("...");
+}
+
+static void test_references_through_link(void) {
+    static const SaidPlace here[] = {{"/link/a.c", 0, 4, 7}, {0}};
+    static const SaidPlace use[] = {{"/link/a.c", 1, 0, 3}, {"/real/a.c", 1, 0, 3}, {"/real/b.c", 0, 0, 3}, {0}};
+    static const SaidPlace other[] = {{"/real/a.c", 1, 0, 3}, {"/real/b.c", 0, 0, 3}, {0}};
+    char own[PLACES_LIMIT];
+    char uses[PLACES_LIMIT];
+    list_places(own, here);
+
+    for (int only_other = 0; only_other < 2; only_other++) {
+        list_places(uses, only_other ? other : use);
+        fake_file("/real/.clangd", "");
+        fake_file("/real/a.c", "int one;\none;\n");
+        fake_file("/real/b.c", "one;\n");
+        fake_folder_link("/link", "/real");
+        start("/link");
+        app_open("/link/a.c");
+        app_resize(1000, 600, 2);
+        begin_server(finds_references);
+        fake_finish_work();
+        define_on(0);
+        answer_definition("/link/a.c", 0, 4);
+        CHECK(lists_references(only_other ? uses : own, uses, false) && current_listing() && listed_files() == 2);
+        stop();
+    }
 }
 
 static void test_many_references(void) {
@@ -7119,6 +7181,47 @@ static bool comes_before(const Sent *sent, const char *option, const char *other
     }
 
     return false;
+}
+
+static void test_folder_with_two_names(void) {
+    fake_file("/w/a.c", "#include <x.h>\n#include <own/y.h>\nint one;");
+    fake_file("/w/include/x.h", "");
+    fake_file("/w/src/y.h", "");
+    fake_folder_link("/w/include/own", "/w/src");
+    start("/w");
+    app_open("/w/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(has_option(&sent, "/w/a.c", "-I/w/include") && !has_option(&sent, "/w/a.c", "-idirafter/w/include"));
+    CHECK(has_option(&sent, "/w/a.c", "--no-system-header-prefix=own/y.h"));
+    free_sent(&sent);
+    stop();
+}
+
+// A link says that what it leads to matters, however deep that is.
+static void test_headers_behind_links(void) {
+    fake_file("/w/app/a.c", "#include <api.h>\n#include <own/x.h>\n#include <top/app/b.h>\nint one;");
+    fake_file("/w/app/b.h", "");
+    fake_file("/w/core/a/b/api.h", "");
+    fake_file("/w/vendor/x/api.h", "");
+    fake_file("/w/gen/x.h", "#include \"y.h\"\n");
+    fake_file("/w/gen/out/y.h", "");
+    fake_folder_link("/w/include", "/w/core/a/b");
+    fake_folder_link("/w/z/own", "/w/gen");
+    fake_folder_link("/w/z/top", "/w");
+    fake_file("/w/z/text.txt", "");
+    fake.ignored = "./gen";
+    start("/w");
+    app_open("/w/app/a.c");
+    begin_server(finds_references);
+    fake_finish_work();
+    Sent sent = take_sent();
+    CHECK(comes_before(&sent, "\"-I/w/include\"", "\"-I/w/vendor/x\""));
+    CHECK(has_option(&sent, "/w/app/a.c", "-idirafter/w/z") && has_option(&sent, "/w/app/a.c", "-iquote/w/gen/out"));
+    CHECK(!has_option(&sent, "/w/gen/x.h", "-c"));
+    free_sent(&sent);
+    stop();
 }
 
 static void test_ignored_code(void) {
@@ -8418,6 +8521,10 @@ int main(int count, char **arguments) {
     test_index_links();
     test_index_folder_links();
     test_index_linked_root();
+    test_index_links_inside();
+    test_folder_with_two_names();
+    test_headers_behind_links();
+    test_references_through_link();
     test_reading_ahead();
     test_many_references();
     test_growing_list();

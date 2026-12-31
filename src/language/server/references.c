@@ -22,6 +22,7 @@ typedef struct {
 struct PlacesJob {
     Server *server; // NULL once nobody waits for them.
     yyjson_doc *answers[2];
+    char *asked_from;
     bool reads_files;
     ReferenceList list;
     FileNow *files;
@@ -135,6 +136,46 @@ static ReferenceList put_in_order(ReferenceList said) {
     return list;
 }
 
+static bool names(const ReferenceList *list, const char *path) {
+    for (size_t i = 0; i < list->path_count; i++) {
+        if (strcmp(list->paths[i], path) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// A link to the file itself is another file to clangd.
+static char *without_folder_links(const char *path) {
+    char *folder = duplicate(path);
+    *strrchr(folder, '/') = 0;
+    char *real = platform_resolve(*folder ? folder : "/");
+    char *result = real ? path_join(strcmp(real, "/") == 0 ? "" : real, strrchr(path, '/') + 1) : NULL;
+    free(folder);
+    free(real);
+
+    return result;
+}
+
+// clangd's index knows a file that was opened through a link by its other name too, and with the text on the disk.
+static void leave_out_other_name(ReferenceList *list, const char *path) {
+    char *real = without_folder_links(path);
+    size_t kept = 0;
+
+    if (real && strcmp(real, path) != 0 && names(list, path)) {
+        for (size_t i = 0; i < list->count; i++) {
+            if (strcmp(list->places[i].path, real) != 0) {
+                list->places[kept++] = list->places[i];
+            }
+        }
+
+        list->count = kept;
+    }
+
+    free(real);
+}
+
 static void find_places(void *context) {
     PlacesJob *job = context;
     ReferenceList said = {0};
@@ -145,6 +186,7 @@ static void find_places(void *context) {
     }
 
     job->list = put_in_order(said);
+    leave_out_other_name(&job->list, job->asked_from);
     job->files = allocate(job->list.path_count * sizeof *job->files);
 
     for (size_t i = 0; i < job->list.path_count && job->reads_files; i++) {
@@ -258,6 +300,7 @@ static void places_found(void *context) {
     }
 
     free(job->files);
+    free(job->asked_from);
     free(job);
 }
 
@@ -282,7 +325,11 @@ bool read_references(Server *server, int request, yyjson_doc *message) {
 
     if (!waits_for_references(server)) {
         question->job = allocate(sizeof *question->job);
-        *question->job = (PlacesJob){.server = server, .reads_files = server->read_count > 0};
+        *question->job = (PlacesJob){
+            .server = server,
+            .asked_from = duplicate(asked_about(server)->path),
+            .reads_files = server->read_count > 0,
+        };
         memcpy(question->job->answers, question->answers, sizeof question->answers);
         memset(question->answers, 0, sizeof question->answers);
         platform_background(find_places, places_found, question->job);
