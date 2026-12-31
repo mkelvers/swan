@@ -31,7 +31,7 @@ Swan keeps what it shows apart from what the file last said, and remembers for e
 
 That write and a save of the same file in a tab must never cross, or one would undo the other. So whichever comes second waits. Swan also doesn't read the file while it writes it, because its own older value would replace a newer one in the window.
 
-Swan finds the value through the parser, replaces it in the text, and parses the result before it writes. If the file isn't TOML, or has another kind of value there, it stays untouched. The new value goes in once the file is right. If somebody else changes the same setting in the file meanwhile, theirs wins.
+Swan finds the value through the parser, replaces it in the text, and parses the result before it writes. If the file isn't TOML, or has another kind of value there, it stays untouched. The same goes for a tab with the file in it, because saving that tab would take the value out again. The new value goes in once both are right. If somebody else changes the same setting in the file meanwhile, theirs wins.
 
 If the file is open in a tab, the tab gets the same edit. Its unsaved changes stay unsaved, and saving them later keeps the new value.
 

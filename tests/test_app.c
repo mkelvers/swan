@@ -5386,6 +5386,34 @@ static void test_theme_in_open_settings(void) {
     stop();
 }
 
+static void test_theme_beside_unfinished_settings(void) {
+    fake_file(settings_path, "font_size = 14\n");
+    start(settings_path);
+    type("x =\n");
+    run_action("theme: light");
+    fake_wait(1);
+    CHECK(saved_as("font_size = 14\n") && fake.appearance == LIGHT_APPEARANCE);
+    app_command(COMMAND_UP);
+
+    for (int i = 0; i < 4; i++) {
+        app_command(COMMAND_DELETE_RIGHT);
+    }
+
+    type("# note\n");
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    fake_wait(1);
+    CHECK(saved_as("# note\nfont_size = 14\nappearance = \"light\"\n") && !fake.modified);
+    CHECK(fake.appearance == LIGHT_APPEARANCE && shows("appearance = \"light\""));
+
+    app_command(COMMAND_DOCUMENT_START);
+    type("x =\n");
+    run_action("theme: dark");
+    fake_answer(DONT_SAVE);
+    CHECK(app_may_close() && saved_as("# note\nfont_size = 14\nappearance = \"dark\"\n"));
+    stop();
+}
+
 static void start_somewhere(uint64_t seed) {
     fake.folder = "/";
     start(seed % 2 ? "/" : "/a.c");
@@ -8974,6 +9002,7 @@ int main(int count, char **arguments) {
     test_custom_themes();
     test_choosing_theme();
     test_theme_in_open_settings();
+    test_theme_beside_unfinished_settings();
     test_beside_sidebar();
     test_opening_several();
     test_opening_many();

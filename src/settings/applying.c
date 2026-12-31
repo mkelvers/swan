@@ -270,18 +270,23 @@ void zoom_to(float size) {
     save_soon();
 }
 
-static void change_text(Editor *editor, SettingId id) {
+static bool edit_text(const Editor *editor, SettingId id, const Settings *wanted, SettingEdit *edit) {
     size_t length = buffer_length(editor->buffer);
     char *text = allocate(length);
     buffer_read(editor->buffer, 0, length, text);
+    bool possible = settings_edit(text, length, id, wanted, edit);
+    free(text);
+
+    return possible;
+}
+
+static void change_text(Editor *editor, SettingId id) {
     SettingEdit edit;
 
-    if (settings_edit(text, length, id, &own.written, &edit) && edit.text[0]) {
+    if (edit_text(editor, id, &own.written, &edit) && edit.text[0]) {
         editor_checkpoint(editor, EDIT_OTHER, edit.start);
         editor_change(editor, edit.start, edit.end, edit.text, strlen(edit.text));
     }
-
-    free(text);
 }
 
 // Without this, saving the tab later would take the change back.
@@ -370,12 +375,14 @@ static void settings_written(void *context) {
 }
 
 // What can't be edited stays unsaved, so that Swan tries again once the file is right.
-static void edit_file(LoadedFile *file) {
+static void edit_file(LoadedFile *file, const Editor *open) {
     own.written = own.shown;
 
     for (SettingId id = 0; id < SETTING_COUNT; id++) {
         SettingEdit edit;
-        bool possible = own.unsaved[id] && settings_edit(file->bytes, file->length, id, &own.shown, &edit);
+        // Saving a tab that can't get the value would take it out of the file again.
+        bool possible = own.unsaved[id] && (!open || edit_text(open, id, &own.shown, &edit)) &&
+                        settings_edit(file->bytes, file->length, id, &own.shown, &edit);
         own.writes[id] = possible && edit.text[0];
         own.unsaved[id] = own.unsaved[id] && !possible;
 
@@ -413,7 +420,9 @@ static void save(bool now) {
         return;
     }
 
-    edit_file(&file);
+    // When Swan quits, nothing would try again.
+    bool follows = tab && !now && same_stamp(side_of(tab)->stamp, file.stamp);
+    edit_file(&file, follows ? &side_of(tab)->editor : NULL);
 
     if (!any(own.writes)) {
         free(file.bytes);
