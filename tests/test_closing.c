@@ -222,6 +222,22 @@ static void test_copying_text_before_waiting_move(void) {
     end();
 }
 
+static void test_deleting_beside_copy(void) {
+    fake_file("/project/f/b.txt", "old");
+    fake_file("/project/b.txt", "b");
+    begin("/project");
+    fake.busy = true;
+    copy_files((char *[]){"/project/b.txt"}, 1, "/project/f");
+    fake_answer(0);
+    int questions = fake.questions;
+    delete_files((char *[]){"/project/f/b.txt"}, 1);
+    CHECK(fake.questions == questions + 1);
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(!fake_contents("/project/f/b.txt") && strcmp(fake_contents("/project/f/b copy.txt"), "b") == 0);
+    end();
+}
+
 static struct {
     uint64_t random;
     unsigned words;
@@ -810,6 +826,7 @@ int main(int count, char **arguments) {
     test_deleting_folder_copied_into();
     test_several_waiting();
     test_copying_text_before_waiting_move();
+    test_deleting_beside_copy();
     test_copying_into_deletion();
     test_moving_before_second_deletion();
 
