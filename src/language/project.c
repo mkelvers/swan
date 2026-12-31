@@ -732,7 +732,7 @@ static void find_headers(Search *search) {
     for (size_t i = 0; !search->left_out && i < search->hidden.count; i++) {
         const char *path = search->hidden.items[i];
         const char *folder = search->hidden_folders.items[i];
-        // By any other name the project means its own, and what clangd misses there can break the code of every use.
+        // By any other name the project can mean its own, and what clangd misses there can break the code of every use.
         bool meant = !is_listed(path + strlen(folder) + 1);
         search->left_out = !is_searched_first(&search->headers, folder) && (meant || has_sought(search, path));
     }
