@@ -67,7 +67,7 @@ static void test_problems(void) {
         {NUMBER "default = 6\n", "view.toml:4: size: the default has to be a number within the limits"},
         {NUMBER "default = \"2\"\n", "view.toml:4: size: the default has to be a number within the limits"},
         {NUMBER "default = nan\n", "view.toml:4: size: the default has to be a number within the limits"},
-        {SIZE "default = 2\n", "view.toml:1: size: it needs “number” or “choices”"},
+        {SIZE "default = 2\n", "view.toml:1: size: it needs “number”, “choices” or “text”"},
         {NUMBER "choices = [\"a\", \"b\"]\ndefault = 2\n", "view.toml:4: size: it has “number” already"},
         {SIZE "number = [5, 1]\ndefault = 2\n", "view.toml:3: size: “number” has to be the least and the most"},
         {SIZE "number = [1]\ndefault = 2\n", "view.toml:3: size: “number” has to be the least and the most"},
@@ -76,6 +76,12 @@ static void test_problems(void) {
         {SIZE "choices = [\"a\"]\ndefault = \"a\"\n", "view.toml:3: size: “choices” has to be two words or more"},
         {SIZE "choices = [\"a\", \"B\"]\ndefault = \"a\"\n", "view.toml:3: size: a choice has to be a word"},
         {SIZE "choices = [\"a\", \"a\"]\ndefault = \"a\"\n", "view.toml:3: size: “a” is there twice"},
+        {SIZE "text = 129\ndefault = \"a\"\n", "view.toml:3: size: “text” has to be the most bytes, up to 128"},
+        {SIZE "text = 0\ndefault = \"a\"\n", "view.toml:3: size: “text” has to be the most bytes"},
+        {SIZE "text = 4\ndefault = \"abcde\"\n", "view.toml:4: size: the default has to be text on one line"},
+        {SIZE "text = 4\ndefault = \"\"\n", "view.toml:4: size: the default has to be text on one line"},
+        {SIZE "text = 4\ndefault = \"a\\n\"\n", "view.toml:4: size: the default has to be text on one line"},
+        {SIZE "text = 4\ndefault = 1\n", "view.toml:4: size: the default has to be text on one line"},
         {"size = 1\n", "view.toml:1: size: a setting has to be a table"},
         {"\n[tab-width]\n", "view.toml:2: “tab-width” can't be the name of a setting"},
         {NUMBER "default =\n", "view.toml:4: "},
@@ -97,7 +103,8 @@ static void test_two_parts(void) {
     write_text("editor.toml", "[line_gap]\nabout = \"How \\\"far\\\" lines are apart.\"\nnumber = [-0.5, 1000000]\n"
                               "default = 0.1\n");
     write_text("view.toml", "[cursor_style]\nabout = \"How the cursor looks.\"\nchoices = [\"thin-line\", \"block\"]\n"
-                            "default = \"block\"\n\n" NUMBER "default = 5\n");
+                            "default = \"block\"\n\n" NUMBER "default = 5\n"
+                            "[label]\nabout = \"What it says.\"\ntext = 20\ndefault = \"A \\\"b\\\"\"\n");
     CHECK(makes("editor.toml view.toml") && !*said);
     CHECK(has("editor_settings.h", "float line_gap;") && !has("editor_settings.h", "size"));
     CHECK(has("editor_settings.h", "#define LINE_GAP_LEAST -0.5f\n#define LINE_GAP_MOST 1000000.0f\n"));
@@ -107,9 +114,13 @@ static void test_two_parts(void) {
     CHECK(has("settings_table.h", "# cursor_style: How the cursor looks. It can be \\\"thin-line\\\" or \\\"block\\\". "
                                   "The default is \\\"block\\\".\\n"));
 
+    CHECK(has("view_settings.h", "char label[LABEL_MOST + 1];") && has("view_settings.h", "#define LABEL_MOST 20\n"));
+    CHECK(has("view_settings.h", "#define LABEL_DEFAULT \"A \\\"b\\\"\"\n"));
+    CHECK(has("settings_table.h", "\"text in quotes on one line, of up to 20 bytes\""));
+
     char command[3 * PATH_MAX];
     write_text("use.c", "#include \"generated/settings_table.h\"\n"
-                        "_Static_assert(CURSOR_STYLE_THIN_LINE == 0 && SETTING_COUNT == 3, \"\");\n"
+                        "_Static_assert(CURSOR_STYLE_THIN_LINE == 0 && SETTING_COUNT == 4, \"\");\n"
                         "const void *used[] = {settings_table, &default_settings, settings_comments};\n");
     snprintf(command, sizeof command, "clang -std=c17 -Wall -Wextra -Werror -fsyntax-only -Isrc -I'%s' '%s/use.c' 2>&1",
              folder, folder);
@@ -125,7 +136,7 @@ static void test_two_parts(void) {
     char *text = read_file(path, &length);
     yyjson_doc *schema = yyjson_read(text, length, 0);
     yyjson_val *known = yyjson_obj_get(yyjson_doc_get_root(schema), "properties");
-    CHECK(yyjson_obj_size(known) == 3);
+    CHECK(yyjson_obj_size(known) == 4);
     yyjson_val *gap = yyjson_obj_get(known, "line_gap");
     CHECK(yyjson_equals_str(yyjson_obj_get(gap, "description"), "How \"far\" lines are apart, from -0.5 to 1000000."));
     CHECK(yyjson_arr_size(yyjson_obj_get(gap, "type")) == 2);
@@ -134,6 +145,9 @@ static void test_two_parts(void) {
     yyjson_val *style = yyjson_obj_get(known, "cursor_style");
     CHECK(yyjson_arr_size(yyjson_obj_get(style, "enum")) == 2);
     CHECK(yyjson_equals_str(yyjson_obj_get(style, "default"), "block"));
+    yyjson_val *label = yyjson_obj_get(known, "label");
+    CHECK(yyjson_get_num(yyjson_obj_get(label, "maxLength")) == 20);
+    CHECK(yyjson_equals_str(yyjson_obj_get(label, "default"), "A \"b\""));
     yyjson_doc_free(schema);
     free(text);
 }

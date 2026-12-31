@@ -7,9 +7,9 @@
 #include <string.h>
 #include <tomlc17.h>
 
-enum { SETTING_LIMIT = 256 };
+enum { SETTING_LIMIT = 256, TEXT_LIMIT = 128 };
 
-typedef enum { NUMBER, CHOICE } Kind;
+typedef enum { NUMBER, CHOICE, TEXT } Kind;
 typedef struct {
     const char *file;
     char part[64];
@@ -111,6 +111,27 @@ static void read_choices(Setting *setting, toml_datum_t choices) {
     }
 }
 
+static void read_text(Setting *setting, toml_datum_t most) {
+    setting->kind = TEXT;
+    setting->most = number_in(most);
+
+    if (most.type != TOML_INT64 || !(setting->most >= 1 && setting->most <= TEXT_LIMIT)) {
+        fail(setting->file, most.lineno, "%s: “text” has to be the most bytes, up to %d", setting->name, TEXT_LIMIT);
+    }
+
+    toml_datum_t standard = setting->standard;
+    bool right = standard.type == TOML_STRING && standard.u.str.len > 0 && standard.u.str.len <= setting->most;
+
+    for (int i = 0; right && i < standard.u.str.len; i++) {
+        right = !iscntrl((unsigned char)standard.u.s[i]);
+    }
+
+    if (!right) {
+        fail(setting->file, standard.lineno, "%s: the default has to be text on one line within the limit",
+             setting->name);
+    }
+}
+
 static void read_setting(Setting setting, toml_datum_t description) {
     toml_datum_t about = {0};
     toml_datum_t kind = {0};
@@ -139,7 +160,7 @@ static void read_setting(Setting setting, toml_datum_t description) {
             about = value;
         } else if (strcmp(key, "default") == 0) {
             setting.standard = value;
-        } else if (strcmp(key, "number") != 0 && strcmp(key, "choices") != 0) {
+        } else if (strcmp(key, "number") != 0 && strcmp(key, "choices") != 0 && strcmp(key, "text") != 0) {
             fail(setting.file, value.lineno, "%s: there is nothing called “%s”", setting.name, key);
         } else if (kind_name) {
             fail(setting.file, value.lineno, "%s: it has “%s” already, so it can't have “%s”", setting.name,
@@ -160,7 +181,7 @@ static void read_setting(Setting setting, toml_datum_t description) {
     }
 
     if (!kind_name) {
-        fail(setting.file, setting.line, "%s: it needs “number” or “choices”", setting.name);
+        fail(setting.file, setting.line, "%s: it needs “number”, “choices” or “text”", setting.name);
     }
 
     if (setting.standard.type == TOML_UNKNOWN) {
@@ -171,6 +192,8 @@ static void read_setting(Setting setting, toml_datum_t description) {
 
     if (strcmp(kind_name, "number") == 0) {
         read_number(&setting, kind);
+    } else if (strcmp(kind_name, "text") == 0) {
+        read_text(&setting, kind);
     } else {
         read_choices(&setting, kind);
     }
@@ -309,6 +332,11 @@ static void write_wanted(FILE *file, const Setting *setting) {
         return;
     }
 
+    if (setting->kind == TEXT) {
+        fprintf(file, "text in quotes on one line, of up to %s bytes", number_text(setting->most));
+        return;
+    }
+
     int last = setting->choices.u.arr.size - 1;
 
     for (int i = 0; i <= last; i++) {
@@ -341,6 +369,8 @@ static void write_comment(FILE *file, const Setting *setting) {
         fputs(" It can be ", file);
         write_wanted(file, setting);
         fprintf(file, ". The default is \"%s\".\n", setting->standard.u.s);
+    } else if (setting->kind == TEXT) {
+        fprintf(file, " The default is \"%s\".\n", setting->standard.u.s);
     } else {
         fprintf(file, " The default is %s.\n", number_text(number_in(setting->standard)));
     }
@@ -386,6 +416,17 @@ static void write_header(size_t start) {
             continue;
         }
 
+        if (setting->kind == TEXT) {
+            fputs("#define ", file);
+            write_constant(file, setting->name);
+            fprintf(file, "_MOST %s\n#define ", number_text(setting->most));
+            write_constant(file, setting->name);
+            fputs("_DEFAULT ", file);
+            write_text(file, setting->standard.u.s);
+            fputc('\n', file);
+            continue;
+        }
+
         fputs("typedef enum {\n", file);
 
         for (int j = 0; j < setting->choices.u.arr.size; j++) {
@@ -406,9 +447,16 @@ static void write_header(size_t start) {
 
         if (settings[i].kind == CHOICE) {
             write_type(file, settings[i].name);
+            fprintf(file, "Setting %s", settings[i].name);
+        } else if (settings[i].kind == TEXT) {
+            fprintf(file, "char %s[", settings[i].name);
+            write_constant(file, settings[i].name);
+            fputs("_MOST + 1]", file);
+        } else {
+            fprintf(file, "float %s", settings[i].name);
         }
 
-        fprintf(file, "%s %s; // ", settings[i].kind == CHOICE ? "Setting" : "float", settings[i].name);
+        fputs("; // ", file);
         write_description(file, &settings[i]);
         fputc('\n', file);
     }
@@ -461,6 +509,8 @@ static void write_defaults(FILE *file) {
 
         if (setting->kind == NUMBER) {
             write_float(file, number_in(setting->standard));
+        } else if (setting->kind == TEXT) {
+            write_text(file, setting->standard.u.s);
         } else {
             write_choice(file, setting->name, setting->standard.u.s);
         }
@@ -488,7 +538,8 @@ static void write_table(void) {
         if (setting->kind == NUMBER) {
             fprintf(file, "        .kind = SETTING_NUMBER,\n        .least = %s,\n", number_text(setting->least));
             fprintf(file, "        .most = %s,\n", number_text(setting->most));
-            fprintf(file, "        .initial = %s,\n", number_text(number_in(setting->standard)));
+        } else if (setting->kind == TEXT) {
+            fputs("        .kind = SETTING_TEXT,\n", file);
         } else {
             fputs("        .kind = SETTING_CHOICE,\n        .choices = (const char *const[]){", file);
 
@@ -532,6 +583,10 @@ static void write_schema(void) {
                     number_text(setting->least));
             fprintf(file, ",\n            \"maximum\": %s", number_text(setting->most));
             fprintf(file, ",\n            \"default\": %s", number_text(number_in(setting->standard)));
+        } else if (setting->kind == TEXT) {
+            fputs(",\n            \"type\": \"string\",\n            \"minLength\": 1", file);
+            fprintf(file, ",\n            \"maxLength\": %s,\n            \"default\": ", number_text(setting->most));
+            write_text(file, setting->standard.u.s);
         } else {
             fputs(",\n            \"type\": \"string\",\n            \"enum\": [", file);
 
