@@ -50,7 +50,7 @@
 (template_substitution ["${" "}"] @punctuation)
 (template_type ["${" "}"] @punctuation)
 
-[(comment) (hash_bang_line)] @comment
+[(comment) (html_comment) (hash_bang_line)] @comment
 
 (jsx_opening_element name: (_) @type)
 (jsx_closing_element name: (_) @type)
