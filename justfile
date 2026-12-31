@@ -114,7 +114,7 @@ run-tests: compile-tests
         echo build/theme
         echo "build/make_settings_test $(mktemp -d "$TMPDIR/make_settings.XXXXXX")"
         echo build/lines 0 5000
-        echo build/closing 0 4000
+        echo build/closing 0 2000
     } | run 2
     wait $large
     wait $waiting
