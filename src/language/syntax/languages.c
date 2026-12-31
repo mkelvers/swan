@@ -298,6 +298,10 @@ const char *language_for_clang(const Language *language) {
     return strcmp(language->name, "c") == 0 ? "c" : strcmp(language->name, "objc") == 0 ? "objective-c" : NULL;
 }
 
+const char *clang_setting(const char *key, int index) {
+    return text_at(toml_get(toml_get(recipes, "clang"), key), index);
+}
+
 bool language_has(const Language *language, const char *name, const char *value) {
     const char *found;
 
