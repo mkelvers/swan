@@ -238,6 +238,52 @@ static void test_deleting_beside_copy(void) {
     end();
 }
 
+static void test_moving_beside_tab_without_file(void) {
+    fake_file("/project/f/a.txt", "a");
+    fake_file("/project/g/z.txt", "z");
+    fake_file("/project/h/a.txt", "theirs");
+    begin("/project");
+    app_open("/project/f/a.txt");
+    platform_delete("/project/f/a.txt");
+    platform_delete("/project/f/");
+    CHECK(!change_name("/project/h", "/project/f") && fake_contents("/project/h/a.txt"));
+    CHECK(strstr(fake.last_detail, "open in another tab"));
+    CHECK(change_name("/project/g", "/project/f") && fake_contents("/project/f/z.txt") && tab_count() == 1);
+    end();
+}
+
+static void test_moving_onto_name_in_other_case(void) {
+    fake.ignores_case = true;
+    fake_file("/project/Note.txt", "note");
+    fake_file("/project/b.txt", "b");
+    begin("/project");
+    app_open("/project/Note.txt");
+    type("my ");
+    app_open("/project/b.txt");
+    platform_delete("/project/Note.txt");
+    CHECK(!change_name("/project/b.txt", "/project/note.txt"));
+    CHECK(strstr(fake.last_detail, "open in another tab"));
+    CHECK(strcmp(app.left.path, "/project/b.txt") == 0 && strcmp(fake_contents("/project/b.txt"), "b") == 0);
+
+    CHECK(change_name("/project/b.txt", "/project/B.txt") && strcmp(app.left.path, "/project/B.txt") == 0);
+    end();
+}
+
+static void test_moving_tab_onto_tab_without_files(void) {
+    fake_file("/project/f/a.txt", "a");
+    fake_file("/project/g/a.txt", "b");
+    fake_file("/project/g/z.txt", "z");
+    begin("/project");
+    app_open("/project/f/a.txt");
+    app_open("/project/g/a.txt");
+    platform_delete("/project/f/a.txt");
+    platform_delete("/project/f/");
+    platform_delete("/project/g/a.txt");
+    CHECK(!change_name("/project/g", "/project/f") && fake_contents("/project/g/z.txt"));
+    CHECK(strcmp(app.left.path, "/project/g/a.txt") == 0);
+    end();
+}
+
 static struct {
     uint64_t random;
     unsigned words;
@@ -827,6 +873,9 @@ int main(int count, char **arguments) {
     test_several_waiting();
     test_copying_text_before_waiting_move();
     test_deleting_beside_copy();
+    test_moving_beside_tab_without_file();
+    test_moving_onto_name_in_other_case();
+    test_moving_tab_onto_tab_without_files();
     test_copying_into_deletion();
     test_moving_before_second_deletion();
 

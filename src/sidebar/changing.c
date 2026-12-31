@@ -15,6 +15,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
+#include <strings.h>
 
 #define SAVING_SECONDS 0.05
 #define PROGRESS_SECONDS 0.1
@@ -193,8 +194,73 @@ static const char *describe(const char *from, const char *to) {
                : "move";
 }
 
+typedef struct {
+    uint64_t *list;
+    size_t count;
+} TabIds;
+
+static TabIds find_tabs_without_file(void) {
+    TabIds tabs = {allocate(tab_count() * sizeof *tabs.list), 0};
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        const char *path = side_of(tab_at(i))->path;
+
+        if (path && !exists(platform_stamp(path))) {
+            tabs.list[tabs.count++] = tab_at(i)->id;
+        }
+    }
+
+    return tabs;
+}
+
+static bool has_follower_at(const Followers *followers, const char *to, const Tab *tab, const char *path) {
+    bool found = false;
+
+    for (size_t i = 0; i < followers->count && !found; i++) {
+        const Follower *follower = &followers->list[i];
+        size_t size = strlen(to) + strlen(follower->rest) + 1;
+        char *next = allocate(size);
+        snprintf(next, size, "%s%s", to, follower->rest);
+        char *real = real_path(next);
+        found = follower->tab != tab->id && strcasecmp(real, path) == 0;
+        free(real);
+        free(next);
+    }
+
+    return found;
+}
+
+// Two tabs with one path would save over each other.
+static bool has_moved_onto_tab(const TabIds *without_file, const Followers *followers, const char *to) {
+    bool found = false;
+
+    for (size_t i = 0; i < without_file->count && !found; i++) {
+        Tab *tab = tab_with(without_file->list[i]);
+        char *path = real_path(side_of(tab)->path);
+        found = exists(platform_stamp(path)) || has_follower_at(followers, to, tab, path);
+        free(path);
+    }
+
+    return found;
+}
+
+// Only the disk knows which names are the same to it, so it is asked after the move.
+static bool move(const char *from, const char *to, const Followers *followers, const TabIds *without_file,
+                 char error[ERROR_LIMIT]) {
+    if (!platform_rename(from, to, error)) {
+        return false;
+    }
+
+    if (has_moved_onto_tab(without_file, followers, to) && platform_rename(to, from, error)) {
+        snprintf(error, ERROR_LIMIT, "The new name is open in another tab. Close that tab first, or choose another name.");
+        return false;
+    }
+
+    return true;
+}
+
 static bool apply(FileChange *change, const char *from, const char *to, const Followers *followers,
-                  char error[ERROR_LIMIT]) {
+                  const TabIds *without_file, char error[ERROR_LIMIT]) {
     if (!from) {
         bool returned = platform_rename(change->trash, to, error);
 
@@ -207,7 +273,7 @@ static bool apply(FileChange *change, const char *from, const char *to, const Fo
         return returned;
     }
 
-    bool applied = to ? platform_rename(from, to, error) : platform_trash(from, &change->trash, error);
+    bool applied = to ? move(from, to, followers, without_file, error) : platform_trash(from, &change->trash, error);
 
     if (applied && to) {
         move_followers(followers, to);
@@ -375,36 +441,9 @@ static void show_targets(const Batch *batch, size_t place) {
     free(paths);
 }
 
-static Paths paths_without_file(void) {
-    const char **paths = allocate(tab_count() * sizeof *paths);
-
-    for (size_t i = 0; i < tab_count(); i++) {
-        const char *path = side_of(tab_at(i))->path;
-        paths[i] = path && !exists(platform_stamp(path)) ? path : NULL;
-    }
-
-    Paths found = find_paths(paths, tab_count());
-    free(paths);
-
-    return found;
-}
-
-// Two tabs with one path would save over each other.
-static bool belongs_to_tab(const char *path, const Paths *without_file, char error[ERROR_LIMIT]) {
-    Paths place = find_paths(&path, 1);
-    bool found = any_in_paths(without_file, &place);
-    release_paths(&place);
-
-    if (found) {
-        snprintf(error, ERROR_LIMIT, "The new name is open in another tab. Close that tab first, or choose another name.");
-    }
-
-    return found;
-}
-
 static void apply_all(Batch *batch, const Followers *followers, Failures *failures) {
     size_t count = batch->count;
-    Paths without_file = paths_without_file();
+    TabIds without_file = find_tabs_without_file();
     batch->count = 0;
 
     // What failed can't be undone, so it is left out from now on. Undoing goes through them backwards.
@@ -415,16 +454,14 @@ static void apply_all(Batch *batch, const Followers *followers, Failures *failur
         const char *to = target_of(batch, change);
         char error[ERROR_LIMIT] = "";
 
-        bool blocked = from && to && without_file.count > 0 && belongs_to_tab(to, &without_file, error);
-
-        if (blocked || !apply(change, from, to, followers ? &followers[index] : NULL, error)) {
+        if (!apply(change, from, to, followers ? &followers[index] : NULL, &without_file, error)) {
             add_failure(failures, describe(from, to), from ? from : to, error);
             free_change(change);
             *change = (FileChange){0};
         }
     }
 
-    release_paths(&without_file);
+    free(without_file.list);
     const char **gone = allocate(count * sizeof *gone);
     size_t gone_count = 0;
 
