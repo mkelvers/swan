@@ -1187,51 +1187,67 @@ static void free_files(ServerFile *files, size_t count) {
     free(files);
 }
 
-static void search_behind_link(Server *server, size_t opened) {
-    static const ReferenceSearch by = {load, searched};
-    static const char place[] = "[{\"uri\":\"file:///real/b.c\",\"range\":{\"start\":{\"line\":0,\"character\":0},"
+static const char old_place[] = "[{\"uri\":\"file:///real/b.c\",\"range\":{\"start\":{\"line\":0,\"character\":0},"
                                 "\"end\":{\"line\":0,\"character\":1}}}]";
+
+// The search doesn't find the name in the file, but the server still has a text with it.
+static void find_old_place(Server *server) {
+    static const ReferenceSearch by = {load, searched};
     CHECK(server_search_references(server, "/real/a.c", 0, by) && server_search_in(server, NULL, 0, false));
     fake_finish_work();
+    CHECK(say_references(old_place, old_place, false));
+}
 
-    if (opened > 0) {
-        *heard = 0;
-        CHECK(say_references(place, place, false) && strcmp(heard, "0:") == 0 && search_state == SEARCH_GOES_ON);
-        CHECK(hear().opened == opened);
-        has_read("file:///real/b.c");
-        has_read("file:///link/b.c");
-        fake_finish_work();
-    }
-
-    *heard = 0;
-    CHECK(say_references(place, place, false) && strcmp(heard, "1: /real/b.c:0:0") == 0);
+static void check_old_place(Server *server, const char *uri) {
+    find_old_place(server);
+    CHECK(strcmp(heard, "0:") == 0 && search_state == SEARCH_GOES_ON);
+    Told told = hear();
+    CHECK(told.opened == 1 && strcmp(told.last, uri) == 0);
+    has_read(uri);
+    fake_finish_work();
+    CHECK(say_references(old_place, old_place, false) && strcmp(heard, "1: /real/b.c:0:0") == 0);
     CHECK(search_state == SEARCH_DONE);
 }
 
-static void test_searching_behind_link(void) {
-    fake_file("/real/a.c", "a;");
-    fake_file("/real/b.c", "a;");
-    fake_folder_link("/link", "/real");
-    Buffer *text = text_of("a;\n");
-    Server *server = server_open(NULL, "/link/b.c", text);
-    begin_server("{\"textDocumentSync\":2,\"referencesProvider\":{}}");
-    CHECK(server_open(server, "/real/a.c", text) == server);
-    hear();
-    // It could have been closed without saving.
-    search_behind_link(server, 1);
-    search_behind_link(server, 0);
-    fake_file("/real/b.c", "changed;");
-    search_behind_link(server, 1);
+static void test_searching_old_text(void) {
+    static const char offers[] = "{\"textDocumentSync\":2,\"referencesProvider\":{}}";
+    static const char *const names[] = {"/real/b.c", "/link/b.c"};
 
-    CHECK(server_open(server, "/link/b.c", text) == server);
-    fake_program_end();
-    begin_server("{\"textDocumentSync\":2,\"referencesProvider\":{}}");
-    CHECK(server_open(server, "/real/a.c", text) == server);
-    hear();
-    search_behind_link(server, 1);
-    server_close(server);
-    buffer_free(text);
-    fake_reset();
+    for (int i = 0; i < 2; i++) {
+        char uri[32];
+        snprintf(uri, sizeof uri, "file://%s", names[i]);
+        fake_file("/real/a.c", "a;");
+        fake_file("/real/b.c", "a;");
+        fake_folder_link("/link", "/real");
+        Buffer *text = text_of("a;\n");
+        Server *server = server_open(NULL, names[i], text);
+        begin_server(offers);
+        CHECK(server_open(server, "/real/a.c", text) == server);
+        hear();
+        check_old_place(server, uri);
+        find_old_place(server);
+        CHECK(strcmp(heard, "1: /real/b.c:0:0") == 0 && search_state == SEARCH_DONE);
+
+        fake_file("/real/b.c", "changed;");
+        find_old_place(server);
+        server_forget_definition(server);
+        hear();
+        check_old_place(server, uri);
+
+        CHECK(server_open(server, names[i], text) == server);
+        fake_program_end();
+        begin_server(offers);
+        CHECK(server_open(server, "/real/a.c", text) == server);
+        hear();
+        loading_fails = true;
+        find_old_place(server);
+        fake_finish_work();
+        CHECK(say_references(old_place, old_place, false) && search_state == SEARCH_GAVE_UP);
+        loading_fails = false;
+        server_close(server);
+        buffer_free(text);
+        fake_reset();
+    }
 }
 
 static void test_searching(void) {
@@ -1697,7 +1713,7 @@ int main(int count, char **arguments) {
         test_references();
         test_large_answers();
         test_searching();
-        test_searching_behind_link();
+        test_searching_old_text();
     test_resting();
     }
 
