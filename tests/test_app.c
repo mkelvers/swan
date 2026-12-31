@@ -1,6 +1,7 @@
 #include "examples.h"
 
 #include "actions/action.h"
+#include "actions/commanding.h"
 #include "app.h"
 #include "documents/closing.h"
 #include "documents/opening.h"
@@ -3178,7 +3179,7 @@ static void test_panel(void) {
     CHECK(app_key('p', MODIFIER_COMMAND | MODIFIER_SHIFT));
     const Frame *frame = app_draw();
     DrawItem box = frame->items[0];
-    CHECK(shows("Execute") && shows("settings: open") && shows("workspace: close"));
+    CHECK(shows("Execute") && shows("settings: open") && shows("sidebar: new file"));
     CHECK(box.color == theme_for(false)->panel);
     CHECK(box.x + box.width / 2 == 400 && box.y > 0 && box.y < 100);
 
@@ -3215,7 +3216,7 @@ static void test_panel(void) {
     CHECK(app_input_context().length == 0 && app_over_text(400, 40) && !app_over_text(400, 400));
     CHECK(app_close_panel() && app_input_context().length == 4 && !app_close_panel());
     app_command(COMMAND_PANEL);
-    app_mouse_down(400, 400, 1, false);
+    app_mouse_down(400, 550, 1, false);
     app_mouse_up();
     type("my ");
     CHECK(fake.modified && app_input_context().length == 7);
@@ -3299,7 +3300,7 @@ static void test_reload(void) {
     app_key(KEY_DOWN, 0);
     CHECK(!shows("git: compare to main") && shows("git: restore"));
     app_resize(400, 600, 2);
-    CHECK(shows("git: show changes") && shows("workspace: close"));
+    CHECK(shows("git: show changes") && shows("theme: choose"));
     stop();
 }
 
@@ -4949,12 +4950,12 @@ static bool complains(const char *wanted) {
 
 static void test_settings(void) {
     fake_file("/a.txt", "a");
-    fake_file(settings_path, "font_size = 20\ntheme = \"dark\"\n");
+    fake_file(settings_path, "font_size = 20\nappearance = \"dark\"\n");
     start("/a.txt");
-    CHECK(app.font_size == 20 && app.left.view.font.cell_width == 12 && fake.appearance == APPEARANCE_DARK);
+    CHECK(app.font_size == 20 && app.left.view.font.cell_width == 12 && fake.appearance == DARK_APPEARANCE);
 
-    change_settings("theme = \"light\"\n");
-    CHECK(app.font_size == 13 && fake.appearance == APPEARANCE_LIGHT && complains(NULL));
+    change_settings("appearance = \"light\"\n");
+    CHECK(app.font_size == 13 && fake.appearance == LIGHT_APPEARANCE && complains(NULL));
 
     static const struct {
         const char *text;
@@ -4962,30 +4963,30 @@ static void test_settings(void) {
         float font_size;
         Appearance appearance;
     } wrong[] = {
-        {"font_size = 20\ntheme =\n", "settings.toml: line 2: ", 13, APPEARANCE_LIGHT},
-        {"font_size = 20\ntheme = 1\n", "settings.toml: line 2: theme has to be \"system\", \"light\" or \"dark\"", 20,
-         APPEARANCE_LIGHT},
-        {"font_size = 41\ntheme = \"dark\"\n", "settings.toml: line 1: font_size has to be a number from 8 to 40", 13,
-         APPEARANCE_DARK},
+        {"font_size = 20\nappearance =\n", "settings.toml: line 2: ", 13, LIGHT_APPEARANCE},
+        {"font_size = 20\nappearance = 1\n", "settings.toml: line 2: appearance has to be \"system\", \"light\" or \"dark\"", 20,
+         LIGHT_APPEARANCE},
+        {"font_size = 41\nappearance = \"dark\"\n", "settings.toml: line 1: font_size has to be a number from 8 to 40", 13,
+         DARK_APPEARANCE},
         {"font_size = 20\nfont = \"Menlo\"\n", "settings.toml: line 2: there is no setting called “font”", 20,
-         APPEARANCE_SYSTEM},
+         SYSTEM_APPEARANCE},
     };
 
     for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
-        change_settings("theme = \"light\"\n");
+        change_settings("appearance = \"light\"\n");
         change_settings(wrong[i].text);
         CHECK(complains(wrong[i].problem));
         CHECK(app.font_size == wrong[i].font_size && fake.appearance == wrong[i].appearance);
     }
 
-    CHECK(!complains("theme has to be"));
-    change_settings("theme = \"dark\"\n");
-    CHECK(complains(NULL) && fake.appearance == APPEARANCE_DARK);
+    CHECK(!complains("appearance has to be"));
+    change_settings("appearance = \"dark\"\n");
+    CHECK(complains(NULL) && fake.appearance == DARK_APPEARANCE);
 
-    change_settings("font_size = 30\ntheme = \"dark\"\n");
+    change_settings("font_size = 30\nappearance = \"dark\"\n");
     CHECK(app.font_size == 30);
     change_settings(NULL);
-    CHECK(app.font_size == 13 && fake.appearance == APPEARANCE_SYSTEM && complains(NULL));
+    CHECK(app.font_size == 13 && fake.appearance == SYSTEM_APPEARANCE && complains(NULL));
 
     fake_file(settings_path, "font_size = 10\n");
     app_set_active(true);
@@ -5027,56 +5028,56 @@ static void test_opening_settings(void) {
 
 static void test_saving_zoom(void) {
     fake_file("/a.txt", "a");
-    fake_file(settings_path, "# Mine\nfont_size = 13 # small\n\ntheme = \"dark\"\n");
+    fake_file(settings_path, "# Mine\nfont_size = 13 # small\n\nappearance = \"dark\"\n");
     start("/a.txt");
 
     for (int i = 0; i < 20; i++) {
         app_command(COMMAND_ZOOM_IN);
         fake_wait(0.1);
-        CHECK(app.font_size == 14 + (float)i && saved_as("# Mine\nfont_size = 13 # small\n\ntheme = \"dark\"\n"));
+        CHECK(app.font_size == 14 + (float)i && saved_as("# Mine\nfont_size = 13 # small\n\nappearance = \"dark\"\n"));
     }
 
     fake_wait(1);
-    CHECK(saved_as("# Mine\nfont_size = 33 # small\n\ntheme = \"dark\"\n") && app.font_size == 33);
+    CHECK(saved_as("# Mine\nfont_size = 33 # small\n\nappearance = \"dark\"\n") && app.font_size == 33);
     app_command(COMMAND_ZOOM_RESET);
-    CHECK(app_may_close() && saved_as("# Mine\nfont_size = 13 # small\n\ntheme = \"dark\"\n"));
+    CHECK(app_may_close() && saved_as("# Mine\nfont_size = 13 # small\n\nappearance = \"dark\"\n"));
 
     app_command(COMMAND_ZOOM_IN);
-    change_settings("theme = \"light\"\n");
-    CHECK(app.font_size == 14 && fake.appearance == APPEARANCE_LIGHT);
+    change_settings("appearance = \"light\"\n");
+    CHECK(app.font_size == 14 && fake.appearance == LIGHT_APPEARANCE);
     fake_wait(1);
-    CHECK(saved_as("theme = \"light\"\nfont_size = 14\n"));
+    CHECK(saved_as("appearance = \"light\"\nfont_size = 14\n"));
     app_command(COMMAND_ZOOM_IN);
     change_settings("font_size = 30\n");
     fake_wait(1);
     CHECK(app.font_size == 30 && saved_as("font_size = 30\n"));
 
-    change_settings("font_size = 30\ntheme = \n");
+    change_settings("font_size = 30\nappearance = \n");
     app_command(COMMAND_ZOOM_IN);
     fake_wait(1);
-    CHECK(app_may_close() && saved_as("font_size = 30\ntheme = \n") && app.font_size == 31);
+    CHECK(app_may_close() && saved_as("font_size = 30\nappearance = \n") && app.font_size == 31);
     change_settings("font_size = 30\n");
     fake_wait(1);
     CHECK(saved_as("font_size = 31\n") && app.font_size == 31 && complains(NULL));
 
-    change_settings("font_size = \"20\"\ntheme = \"light\"\n");
-    CHECK(app.font_size == 31 && fake.appearance == APPEARANCE_LIGHT);
+    change_settings("font_size = \"20\"\nappearance = \"light\"\n");
+    CHECK(app.font_size == 31 && fake.appearance == LIGHT_APPEARANCE);
     app_command(COMMAND_ZOOM_IN);
-    change_settings("font_size = \"20\"\ntheme = \"dark\"\n");
+    change_settings("font_size = \"20\"\nappearance = \"dark\"\n");
     fake_wait(1);
-    CHECK(app.font_size == 32 && fake.appearance == APPEARANCE_DARK);
-    CHECK(saved_as("font_size = \"20\"\ntheme = \"dark\"\n"));
+    CHECK(app.font_size == 32 && fake.appearance == DARK_APPEARANCE);
+    CHECK(saved_as("font_size = \"20\"\nappearance = \"dark\"\n"));
     change_settings("font_size = 31\n");
     fake_wait(1);
     CHECK(saved_as("font_size = 32\n") && app.font_size == 32 && complains(NULL));
 
     app_command(COMMAND_ZOOM_IN);
-    change_settings("font_size = 25\ntheme = 1\n");
+    change_settings("font_size = 25\nappearance = 1\n");
     fake_wait(1);
-    CHECK(app.font_size == 25 && saved_as("font_size = 25\ntheme = 1\n"));
+    CHECK(app.font_size == 25 && saved_as("font_size = 25\nappearance = 1\n"));
     app_command(COMMAND_ZOOM_IN);
     fake_wait(1);
-    CHECK(app.font_size == 26 && saved_as("font_size = 26\ntheme = 1\n") && complains("line 2: theme has to be"));
+    CHECK(app.font_size == 26 && saved_as("font_size = 26\nappearance = 1\n") && complains("line 2: appearance has to be"));
     change_settings("font_size = 31\n");
     CHECK(app.font_size == 31 && complains(NULL));
 
@@ -5123,13 +5124,13 @@ static void test_slow_zoom(void) {
     fake_wait(1);
     app_open(settings_path);
     app_command(COMMAND_DOCUMENT_END);
-    type("theme = \"dark\"\n");
+    type("appearance = \"dark\"\n");
     app_command(COMMAND_SAVE);
     CHECK(saved_as("font_size = 15\n") && fake.modified);
     fake.busy = false;
     fake_wait(1);
-    CHECK(saved_as("font_size = 16\ntheme = \"dark\"\n") && !fake.modified && fake.questions == 0);
-    CHECK(app.font_size == 16 && fake.appearance == APPEARANCE_DARK);
+    CHECK(saved_as("font_size = 16\nappearance = \"dark\"\n") && !fake.modified && fake.questions == 0);
+    CHECK(app.font_size == 16 && fake.appearance == DARK_APPEARANCE);
 
     type("# more\n");
     fake.busy = true;
@@ -5139,7 +5140,7 @@ static void test_slow_zoom(void) {
     CHECK(app_close_tab() && tab_count() == 1);
     fake.busy = false;
     fake_wait(1);
-    CHECK(saved_as("font_size = 17\ntheme = \"dark\"\n"));
+    CHECK(saved_as("font_size = 17\nappearance = \"dark\"\n"));
 
     fake.busy = true;
     app_command(COMMAND_ZOOM_IN);
@@ -5148,7 +5149,7 @@ static void test_slow_zoom(void) {
     CHECK(!app_may_close() && !fake.quit);
     fake.busy = false;
     fake_finish_work();
-    CHECK(fake.quit && app_may_close() && saved_as("font_size = 19\ntheme = \"dark\"\n"));
+    CHECK(fake.quit && app_may_close() && saved_as("font_size = 19\nappearance = \"dark\"\n"));
     stop();
 
     start(NULL);
@@ -5204,22 +5205,22 @@ static void test_zoom_in_open_settings(void) {
     CHECK(saved_as("\xEF\xBB\xBF" "font_size = 14\n") && shows("font_size = 14") && !fake.modified);
 
     app_command(COMMAND_DOCUMENT_END);
-    type("theme = \"dark\"\n");
+    type("appearance = \"dark\"\n");
     app_command(COMMAND_ZOOM_IN);
     fake_wait(1);
     CHECK(saved_as("\xEF\xBB\xBF" "font_size = 15\n") && fake.modified);
-    CHECK(shows("font_size = 15") && shows("theme = \"dark\"") && fake.appearance == APPEARANCE_SYSTEM);
+    CHECK(shows("font_size = 15") && shows("appearance = \"dark\"") && fake.appearance == SYSTEM_APPEARANCE);
 
     app_open("/a.txt");
     app_command(COMMAND_ZOOM_IN);
     fake_wait(1);
     CHECK(saved_as("\xEF\xBB\xBF" "font_size = 16\n"));
     app_command(COMMAND_FIRST_TAB);
-    CHECK(shows("font_size = 16") && shows("theme = \"dark\"") && fake.modified);
+    CHECK(shows("font_size = 16") && shows("appearance = \"dark\"") && fake.modified);
     app_command(COMMAND_SAVE);
     fake_finish_work();
-    CHECK(saved_as("\xEF\xBB\xBF" "font_size = 16\ntheme = \"dark\"\n") && fake.questions == 0);
-    CHECK(app.font_size == 16 && fake.appearance == APPEARANCE_DARK && !fake.modified);
+    CHECK(saved_as("\xEF\xBB\xBF" "font_size = 16\nappearance = \"dark\"\n") && fake.questions == 0);
+    CHECK(app.font_size == 16 && fake.appearance == DARK_APPEARANCE && !fake.modified);
 
     app_command(COMMAND_DOCUMENT_END);
     type("# more\n");
@@ -5227,7 +5228,160 @@ static void test_zoom_in_open_settings(void) {
     app_command(COMMAND_SAVE);
     CHECK(!app_may_close());
     fake_wait(2);
-    CHECK(saved_as("\xEF\xBB\xBF" "font_size = 17\ntheme = \"dark\"\n# more\n") && !fake.modified && fake.quit);
+    CHECK(saved_as("\xEF\xBB\xBF" "font_size = 17\nappearance = \"dark\"\n# more\n") && !fake.modified && fake.quit);
+    stop();
+}
+
+#define THEMES "build/home/.swan/themes/"
+#define NORD "name = \"Nord\"\n[dark]\nwindow.background = \"#2E3440\"\n"
+#define PAPER "name = \"Paper\"\n[light]\nwindow.background = \"#F0F0E8\"\n[dark]\nwindow.background = \"#101010\"\n"
+
+static void change_theme(const char *path, const char *text) {
+    if (text) {
+        fake_file(path, text);
+    } else {
+        platform_delete(path);
+    }
+
+    fake_change("build/home/.swan/themes");
+}
+
+static bool looks(uint32_t background, Appearance appearance) {
+    return app_draw()->background == background && fake.appearance == appearance;
+}
+
+static void test_custom_themes(void) {
+    uint32_t light = 0xFFFFFFFF;
+    fake_file("/a.txt", "a");
+    fake_file(settings_path, "theme = \"Nord\"\nappearance = \"light\"\n");
+    fake_file(THEMES "nord.toml", NORD);
+    fake_file(THEMES "notes.txt", "not a theme");
+    fake_file(THEMES ".hidden.toml", "=");
+    start("/a.txt");
+    CHECK(looks(0x2E3440FF, DARK_APPEARANCE) && complains(NULL));
+
+    change_theme(THEMES "nord.toml", "name = 'Nord'\n[dark]\nwindow.background = '#000001'\n");
+    CHECK(looks(0x000001FF, DARK_APPEARANCE));
+    change_theme(THEMES "nord.toml", "name = 'Nord'\n[dark]\nwindow.background = '#00'\n");
+    CHECK(looks(0x000001FF, DARK_APPEARANCE) && complains("themes: nord.toml: line 3: “dark.window.background” has to"));
+    change_theme(THEMES "nord.toml", NULL);
+    CHECK(looks(light, LIGHT_APPEARANCE) && complains("themes: there is no theme called “Nord”"));
+    CHECK(!complains("nord.toml"));
+    change_theme(THEMES "nord.toml", NORD);
+    CHECK(looks(0x2E3440FF, DARK_APPEARANCE) && complains(NULL));
+
+    change_theme(THEMES "copy.toml", NORD);
+    CHECK(looks(light, LIGHT_APPEARANCE) && complains("themes: copy.toml: nord.toml has the name “Nord” too"));
+    CHECK(complains("themes: nord.toml: copy.toml has the name “Nord” too"));
+    change_theme(THEMES "copy.toml", PAPER);
+    CHECK(looks(0x2E3440FF, DARK_APPEARANCE) && complains(NULL));
+
+    change_settings("theme = \"Paper\"\nappearance = \"light\"\n");
+    CHECK(looks(0xF0F0E8FF, LIGHT_APPEARANCE));
+    change_settings("theme = \"Paper\"\nappearance = \"dark\"\n");
+    CHECK(fake.appearance == DARK_APPEARANCE);
+    app_set_dark(true);
+    CHECK(app_draw()->background == 0x101010FF);
+    app_set_dark(false);
+
+    change_theme(THEMES "swan.toml", "name = \"Swan\"\n[dark]\n");
+    CHECK(complains("themes: swan.toml: “Swan” is Swan’s own theme"));
+    change_theme(THEMES "swan.toml", "name = \"Other\"\n");
+    CHECK(complains("themes: swan.toml: it needs [dark] or [light]"));
+    change_theme(THEMES "swan.toml", NULL);
+    CHECK(complains(NULL));
+    stop();
+
+    fake_file("/a.txt", "a");
+    fake_file(settings_path, "theme = \"Nord\"\n");
+    fake_file(THEMES "nord.toml", "name = ");
+    start("/a.txt");
+    CHECK(looks(light, SYSTEM_APPEARANCE) && complains("themes: nord.toml: ") && complains("no theme called “Nord”"));
+    stop();
+}
+
+static void test_choosing_theme(void) {
+    uint32_t light = 0xFFFFFFFF;
+    fake_file("/a.txt", "a");
+    fake_file(settings_path, "font_size = 13 # mine\n");
+    fake_file(THEMES "nord.toml", NORD);
+    fake_file(THEMES "paper.toml", PAPER);
+    start("/a.txt");
+
+    run_action("theme");
+    CHECK(shows("Choose") && shows("Nord") && shows("Paper") && shows("Swan") && !shows("workspace"));
+    CHECK(looks(light, SYSTEM_APPEARANCE));
+    app_key(KEY_UP, 0);
+    CHECK(looks(0xF0F0E8FF, SYSTEM_APPEARANCE));
+    app_key(KEY_UP, 0);
+    CHECK(looks(0x2E3440FF, DARK_APPEARANCE));
+    change_theme(THEMES "nord.toml", "name = 'Nord'\n[dark]\nwindow.background = '#000001'\n");
+    CHECK(looks(0x000001FF, DARK_APPEARANCE) && shows("Paper"));
+    app_key(KEY_ESCAPE, 0);
+    CHECK(!has_panel() && looks(light, SYSTEM_APPEARANCE));
+    fake_wait(1);
+    CHECK(saved_as("font_size = 13 # mine\n"));
+
+    run_action("theme");
+    type("pap");
+    CHECK(looks(0xF0F0E8FF, SYSTEM_APPEARANCE));
+    type("x");
+    CHECK(looks(light, SYSTEM_APPEARANCE) && app_key(KEY_ENTER, 0) && has_panel());
+    app_command(COMMAND_DELETE_LEFT);
+    app_mouse_down(400, 500, 1, false);
+    app_mouse_up();
+    CHECK(!has_panel() && looks(light, SYSTEM_APPEARANCE));
+
+    run_action("theme");
+    type("nor");
+    app_key(KEY_ENTER, 0);
+    CHECK(!has_panel() && looks(0x000001FF, DARK_APPEARANCE));
+    app_command(COMMAND_ZOOM_IN);
+    fake_wait(1);
+    CHECK(saved_as("font_size = 14 # mine\ntheme = \"Nord\"\n") && looks(0x000001FF, DARK_APPEARANCE));
+
+    run_action("theme: light");
+    CHECK(looks(0x000001FF, DARK_APPEARANCE));
+    run_action("theme: choose");
+    type("paper");
+    app_key(KEY_ENTER, 0);
+    CHECK(looks(0xF0F0E8FF, LIGHT_APPEARANCE));
+    CHECK(app_may_close() && saved_as("font_size = 14 # mine\ntheme = \"Paper\"\nappearance = \"light\"\n"));
+    run_action("theme: dark");
+    CHECK(fake.appearance == DARK_APPEARANCE);
+    run_action("theme: system");
+    CHECK(fake.appearance == SYSTEM_APPEARANCE);
+
+    run_action("theme: choose");
+    type("nor");
+    app_key(KEY_ENTER, 0);
+    change_settings("theme = \"Swan\"\n");
+    fake_wait(1);
+    CHECK(saved_as("theme = \"Swan\"\n") && looks(light, SYSTEM_APPEARANCE));
+    stop();
+}
+
+static void test_theme_in_open_settings(void) {
+    fake_file(settings_path, "theme = \"Swan\" # mine\n");
+    fake_file(THEMES "nord.toml", NORD);
+    start(settings_path);
+    app_command(COMMAND_DOCUMENT_END);
+    type("# more\n");
+    run_action("theme: dark");
+    run_action("theme: choose");
+    type("nord");
+    app_key(KEY_ENTER, 0);
+    fake.writes_fail = true;
+    fake_wait(1);
+    CHECK(complains("Couldn’t save the settings. The disk is full.") && looks(0x2E3440FF, DARK_APPEARANCE));
+    fake.writes_fail = false;
+    run_action("theme: light");
+    fake_wait(1);
+    CHECK(saved_as("theme = \"Nord\" # mine\nappearance = \"light\"\n") && complains(NULL));
+    CHECK(fake.modified && shows("theme = \"Nord\" # mine") && shows("appearance = \"light\"") && shows("# more"));
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(!fake.modified && fake.questions == 0 && looks(0x2E3440FF, DARK_APPEARANCE));
     stop();
 }
 
@@ -8816,6 +8970,9 @@ int main(int count, char **arguments) {
     test_slow_zoom();
     test_canceled_save_as();
     test_missing_settings_folder();
+    test_custom_themes();
+    test_choosing_theme();
+    test_theme_in_open_settings();
     test_beside_sidebar();
     test_opening_several();
     test_opening_many();
