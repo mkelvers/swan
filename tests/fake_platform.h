@@ -63,6 +63,7 @@ typedef struct {
     void (*while_reading)(void);
     char last_question[256];
     char last_detail[256];
+    bool ignores_case; // The names of files, as most disks of a Mac do.
     const char *orphans[4];
     int recoveries;
     const char *folder; // One that is empty, unless files are in it.
