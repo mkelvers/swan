@@ -1,5 +1,4 @@
-// Compiled once for each module of Swan that keeps data, in place of the module itself. The build names the module, the
-// list of its variables and its file in details/, if it has one.
+// build.sh compiles this in place of each module that keeps data, so that it can read its static variables.
 #include MODULE
 
 #include "debug/state.h"

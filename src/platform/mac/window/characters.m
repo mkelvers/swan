@@ -7,7 +7,7 @@
 
 #include <math.h>
 
-// It only grows down, so that everything in it can stay where it is.
+// An atlas only grows down, so that everything in it can stay where it is.
 typedef struct {
     id<MTLTexture> __strong texture;
     uint32_t width;
@@ -38,8 +38,9 @@ static double brightness(const unsigned char *pixel) {
     return (0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2]) / pixel[3];
 }
 
-// Leaves one byte for each pixel: how much of the row's color it gets. That is all of it for the main shade of an
-// icon, whether dark, bright or see-through, and less for its other shades. So every icon is as strong as the names.
+// Leaves one byte for each pixel at the start of the same memory. The main shade of an icon gets all of the row's
+// color, whether it is dark, bright or see-through, so that every icon is as strong as the names. The other shades get
+// less.
 static void remove_color(unsigned char *pixels, size_t count) {
     enum { SHADES = 16 };
     double weights[SHADES] = {0};
@@ -88,7 +89,7 @@ static bool reserve(Atlas *atlas, uint32_t width, uint32_t height, Slot *slot) {
     return true;
 }
 
-static bool has_color(CTLineRef line) {
+static bool uses_color_font(CTLineRef line) {
     for (id run in (__bridge NSArray *)CTLineGetGlyphRuns(line)) {
         CFDictionaryRef attributes = CTRunGetAttributes((__bridge CTRunRef)run);
         CTFontRef font = CFDictionaryGetValue(attributes, kCTFontAttributeName);
@@ -101,6 +102,31 @@ static bool has_color(CTLineRef line) {
     return false;
 }
 
+// Fonts with colors also have characters without any, such as digits, which have to follow the color of the text.
+static bool keep_only_mask(unsigned char *pixels, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        const unsigned char *pixel = pixels + i * 4;
+
+        for (size_t channel = 0; channel < 3; channel++) {
+            if (abs(pixel[channel] * 2 - pixel[3]) > 2) {
+                return false;
+            }
+        }
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        pixels[i] = pixels[i * 4 + 3];
+    }
+
+    return true;
+}
+
+static NSString *without_joiners(NSString *text) {
+    NSCharacterSet *joiners = [NSCharacterSet characterSetWithCharactersInString:@"\uFE0F\u200D"];
+
+    return [[text componentsSeparatedByCharactersInSet:joiners] componentsJoinedByString:@""];
+}
+
 @implementation Characters {
     id<MTLDevice> _device;
     CTFontRef _font;
@@ -108,7 +134,7 @@ static bool has_color(CTLineRef line) {
     float _baseline;
     Atlas _masks;
     Atlas _colors;
-    Slot _plain[2][128]; // The second ones are bold.
+    Slot _plain[2][128];
     // The hash of NSData is nearly the same for many Chinese characters, so the keys are strings.
     NSMutableDictionary<NSString *, NSValue *> *_others[2];
     NSMutableDictionary<NSData *, NSValue *> *_icons;
@@ -135,7 +161,6 @@ static bool has_color(CTLineRef line) {
 - (void)loadFont:(float)points scale:(float)scale {
     [self releaseFonts];
 
-    // Working in pixels keeps every cell on whole ones, which keeps text sharp.
     NSFont *font = [NSFont monospacedSystemFontOfSize:(CGFloat)(points * scale) weight:NSFontWeightRegular];
     _font = (CTFontRef)CFBridgingRetain(font);
     font = [NSFont monospacedSystemFontOfSize:(CGFloat)(points * scale) weight:NSFontWeightBold];
@@ -156,8 +181,7 @@ static bool has_color(CTLineRef line) {
 }
 
 - (void)forgetAll {
-    // Frames still being drawn may use the old textures, so replace them rather
-    // than write over them. The one for emoji is made when first needed.
+    // Frames that are still being drawn may use the old textures, so these can't be written over.
     memset(_plain, 0, sizeof _plain);
     _others[0] = [NSMutableDictionary new];
     _others[1] = [NSMutableDictionary new];
@@ -245,7 +269,6 @@ static bool has_color(CTLineRef line) {
     double room = cells * _cellWidth;
     double advance = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
 
-    // Characters from other fonts can be wider than their cells, so shrink those.
     if (advance > room + 0.5) {
         CTFontRef smaller = CTFontCreateCopyWithAttributes(font, CTFontGetSize(font) * room / advance, NULL, NULL);
         CFRelease(line);
@@ -254,8 +277,44 @@ static bool has_color(CTLineRef line) {
         advance = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
     }
 
-    bool color = has_color(line);
+    bool color = uses_color_font(line);
     uint32_t width = cells * _cellWidth + 2 * _margin;
+    size_t stride = color ? width * 4 : width;
+    unsigned char *pixels = calloc(_cellHeight, stride);
+    CGColorSpaceRef space = color ? CGColorSpaceCreateWithName(kCGColorSpaceSRGB) : NULL;
+    CGBitmapInfo info = color ? (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little
+                              : (CGBitmapInfo)kCGImageAlphaOnly;
+    CGContextRef context = pixels ? CGBitmapContextCreate(pixels, width, _cellHeight, 8, stride, space, info) : NULL;
+
+    bool drawn = context;
+
+    if (drawn) {
+        CGContextSetShouldSmoothFonts(context, false);
+        // Next to a color, as in a letter with a skin tone, this shade stays, and both themes have to show it.
+        CGFloat shade = color ? 0.5 : 1;
+        CGContextSetRGBFillColor(context, shade, shade, shade, 1);
+        double x = _margin + (length == 1 ? 0 : round((room - advance) / 2));
+        CGContextSetTextPosition(context, x, (CGFloat)_baseline);
+        CTLineDraw(line, context);
+        CGContextRelease(context);
+    }
+
+    CGColorSpaceRelease(space);
+    CFRelease(line);
+
+    if (color && drawn && keep_only_mask(pixels, (size_t)width * _cellHeight)) {
+        NSString *plain = without_joiners(text);
+
+        // These chose the font with colors for nothing, and its digits are tiny.
+        if (plain.length > 0 && plain.length < text.length) {
+            free(pixels);
+            return [self rasterise:plain.UTF8String length:strlen(plain.UTF8String) cells:cells bold:bold into:slot];
+        }
+
+        color = false;
+        stride = width;
+    }
+
     Atlas *atlas = color ? &_colors : &_masks;
 
     if (color && !atlas->texture) {
@@ -263,24 +322,11 @@ static bool has_color(CTLineRef line) {
     }
 
     if (!reserve(atlas, width, _cellHeight, slot)) {
-        CFRelease(line);
+        free(pixels);
         return NO;
     }
 
-    size_t stride = color ? width * 4 : width;
-    void *pixels = calloc(_cellHeight, stride);
-    CGColorSpaceRef space = color ? CGColorSpaceCreateWithName(kCGColorSpaceSRGB) : NULL;
-    CGBitmapInfo info = color ? (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little
-                              : (CGBitmapInfo)kCGImageAlphaOnly;
-    CGContextRef context = pixels ? CGBitmapContextCreate(pixels, width, _cellHeight, 8, stride, space, info) : NULL;
-
-    if (context) {
-        CGContextSetShouldSmoothFonts(context, false);
-        CGContextSetGrayFillColor(context, 1, 1);
-        double x = _margin + (length == 1 ? 0 : round((room - advance) / 2));
-        CGContextSetTextPosition(context, x, (CGFloat)_baseline);
-        CTLineDraw(line, context);
-        CGContextRelease(context);
+    if (drawn) {
         [atlas->texture replaceRegion:MTLRegionMake2D(slot->x, slot->y, width, _cellHeight)
                           mipmapLevel:0
                             withBytes:pixels
@@ -289,8 +335,6 @@ static bool has_color(CTLineRef line) {
 
     slot->kind = color ? KIND_COLOR : KIND_MASK;
     slot->ready = true;
-    CGColorSpaceRelease(space);
-    CFRelease(line);
     free(pixels);
 
     return YES;

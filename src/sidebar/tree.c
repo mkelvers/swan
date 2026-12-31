@@ -28,7 +28,10 @@ static uint64_t hash_of(const char *path) {
     return hash;
 }
 
-// The ones that Zed hides.
+static bool is_unfinished(const char *name) {
+    return strncmp(name, ".swan-copy-", 11) == 0 || strncmp(name, ".swan-save-", 11) == 0;
+}
+
 static bool is_hidden(const char *name) {
     static const char *const hidden[] = {".git", ".svn", ".hg", ".jj", ".sl", ".repo", "CVS", ".DS_Store", "Thumbs.db"};
 
@@ -38,8 +41,7 @@ static bool is_hidden(const char *name) {
         }
     }
 
-    // What Swan is still writing.
-    return strncmp(name, ".swan-copy-", 11) == 0 || strncmp(name, ".swan-save-", 11) == 0;
+    return is_unfinished(name);
 }
 
 static int compare_names(const char *a, const char *b) {
@@ -72,6 +74,10 @@ static int by_name(const void *a, const void *b) {
     const FolderEntry *y = b;
 
     return x->folder != y->folder ? y->folder - x->folder : compare_names(x->name, y->name);
+}
+
+static FolderEntry entry_of(const TreeRow *row) {
+    return (FolderEntry){.name = strrchr(row->path, '/') + 1, .folder = row->folder};
 }
 
 static const TreeRow **place_in(Known known, const char *path, uint64_t hash) {
@@ -120,6 +126,59 @@ static void make_room(Tree *tree, size_t count) {
         tree->capacity = 2 * tree->capacity + count;
         tree->rows = reallocate(tree->rows, tree->capacity * sizeof *tree->rows);
     }
+}
+
+static size_t end_of(const Tree *tree, size_t index) {
+    size_t end = index + 1;
+
+    while (end < tree->count && tree->rows[end].depth > tree->rows[index].depth) {
+        end++;
+    }
+
+    return end;
+}
+
+static size_t index_of(const Tree *tree, const char *path) {
+    uint64_t hash = hash_of(path);
+
+    for (size_t i = 0; i < tree->count; i++) {
+        if (tree->rows[i].path_hash == hash && strcmp(tree->rows[i].path, path) == 0) {
+            return i;
+        }
+    }
+
+    return SIZE_MAX;
+}
+
+// Takes the rows of the other tree.
+static void put_in(Tree *tree, size_t index, Tree *added) {
+    make_room(tree, added->count);
+    memmove(tree->rows + index + added->count, tree->rows + index, (tree->count - index) * sizeof *tree->rows);
+
+    if (added->count > 0) {
+        memcpy(tree->rows + index, added->rows, added->count * sizeof *tree->rows);
+    }
+
+    tree->count += added->count;
+    tree->version = next_version();
+    free(added->rows);
+    *added = (Tree){0};
+}
+
+static Tree take_out(Tree *tree, size_t start, size_t end) {
+    Tree taken = {0};
+    make_room(&taken, end - start);
+
+    if (end > start) {
+        memcpy(taken.rows, tree->rows + start, (end - start) * sizeof *tree->rows);
+    }
+
+    taken.count = end - start;
+    memmove(tree->rows + start, tree->rows + end, (tree->count - end) * sizeof *tree->rows);
+    tree->count -= taken.count;
+    tree->version = next_version();
+
+    return taken;
 }
 
 static bool add_contents(Tree *tree, const char *folder, size_t depth, Known known, bool *repository,
@@ -195,32 +254,15 @@ bool tree_open(Tree *tree, size_t index, char error[ERROR_LIMIT]) {
         inside.rows[i].ignored = row->ignored;
     }
 
-    make_room(tree, inside.count);
-    memmove(tree->rows + after + inside.count, tree->rows + after, (tree->count - after) * sizeof *tree->rows);
-
-    if (inside.count > 0) {
-        memcpy(tree->rows + after, inside.rows, inside.count * sizeof *tree->rows);
-    }
-
-    tree->count += inside.count;
-    tree->version = next_version();
-    free(inside.rows);
+    put_in(tree, after, &inside);
 
     return true;
 }
 
 void tree_close(Tree *tree, size_t index) {
-    size_t after = index + 1;
-    size_t end = after;
-
-    while (end < tree->count && tree->rows[end].depth > tree->rows[index].depth) {
-        free(tree->rows[end++].path);
-    }
-
-    memmove(tree->rows + after, tree->rows + end, (tree->count - end) * sizeof *tree->rows);
-    tree->count -= end - after;
+    Tree inside = take_out(tree, index + 1, end_of(tree, index));
+    tree_free(&inside);
     tree->rows[index].open = false;
-    tree->version = next_version();
 }
 
 void tree_refresh(Tree *tree, const char *folder) {
@@ -267,22 +309,140 @@ void tree_take(Tree *tree, Tree *refreshed) {
     *refreshed = (Tree){0};
 }
 
-void tree_move(Tree *tree, const char *from, const char *to) {
-    size_t length = strlen(from);
+static size_t place_among(const Tree *tree, size_t start, size_t end, const TreeRow *row) {
+    FolderEntry added = entry_of(row);
 
-    for (size_t i = 0; i < tree->count; i++) {
-        char *path = tree->rows[i].path;
+    while (start < end) {
+        size_t middle = start + (end - start) / 2;
 
-        if (strncmp(path, from, length) == 0 && (path[length] == '/' || !path[length])) {
-            size_t size = strlen(to) + strlen(path + length) + 1;
-            tree->rows[i].path = allocate(size);
-            snprintf(tree->rows[i].path, size, "%s%s", to, path + length);
-            tree->rows[i].path_hash = hash_of(tree->rows[i].path);
-            free(path);
+        while (tree->rows[middle].depth > tree->rows[start].depth) {
+            middle--;
+        }
+
+        FolderEntry there = entry_of(&tree->rows[middle]);
+
+        if (by_name(&there, &added) < 0) {
+            start = end_of(tree, middle);
+        } else {
+            end = middle;
         }
     }
 
+    return start;
+}
+
+// Takes the rows.
+static void put_in_place(Tree *tree, const char *folder, Tree *added) {
+    TreeRow *row = &added->rows[0];
+    size_t outdated = index_of(tree, row->path);
+
+    // Another program can have deleted what was there.
+    if (outdated != SIZE_MAX) {
+        Tree old = take_out(tree, outdated, end_of(tree, outdated));
+        tree_free(&old);
+    }
+
+    const char *name = entry_of(row).name;
+    char *parent = duplicate(row->path);
+    parent[name - row->path - 1] = 0;
+    char *at_top = join(folder, name);
+    bool top = strcmp(at_top, row->path) == 0;
+    size_t index = top ? SIZE_MAX : index_of(tree, parent);
+    free(at_top);
+    free(parent);
+
+    if (is_hidden(name) || (!top && (index == SIZE_MAX || !tree->rows[index].open))) {
+        tree_free(added);
+        return;
+    }
+
+    size_t start = top ? 0 : index + 1;
+    size_t end = top ? tree->count : end_of(tree, index);
+    size_t depth = top ? 0 : tree->rows[index].depth + 1;
+    size_t before = row->depth;
+
+    for (size_t i = 0; i < added->count; i++) {
+        added->rows[i].depth = added->rows[i].depth - before + depth;
+    }
+
+    put_in(tree, place_among(tree, start, end, row), added);
+}
+
+void tree_add(Tree *tree, const char *folder, const char *path) {
+    size_t index = index_of(tree, path);
+    bool is_folder = platform_is_folder(path);
+    int64_t file = platform_stamp(path).file;
+
+    // A refresh can have shown a copy that is only finished now.
+    if (index != SIZE_MAX && tree->rows[index].folder == is_folder && tree->rows[index].file == file) {
+        return;
+    }
+
+    Tree added = {0};
+    make_room(&added, 1);
+    added.rows[added.count++] = (TreeRow){.path = duplicate(path),
+                                        .path_hash = hash_of(path),
+                                        .folder = is_folder,
+                                        .file = file,
+                                        .apart = platform_is_link(path)};
+    put_in_place(tree, folder, &added);
+}
+
+void tree_remove(Tree *tree, const char *const *paths, size_t count) {
+    Known known = know(tree);
+    bool *gone = allocate(tree->count * sizeof *gone);
+    memset(gone, 0, tree->count * sizeof *gone);
+
+    for (size_t i = 0; i < count; i++) {
+        const TreeRow *row = known_row(known, paths[i], hash_of(paths[i]));
+
+        if (row) {
+            gone[row - tree->rows] = true;
+        }
+    }
+
+    size_t kept = 0;
+
+    for (size_t i = 0; i < tree->count;) {
+        size_t end = gone[i] ? end_of(tree, i) : i;
+
+        if (end == i) {
+            tree->rows[kept++] = tree->rows[i++];
+        }
+
+        while (i < end) {
+            free(tree->rows[i++].path);
+        }
+    }
+
+    tree->count = kept;
     tree->version = next_version();
+    free(gone);
+    free(known.rows);
+}
+
+void tree_move(Tree *tree, const char *folder, const char *from, const char *to) {
+    size_t index = index_of(tree, from);
+
+    if (index == SIZE_MAX) {
+        tree_add(tree, folder, to);
+        return;
+    }
+
+    Tree moved = take_out(tree, index, end_of(tree, index));
+    size_t length = strlen(from);
+
+    for (size_t i = 0; i < moved.count; i++) {
+        TreeRow *row = &moved.rows[i];
+        size_t size = strlen(to) + strlen(row->path + length) + 1;
+        char *path = allocate(size);
+        snprintf(path, size, "%s%s", to, row->path + length);
+        free(row->path);
+        row->path = path;
+        row->path_hash = hash_of(path);
+    }
+
+    put_in_place(tree, folder, &moved);
 }
 
 Tree tree_copy(const Tree *tree) {

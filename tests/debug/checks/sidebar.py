@@ -1,5 +1,3 @@
-"""The sidebar, against the disk and Git."""
-
 import os, unicodedata
 
 from project import HIDDEN, names_in
@@ -10,7 +8,6 @@ def composed(text):
 
 
 def git_states(checker, folder):
-    """Of all that is in the folder, which can be a part of a repository."""
     states = {}
     prefix = composed(checker.git_in(folder, "rev-parse", "--show-prefix").decode("utf-8", "surrogateescape").rstrip("\n"))
     order = ["same", "new", "changed", "conflict"]
@@ -52,7 +49,7 @@ def rows_on_disk(folder, opened, inside=""):
 
 
 def by_repository(checker, rows):
-    """The rows that have to be asked about in each folder, because Git doesn't look into a link or another repository."""
+    """Git doesn't look into a link or another repository, so each of these has to be asked by itself."""
     apart = [""] + [row["path"] for row in rows if row["open"] and (os.path.islink(checker.path(row["path"])) or os.path.lexists(checker.path(row["path"]) + "/.git"))]
     groups = {folder: [] for folder in apart}
 
@@ -63,7 +60,6 @@ def by_repository(checker, rows):
 
 
 def tell_git(checker, rows):
-    """What Git says about each row, and whether it ignores it."""
     states, ignored = {}, set()
 
     for folder, paths in by_repository(checker, rows).items():
@@ -119,7 +115,6 @@ def check_sidebar(checker):
 
 
 def check_outside_changes(checker):
-    """What another program does to the files while Swan is open."""
     checker.do({"do": "write", "path": "swan-debug/ny é.txt", "text": "one\n"})
     compare_rows(checker, "after another program made a file")
     checker.do({"do": "click", "row": "swan-debug"})
@@ -136,7 +131,6 @@ def check_outside_changes(checker):
 
 
 def check_file_actions(checker):
-    """The same by hand: a new file, undo and redo, another name, and delete."""
     before = set(os.listdir(checker.project))
 
     def compare_new(what, expected):

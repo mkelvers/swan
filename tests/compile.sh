@@ -1,5 +1,4 @@
 #!/bin/sh
-# Compiles programs, and compiles only what changed since the last time.
 # Usage: compile.sh flags link_flags jobs < programs, where each line is: name | flags | files
 set -eu
 
@@ -13,7 +12,7 @@ fi
 
 work=build/compiling
 rm -rf $work
-mkdir $work
+mkdir -p $work/linked
 
 while IFS='|' read -r name flags files; do
     flags=$(echo $2 $flags)
@@ -27,12 +26,13 @@ while IFS='|' read -r name flags files; do
         *) linked="$linked $file" ;;
         esac
     done
-    echo "clang $flags $3 $linked -o build/$(echo $name)" >> "$work/programs"
+    name=$(echo $name)
+    # Clang removes the old program before it writes the new one, and another run may be starting it.
+    echo "clang $flags $3 $linked -o $work/linked/$name && mv $work/linked/$name build/$name" >> "$work/programs"
 done
 
-# The stamp of an object says what it is made from: its flags, the compiler with its environment, and the source with every
-# header that Clang listed for it. A new header can hide another of the same name, so the names of all headers count too,
-# and so does the text of those of the libraries, which Clang leaves out.
+# A new header can hide another of the same name, so the names of all headers count too. Clang doesn't list those of the
+# libraries, so all their text counts.
 touch "$work/started"
 find src tests build/generated -name '*.[chm]' | sort | xargs sha256sum > "$work/sums"
 compiler=$({
@@ -61,7 +61,6 @@ stamps() {
         }' "$2"
 }
 
-# Programs with the same flags share objects.
 sort -u "$work/all" > "$work/objects"
 stamps "" "$work/objects" > "$work/stale"
 cut -d '|' -f 1 "$work/stale" | sed 's/$/.stamp/' | xargs rm -f

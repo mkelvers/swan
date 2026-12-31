@@ -30,25 +30,21 @@
 #define NARROWEST 120.0f
 #define ROOM_FOR_TEXT 240.0f
 #define EDGE_REACH 4.0f
-// A busy program can change files all the time.
 #define REFRESH_SECONDS 1.0
 
 static struct {
     Tree tree;
-    float columns; // The width that was chosen, or 0. A narrow window shows less of it.
+    float columns;
     double scroll; // In rows, so that it stays in place when the size of the text changes.
     bool has_mouse;
     float x;
     float y;
-    // The row of the current file, as long as the current tab has this path.
     char *found_for;
     size_t found;
     bool focused;
-    // The row that the arrows move from, and the other end of what is selected with Shift. NULL if there is none.
     char *cursor;
     char *anchor;
     PlatformWatch *watch;
-    // Where Git keeps what is staged and which commit is the last one, if that is outside the workspace.
     PlatformWatch *git_watch;
     char *git_folder;
     bool refresh_planned;
@@ -56,7 +52,6 @@ static struct {
     bool question_planned;
 } sidebar;
 
-// Only one question at a time.
 static struct {
     Tree tree;
     char *folder;
@@ -170,7 +165,8 @@ static float fit_width(float width) {
 float sidebar_space(void) {
     float columns = sidebar.columns > 0 ? sidebar.columns : DEFAULT_COLUMNS;
 
-    return workspace_folder() ? fit_width(roundf(2 * FILE_LIST_SIDE + columns * app.left.view.font.cell_width)) : 0;
+    return workspace_folder() ? fit_width(roundf(2 * FILE_LIST_SIDE_PADDING + columns * app.left.view.font.cell_width))
+                              : 0;
 }
 
 static Box list_box(void) {
@@ -187,7 +183,8 @@ static size_t index_of(const char *path) {
     return SIZE_MAX;
 }
 
-// Where the field for a name is, or SIZE_MAX. The one for a new name moves the rows from there on down.
+// SIZE_MAX without a field, if its row or folder is gone, or if that folder is closed. The one for a new name moves the
+// rows from there on down.
 static size_t name_row(void) {
     if (!is_naming() || old_name_path()) {
         return is_naming() ? index_of(old_name_path()) : SIZE_MAX;
@@ -219,18 +216,21 @@ static void scroll_to(double scroll) {
 
 static size_t current_row(void);
 
-static void rows_changed(void) {
+static void show_rows(void) {
     free(sidebar.found_for);
     sidebar.found_for = NULL;
 
-    // Its folder may be gone.
     if (is_naming() && name_row() == SIZE_MAX) {
         cancel_name();
     }
 
     check_name();
-    plan_question(0);
     platform_redraw();
+}
+
+static void rows_changed(void) {
+    show_rows();
+    plan_question(0);
 }
 
 static bool shows_contents(const char *folder, size_t length) {
@@ -251,14 +251,12 @@ static bool shows_contents(const char *folder, size_t length) {
     return false;
 }
 
-// Whether Git may have another answer after a change in a folder whose contents don't show.
 static bool may_change_colors(const char *path) {
     // Of what Git does for itself, only what is directly in its folder counts.
     if (strstr(path, "/.git/")) {
         return false;
     }
 
-    // Building a project can change files there all the time.
     for (size_t i = 0; i < sidebar.tree.count; i++) {
         if (sidebar.tree.rows[i].ignored && rest_of_path(sidebar.tree.rows[i].path, path)) {
             return false;
@@ -291,7 +289,6 @@ static void folder_changed(void *context, const char *path) {
     size_t length = strlen(path);
     size_t rules_length = strlen(rules);
 
-    // Git changes its own folder often, but only this part has rules about what to ignore.
     if (length > rules_length && strcmp(path + length - rules_length, rules) == 0) {
         length -= rules_length;
     }
@@ -334,13 +331,6 @@ void restart_sidebar(void) {
     }
 }
 
-void refresh_sidebar_now(void) {
-    if (workspace_folder()) {
-        tree_refresh(&sidebar.tree, workspace_folder());
-        rows_changed();
-    }
-}
-
 static void refresh_in_background(void *context) {
     tree_refresh(&refreshing.tree, refreshing.folder);
 }
@@ -375,6 +365,11 @@ void refresh_sidebar(void) {
         refreshing.folder = duplicate(workspace_folder());
         platform_background(refresh_in_background, show_refreshed, NULL);
     }
+}
+
+void sidebar_changed(void) {
+    show_rows();
+    refresh_sidebar();
 }
 
 bool over_sidebar(float x, float y) {
@@ -587,7 +582,6 @@ void open_sidebar_menu(float x, float y) {
     } else if (!sidebar.tree.rows[index].selected) {
         select_row(index);
     } else {
-        // New things go where the click was.
         set_path(&sidebar.cursor, sidebar.tree.rows[index].path);
     }
 
@@ -636,8 +630,16 @@ char *selected_folder(void) {
     return row->folder ? duplicate(row->path) : folder_of(row->path);
 }
 
+void add_to_sidebar(const char *path) {
+    tree_add(&sidebar.tree, workspace_folder(), path);
+}
+
+void remove_from_sidebar(const char *const *paths, size_t count) {
+    tree_remove(&sidebar.tree, paths, count);
+}
+
 void move_in_sidebar(const char *from, const char *to) {
-    tree_move(&sidebar.tree, from, to);
+    tree_move(&sidebar.tree, workspace_folder(), from, to);
 }
 
 void show_in_sidebar(const char *const *paths, size_t count) {
@@ -655,7 +657,7 @@ void show_in_sidebar(const char *const *paths, size_t count) {
         }
     }
 
-    rows_changed();
+    show_rows();
 
     for (size_t i = count; i-- > 0;) {
         size_t row = index_of(paths[i]);
@@ -894,7 +896,8 @@ bool run_in_sidebar(Command command, bool extend) {
         act(ACT_REDO);
         return true;
     default:
-        // The other keys would change the text, which doesn't have the cursor now.
+        // What moves in the text or edits it does nothing while the keys go to the files. Anything else leaves them and
+        // runs.
         return command_edits(command);
     }
 }
@@ -926,7 +929,7 @@ bool over_sidebar_edge(float x, float y) {
 }
 
 void drag_sidebar_edge(float x) {
-    sidebar.columns = (roundf(fit_width(x)) - 2 * FILE_LIST_SIDE) / app.left.view.font.cell_width;
+    sidebar.columns = (roundf(fit_width(x)) - 2 * FILE_LIST_SIDE_PADDING) / app.left.view.font.cell_width;
     place_sides();
     platform_redraw();
 }
@@ -970,7 +973,6 @@ static size_t current_row(void) {
     return sidebar.found;
 }
 
-// Everything that is in the folder, so that it is clear where the files go.
 static void draw_drop_folder(Frame *frame, const Theme *theme, Box list) {
     if (!drop_folder()) {
         return;

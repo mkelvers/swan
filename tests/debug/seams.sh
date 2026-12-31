@@ -1,6 +1,5 @@
 #!/bin/sh
-# Writes the headers that put the recorder in between Swan and the system, from the code of this folder.
-# Usage: seams.sh <folder for them>
+# Usage: seams.sh <folder for the headers>
 set -eu
 
 # A name in a comment isn't a function.

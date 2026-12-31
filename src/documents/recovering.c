@@ -14,7 +14,7 @@ typedef struct {
 static struct {
     bool scheduled;
     double seconds;
-    // Places of tabs that are gone. Each stays locked until Swan quits, so the next tabs use them again.
+    // The recovery files of closed tabs. Each stays locked until Swan quits, so the next tabs use them again.
     char **spare;
     size_t spare_count;
 } recovery;
@@ -64,7 +64,7 @@ void drop_copy(const RecoveryJob *copy) {
 void forget_recovery(Tab *tab) {
     drop_recovery(tab);
 
-    // While it is being written, recovery_done does this.
+    // While the file is being written, recovery_done does this.
     if (tab->recovery_path && !tab->recovery) {
         keep_spare(tab->recovery_path);
     } else {
@@ -147,7 +147,6 @@ void schedule_recovery(void) {
         return;
     }
 
-    // Large files take a while to write, so they are written less often.
     double delay = recovery.seconds * 10;
     recovery.scheduled = true;
     platform_after(delay > 1 ? delay : 1, write_recovery, NULL);
@@ -202,7 +201,6 @@ static void restore(Orphan *orphan) {
     add_tab();
     set_document(work->bytes, work->length, work->path, work->stamp, work->byte_order_mark);
 
-    // Its file goes on as the recovery file of the tab.
     Tab *tab = current_tab();
     tab->saved = 0;
     tab->half_written = work->half_written;

@@ -10,13 +10,13 @@
 #define SIZE_LIMIT ((size_t)16 * 1024 * 1024)
 
 typedef struct {
-    Buffer *text; // NULL if there is none.
+    Buffer *text;
     Endings endings;
-    bool known; // Whether it is what Git says now.
+    bool known;
 } Committed;
 
 static struct {
-    char *path; // NULL if the current tab has no marks.
+    char *path;
     uint64_t revision;
     Committed committed;
     bool outdated;
@@ -26,7 +26,7 @@ static struct {
     bool ready;
 } marks;
 
-// Only one at a time. It has what it works with to itself.
+// Only the background uses this while `running` is true.
 static struct {
     bool running;
     char *path;
@@ -116,7 +116,6 @@ static void show_marks(void *context) {
         marks.count = job.count;
         marks.ready = true;
 
-        // There may be another commit since.
         if (marks.outdated) {
             job.committed.known = false;
         }

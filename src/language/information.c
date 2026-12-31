@@ -21,13 +21,13 @@ static struct {
     size_t top;
     size_t select_from;
     size_t select_to;
-    Match unit; // What the click that began it selected.
+    Match clicked_unit;
     int clicks;
     bool leaving;
     double left;
     bool asking;
     Match word;
-    bool replacing; // The open popup is about something else, and stays if there is no answer.
+    bool replacing;
 } popup;
 
 void close_popup(void) {
@@ -45,7 +45,7 @@ static void open_popup(Note note, Match place, bool of_mouse) {
     popup.note = note;
     popup.select_from = 0;
     popup.select_to = 0;
-    popup.unit = (Match){0, 0};
+    popup.clicked_unit = (Match){0, 0};
     popup.place = place;
     popup.top = 0;
     popup.of_mouse = of_mouse;
@@ -61,7 +61,7 @@ bool is_asking(void) {
 }
 
 static bool touches(const Problem *problem, size_t offset) {
-    // One without any text still shows under the character that it is at.
+    // A problem without any text is still shown at the character there.
     size_t end = problem->end > problem->start ? problem->end : problem->end + 1;
 
     return offset >= problem->start && offset < end;
@@ -71,7 +71,6 @@ static void add_gap(Note *note) {
     note_add(note, "\n\n", note->length > 0 ? 2 : 0, 0);
 }
 
-// Empty if there are none. The place is where all of them are.
 static Note problems_at(size_t offset, Match *place) {
     size_t count;
     const Problem *problems = server_problems(app.server, app.left.path, &count);
@@ -146,7 +145,6 @@ static void leave_popup(void *unused) {
 }
 
 void move_near_popup(float x, float y) {
-    // One with selected text stays, so that there is time to copy it.
     if ((!has_popup() && !popup.asking) || !popup.of_mouse || popup.select_from != popup.select_to) {
         return;
     }
@@ -206,7 +204,7 @@ static Match popup_unit(size_t offset) {
 
 void click_popup(float x, float y, int clicks, bool extend) {
     popup.clicks = extend ? 1 : clicks;
-    popup.unit = extend ? (Match){popup.select_from, popup.select_from} : popup_unit(popup_offset(x, y));
+    popup.clicked_unit = extend ? (Match){popup.select_from, popup.select_from} : popup_unit(popup_offset(x, y));
     popup.leaving = false;
     drag_in_popup(x, y);
 }
@@ -217,8 +215,8 @@ void drag_in_popup(float x, float y) {
     }
 
     Match unit = popup_unit(popup_offset(x, y));
-    bool backward = unit.start < popup.unit.start;
-    popup.select_from = backward ? popup.unit.end : popup.unit.start;
+    bool backward = unit.start < popup.clicked_unit.start;
+    popup.select_from = backward ? popup.clicked_unit.end : popup.clicked_unit.start;
     popup.select_to = backward ? unit.start : unit.end;
     platform_redraw();
 }
@@ -282,12 +280,11 @@ static void described(const char *description, bool markdown) {
     }
 
     if (note.length > 0) {
-        // The problems are already open, and some of their text may be selected.
         size_t anchor = has_popup() && popup.select_from < note.length ? popup.select_from : 0;
         size_t head = has_popup() && popup.select_to < note.length ? popup.select_to : 0;
-        Match unit = has_popup() && popup.unit.end <= note.length ? popup.unit : (Match){0, 0};
+        Match unit = has_popup() && popup.clicked_unit.end <= note.length ? popup.clicked_unit : (Match){0, 0};
         open_popup(note, popup.word, of_mouse);
-        popup.unit = unit;
+        popup.clicked_unit = unit;
         popup.select_from = anchor;
         popup.select_to = head;
     } else if (!of_mouse) {

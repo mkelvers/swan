@@ -4,7 +4,9 @@
 #include "editor/text/unicode.h"
 #include "platform/platform.h"
 
-static NSInteger cut_count = -1; // The change count of the clipboard when files were last cut.
+#include <string.h>
+
+static NSInteger change_count_at_cut = -1;
 // Other programs only get valid text, but moving damaged text within Swan must not change it.
 static NSPasteboardType const exact_bytes = @"local.swan.editor.bytes";
 
@@ -31,10 +33,21 @@ char *platform_paste(size_t *length) {
     return copy;
 }
 
+static bool starts_with_mark(const char *text, size_t length) {
+    static const char mark[] = "\xEF\xBB\xBF";
+
+    return length >= sizeof mark - 1 && memcmp(text, mark, sizeof mark - 1) == 0;
+}
+
 void platform_copy(const char *text, size_t length) {
     NSPasteboard *clipboard = NSPasteboard.generalPasteboard;
     [clipboard clearContents];
     NSString *string = [[NSString alloc] initWithBytes:text length:length encoding:NSUTF8StringEncoding];
+
+    // NSString leaves out a byte order mark at the start.
+    if (!string || starts_with_mark(text, length)) {
+        [clipboard setData:[NSData dataWithBytes:text length:length] forType:exact_bytes];
+    }
 
     if (!string) {
         size_t repaired_length;
@@ -43,7 +56,6 @@ void platform_copy(const char *text, size_t length) {
                                                 length:repaired_length
                                               encoding:NSUTF8StringEncoding
                                           freeWhenDone:YES];
-        [clipboard setData:[NSData dataWithBytes:text length:length] forType:exact_bytes];
     }
 
     [clipboard setString:string forType:NSPasteboardTypeString];
@@ -59,7 +71,7 @@ void platform_copy_files(const char *const *paths, size_t count, bool cut) {
     NSPasteboard *clipboard = NSPasteboard.generalPasteboard;
     [clipboard clearContents];
     [clipboard writeObjects:urls];
-    cut_count = cut ? clipboard.changeCount : -1;
+    change_count_at_cut = cut ? clipboard.changeCount : -1;
 }
 
 static NSDictionary *only_files(void) {
@@ -73,7 +85,7 @@ bool platform_has_files(void) {
 char **platform_paste_files(size_t *count, bool *cut) {
     NSPasteboard *clipboard = NSPasteboard.generalPasteboard;
     NSArray<NSURL *> *urls = [clipboard readObjectsForClasses:@[ NSURL.class ] options:only_files()];
-    *cut = clipboard.changeCount == cut_count;
+    *cut = clipboard.changeCount == change_count_at_cut;
     *count = urls.count;
 
     if (urls.count == 0) {

@@ -5,7 +5,6 @@
 
 #include <math.h>
 
-// Three times as wide as the swan on the start view, which is in the middle of the window too.
 #define PANEL_WIDTH 585
 #define PANEL_MARGIN 24
 #define PANEL_PADDING 16

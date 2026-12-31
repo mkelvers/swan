@@ -1,10 +1,8 @@
-"""Whether everything that can be done ends without a crash."""
-
 import os
 
 
 def check_commands(checker):
-    """Whether each command and action ends without a crash. What they do is up to the other checks."""
+    """Only that nothing crashes. What the commands do is up to the other checks."""
     names = [line.split('"')[1].lower() for line in open(checker.session.program + "/commands.h")]
     folder = os.path.join(checker.options["source"], "src/actions")
     actions = sorted("%s: %s" % (part, name[:-2].replace("_", " ")) for part in os.listdir(folder) if os.path.isdir(folder + "/" + part) for name in os.listdir(folder + "/" + part) if name.endswith(".c"))

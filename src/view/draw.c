@@ -9,11 +9,11 @@
 #include <math.h>
 #include <string.h>
 
-// A line on screen. Finding its left edge can take a walk through the whole line, so that happens once for each frame.
+// Finding the left edge can take a walk through the whole line, so that happens once for each frame.
 typedef struct {
     size_t start;
     size_t end;
-    Place left;     // A little before the edge.
+    Place left;
     Place composed; // Where the text goes on after what is composed. On other lines, the offset is SIZE_MAX.
 } Shown;
 
@@ -28,7 +28,7 @@ typedef struct {
     float left;
     float start;
     float end;
-    const Shown *shown; // From the first line to the last one.
+    const Shown *shown;
     size_t first;
     size_t last;
 } Row;
@@ -38,7 +38,7 @@ static float column_x(const Row *row, size_t column) {
 }
 
 static size_t column_at(const Row *row, float x) {
-    // A float is too coarse to divide in, far along a very long line.
+    // Far along a very long line, a float is too coarse to divide.
     return x > row->left ? (size_t)(((double)x - (double)row->left) / (double)row->view->font.cell_width) : 0;
 }
 
@@ -61,14 +61,9 @@ static void make_room(const Row *row, size_t line, size_t first, Shown *shown) {
     }
 
     Place place = walk_to_offset(editor->buffer, line, head, editor->tab_width);
+    shown->composed = (Place){place.offset, view_composed(editor, editor->composition.length, place.column)};
 
-    if (place.offset < head) {
-        return;
-    }
-
-    shown->composed = (Place){head, view_composed(editor, editor->composition.length, place.column)};
-
-    if (head >= shown->left.offset) {
+    if (place.offset >= shown->left.offset) {
         return;
     }
 
@@ -101,7 +96,6 @@ static const Shown *shown_line(const Row *row, size_t line) {
     return &row->shown[line - row->first];
 }
 
-// The line of an offset, or the nearest one on screen.
 static size_t line_of(const Row *row, size_t offset) {
     size_t low = row->first;
     size_t high = row->last;
@@ -123,7 +117,6 @@ static Place past_composition(const Shown *shown, Place place) {
     return place.offset == shown->composed.offset ? shown->composed : place;
 }
 
-// Goes on to where a range starts, or to the right edge.
 static Place walk_to_start(const Row *row, const Shown *shown, Place place, size_t offset) {
     while (place.offset < offset && column_x(row, place.column) < row->end) {
         Place next = walk_over_next(row, past_composition(shown, place));
@@ -139,8 +132,6 @@ static Place walk_to_start(const Row *row, const Shown *shown, Place place, size
     return offset < shown->composed.offset ? place : past_composition(shown, place);
 }
 
-// Goes on to where a range ends, or to the end of the line or the right edge. A part of a character can't be marked, so
-// that is all of it.
 static Place walk_to_end(const Row *row, const Shown *shown, Place place, size_t offset) {
     size_t end = offset < shown->end ? offset : shown->end;
 
@@ -151,37 +142,88 @@ static Place walk_to_end(const Row *row, const Shown *shown, Place place, size_t
     return place.offset < offset ? past_composition(shown, place) : place;
 }
 
-// Goes on from the last place if it is on the way.
+// Without going on from the last place, a line with many ranges would be walked again for each.
 static Place walk_from(const Row *row, const Shown *shown, Place last, size_t offset) {
     bool on_the_way = last.offset >= shown->left.offset && last.offset <= offset;
 
     return walk_to_start(row, shown, on_the_way ? last : shown->left, offset);
 }
 
-static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
-                         uint32_t color) {
-    enum { DELETE = 0x7F };
-    unsigned char byte = (unsigned char)cluster[0];
-    char picture[3] = {'\xE2', '\x90', (char)(byte == DELETE ? 0xA1 : 0x80 + byte)};
-    size_t decoded;
+#define INVISIBLE_SIGN "\xE2\xAC\x9A"
 
-    if ((byte == ' ' && size == 1) || byte == '\t') {
-        return;
+static bool is_selector(uint32_t point) {
+    return (point >= 0xFE00 && point <= 0xFE0F) || (point >= 0xE0100 && point <= 0xE01EF);
+}
+
+static bool is_tag(uint32_t point) {
+    return point >= 0xE0020 && point <= 0xE007F;
+}
+
+static bool draws_nothing(uint32_t point) {
+    switch (point) {
+    case 0x180E: // Fonts have a picture for this one, which belongs in Mongolian words.
+        return false;
+    case 0x034F:
+    case 0x115F:
+    case 0x1160:
+    case 0x17B4:
+    case 0x17B5:
+    case 0x200C:
+    case 0x200D:
+    case 0x3164:
+    case 0xFFA0:
+    case 0xFFFC:
+        return true;
+    default:
+        return is_selector(point) || is_tag(point) || unicode_is_control(point);
+    }
+}
+
+static bool is_invisible(const char *cluster, size_t size) {
+    size_t step;
+
+    for (size_t i = 0; i < size; i += step) {
+        if (!draws_nothing(unicode_decode(cluster + i, size - i, &step))) {
+            return false;
+        }
     }
 
-    if (byte < 0x20 || byte == DELETE) {
-        cluster = picture;
-        size = sizeof picture;
-    } else if (byte >= 0x80 && size == 1 && unicode_decode(cluster, size, &decoded) == REPLACEMENT_CHARACTER) {
-        cluster = "\xEF\xBF\xBD";
-        size = 3;
+    return true;
+}
+
+static bool find_sign(const char *cluster, size_t size, char sign[3]) {
+    enum { DELETE = 0x7F, NEXT_LINE = 0x85, LINE_SEPARATOR = 0x2028, PARAGRAPH_SEPARATOR = 0x2029 };
+    size_t decoded;
+    uint32_t point = unicode_decode(cluster, size, &decoded);
+
+    if (point < 0x20 || point == DELETE) {
+        char picture[] = {'\xE2', '\x90', (char)(point == DELETE ? 0xA1 : 0x80 + point)};
+        memcpy(sign, picture, sizeof picture);
+    } else if (point == REPLACEMENT_CHARACTER && decoded == size) {
+        memcpy(sign, "\xEF\xBF\xBD", 3);
+    } else if (point == NEXT_LINE || point == LINE_SEPARATOR || point == PARAGRAPH_SEPARATOR) {
+        memcpy(sign, "\xE2\x90\xA4", 3);
+    } else if (is_invisible(cluster, size)) {
+        memcpy(sign, INVISIBLE_SIGN, 3);
+    } else {
+        return false;
+    }
+
+    return true;
+}
+
+static void draw_cluster(const Row *row, float y, size_t column, size_t columns, const char *cluster, size_t size,
+                         uint32_t color) {
+    if ((*cluster == ' ' && size == 1) || *cluster == '\t') {
+        return;
     }
 
     const FontSize *font = &row->view->font;
     float width = (float)columns * font->cell_width;
-    bool replaced = cluster == picture || (size == 3 && memcmp(cluster, "\xEF\xBF\xBD", 3) == 0);
+    char sign[3];
+    bool replaced = find_sign(cluster, size, sign);
     frame_character(row->frame, column_x(row, column), y, width, font->line_height,
-                    replaced ? row->theme->muted : color, cluster, size);
+                    replaced ? row->theme->muted : color, replaced ? sign : cluster, replaced ? sizeof sign : size);
 }
 
 static void draw_composition(const Row *row, float y, size_t column) {
@@ -198,6 +240,52 @@ static void draw_composition(const Row *row, float y, size_t column) {
 
     float x = column_x(row, start);
     frame_rectangle(row->frame, x, y + row->view->font.line_height - 2, column_x(row, column) - x, 1, row->theme->text);
+}
+
+static bool is_accent_or_symbol_mark(uint32_t point) {
+    return (point >= 0x1AB0 && point <= 0x1AFF) || (point >= 0x1DC0 && point <= 0x1DFF) ||
+           (point >= 0x20D0 && point <= 0x20FF) || (point >= 0xFE20 && point <= 0xFE2F);
+}
+
+static bool may_join(uint32_t point) {
+    enum { FIRST_THAT_JOINS = 0x590, COPYRIGHT = 0xA9, REGISTERED = 0xAE };
+    bool latin_or_greek = point >= 0x1E00 && point <= 0x1FFF;
+
+    return (point >= FIRST_THAT_JOINS && !latin_or_greek && !is_accent_or_symbol_mark(point)) || point == COPYRIGHT ||
+           point == REGISTERED;
+}
+
+static bool has_stray_joiner(const char *cluster, size_t size) {
+    size_t step;
+    uint32_t first = unicode_decode(cluster, size, &step);
+    bool may_be_keycap = (first >= '0' && first <= '9') || first == '#' || first == '*';
+
+    if (step == size || may_join(first) || draws_nothing(first)) {
+        return false;
+    }
+
+    bool stray = false;
+
+    for (size_t i = step; i < size; i += step) {
+        uint32_t point = unicode_decode(cluster + i, size - i, &step);
+        bool joiner = point == 0x200C || point == 0x200D;
+
+        if (may_join(point) && !draws_nothing(point)) {
+            return false;
+        }
+
+        stray |= joiner || is_tag(point) || (is_selector(point) && !(may_be_keycap && point <= 0xFE0F));
+    }
+
+    return stray;
+}
+
+static bool may_join_next(const Buffer *buffer, size_t offset) {
+    char next[4];
+    size_t length = buffer_read(buffer, offset, sizeof next, next);
+    size_t size;
+
+    return length > 0 && may_join(unicode_decode(next, length, &size));
 }
 
 static uint32_t state_color(const Theme *theme, LineState state) {
@@ -257,6 +345,10 @@ static size_t draw_text(const Row *row, size_t line, const Shown *shown, float y
         if (place.column + columns > first) {
             uint32_t color = text_color(row, line, shown->start, place.offset);
             draw_cluster(row, y, place.column, columns, cluster, size, color);
+
+            if (has_stray_joiner(cluster, size) && !may_join_next(buffer, place.offset + size)) {
+                draw_cluster(row, y, place.column, columns, INVISIBLE_SIGN, sizeof INVISIBLE_SIGN - 1, row->theme->muted);
+            }
         }
 
         place.offset += size;
@@ -275,7 +367,6 @@ static void draw_columns(const Row *row, float y, size_t from, size_t to, uint32
     }
 }
 
-// Returns where it begins, for the next range to go on from.
 static Place draw_range(const Row *row, size_t line, Place last, size_t start, size_t end, uint32_t color) {
     const Shown *shown = shown_line(row, line);
     bool continues = end > shown->end && line + 1 < buffer_line_count(row->editor->buffer);
@@ -314,7 +405,6 @@ static uint32_t severity_color(const Theme *theme, Severity severity) {
     return severity == PROBLEM_ERROR ? theme->error : severity == PROBLEM_WARNING ? theme->warning : theme->muted;
 }
 
-// Returns where it begins, for the next problem to go on from.
 static Place draw_wave(const Row *row, size_t line, Place last, const Problem *problem) {
     const Shown *shown = shown_line(row, line);
 
@@ -325,7 +415,6 @@ static Place draw_wave(const Row *row, size_t line, Place last, const Problem *p
     Place from = walk_from(row, shown, last, problem->start);
     Place to = walk_to_end(row, shown, from, problem->end);
 
-    // What goes on over several lines isn't underlined where a line has no text.
     if (to.column == from.column && problem->start < shown->start) {
         return last;
     }
@@ -349,7 +438,7 @@ static void draw_problems(const Row *row, DrawOptions options) {
     size_t top = shown_line(row, row->first)->start;
     size_t bottom = shown_line(row, row->last)->end;
 
-    // Where they overlap, the worst one has to stay visible.
+    // The worst problem has to be drawn last, so that it stays visible.
     for (int severity = PROBLEM_HINT; severity >= PROBLEM_ERROR; severity--) {
         Place last = {0};
 
@@ -369,7 +458,6 @@ static void draw_problems(const Row *row, DrawOptions options) {
     }
 }
 
-// The worst problem that starts on a line.
 static const Problem *problem_on(const Shown *shown, DrawOptions options) {
     size_t low = 0;
     size_t high = options.problem_count;
@@ -480,7 +568,6 @@ static float gap_height(const View *view) {
     return (float)view->gap_rows * view->font.line_height;
 }
 
-// The bars at the left edge, beside the line numbers.
 static void draw_changes(Frame *frame, const View *view, const Theme *theme, DrawOptions options) {
     enum { BAR = 4, GAP_WIDTH = 10, GAP_HEIGHT = 4 };
 
@@ -499,7 +586,6 @@ static void draw_changes(Frame *frame, const View *view, const Theme *theme, Dra
         }
 
         if (change->count == 0 && !open) {
-            // Between the lines where the old ones were.
             frame_rectangle(frame, 0, top - GAP_HEIGHT / 2, GAP_WIDTH, GAP_HEIGHT, theme->deleted);
             continue;
         }
@@ -509,7 +595,6 @@ static void draw_changes(Frame *frame, const View *view, const Theme *theme, Dra
     }
 }
 
-// Where the changes of the whole text are, beside the handle of the scrollbar.
 static void draw_change_map(Frame *frame, const View *view, const Editor *editor, const Theme *theme, Box handle,
                             DrawOptions options) {
     enum { WIDTH = 3, SHORTEST = 3 };
@@ -522,7 +607,7 @@ static void draw_change_map(Frame *frame, const View *view, const Editor *editor
         float bottom = view_snap(view, scroll_map(view, editor, change->start + change->count));
         bottom = fmaxf(bottom, top + SHORTEST);
 
-        // A long text can have many of them in the same place.
+        // A long text can have many changes in the same place.
         if (bottom <= reached && change_color(theme, change) == color) {
             continue;
         }
@@ -543,7 +628,6 @@ static void draw_tint(Frame *frame, const View *view, const Theme *theme, LineSt
     }
 }
 
-// What is behind the lines that were added or removed.
 static void draw_states(Frame *frame, const View *view, const Theme *theme, DrawOptions options, size_t first,
                         size_t last, float width) {
     for (size_t line = first; options.lines && line <= last; line++) {
@@ -714,7 +798,7 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         draw_link_line(&row);
     }
 
-    // Text scrolled sideways must not show under the line numbers.
+    // Covers text that is scrolled sideways under the line numbers.
     frame_rectangle(frame, 0, 0, text_left - 2, view->height, theme->background);
     draw_states(frame, view, theme, options, first, last, text_left - 2);
 
@@ -767,7 +851,6 @@ static View field_view(const View *view, const Editor *field, Box text) {
     inner.gap_rows = 0;
     inner.widest = 0;
 
-    // Keep the cursor in sight when the text is wider than the field.
     size_t column = walk_to_offset(field->buffer, 0, field->selections[0].head, field->tab_width).column;
     float room = text.width - view->font.cell_width;
     float cursor = (float)column * view->font.cell_width;

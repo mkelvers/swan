@@ -17,7 +17,7 @@ struct ProblemsJob {
     unsigned source;
     Problem *problems;
     size_t count;
-    Change *changes; // Those of the document since then.
+    Change *changes;
     size_t change_count;
 };
 
@@ -135,8 +135,7 @@ static Problem *place_problems(const Buffer *text, yyjson_val *list, unsigned so
     return problems;
 }
 
-// Takes them. The same problem can come from both sources, and stays for as long as one of them has it. Which one comes
-// first is chance, so the worse severity counts.
+// Takes them. Which source comes first is chance, so the worse severity counts.
 static void use_problems(Document *document, Problem *found, size_t found_count, unsigned source) {
     forget_from(document, source);
     // An edit can bring them to the same place in another order.
@@ -268,7 +267,6 @@ bool read_problems(Server *server, yyjson_doc *message) {
     file_was_read(server, path);
     free(path);
 
-    // The places are those of an older text, and newer ones are on their way.
     if (!document || (yyjson_is_int(version) && yyjson_get_sint(version) != document->version)) {
         return false;
     }
