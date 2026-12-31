@@ -10,9 +10,8 @@ typedef struct {
     size_t count;
     size_t selected;
 } PanelRows;
-// How many rows the window has room for below the text.
 size_t panel_row_limit(const View *view);
-// Counts from the first row, also beyond the last one.
+// The row can be beyond the last one.
 size_t panel_row_at(const View *view, float y);
 Box panel_box(const View *view, size_t rows);
 Box panel_text_box(const View *view);

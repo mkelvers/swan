@@ -48,7 +48,6 @@ static bool removes_much(const TSTree *tree, Change change) {
         return false;
     }
 
-    // Nodes are numbered in the order in which they start.
     TSTreeCursor cursor = ts_tree_cursor_new(root);
     uint32_t first = 0;
     uint32_t end = count - MANY_NODES;

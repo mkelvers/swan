@@ -10,17 +10,17 @@
 #define SYSTEM_PATH "/usr/bin:/bin:/usr/sbin:/sbin"
 
 static struct {
-    void (*found)(void); // NULL if the shell isn't running.
+    void (*found)(void);
     PlatformProcess *process;
     char *text;
     size_t length;
 } shell;
 
-// What else the shell prints comes before it.
 static void use_path(char *text) {
     char *path = NULL;
 
     for (char *line; (line = strsep(&text, "\n"));) {
+        // The last one counts, because the shell can print others before it.
         path = strncmp(line, "PATH=/", 6) == 0 ? line + 5 : path;
     }
 

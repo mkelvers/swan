@@ -10,17 +10,17 @@
 typedef struct {
     const LineChange *list;
     size_t count;
-    const Buffer *old; // The text from the last commit. NULL if there is none, or if it isn't known yet.
-    Endings endings;   // What Git does with those of the text that is there now.
-    uint64_t version;  // Another one for each list.
-    bool ready;        // False until the first list for the file is there.
+    const Buffer *old; // The text from the last commit. NULL if it has none, or if it isn't known yet.
+    Endings endings;
+    uint64_t version;
+    bool ready;
 } Marks;
-// The lines of the current tab that differ from the last commit. They are found in the background after the text has
-// changed or another tab has come, which redraws the window. Until then it returns the ones from before.
+// Works in the background, and redraws the window when it is done. Until then it returns the last marks, or none after
+// a change of tab. The list and the old text are only valid until the next call or the next event.
 Marks visible_marks(void);
-// What differs from an old text right now, and whether Git converts the line endings of the text that is there now. The
-// visible ones can be from before the last keys. The caller frees the list.
+// Compares with the text as it is now, while the visible marks can be from before the last keys. The caller frees the
+// list. `converted` means that old lines need the line endings of the document again.
 LineChange *compare_with(const Buffer *old, Endings endings, size_t *count, bool *converted);
-// Reads the last commit again. Call it when there may be another one.
+// Call it when there may be another commit.
 void refresh_marks(void);
 void stop_marking(void);

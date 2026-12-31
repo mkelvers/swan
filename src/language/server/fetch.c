@@ -10,7 +10,7 @@
 
 typedef struct {
     int status; // 0 if no website answered.
-    const char *url; // Where the last redirect led.
+    const char *url;
     const char *retry_after;
     const char *requests_left;
     const char *requests_again;
@@ -78,7 +78,6 @@ static char *on_one_line(const char *text, size_t length) {
     return line;
 }
 
-// GitHub, npm and Open VSX answer with JSON, and Go's proxy with plain text. Returns NULL for a page made for a browser.
 static char *message_in(const char *body, size_t length) {
     yyjson_doc *document = yyjson_read(body, length, 0);
     yyjson_val *root = yyjson_doc_get_root(document);
@@ -113,7 +112,6 @@ static char *read_message(const char *file) {
     return message;
 }
 
-// As “ until 21:43”, or empty if the website doesn't say when.
 static void say_until(char until[32], const Outcome *outcome) {
     const long long day = 24 * 60 * 60;
     long long now = (long long)time(NULL);
@@ -168,7 +166,7 @@ char *fetch(const char *url, const char *file) {
                                      "--output",      file,          "--url",      url,         NULL};
     char *output;
     size_t length;
-    // An empty answer leaves the file as it was.
+    // curl leaves the file as it was if the answer is empty.
     platform_delete(file);
     int result = platform_filter(arguments, "", 0, &output, &length);
 

@@ -7,14 +7,13 @@
 
 #include <inttypes.h>
 
-// All the old texts together.
 #define TOTAL_LIMIT ((size_t)64 * 1024 * 1024)
 #define HASH_LIMIT 65
 
 typedef struct {
     ComparedFile file;
-    char old[HASH_LIMIT]; // What Git has it as, or empty.
-    bool unsure; // It has another time than the index says, but may be the same.
+    char old[HASH_LIMIT]; // Empty if Git doesn't have it.
+    bool unsure;
     bool large;
 } Entry;
 typedef struct {
@@ -52,11 +51,9 @@ static bool is_commit(const char *folder, const char *name) {
     return found;
 }
 
-// The branch that the others are made from, with its full name.
 static char *find_main(const char *folder) {
     static const char *const usual[] = {"refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main",
                                         "refs/heads/master"};
-    // What the server that it was cloned from calls it.
     char *own = git_line(folder, (const char *const[]){"symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", NULL});
 
     if (own && is_commit(folder, own)) {
@@ -88,7 +85,6 @@ static const char *short_name(const char *branch) {
 
 static CompareResult find_start(const char *folder, Since since, char **commit, char **branch) {
     if (since == SINCE_COMMIT) {
-        // Without any commit, everything is new.
         *commit = is_commit(folder, "HEAD")
                       ? duplicate("HEAD")
                       : git_line(folder, (const char *const[]){"hash-object", "-t", "tree", "--stdin", NULL});
@@ -107,7 +103,6 @@ static bool is_file_mode(unsigned mode) {
     return mode == 0100644 || mode == 0100755 || mode == 0;
 }
 
-// Each has a line about it, and then its path. Returns whether there are conflicts.
 static bool read_changed(Entries *entries, const char *folder, const char *output, size_t length) {
     bool conflicts = false;
 
@@ -169,7 +164,6 @@ static void read_conflicts(Entries *entries, const char *folder, const char *out
 static void read_new(Entries *entries, const char *folder, const char *output, size_t length) {
     for (const char *path = output; path < output + length; path += strlen(path) + 1) {
         char *full = full_path(folder, path);
-        // A folder is a repository of its own.
         bool inner = *path && path[strlen(path) - 1] == '/';
         add_entry(entries, (Entry){.file = {.path = full, .opaque = inner || platform_is_link(full)}});
     }
@@ -209,14 +203,12 @@ static bool has_old_text(const Entry *entry) {
     return entry->file.old.there && !entry->file.opaque;
 }
 
-// Where the path of an entry has the part inside the folder.
 static size_t inner_start(const char *folder) {
     size_t length = strlen(folder);
 
     return length + (length == 0 || folder[length - 1] != '/');
 }
 
-// What Git has of some files is not what was in them.
 static void read_conversions(const GitPlace *place, Entries *entries) {
     size_t start = inner_start(place->folder);
     char *paths = NULL;
@@ -248,9 +240,8 @@ static void read_conversions(const GitPlace *place, Entries *entries) {
     free(paths);
 }
 
-// Asks about all the old texts at once.
 static bool ask_about(const char *folder, const Entries *entries, const char *how, char **output, size_t *length) {
-    // A line break takes the place of the end of each, and the last one still has its own.
+    // HASH_LIMIT has room for a hash and its line break. The last one also has a zero after it.
     char *question = allocate(entries->count * HASH_LIMIT + 1);
     size_t used = 0;
 
@@ -266,7 +257,7 @@ static bool ask_about(const char *folder, const Entries *entries, const char *ho
     return found;
 }
 
-// Reads the size at the end of a line, and goes to the next one. It is SIZE_MAX if Git doesn't have the text.
+// SIZE_MAX if Git doesn't have the text.
 static size_t read_size(const char **next, const char *end) {
     const char *line = *next;
     const char *stop = memchr(line, '\n', (size_t)(end - line));
@@ -354,7 +345,6 @@ static int by_name(const void *a, const void *b) {
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
-// Marks what Git prints the paths of as different.
 static bool mark_different(const GitPlace *place, const char *copy, const char *const *question, Entries *entries) {
     char *output;
     size_t length;
@@ -569,7 +559,6 @@ static void settle_guesses(const GitPlace *place, const char *commit, Entries *e
             large[large_count++] = file;
         }
 
-        // Most likely an unread one ends like the old text.
         settle_by(file, other && !unread ? &other->file.old : &file->old);
     }
 
@@ -598,7 +587,6 @@ CompareResult compare_files(const char *folder, Since since, Comparison *compari
     char *copy = result == COMPARED ? index_copy(place.index) : NULL;
 
     if (result == COMPARED && !copy) {
-        // Git can't read it either.
         result = is_unreadable(place.index) ? NO_REPOSITORY : NO_COPY;
     }
 

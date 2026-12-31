@@ -9,11 +9,11 @@
 #include <math.h>
 #include <string.h>
 
-// A line on screen. Finding its left edge can take a walk through the whole line, so that happens once for each frame.
+// Finding the left edge can take a walk through the whole line, so that happens once for each frame.
 typedef struct {
     size_t start;
     size_t end;
-    Place left;     // A little before the edge.
+    Place left;
     Place composed; // Where the text goes on after what is composed. On other lines, the offset is SIZE_MAX.
 } Shown;
 
@@ -28,7 +28,7 @@ typedef struct {
     float left;
     float start;
     float end;
-    const Shown *shown; // From the first line to the last one.
+    const Shown *shown;
     size_t first;
     size_t last;
 } Row;
@@ -38,7 +38,7 @@ static float column_x(const Row *row, size_t column) {
 }
 
 static size_t column_at(const Row *row, float x) {
-    // A float is too coarse to divide in, far along a very long line.
+    // Far along a very long line, a float is too coarse to divide.
     return x > row->left ? (size_t)(((double)x - (double)row->left) / (double)row->view->font.cell_width) : 0;
 }
 
@@ -61,14 +61,9 @@ static void make_room(const Row *row, size_t line, size_t first, Shown *shown) {
     }
 
     Place place = walk_to_offset(editor->buffer, line, head, editor->tab_width);
+    shown->composed = (Place){place.offset, view_composed(editor, editor->composition.length, place.column)};
 
-    if (place.offset < head) {
-        return;
-    }
-
-    shown->composed = (Place){head, view_composed(editor, editor->composition.length, place.column)};
-
-    if (head >= shown->left.offset) {
+    if (place.offset >= shown->left.offset) {
         return;
     }
 
@@ -101,7 +96,6 @@ static const Shown *shown_line(const Row *row, size_t line) {
     return &row->shown[line - row->first];
 }
 
-// The line of an offset, or the nearest one on screen.
 static size_t line_of(const Row *row, size_t offset) {
     size_t low = row->first;
     size_t high = row->last;
@@ -123,7 +117,6 @@ static Place past_composition(const Shown *shown, Place place) {
     return place.offset == shown->composed.offset ? shown->composed : place;
 }
 
-// Goes on to where a range starts, or to the right edge.
 static Place walk_to_start(const Row *row, const Shown *shown, Place place, size_t offset) {
     while (place.offset < offset && column_x(row, place.column) < row->end) {
         Place next = walk_over_next(row, past_composition(shown, place));
@@ -139,8 +132,6 @@ static Place walk_to_start(const Row *row, const Shown *shown, Place place, size
     return offset < shown->composed.offset ? place : past_composition(shown, place);
 }
 
-// Goes on to where a range ends, or to the end of the line or the right edge. A part of a character can't be marked, so
-// that is all of it.
 static Place walk_to_end(const Row *row, const Shown *shown, Place place, size_t offset) {
     size_t end = offset < shown->end ? offset : shown->end;
 
@@ -151,7 +142,7 @@ static Place walk_to_end(const Row *row, const Shown *shown, Place place, size_t
     return place.offset < offset ? past_composition(shown, place) : place;
 }
 
-// Goes on from the last place if it is on the way.
+// Without going on from the last place, a line with many ranges would be walked again for each.
 static Place walk_from(const Row *row, const Shown *shown, Place last, size_t offset) {
     bool on_the_way = last.offset >= shown->left.offset && last.offset <= offset;
 
@@ -319,7 +310,6 @@ static void draw_columns(const Row *row, float y, size_t from, size_t to, uint32
     }
 }
 
-// Returns where it begins, for the next range to go on from.
 static Place draw_range(const Row *row, size_t line, Place last, size_t start, size_t end, uint32_t color) {
     const Shown *shown = shown_line(row, line);
     bool continues = end > shown->end && line + 1 < buffer_line_count(row->editor->buffer);
@@ -358,7 +348,6 @@ static uint32_t severity_color(const Theme *theme, Severity severity) {
     return severity == PROBLEM_ERROR ? theme->error : severity == PROBLEM_WARNING ? theme->warning : theme->muted;
 }
 
-// Returns where it begins, for the next problem to go on from.
 static Place draw_wave(const Row *row, size_t line, Place last, const Problem *problem) {
     const Shown *shown = shown_line(row, line);
 
@@ -369,7 +358,6 @@ static Place draw_wave(const Row *row, size_t line, Place last, const Problem *p
     Place from = walk_from(row, shown, last, problem->start);
     Place to = walk_to_end(row, shown, from, problem->end);
 
-    // What goes on over several lines isn't underlined where a line has no text.
     if (to.column == from.column && problem->start < shown->start) {
         return last;
     }
@@ -393,7 +381,7 @@ static void draw_problems(const Row *row, DrawOptions options) {
     size_t top = shown_line(row, row->first)->start;
     size_t bottom = shown_line(row, row->last)->end;
 
-    // Where they overlap, the worst one has to stay visible.
+    // The worst problem has to be drawn last, so that it stays visible.
     for (int severity = PROBLEM_HINT; severity >= PROBLEM_ERROR; severity--) {
         Place last = {0};
 
@@ -413,7 +401,6 @@ static void draw_problems(const Row *row, DrawOptions options) {
     }
 }
 
-// The worst problem that starts on a line.
 static const Problem *problem_on(const Shown *shown, DrawOptions options) {
     size_t low = 0;
     size_t high = options.problem_count;
@@ -524,7 +511,6 @@ static float gap_height(const View *view) {
     return (float)view->gap_rows * view->font.line_height;
 }
 
-// The bars at the left edge, beside the line numbers.
 static void draw_changes(Frame *frame, const View *view, const Theme *theme, DrawOptions options) {
     enum { BAR = 4, GAP_WIDTH = 10, GAP_HEIGHT = 4 };
 
@@ -543,7 +529,6 @@ static void draw_changes(Frame *frame, const View *view, const Theme *theme, Dra
         }
 
         if (change->count == 0 && !open) {
-            // Between the lines where the old ones were.
             frame_rectangle(frame, 0, top - GAP_HEIGHT / 2, GAP_WIDTH, GAP_HEIGHT, theme->deleted);
             continue;
         }
@@ -553,7 +538,6 @@ static void draw_changes(Frame *frame, const View *view, const Theme *theme, Dra
     }
 }
 
-// Where the changes of the whole text are, beside the handle of the scrollbar.
 static void draw_change_map(Frame *frame, const View *view, const Editor *editor, const Theme *theme, Box handle,
                             DrawOptions options) {
     enum { WIDTH = 3, SHORTEST = 3 };
@@ -566,7 +550,7 @@ static void draw_change_map(Frame *frame, const View *view, const Editor *editor
         float bottom = view_snap(view, scroll_map(view, editor, change->start + change->count));
         bottom = fmaxf(bottom, top + SHORTEST);
 
-        // A long text can have many of them in the same place.
+        // A long text can have many changes in the same place.
         if (bottom <= reached && change_color(theme, change) == color) {
             continue;
         }
@@ -587,7 +571,6 @@ static void draw_tint(Frame *frame, const View *view, const Theme *theme, LineSt
     }
 }
 
-// What is behind the lines that were added or removed.
 static void draw_states(Frame *frame, const View *view, const Theme *theme, DrawOptions options, size_t first,
                         size_t last, float width) {
     for (size_t line = first; options.lines && line <= last; line++) {
@@ -758,7 +741,7 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         draw_link_line(&row);
     }
 
-    // Text scrolled sideways must not show under the line numbers.
+    // Covers text that is scrolled sideways under the line numbers.
     frame_rectangle(frame, 0, 0, text_left - 2, view->height, theme->background);
     draw_states(frame, view, theme, options, first, last, text_left - 2);
 
@@ -811,7 +794,6 @@ static View field_view(const View *view, const Editor *field, Box text) {
     inner.gap_rows = 0;
     inner.widest = 0;
 
-    // Keep the cursor in sight when the text is wider than the field.
     size_t column = walk_to_offset(field->buffer, 0, field->selections[0].head, field->tab_width).column;
     float room = text.width - view->font.cell_width;
     float cursor = (float)column * view->font.cell_width;

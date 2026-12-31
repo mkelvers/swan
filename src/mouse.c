@@ -43,10 +43,10 @@ static struct {
     float x;
     float y;
     bool inside;
-    bool command; // Held down.
+    bool command;
     double moved;
     bool hover_ticking;
-    bool clicked; // Until the mouse has left the place.
+    bool clicked;
     float clicked_x;
     float clicked_y;
     float rows_scrolled;
@@ -57,11 +57,10 @@ static struct {
     float drag_offset;
     int clicks;
     Match origin;
-    uint64_t revision; // Of the text that the origin is in.
+    uint64_t drag_revision;
     bool drag_ticking;
 } mouse;
 
-// Nobody who clicks is waiting for information, and a hand is never quite still.
 static void keep_quiet(float x, float y) {
     mouse.clicked = true;
     mouse.clicked_x = x;
@@ -87,7 +86,6 @@ static void hover_tick(void *unused) {
     }
 }
 
-// The bars beside changed lines are right at the edge of the sidebar.
 static bool over_edge(float x, float y) {
     return over_sidebar_edge(x, y) && !over_change(x, y);
 }
@@ -137,9 +135,8 @@ static Match unit_at(size_t offset, int clicks) {
     return unit;
 }
 
-// Ends the drag if the text has changed, as the origin is a place in the old one.
 static bool still_drags_text(void) {
-    if (mouse.drag == DRAG_TEXT && app.left.editor.revision != mouse.revision) {
+    if (mouse.drag == DRAG_TEXT && app.left.editor.revision != mouse.drag_revision) {
         mouse.drag = DRAG_NONE;
     }
 
@@ -359,7 +356,7 @@ void app_mouse_down(float x, float y, int clicks, bool extend) {
 
     mouse.drag = DRAG_TEXT;
     mouse.clicks = clicks;
-    mouse.revision = app.left.editor.revision;
+    mouse.drag_revision = app.left.editor.revision;
     mouse.origin = unit_at(view_offset_at(&app.left.view, &app.left.editor, left, top), clicks);
 
     if (extend) {
@@ -562,7 +559,6 @@ static void update_restore(void) {
     point_at_restore(over_restore(mouse.x, mouse.y) && over_document());
 }
 
-// While something is searched for, the match stays selected.
 static void point_in_listing(void) {
     bool may_select = mouse.inside && mouse.drag == DRAG_NONE && !has_panel() && !has_menu() && !is_finding();
 

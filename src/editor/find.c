@@ -20,10 +20,8 @@ static Reader reader_at(const Buffer *buffer, size_t offset) {
     return reader;
 }
 
-// Returns false at the end of the text.
 static bool read_character(Reader *reader, uint32_t *folded) {
     if (reader->available < sizeof reader->joined) {
-        // A piece may cut the character, or end here.
         size_t length = buffer_read(reader->buffer, reader->offset, sizeof reader->joined, reader->joined);
 
         if (length == 0) {
@@ -53,17 +51,17 @@ static bool read_character(Reader *reader, uint32_t *folded) {
     return true;
 }
 
-// Only as much of the query as was needed yet, because it can be as long as the text.
+// Has only as much of the query as was needed yet, because the query can be as long as the text.
 typedef struct {
     const char *query;
     size_t left;
     size_t count;
     size_t capacity;
     uint32_t *characters;
-    size_t *kept; // After this many characters, how many of the last ones are also the first ones.
+    size_t *kept; // For each number of characters, how many of the last ones are also the first ones.
 } Pattern;
 
-// Inside the loop of find_first, what is seldom needed makes the compiler's code for the rest slower.
+// Not inlined, because the compiler makes slower code for the loop of find_first with this in it.
 __attribute__((noinline)) static void read_pattern(Pattern *pattern, size_t count) {
     while (pattern->count < count && pattern->left > 0) {
         if (pattern->count == pattern->capacity) {
@@ -89,7 +87,7 @@ __attribute__((noinline)) static void read_pattern(Pattern *pattern, size_t coun
     }
 }
 
-// Otherwise a new start moves on by at least half of what matched, and looking at the rest again costs little.
+// If not, a new start moves on by at least half of what matched, and looking at the rest again costs little.
 static bool repeats_often(const Pattern *pattern, size_t matched) {
     return pattern->kept[matched] * 2 > matched;
 }
@@ -108,8 +106,8 @@ static size_t move_start(Reader *start, size_t matched, size_t kept) {
     return kept;
 }
 
-// Knuth-Morris-Pratt, which reads the text once however often the query repeats itself. It goes on from where the query
-// nearly matches, gives up where it no longer repeats itself, and moves `from` there.
+// Reads the text once, however often the query repeats itself. It gives up where the query no longer does, and moves
+// `from` there.
 __attribute__((noinline)) static bool find_repeating(const Buffer *buffer, Pattern *pattern, size_t *from,
                                                      size_t limit, Match *match) {
     Reader start = reader_at(buffer, *from);
@@ -140,7 +138,7 @@ __attribute__((noinline)) static bool find_repeating(const Buffer *buffer, Patte
         matched++;
 
         if (matched == pattern->count && pattern->left == 0) {
-            // In damaged text, it can begin with a byte from the middle of a character.
+            // In damaged text, a match can begin with a byte from the middle of a character.
             if (starts_character(buffer, start.offset)) {
                 *match = (Match){start.offset, reader.offset};
                 return true;
@@ -155,7 +153,6 @@ __attribute__((noinline)) static bool find_repeating(const Buffer *buffer, Patte
     return false;
 }
 
-// `text` holds the first `available` bytes at `offset`.
 static bool matches_at(const Buffer *buffer, size_t offset, const char *text, size_t available, const char *query,
                        size_t length, size_t *matched, size_t *end) {
     *matched = 0;
@@ -163,7 +160,7 @@ static bool matches_at(const Buffer *buffer, size_t offset, const char *text, si
     for (size_t position = 0; position < length; ++*matched) {
         char bytes[4];
 
-        // Reading the buffer is slow, so it is only for characters that a piece may cut.
+        // Reading the buffer is slow, so this is only for characters that a piece may cut.
         if (available < sizeof bytes) {
             available = buffer_read(buffer, offset, sizeof bytes, bytes);
             text = bytes;
@@ -215,7 +212,7 @@ static bool can_start(const char *text, size_t available, unsigned char first) {
     return other && text[0] == other[0] && (available < 2 || text[1] == other[1]);
 }
 
-// In ASCII text, a match has its letters exactly as far apart as the query does.
+// In ASCII text, a match has its letters as far apart as the query does. Any other byte counts as a possible match.
 static bool block_can_match(const char *text, unsigned char first, unsigned char last, size_t distance) {
     const unsigned char *starts = (const unsigned char *)text;
     const unsigned char *ends = starts + distance;
@@ -244,7 +241,7 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
     unsigned char first = point < 0x80 ? (unsigned char)point : NOT_ASCII;
     size_t distance = 0;
 
-    // Any further, and text between the two letters would go unseen by block_can_match.
+    // Text between two blocks that are further apart would go unseen by block_can_match.
     while (distance < BLOCK && distance + 1 < length && (unsigned char)query[distance + 1] < 0x80) {
         distance++;
     }
@@ -286,14 +283,14 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
                     continue;
                 }
 
-                // Reading the same text again and again takes long, but doing it a few times takes less than the pattern.
                 if (matched > 1 && wasted > PATIENCE + 2 * (from + i - begin)) {
                     read_pattern(&pattern, matched);
 
                     if (repeats_often(&pattern, matched)) {
                         from += i;
                         begin = from;
-                        // Then block_can_match has another try, as it is much faster where it can skip the text.
+                        // After that, block_can_match gets another try, because it is much faster where it can skip the
+                        // text.
                         size_t most = 16 * (wasted + matched);
                         found = find_repeating(buffer, &pattern, &from, limit - from > most ? from + most : limit, match);
                         // Going on for a few characters doesn't make up for a long match before them.
@@ -311,7 +308,7 @@ bool find_first(const Buffer *buffer, const char *query, size_t length, size_t f
         from += end;
     }
 
-    // Searching a large file for each match calls this very often.
+    // A search for every match in a large file calls this very often, so it skips `free` where it can.
     if (pattern.capacity > 0) {
         free(pattern.characters);
         free(pattern.kept);
@@ -379,14 +376,12 @@ bool find_covered(const Buffer *buffer, const char *query, size_t length, size_t
 
 bool find_last(const Buffer *buffer, const char *query, size_t length, size_t from, size_t limit, Match *match) {
     enum { LARGEST = 64 * 1024 };
-    // Small at first, as every match in it can be long.
     size_t window = 256;
 
     while (limit > from) {
         size_t start = limit - from > window ? limit - window : from;
 
         if (find_first(buffer, query, length, start, limit, match)) {
-            // A failed search leaves `match` as it is.
             for (size_t low = match->start + 1; low < limit;) {
                 size_t middle = low + (limit - low) / 2;
 

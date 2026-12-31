@@ -16,7 +16,7 @@
 void platform_redraw(void) {
 }
 
-// The tests have limits of their own.
+// These tests have time limits of their own, so they need no timers.
 void platform_after(double seconds, void (*callback)(void *), void *context) {
 }
 
@@ -80,7 +80,7 @@ static PlatformProcess *run(const char *script) {
 static void test_programs(void) {
     CHECK(!platform_start((const char *const[]){"no-such-program", NULL}, "/", hear, hear_end, &heard));
 
-    // Far more than a pipe holds, so both directions have to move at once.
+    // A pipe holds far less, so both directions have to move at once.
     PlatformProcess *echo = run("cat");
     CHECK(echo);
     char *bytes = malloc(sizeof heard.text);
@@ -92,14 +92,13 @@ static void test_programs(void) {
     CHECK(run("pwd; exit 3") && wait_for(heard_end, 20));
     CHECK(heard.ended == 1 && heard.length == 2 && memcmp(heard.text, "/\n", 2) == 0);
 
-    // A program that closed its input must not end Swan.
     PlatformProcess *deaf = run("exec 0<&-; sleep 0.3");
     bytes = malloc(100000);
     memset(bytes, 'x', 100000);
     platform_send(deaf, bytes, 100000);
     CHECK(wait_for(heard_end, 20));
 
-    // What was sent still arrives, and one that ignores its closed input is ended after a while.
+    // A program that ignores its closed input is ended after a while.
     char script[PATH_MAX + 100];
     snprintf(script, sizeof script, "read line; echo $$ > '%s/said'; exec sleep 100", getenv("HOME"));
     PlatformProcess *stubborn = run(script);
@@ -197,7 +196,7 @@ static void searched(ReferenceList list, SearchState state) {
     }
 }
 
-// The server has to start first.
+// The server gives no answer before it has started.
 static void search_in(size_t offset, const ServerFile *files, size_t count) {
     replied = false;
 
@@ -209,7 +208,7 @@ static void search_in(size_t offset, const ServerFile *files, size_t count) {
     CHECK(server_search_in(server, files, count, false) && wait_for(has_reply, 20));
 }
 
-// Uses the real server that comes with the developer tools.
+// clangd comes with the developer tools.
 static void test_clangd(void) {
     static const char code[] = "#include <studio.h>\n\nint main(void)\n{\n    printf(\"Hello\\n\");\n    return 0;\n}\n";
     snprintf(open_path, sizeof open_path, "%s/swan.c", getenv("HOME"));
@@ -250,7 +249,6 @@ static void test_clangd(void) {
     CHECK(server_define(server, open_path, one + 6, defined) && wait_for(has_reply, 10));
     CHECK(strstr(reply, "stdio.h:"));
 
-    // From there it goes on to the next file.
     char header[PATH_MAX];
     snprintf(header, sizeof header, "%.*s", (int)strcspn(reply, ":"), reply);
     size_t length;
@@ -279,7 +277,6 @@ static void write_text(const char *folder, const char *name, const char *text) {
     CHECK(file && fputs(text, file) >= 0 && fclose(file) == 0);
 }
 
-// Finds what is used in files that were never open, once clangd has read the whole project.
 static void test_clangd_project(void) {
     static const char code[] = "#include \"one.h\"\nint one(void) { return 1; }\n";
     char folder[PATH_MAX];
@@ -344,7 +341,7 @@ static void test_clangd_many(void) {
     server = server_open(NULL, open_path, text);
     replied = false;
 
-    // The server has to start first.
+    // The server gives no answer before it has started.
     for (int i = 0; i < 100 && !server_find_references(server, open_path, 4, count_references); i++) {
         wait_for(has_reply, 0.1);
     }
@@ -354,7 +351,7 @@ static void test_clangd_many(void) {
     buffer_free(text);
 }
 
-// The same without anything that tells clangd which files there are.
+// Nothing tells clangd which files there are.
 static void test_clangd_alone(void) {
     static const char code[] = "#include \"in/one.h\"\nint one(void) { return 1; }\n";
     static const char header[] = "#include <stdio.h>\nint one(void);\n";
@@ -384,7 +381,6 @@ static void test_clangd_alone(void) {
     search_in(one, files, 2);
     CHECK(strcmp(reply, "one.h!:1 one.c!:1 two.c:2 two.c:2 ") == 0);
 
-    // A changed file is read again.
     write_text(folder, "two.c", "#include <in/one.h>\n\n\nint two(void) { return one(); }\n");
     const ServerFile changed[] = {files[0], {other_path, platform_stamp(other_path)}};
     search_in(one, changed, 2);
@@ -392,7 +388,6 @@ static void test_clangd_alone(void) {
     write_text(folder, "two.c", other);
     server_close(server);
 
-    // It can also read them before it is asked, and then knows them without opening any.
     server = server_open(NULL, open_path, text);
     server_use_headers(server, (const char *const[]){option}, 1);
     const ServerFile again[] = {files[0], {other_path, platform_stamp(other_path)}};
@@ -407,7 +402,6 @@ static void test_clangd_alone(void) {
     CHECK(replied && strcmp(reply, "one.h!:1 one.c!:1 two.c:2 two.c:2 ") == 0);
     server_close(server);
 
-    // Once the folder of the header is known, a file that was read without it is read again.
     char three_path[PATH_MAX];
     snprintf(three_path, sizeof three_path, "%s/three.c", folder);
     write_text(folder, "three.c", "#include <in/one.h>\n\nint three(void) { return one() + one(); }\n");
@@ -429,7 +423,6 @@ static bool has_any(void) {
     return count > 0;
 }
 
-// clangd reads both kinds of files, and has to know which one it has.
 static void test_clangd_objc(void) {
     static const char c[] = "#include \"shape.h\"\nint size(void) { int id = LIMIT; return id; }\n";
     static const char objc[] = "#import <Foundation/Foundation.h>\n#import \"shape.h\"\n\n@interface Shape : NSObject\n"
@@ -469,7 +462,7 @@ static void test_clangd_objc(void) {
     CHECK(strstr(reply, "in/shape.h:0:8"));
     CHECK(!wait_for(has_any, 1));
 
-    // A mistake in it shows that clangd did read it.
+    // A mistake shows that clangd did read the header.
     static const char wrong[] = "[NSObject nothing]";
     size_t place = (size_t)(strstr(objc, "@(LIMIT)") - objc);
     buffer_replace(text, place, place + strlen("@(LIMIT)"), wrong, sizeof wrong - 1);
@@ -488,7 +481,7 @@ static void open_header(const char *folder, const char *name) {
     buffer_free(text);
 }
 
-// clangd can't tell what a header is in, so it has to hear that from Swan. What is only C has no mistakes either.
+// clangd can't tell the language of a header, so Swan has to say it.
 static void test_clangd_headers(void) {
     static const char view[] = "#import <Foundation/Foundation.h>\n@interface View : NSObject\n"
                                "@property(weak) id parent;\n@end\nint shared(void);\n";
@@ -533,7 +526,6 @@ static void test_clangd_headers(void) {
     open_header(folder, "wrong_plain.h");
     CHECK(wait_for(has_any, 30));
 
-    // It is also read as Objective-C while it isn't the open file.
     char header_path[PATH_MAX];
     snprintf(header_path, sizeof header_path, "%s/view.h", folder);
     open_header(folder, "use.m");
@@ -717,7 +709,6 @@ static void check_downloads(void) {
             continue;
         }
 
-        // It is only used once somebody has seen that it works.
         CHECK(!*download_error && strcmp(new_version, "1") == 0 && !server_command(language, &command));
         accept_version(&source, new_version);
         CHECK(server_command(language, &command) && !command.script);
@@ -726,18 +717,15 @@ static void check_downloads(void) {
         CHECK(wait_for(heard_end, 20) && strncmp(heard.text, "works\n", heard.length) == 0 && heard.length == 6);
         free_command(&command);
 
-        // There is nothing newer.
         download_server(&source, downloaded);
         CHECK(!*download_error && !*new_version);
     }
 
     ServerSource source;
     CHECK(!language_server_source(language_for("a.unchecked"), &source));
-    // Nothing is left of those that failed.
     shell("cd \"$HOME/Library/Application Support/Swan/Servers\";"
           "[ \"$(echo *)\" = 'gz-1 gz.versions plain-1 plain.versions tar-1 tar.versions zip-1 zip.versions' ]");
 
-    // The one before stays, as another Swan may be running it. Older ones go.
     CHECK(language_server_source(language_for("a.zip"), &source));
 
     for (const char *version = "2"; *version; version = *version == '2' ? "3" : "") {
@@ -837,11 +825,11 @@ static void check_path(const char *folder, const char *path, const char *script,
 static void test_path(const char *folder) {
     check_path(folder, SYSTEM_PATH, "#!/bin/sh\necho hello\necho PATH=no\n[ \"$1\" = -ilc ] && PATH=/mine:/bin \"$2\"\n",
                "/mine:/bin");
-    // A terminal has given the right one already.
+    // A PATH that isn't SYSTEM_PATH comes from a terminal, so it is right already.
     check_path(folder, "/other:/bin", "#!/bin/sh\necho PATH=/mine\n", "/other:/bin");
     check_path(folder, SYSTEM_PATH, "#!/bin/sh\nexit 1\n", SYSTEM_PATH);
     check_path(folder, SYSTEM_PATH, NULL, SYSTEM_PATH);
-    // One that waits for an answer doesn't hold up the servers for ever.
+    // A shell that waits for an answer must not hold up the servers for ever.
     check_path(folder, SYSTEM_PATH, "#!/bin/sh\nexec sleep 100\n", SYSTEM_PATH);
 }
 
@@ -853,7 +841,6 @@ static Release release_in(DownloadKind kind, const char *file, const char *text)
 
 #define SUM "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// What each site answers, cut down to what matters.
 static void test_releases(void) {
     static const char github[] =
         "{\"tag_name\":\"v2.0\",\"assets\":[{\"name\":\"other.zip\",\"browser_download_url\":\"https://x/other.zip\"},"
@@ -866,7 +853,7 @@ static void test_releases(void) {
     CHECK(release.version && !release.url && !release.checksum);
     free_release(&release);
 
-    // 64 bytes: a zero, and then all bits set.
+    // In hexadecimal, this hash is a zero byte and then only ff.
     release = release_in(DOWNLOAD_NPM, NULL,
                          "{\"version\":\"7.1.2\",\"dist\":{\"tarball\":\"https://x/a.tgz\",\"integrity\":\"sha512-AP//////////////"
                          "//////////////////////////////////////////////////////////////////////w==\"}}");
@@ -893,7 +880,7 @@ static void test_releases(void) {
     CHECK(!release.version);
     free_release(&release);
 
-    // A version becomes part of a path, and a link has to be a safe one.
+    // A version becomes part of a path, so this one could lead out of the folder.
     release = release_in(DOWNLOAD_NPM, NULL,
                          "{\"version\":\"../../x\",\"dist\":{\"tarball\":\"http://x/a.tgz\",\"integrity\":\"sha512-AAAA\"}}");
     CHECK(!release.version && !release.url && !release.checksum);
@@ -914,7 +901,7 @@ static void test_releases(void) {
     CHECK(!checksum_in(SUM "  b\n", "a") && !checksum_in("", "a"));
 }
 
-// Swan reads languages.toml once, so this needs a Swan of its own.
+// Swan reads languages.toml once, so this needs a process of its own.
 static void test_downloads(const char *folder) {
     char home[PATH_MAX];
     snprintf(home, sizeof home, "%s/downloads", folder);
@@ -937,7 +924,8 @@ static void test_programs_found(void) {
     test_path(getenv("HOME"));
 }
 
-// Most of the time goes to waiting for programs, so each test has a process and a home folder of its own.
+// Most of the time goes to waiting for programs, so the tests run at the same time, each in a process and a home folder
+// of its own.
 int main(int count, char **arguments) {
     static const struct {
         const char *name;
