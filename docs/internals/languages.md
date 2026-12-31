@@ -45,6 +45,7 @@ The name, `ruby` above, has to be the grammar's own: the one in `tree_sitter_rub
 | Setting | Meaning |
 |---|---|
 | `files` | Endings such as `"*.rb"`, or whole names such as `"Makefile"`. The first language that matches wins. |
+| `interpreters` | The programs that run its scripts, such as `sh`. Swan compares them with the first line, such as `#!/bin/sh`, if the name of the file says nothing. It leaves out the folder, `env` and the version. |
 | `grammar` | `git` is where it is. `rev` is a commit, tag or branch, and a full commit hash is the safest. `path` is the folder in it, if it has more than one grammar. |
 | `line_comments` | What starts a comment that ends with the line. Quotes and brackets don't get a partner there. |
 | `unpaired` | Characters that never get a partner, such as `'` in Rust. |

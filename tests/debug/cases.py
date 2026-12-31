@@ -139,11 +139,17 @@ def many_answers(folder):
         write(folder, "part%d.c" % i, "int part%d(void) {\n    return %d;\n}\n" % (i, i) * 300)
 
 
+def scripts_without_ending(folder):
+    write(folder, "hook", "#!/bin/sh\nset -eu\n\nfor name in a b; do\n    echo \"$name\"\ndone\n")
+    write(folder, "tool", "#!/usr/bin/env -S python3.12 -u\nimport os\n\nprint(os.getcwd(), 12)\n")
+
+
 CASES = {
     # What was wrong: the project, the languages, the checks that can see it, and how the reason starts if a check
     # rightly can't say anything.
     "typing in a long script inside a page": (embedded_code, "html,javascript,css", "editing,colours"),
     "a typo in a file with a long list in a text": (list_in_text, "go", "editing"),
+    "scripts without an ending": (scripts_without_ending, "bash,python", "colours"),
     "searching a large file": (large_file, "c", "speed"),
     "searching a very long line": (long_line, "javascript", "search,speed"),
     "searching for letters with a second sign": (other_letters, "c", "search", "the matches there are beside wide characters"),

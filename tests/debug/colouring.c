@@ -70,7 +70,9 @@ void describe_colors(Json *json, const Side *side) {
 
     json_close(json, ']');
     const Syntax *syntax = side->syntax;
-    const Language *language = side->path ? language_for(side->path) : NULL;
+    const Language *language = syntax       ? syntax->language
+                               : side->path ? language_of(side->path, side->editor.buffer)
+                                            : NULL;
     const char *status = !language                      ? "no_language"
                          : !language->installed         ? "not_installed"
                          : !language->grammar           ? "grammar_failed"

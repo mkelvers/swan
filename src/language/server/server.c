@@ -69,7 +69,7 @@ void server_rest(Server *server) {
 }
 
 static const Language *served_language(const char *path, const Buffer *text) {
-    const Language *language = path && *path == '/' ? language_for(path) : NULL;
+    const Language *language = path && *path == '/' ? language_of(path, text) : NULL;
 
     return language && language_server(language) && buffer_length(text) <= TEXT_LIMIT ? language : NULL;
 }

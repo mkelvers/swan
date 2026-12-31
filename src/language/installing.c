@@ -81,7 +81,7 @@ static void add_steps(bool check) {
 }
 
 static void start_server(const char *name) {
-    const Language *language = app.left.path ? language_for(app.left.path) : NULL;
+    const Language *language = app.left.path ? language_of(app.left.path, app.left.editor.buffer) : NULL;
     const char *server = language ? language_server(language) : NULL;
 
     if (server && strcmp(server, name) == 0) {
