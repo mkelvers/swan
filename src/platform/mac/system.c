@@ -25,6 +25,7 @@ static char *in_home(const char *place) {
 
 _Noreturn void platform_broken(const char *path, const char *problem) {
     fprintf(stderr, "swan: %s: %s\n", path, problem);
+    // Nobody sees what an app from the Finder prints.
     os_log_fault(OS_LOG_DEFAULT, "%{public}s: %{public}s", path, problem);
     abort();
 }
@@ -61,7 +62,6 @@ bool temporary_path(char path[PATH_MAX], const char *name) {
     return strlcat(path, name, PATH_MAX) < PATH_MAX;
 }
 
-// The process is in the name, so that nobody has to guess whether its Swan still runs.
 #define OWN_NAME "swan-editor-"
 
 char *platform_temporary_folder(void) {

@@ -53,9 +53,9 @@ static void draw_document(const Theme *theme) {
     draw_editor(&drawing.frame, &app.left.view, &side->editor, theme, options);
     frame_move(&drawing.frame, first, side->x, side->y);
     free(query);
-    // Lines that are scrolled half out of view go under it.
+    // After the text, because the bar covers lines that are scrolled half out of view.
     draw_tabs(&drawing.frame, theme);
-    // So do tabs that are scrolled to the side.
+    // After the tabs, because it covers those that are scrolled to the side.
     draw_sidebar(&drawing.frame, theme);
     draw_open_popup(&drawing.frame, theme);
     draw_find(&drawing.frame, theme, cursor_visible() && focused() == find_field() && !in_sidebar());
@@ -73,7 +73,6 @@ const Frame *app_draw(void) {
         draw_sidebar(&drawing.frame, theme);
     }
 
-    // The line below the title bar.
     if (!is_starting()) {
         frame_rectangle(&drawing.frame, 0, 0, app.width, 1, theme->border);
     }

@@ -67,7 +67,6 @@ static void add_match(Syntax *syntax, Match match) {
     syntax->matches[syntax->match_count++] = match;
 }
 
-// The tree is of the text from the base on.
 typedef struct {
     const Language *language;
     const TSTree *tree;
@@ -156,7 +155,6 @@ static void add_code(Syntax *syntax, Layer around, const TSQueryMatch *match, TS
 
     add_match(syntax, (Match){from, to, match->pattern_index, CODE, around.depth, language});
 
-    // The short ones can be parsed while drawing, so that they have their colours at once.
     if (to - from <= LONG_LINE_BYTES) {
         add_short_code(syntax, around, language, capture.node, start, end);
     } else {
@@ -302,7 +300,6 @@ static Block new_block(Syntax *syntax, size_t offset) {
         size_t after = next;
         piece = LONG_LINE_BYTES;
 
-        // Without the long lines around it, of which much less may be in sight.
         for (first = line; first > group && !is_long(text, first - 1);) {
             first--;
         }

@@ -20,7 +20,6 @@ static bool is_set(const char *value) {
     return strcmp(value, "unspecified") != 0 && strcmp(value, "unset") != 0;
 }
 
-// Returns false if the attribute doesn't tell.
 static bool read_text_attribute(const char *value, Endings *endings) {
     if (strcmp(value, "unset") == 0) {
         *endings = ENDINGS_KEPT;
@@ -40,14 +39,12 @@ static bool read_attributes(const char *const *values, Endings *endings) {
         return true;
     }
 
-    // This one says that the file is text, unless another one said something about that.
     *endings = ENDINGS_CONVERTED;
 
     return strcmp(values[EOL], "lf") == 0 || strcmp(values[EOL], "crlf") == 0;
 }
 
-// For files without attributes.
-static Endings usual_endings(const char *folder) {
+static Endings endings_without_attributes(const char *folder) {
     const char *const question[] = {"config", "--type=bool", "--get", "core.autocrlf", NULL};
     char *output;
     size_t length;
@@ -76,13 +73,14 @@ Conversion *find_conversions(const GitPlace *place, const char *paths, size_t le
         bool answered = true;
 
         for (size_t j = 0; j < ATTRIBUTES; j++) {
-            next_field(&next, end); // The path.
-            next_field(&next, end); // The attribute.
+            // The path and the attribute come before each value.
+            next_field(&next, end);
+            next_field(&next, end);
             values[j] = next_field(&next, end);
             answered &= values[j] != NULL;
         }
 
-        // Without an answer, the text can't be trusted.
+        // Without an answer, a repository could have asked for any conversion.
         conversions[i] = (Conversion){.opaque = !answered || is_set(values[FILTER]) || is_set(values[IDENT]) ||
                                                 is_set(values[ENCODING])};
 
@@ -90,7 +88,7 @@ Conversion *find_conversions(const GitPlace *place, const char *paths, size_t le
             continue;
         }
 
-        usual = asked ? usual : usual_endings(place->folder);
+        usual = asked ? usual : endings_without_attributes(place->folder);
         asked = true;
         conversions[i].endings = usual;
     }

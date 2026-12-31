@@ -17,7 +17,7 @@ static bool reads(const char *text, double font_size, ThemeSetting theme) {
            settings.view.font_size == (float)font_size && settings.view.theme == theme;
 }
 
-// Begins with a size of 20 and the light theme.
+// Before `text`, the size is 20 and the theme light.
 static bool complains(const char *text, const char *wanted, double font_size, ThemeSetting theme) {
     Settings settings = {.view = {.font_size = 20, .theme = THEME_LIGHT}};
     problems[0] = 0;
@@ -51,7 +51,7 @@ static void test_reading(void) {
 #define WRONG_THEME "theme has to be \"system\", \"light\" or \"dark\"\n"
 
 static void test_problems(void) {
-    // A wrong value stays as it was, and one that is missing is the default.
+    // A wrong value leaves the old one, and a missing one gives the default.
     static const char *const sizes[] = {"7.9", "41", "\"13\"", "nan", "[13]", "true"};
     static const char *const themes[] = {"\"blue\"", "1", "\"\"", "\"Dark\""};
     char text[64];
@@ -69,7 +69,6 @@ static void test_problems(void) {
     CHECK(complains("theme = \"dark\"\n[font_size]\na = 1", "line 2: " WRONG_SIZE, 20, THEME_DARK));
     CHECK(complains("font_size.a = 1", "line 1: " WRONG_SIZE, 20, THEME_SYSTEM));
 
-    // The line is that of the name.
     CHECK(complains("\nfontsize = 14", "line 2: there is no setting called “fontsize”\n", 13, THEME_SYSTEM));
     CHECK(complains("\nfonts = [\n1,\n]", "line 2: there is no setting called “fonts”\n", 13, THEME_SYSTEM));
     CHECK(complains("\n\na.b = 1", "line 3: there is no setting called “a”\n", 13, THEME_SYSTEM));
@@ -78,7 +77,6 @@ static void test_problems(void) {
     CHECK(complains("\n[[editor]]\na = 1\n[[editor]]", "line 2: there is no setting called “editor”\n", 13,
                     THEME_SYSTEM));
 
-    // Each one is told.
     CHECK(complains("font_size = 1\ntheme = 2\nx = 3\n",
                     "line 1: " WRONG_SIZE "line 2: " WRONG_THEME "line 3: there is no setting called “x”\n", 20,
                     THEME_LIGHT));
@@ -110,13 +108,11 @@ static void test_editing(void) {
     CHECK(becomes("font_size = 100\nother = 1\n", 14, "font_size = 14\nother = 1\n"));
     CHECK(becomes("font_size = 13", (double)14.1f, "font_size = 14.1"));
 
-    // Without one it gets a line of its own, outside every table.
     CHECK(becomes("", 14, "font_size = 14\n"));
     CHECK(becomes("# font_size = 13", 14, "# font_size = 13\nfont_size = 14\n"));
     CHECK(becomes("theme = \"dark\"\r\n", 14, "theme = \"dark\"\r\nfont_size = 14\r\n"));
     CHECK(becomes("[a]\nfont_size = 1\n", 14, "font_size = 14\n[a]\nfont_size = 1\n"));
 
-    // Nothing changes without a reason.
     CHECK(becomes("# Mine", 13, "# Mine") && becomes("font_size = 14.0", 14, "font_size = 14.0"));
 
     CHECK(becomes("font_size = ", 14, NULL) && becomes("theme = \"dark\nfont_size = 13", 14, NULL));

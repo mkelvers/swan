@@ -8,7 +8,6 @@
 
 #include <string.h>
 
-// Longer than any in the code, so that none of them ends it.
 static size_t fence_for(const char *code) {
     size_t longest = 2;
 

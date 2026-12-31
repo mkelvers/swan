@@ -12,7 +12,7 @@ enum { NAME_REACH = 1024 };
 static struct {
     Match place;
     bool pointing;
-    char *path; // Where it leads, or NULL while that isn't known or if it leads nowhere.
+    char *path; // NULL until the server answers, and also after it if the link leads nowhere.
     Position start;
     Position end;
 } pointed;
@@ -27,7 +27,6 @@ static bool is_mark(size_t offset) {
     return buffer_read(app.left.editor.buffer, offset, 1, &byte) == 1 && strchr("\"'`<>", byte);
 }
 
-// The name of a file has signs between its words, and leads there as a whole.
 static bool string_around(size_t offset, Match *place) {
     const Buffer *buffer = app.left.editor.buffer;
     size_t line = buffer_line_at(buffer, offset);
@@ -106,7 +105,7 @@ bool follow_link(size_t offset) {
         return false;
     }
 
-    // Going there leaves the link.
+    // Going there leaves the link, which would free the path.
     char *path = pointed.path;
     pointed.path = NULL;
     go_to_definition(offset, path, pointed.start, pointed.end);
