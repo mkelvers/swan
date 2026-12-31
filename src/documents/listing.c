@@ -14,7 +14,6 @@
 
 #define OPEN_SECONDS 0.004
 
-// Of texts that were read again. Their colors take many times as much.
 #ifndef READ_AGAIN_LIMIT
 #define READ_AGAIN_LIMIT ((size_t)2 * 1024 * 1024)
 #endif
@@ -23,10 +22,10 @@ typedef struct {
     char *path;
     Buffer *text;
     FileStamp stamp; // Zero if the text can't be read again.
-    size_t name; // The line with its name.
+    size_t name;
     Syntax *syntax;
-    bool colored; // Only files that were in sight are.
-    bool read_again; // Its text can go when it is out of sight.
+    bool colored;
+    bool read_again;
 } Source;
 
 typedef struct {
@@ -48,8 +47,8 @@ struct Listing {
     size_t source_count;
     size_t source_capacity;
     ListedLine *lines;
-    Target *targets; // One for each line.
-    size_t *codes;   // The source that each line is from.
+    Target *targets;
+    size_t *codes;   // The source of each line, or NOWHERE.
     size_t line_count;
     size_t line_capacity;
     Use *uses;
@@ -60,7 +59,7 @@ struct Listing {
     char *text;
     size_t length;
     size_t capacity;
-    ReadingAgain *reading; // NULL if it isn't running.
+    ReadingAgain *reading;
     size_t read_again_bytes;
     size_t first_source_shown;
     size_t last_source_shown;
@@ -119,7 +118,7 @@ void listing_free(Listing *list) {
         }
     }
 
-    // The colors of 400 files take 14 ms, and the texts of 10,000 files 12 ms.
+    // In the background, because the colors of 400 files take 14 ms, and the texts of 10,000 files 12 ms.
     platform_background(free_list, nothing_to_do, list);
 }
 
@@ -181,7 +180,6 @@ void listing_add_line(Listing *list, ListedLine line, Target target) {
     list->highest_number = line.number > list->highest_number ? line.number : list->highest_number;
 }
 
-// A message can have several lines, but it gets only one.
 void listing_add_words(Listing *list, const char *words) {
     size_t length = strlen(words);
 
@@ -203,7 +201,6 @@ void listing_add_gap(Listing *list) {
 }
 
 void listing_add_name(Listing *list, size_t source, LineState state) {
-    // What is gone can't be opened.
     Target target = {state == LINE_REMOVED ? NOWHERE : source, 0, false};
     const char *path = list->sources[source].path;
     const char *rest = list->folder ? rest_of_path(list->folder, path) : NULL;
@@ -248,7 +245,7 @@ void listing_forget_text(Listing *list, size_t source) {
 }
 
 void listing_finish(Listing *list) {
-    // Every text has a line.
+    // The list needs at least one line, because every text has one.
     if (list->line_count == 0) {
         listing_add_line(list, (ListedLine){0}, (Target){.source = NOWHERE});
     }
@@ -265,7 +262,7 @@ static Tab *tab_for(const Listing *list) {
     for (size_t i = 0; i < tab_count(); i++) {
         const Listing *other = tab_at(i)->listing;
 
-        // The name of the main branch can change, but not which list it is.
+        // The name of the main branch can change, but it is still the same list.
         if (other && other->kind == list->kind && same_folder(other->folder, list->folder) &&
             (list->kind != LISTING_USES || strcmp(other->name, list->name) == 0)) {
             return tab_at(i);
@@ -281,7 +278,7 @@ static size_t next_place(const Listing *list, size_t line, bool down) {
     while (down ? next + 1 < list->line_count : next > 0) {
         next += down ? 1 : (size_t)-1;
 
-        if (list->targets[next].place) {
+        if (list->targets[next].is_stop) {
             return next;
         }
     }
@@ -328,7 +325,7 @@ void show_listing(Listing *list) {
     restart_blink();
 }
 
-// The files are in the order of their paths. Without this one it is the next one, or else the number of files.
+// The files are sorted by path. Without this path, returns the next one, or the number of files.
 static size_t source_from(const Listing *list, const char *path) {
     size_t low = 0;
     size_t high = list->source_count;
@@ -351,12 +348,11 @@ static bool same_target(const Listing *list, size_t a, size_t b) {
            !list->lines[a].name && !list->lines[b].name;
 }
 
-// The first line for this line of a source, or else for the one before it, which can be the name of the source.
 static size_t line_for(const Listing *list, size_t source, size_t line) {
     size_t name = list->sources[source].name;
     size_t next = source + 1;
 
-    // One that is only there for its old lines has no name.
+    // The source of the old lines has no name in the list, so its `name` is 0.
     while (next < list->source_count && list->sources[next].name <= name) {
         next++;
     }
@@ -388,7 +384,6 @@ static size_t line_for(const Listing *list, size_t source, size_t line) {
     return found;
 }
 
-// The line that leads to the same place in another version of the list.
 static size_t line_again(const Listing *old, size_t line, const Listing *list) {
     size_t last = list->line_count - 1;
     size_t known = line < old->line_count ? line : old->line_count - 1;
@@ -403,7 +398,6 @@ static size_t line_again(const Listing *old, size_t line, const Listing *list) {
         return line < last ? line : last;
     }
 
-    // Lines that were removed all lead to the one after them.
     size_t first = known;
 
     while (first > 0 && same_target(old, first - 1, known)) {
@@ -452,7 +446,7 @@ static bool same_list(const Listing *old, const Listing *list) {
     return !buffer_difference(app.left.editor.buffer, list->shown, &change);
 }
 
-// Opening the languages again would show all of it without colors for a moment. Both have their files in the same order.
+// Opening the languages again would show all of it without colors for a moment. Both lists are sorted by path.
 static void keep_colors(Listing *old, Listing *list) {
     for (size_t i = 0, next = 0; i < list->source_count; i++) {
         Source *source = &list->sources[i];
@@ -493,7 +487,6 @@ static void keep_colors(Listing *old, Listing *list) {
     }
 }
 
-// The offset of the same character in another version of the list.
 static size_t offset_again(const Listing *old, size_t offset, const Listing *list) {
     Position position = position_at(app.left.editor.buffer, offset);
     position.line = line_again(old, position.line, list);
@@ -514,7 +507,6 @@ void renew_listing(Listing *list) {
         return;
     }
 
-    // Somebody at the very top of the changes wants to see new ones there.
     bool stays = view->scroll_y > 0 || list->kind == LISTING_USES;
     size_t new_top = stays ? line_again(old, top, list) : 0;
     bool selects = selection.anchor != selection.head;
@@ -535,7 +527,6 @@ void mark_listing(bool more) {
     platform_redraw();
 }
 
-// The use at the offset, or else the first one on its line.
 static const Use *use_near(const Listing *list, size_t offset) {
     const Buffer *text = app.left.editor.buffer;
     size_t line = buffer_line_at(text, offset);
@@ -571,7 +562,6 @@ void open_from_listing(size_t offset) {
         return;
     }
 
-    // The name of a file leads to the first place in it.
     if (list->lines[line].name && next_place(list, line, true) > line &&
         list->targets[next_place(list, line, true)].source == list->targets[line].source) {
         line = next_place(list, line, true);
@@ -588,7 +578,6 @@ void open_from_listing(size_t offset) {
     free(path);
 }
 
-// Returns false if what is there leads nowhere.
 static bool line_under(float x, float y, size_t *line) {
     const View *view = &app.left.view;
     const Listing *list = current_listing();
@@ -673,7 +662,7 @@ static void read_texts(void *context) {
         char error[ERROR_LIMIT];
         LoadedFile file;
 
-        // A new file can be too large to read for nothing.
+        // Without this, a changed file would be read for nothing, however large it is.
         if (!same_stamp(platform_stamp(reading->files[i].path), reading->files[i].stamp) ||
             !document_load(reading->files[i].path, &file, error)) {
             continue;

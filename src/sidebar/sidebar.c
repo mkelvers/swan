@@ -165,7 +165,8 @@ static float fit_width(float width) {
 float sidebar_space(void) {
     float columns = sidebar.columns > 0 ? sidebar.columns : DEFAULT_COLUMNS;
 
-    return workspace_folder() ? fit_width(roundf(2 * FILE_LIST_SIDE + columns * app.left.view.font.cell_width)) : 0;
+    return workspace_folder() ? fit_width(roundf(2 * FILE_LIST_SIDE_PADDING + columns * app.left.view.font.cell_width))
+                              : 0;
 }
 
 static Box list_box(void) {
@@ -918,7 +919,7 @@ bool over_sidebar_edge(float x, float y) {
 }
 
 void drag_sidebar_edge(float x) {
-    sidebar.columns = (roundf(fit_width(x)) - 2 * FILE_LIST_SIDE) / app.left.view.font.cell_width;
+    sidebar.columns = (roundf(fit_width(x)) - 2 * FILE_LIST_SIDE_PADDING) / app.left.view.font.cell_width;
     place_sides();
     platform_redraw();
 }

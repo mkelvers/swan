@@ -10,8 +10,7 @@
 #include <string.h>
 
 enum { SIZE_LIMIT = 4 * 1024 * 1024, AHEAD_LIMIT = 2000 };
-// The project is searched in parts of so many files, and the headers come from the first one alone. All of Linux would
-// give clangd 3,800 folders to look for each header in.
+// All of Linux at once would give clangd 3,800 folders to look for each header in.
 #ifndef SEARCH_PART
 #define SEARCH_PART 20000
 #endif
@@ -24,33 +23,33 @@ typedef struct {
 
 typedef struct {
     char *folder;
-    bool deep; // Also what is in the folders in it.
+    bool deep;
     char *name; // NULL if only the headers matter.
     char *open; // The server has this file already, however large it is.
-    char *root; // The folder without links.
-    Strings visited; // Without links too, in order.
+    char *root;
+    Strings visited;
     Strings folders;
     size_t next_folder;
     IgnoredPaths ignored; // The server never hears of these files, but the others can include them.
     Strings ignored_folders;
     Strings ignored_paths;
-    bool later; // The headers are known already.
-    Strings paths; // Of this part, in the order of their names, without the folders.
-    Strings includes; // Each begins with its quote or <.
-    Strings headers; // Options for the folders that an #include counts from.
+    bool later;
+    Strings paths;
+    Strings includes;
+    Strings headers;
     Strings ignored_read;
     ServerFile *files;
     size_t file_count;
     ServerFile *found;
     size_t found_count;
-    bool left_out; // The list may miss uses.
+    bool left_out;
 } Search;
 
 static struct {
-    Search *latest; // The one that somebody waits for.
+    Search *latest;
     void (*found)(FoundFiles found);
-    char *folder; // The one that the headers are of.
-    char *sought; // The one that they are being looked for in.
+    char *folder;
+    char *sought;
     Strings headers;
     ServerFile *files;
     size_t file_count;
@@ -111,7 +110,6 @@ static size_t depth_of(const char *path) {
     return depth;
 }
 
-// Two headers can have the same name, and then the one nearest to the top is the more likely one.
 static int by_depth(const void *a, const void *b) {
     size_t x = depth_of(*(char *const *)a);
     size_t y = depth_of(*(char *const *)b);
@@ -281,7 +279,6 @@ static bool in_word(char byte) {
            (unsigned char)byte >= 0x80;
 }
 
-// Where a comment, a string or a character that begins at the offset ends, or the offset itself.
 static size_t skip_quiet(const char *text, size_t length, size_t offset) {
     char first = text[offset];
     char second = offset + 1 < length ? text[offset + 1] : 0;
@@ -289,7 +286,6 @@ static size_t skip_quiet(const char *text, size_t length, size_t offset) {
 
     if (first == '/' && second == '/') {
         for (; i < length && text[i] != '\n'; i++) {
-            // A line that ends with a backslash goes on in the next one.
             i += text[i] == '\\' && i + 1 < length;
         }
     } else if (first == '/' && second == '*') {
@@ -309,7 +305,6 @@ static size_t skip_quiet(const char *text, size_t length, size_t offset) {
     return i < length ? i : length;
 }
 
-// What only comments and strings mention isn't used there. Common words are in most files that way.
 static bool has_word(const char *text, size_t length, const char *word) {
     size_t size = strlen(word);
 
@@ -324,7 +319,7 @@ static bool has_word(const char *text, size_t length, const char *word) {
         size_t end = i;
         bool number = text[i] >= '0' && text[i] <= '9';
 
-        // As in 1'000.
+        // In 1'000, the ' begins no character.
         while (end < length && (in_word(text[end]) || (number && text[end] == '\''))) {
             end++;
         }
@@ -368,7 +363,6 @@ static void read_includes(Strings *includes, const char *text, size_t length) {
 
         at = skip_spaces(at + 1, stop);
 
-        // Objective-C has its own word for it.
         const char *word = begins_with(at, stop, "import") ? "import" : "include";
 
         if (!begins_with(at, stop, word)) {
@@ -480,7 +474,6 @@ static void find_header(Search *search, const char *quoted, bool ignored, size_t
 }
 
 static void find_headers(Search *search) {
-    // An ignored header can include more of them.
     while (search->includes.count > 0) {
         Strings includes = search->includes;
         search->includes = (Strings){0};
@@ -589,7 +582,6 @@ static void free_search(Search *search) {
     free(search);
 }
 
-// Without a workspace it is the repository. A file in neither has only its own folder, as that can be the home folder.
 static char *folder_now(bool *deep) {
     const char *path = app.left.path;
     *deep = true;
@@ -612,6 +604,7 @@ static char *folder_now(bool *deep) {
     }
 
     free(folder);
+    // This can be the home folder, which is too large to search.
     *deep = false;
     size_t length = (size_t)(name_of(path) - path);
 
@@ -626,8 +619,8 @@ static void share_headers(void) {
         if (strcmp(folder, project.folder) == 0) {
             server_use_headers(app.server, (const char *const *)project.headers.items, project.headers.count);
 
-            // Indexing 10,000 files took clangd 25 seconds and 1 GB of memory. In a large project every file waits until
-            // it matters.
+            // Indexing 10,000 files took clangd 25 seconds and 1 GB of memory. In a large project every file waits
+            // until it matters.
             if (project.file_count <= AHEAD_LIMIT) {
                 server_read_ahead(app.server, project.files, project.file_count);
             }

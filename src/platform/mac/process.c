@@ -55,7 +55,7 @@ static void free_process(void *context) {
 static void leave(PlatformProcess *process) {
     if (--process->users == 0) {
         dispatch_queue_t writer = process->writer;
-        // What is still being written goes first.
+        // Bytes that are still being written use the process.
         dispatch_async_f(writer, process, free_process);
         dispatch_release(writer);
     }
@@ -100,7 +100,7 @@ static void *read_answers(void *context) {
     kill(process->child, SIGKILL);
     siginfo_t info;
 
-    // Only the main thread collects it, so that nobody signals a number that already belongs to another program.
+    // Only the main thread collects the program, so that nobody signals a number that already belongs to another one.
     while (waitid(P_PID, (id_t)process->child, &info, WEXITED | WNOWAIT) < 0 && errno == EINTR) {
     }
 
@@ -132,7 +132,7 @@ static bool open_pipe(int ends[2]) {
         return false;
     }
 
-    // Other programs that Swan starts would otherwise keep the pipe open.
+    // Without this, other programs that Swan starts would keep the pipe open.
     fcntl(ends[0], F_SETFD, FD_CLOEXEC);
     fcntl(ends[1], F_SETFD, FD_CLOEXEC);
 

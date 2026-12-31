@@ -10,7 +10,6 @@ void suggest_after_deleting(void);
 void close_suggestions(void);
 bool suggestions_visible(void);
 bool over_suggestions(float x, float y);
-// Returns false if the command isn't for the list.
 bool run_in_suggestions(Command command);
 void click_suggestion(float y);
 void scroll_suggestions(long rows);

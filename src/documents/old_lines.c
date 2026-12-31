@@ -10,23 +10,20 @@
 #include <math.h>
 #include <string.h>
 
-// Wider than the bars, and up to the line numbers.
 #define BAR_ROOM 14
-// The mark for lines that are gone is thin.
 #define MARK_ROOM 6
 
 struct OldLines {
     OpenChange shown;
     Buffer *text;
     Endings endings;
-    uint64_t version; // Of the marks that it was last matched with.
+    uint64_t marks_version;
 };
 
 static OldLines *current(void) {
     return current_tab() ? current_tab()->old_lines : NULL;
 }
 
-// What is in the window stays there, unless it is one of the old lines.
 static void set_gap(size_t line, size_t rows) {
     View *view = &app.left.view;
     double line_height = (double)view->font.line_height;
@@ -74,11 +71,11 @@ static bool touch(size_t start, size_t count, size_t other, size_t other_count) 
 static void follow_change(const Marks *marks) {
     OldLines *old = current();
 
-    if (!old || !marks->ready || old->version == marks->version) {
+    if (!old || !marks->ready || old->marks_version == marks->version) {
         return;
     }
 
-    old->version = marks->version;
+    old->marks_version = marks->version;
     old->endings = marks->endings;
     const LineChange *was = &old->shown.change;
     Change change;
@@ -87,7 +84,7 @@ static void follow_change(const Marks *marks) {
     for (size_t i = 0; marks->old && i < marks->count; i++) {
         const LineChange *now = &marks->list[i];
 
-        // Only the old text keeps its line numbers while someone types, and only the new one while someone commits.
+        // While somebody types, only the old text keeps its line numbers. When somebody commits, only the new one does.
         if (committed ? touch(now->start, now->count, was->start, was->count)
                       : touch(now->old_start, now->old_count, was->old_start, was->old_count)) {
             old->shown.change = *now;
@@ -169,14 +166,13 @@ void click_change(float x, float y) {
 
     OldLines *old = allocate(sizeof *old);
     current_tab()->old_lines = old;
-    old->version = marks.version;
+    old->marks_version = marks.version;
     old->text = buffer_copy(marks.old);
     old->endings = marks.endings;
     old->shown = (OpenChange){*change, old->text, syntax_open(app.left.path, old->text), false};
     set_gap(change->start, change->old_count);
     size_t start = buffer_line_start(app.left.editor.buffer, line_of(change));
     editor_select(&app.left.editor, start, start);
-    // Of a long change, the beginning may be out of sight.
     View *view = &app.left.view;
     view->scroll_y = fmin(view->scroll_y, (double)change->start * (double)view->font.line_height);
     refresh(app.left.editor.revision);
@@ -195,7 +191,7 @@ static void restore(const Buffer *text, const LineChange *change, bool converted
     char *lines = allocate(length);
     buffer_read(text, old_start, length, lines);
 
-    // Git makes "\n" of each "\r\n" in the file, so its lines have to become like the others again.
+    // Git makes "\n" of each "\r\n" in the file, so the old lines have to become like the others again.
     if (converted && strcmp(editor->newline, "\r\n") == 0) {
         char *matched = match_newlines(editor, lines, length, &length);
         free(lines);
@@ -206,7 +202,6 @@ static void restore(const Buffer *text, const LineChange *change, bool converted
     free(lines);
 }
 
-// As one edit. Those that aren't wanted have been left out of the list.
 static void restore_all(const Buffer *text, const LineChange *list, size_t count, bool converted) {
     Editor *editor = &app.left.editor;
 

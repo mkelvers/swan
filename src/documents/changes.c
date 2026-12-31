@@ -10,7 +10,6 @@
 
 enum { LINES_AROUND = 3 };
 
-// All the texts together.
 #define TOTAL_LIMIT ((size_t)64 * 1024 * 1024)
 // Git looks at as much of a file to tell whether it is text.
 #define LOOKED_AT 8000
@@ -20,10 +19,10 @@ typedef struct {
     Buffer *text;
 } Unsaved;
 
-// Only one at a time. It has what it works with to itself.
+// Only the background uses this while `running` is true.
 static struct {
     bool running;
-    bool opening;
+    bool list_wanted;
     Since since;
     char *folder;
     Unsaved *unsaved;
@@ -34,18 +33,17 @@ static struct {
 } job;
 
 static struct {
-    bool opening; // Someone asked for a list that isn't there yet.
+    bool list_wanted;
     Since since;
     bool outdated;
     bool planned;
-    double rested; // When Git may be asked again without a pause.
-    uint64_t tab;  // The one with a list that was in sight last, or 0.
+    double earliest_start;
+    uint64_t listed_tab;
 } state;
 
 static size_t count_lines(const Buffer *text) {
     size_t count = buffer_line_count(text);
 
-    // The break at the end of a file doesn't start a line.
     return buffer_line_start(text, count - 1) == buffer_length(text) ? count - 1 : count;
 }
 
@@ -61,7 +59,7 @@ static char *copy_text(const Buffer *text, size_t *length) {
     return bytes;
 }
 
-// What the file has now, with the changes that aren't saved yet. Returns false if it isn't shown.
+// The caller frees the bytes.
 static bool read_text(const char *path, char **bytes, size_t *length) {
     char *composed = platform_compose(path);
     const Buffer *unsaved = NULL;
@@ -91,10 +89,10 @@ static bool read_text(const char *path, char **bytes, size_t *length) {
 }
 
 typedef struct {
-    size_t source; // What the lines lead to, or NOWHERE.
+    size_t source; // NOWHERE if a click opens nothing.
     size_t old_source;
     size_t new_source;
-    size_t line_count; // Of the new one.
+    size_t new_line_count;
 } Sources;
 
 static void add_same(Listing *list, const Sources *sources, size_t line, size_t end) {
@@ -105,8 +103,9 @@ static void add_same(Listing *list, const Sources *sources, size_t line, size_t 
 }
 
 static void add_change(Listing *list, const Sources *sources, const LineChange *change) {
-    // Without anything after them, they lead to the end.
-    size_t next = change->start < sources->line_count || change->start == 0 ? change->start : sources->line_count - 1;
+    // With no lines after them, removed lines lead to the end of the file.
+    bool inside = change->start < sources->new_line_count || change->start == 0;
+    size_t next = inside ? change->start : sources->new_line_count - 1;
 
     for (size_t i = 0; i < change->old_count; i++) {
         listing_add_code(list, sources->old_source, change->old_start + i, (ListedLine){.state = LINE_REMOVED},
@@ -121,24 +120,24 @@ static void add_change(Listing *list, const Sources *sources, const LineChange *
 }
 
 static void add_lines(Listing *list, const Sources *sources, const LineChange *changes, size_t count) {
-    size_t shown = 0; // The lines before it are in the list, or left out.
+    size_t next = 0;
 
     for (size_t i = 0; i < count; i++) {
         const LineChange *change = &changes[i];
         size_t start = change->start > LINES_AROUND ? change->start - LINES_AROUND : 0;
 
-        if (i > 0 && start > shown) {
+        if (i > 0 && start > next) {
             listing_add_gap(list);
         }
 
-        add_same(list, sources, start > shown ? start : shown, change->start);
+        add_same(list, sources, start > next ? start : next, change->start);
         add_change(list, sources, change);
-        shown = change->start + change->count;
-        size_t end = shown + LINES_AROUND;
-        end = end > sources->line_count ? sources->line_count : end;
+        next = change->start + change->count;
+        size_t end = next + LINES_AROUND;
+        end = end > sources->new_line_count ? sources->new_line_count : end;
         end = i + 1 < count && end > changes[i + 1].start ? changes[i + 1].start : end;
-        add_same(list, sources, shown, end);
-        shown = end > shown ? end : shown;
+        add_same(list, sources, next, end);
+        next = end > next ? end : next;
     }
 }
 
@@ -158,7 +157,6 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
 
     *total += length + file->old.length;
     bool converts = text && converts_endings(file->endings, text, length);
-    // Only for comparing, because the editor shows what is on the disk.
     char *unified = converts ? memcpy(allocate(length), text, length) : NULL;
     size_t unified_length = converts ? unify_endings(unified, length) : length;
     const char *now_text = unified ? unified : text ? text : "";
@@ -167,7 +165,7 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
                                         unified_length, &count);
     free(unified);
     Buffer *now = buffer_new(text, length);
-    Sources sources = {.line_count = count_lines(now)};
+    Sources sources = {.new_line_count = count_lines(now)};
     sources.new_source = listing_add_source(list, file->path, now, (FileStamp){0});
     Buffer *old = buffer_new(file->old.text, file->old.length);
     sources.old_source = listing_add_source(list, file->path, old, (FileStamp){0});
@@ -179,7 +177,6 @@ static void add_file(Listing *list, ComparedFile *file, size_t *total) {
 }
 
 static void find_changes(void *context) {
-    // Without the wait for the main thread, which can be busy when the list is ready.
     double start = platform_time();
     Comparison comparison;
     job.result = compare_files(job.folder, job.since, &comparison);
@@ -205,7 +202,7 @@ static bool lists_changes(const Listing *list) {
     return list && listing_kind(list) != LISTING_USES;
 }
 
-// The workspace, or else the folder of the current file. It is owned, and NULL if there is neither.
+// NULL without a workspace and a file. The caller frees it.
 static char *folder_to_compare(void) {
     if (workspace_folder()) {
         return duplicate(workspace_folder());
@@ -258,20 +255,20 @@ static void start(void) {
         return;
     }
 
-    char *folder = state.opening ? folder_to_compare() : NULL;
+    char *folder = state.list_wanted ? folder_to_compare() : NULL;
     const Listing *shown = current_listing();
 
-    if (!state.opening && lists_changes(shown)) {
+    if (!state.list_wanted && lists_changes(shown)) {
         folder = duplicate(listing_folder(shown));
         state.since = listing_kind(shown) == LISTING_BRANCH_CHANGES ? SINCE_BRANCH : SINCE_COMMIT;
     }
 
-    job.opening = state.opening;
-    state.opening = false;
+    job.list_wanted = state.list_wanted;
+    state.list_wanted = false;
     state.outdated = false;
 
     if (!folder) {
-        if (job.opening) {
+        if (job.list_wanted) {
             tell_failure(NO_REPOSITORY);
         }
 
@@ -295,7 +292,7 @@ static void start_as_planned(void *context) {
 }
 
 static void plan(void) {
-    double wait = state.rested - platform_time();
+    double wait = state.earliest_start - platform_time();
     state.outdated = true;
 
     if (job.running || state.planned) {
@@ -318,14 +315,13 @@ static bool is_shown(const Listing *list) {
 }
 
 static void show_list(void) {
-    char *folder = job.opening ? folder_to_compare() : NULL;
-    // Another folder may be open by now.
+    char *folder = job.list_wanted ? folder_to_compare() : NULL;
     bool opens = folder && strcmp(folder, job.folder) == 0;
     free(folder);
 
     if (job.list && opens) {
         show_listing(job.list);
-        state.tab = current_tab()->id;
+        state.listed_tab = current_tab()->id;
     } else if (job.list && is_shown(job.list)) {
         renew_listing(job.list);
     } else {
@@ -349,11 +345,11 @@ static void show_found(void *context) {
     free(job.unsaved);
     char *folder = job.folder;
     // Git can take long in a large project, and shouldn't be busy all the time.
-    state.rested = now + 2 * job.took;
+    state.earliest_start = now + 2 * job.took;
     show_list();
     free(folder);
 
-    if (state.opening) {
+    if (state.list_wanted) {
         start();
     } else if (state.outdated) {
         plan();
@@ -361,7 +357,7 @@ static void show_found(void *context) {
 }
 
 void show_changes(Since since) {
-    state.opening = true;
+    state.list_wanted = true;
     state.since = since;
     start();
 }
@@ -375,8 +371,8 @@ void refresh_changes(void) {
 void follow_changes(void) {
     uint64_t tab = lists_changes(current_listing()) ? current_tab()->id : 0;
 
-    if (tab != state.tab) {
-        state.tab = tab;
+    if (tab != state.listed_tab) {
+        state.listed_tab = tab;
         refresh_changes();
     }
 }
