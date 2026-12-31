@@ -28,12 +28,15 @@ static struct {
     PlatformWatch *linked_watch;
     FileStamp stamp;
     Settings working;
-    bool size_unsaved;
-    double zoomed;
+    // What the user sees, which is ahead of the file until it is saved.
+    Settings shown;
+    bool unsaved[SETTING_COUNT];
+    double changed;
     bool waiting;
     SaveJob *writing;
     FileStamp replaced;
-    double written;
+    Settings written;
+    bool writes[SETTING_COUNT];
     bool open_when_written;
 } own;
 
@@ -45,23 +48,32 @@ static void folder_changed(void *context, const char *path) {
     check_settings();
 }
 
-static void save_size(bool now);
+static void save(bool now);
+
+static bool any(const bool list[SETTING_COUNT]) {
+    for (SettingId id = 0; id < SETTING_COUNT; id++) {
+        if (list[id]) {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 static void save_when_quiet(void *unused) {
     (void)unused;
-    double left = own.zoomed + SAVE_SECONDS - platform_time();
-    own.waiting = own.size_unsaved && left > 0;
+    double left = own.changed + SAVE_SECONDS - platform_time();
+    own.waiting = any(own.unsaved) && left > 0;
 
     if (own.waiting) {
         platform_after(left, save_when_quiet, NULL);
     } else {
-        save_size(false);
+        save(false);
     }
 }
 
 static void save_soon(void) {
-    own.size_unsaved = true;
-    own.zoomed = platform_time();
+    own.changed = platform_time();
 
     if (!own.waiting) {
         own.waiting = true;
@@ -70,17 +82,24 @@ static void save_soon(void) {
 }
 
 static void apply(Settings settings) {
-    Settings before = own.working;
+    Settings before = own.shown;
+
+    for (SettingId id = 0; id < SETTING_COUNT; id++) {
+        own.unsaved[id] = own.unsaved[id] && settings_same(id, &settings, &own.working);
+
+        if (!own.unsaved[id]) {
+            settings_copy(id, &settings, &own.shown);
+        }
+    }
+
     own.working = settings;
 
-    if (settings.view.font_size != before.view.font_size) {
-        own.size_unsaved = false;
-    } else if (own.size_unsaved) {
-        // The file may have been wrong when the text was zoomed.
+    if (any(own.unsaved)) {
+        // The file may have been wrong when the setting was changed.
         save_soon();
     }
 
-    change_view(&before.view, &settings.view);
+    change_view(&before.view, &own.shown.view);
 }
 
 static void read_settings(void) {
@@ -166,6 +185,7 @@ void check_settings(void) {
 
 void start_settings(void) {
     own.working = settings_default();
+    own.shown = own.working;
     own.folder = platform_config_folder();
 
     if (own.folder) {
@@ -223,27 +243,39 @@ void open_settings(void) {
 void zoom_to(float size) {
     // Two decimals, so that the file has the same size as the window.
     set_font_size(roundf(size * 100) / 100);
+    own.shown.view.font_size = app.font_size;
+    own.unsaved[SETTING_FONT_SIZE] = true;
     save_soon();
+}
+
+static void change_text(Editor *editor, SettingId id) {
+    size_t length = buffer_length(editor->buffer);
+    char *text = allocate(length);
+    buffer_read(editor->buffer, 0, length, text);
+    SettingEdit edit;
+
+    if (settings_edit(text, length, id, &own.written, &edit) && edit.text[0]) {
+        editor_checkpoint(editor, EDIT_OTHER, edit.start);
+        editor_change(editor, edit.start, edit.end, edit.text, strlen(edit.text));
+    }
+
+    free(text);
 }
 
 // Without this, saving the tab later would take the change back.
 static void change_tab(Tab *tab, FileStamp stamp) {
     Side *side = side_of(tab);
     Editor *editor = &side->editor;
-    size_t length = buffer_length(editor->buffer);
-    char *text = allocate(length);
-    buffer_read(editor->buffer, 0, length, text);
     bool modified = is_modified(tab);
     uint64_t before = editor->revision;
-    SettingEdit edit;
     side->stamp = stamp;
 
-    if (settings_edit(text, length, SETTING_FONT_SIZE, own.written, &edit) && edit.text[0]) {
-        editor_checkpoint(editor, EDIT_OTHER, edit.start);
-        editor_change(editor, edit.start, edit.end, edit.text, strlen(edit.text));
+    for (SettingId id = 0; id < SETTING_COUNT; id++) {
+        if (own.writes[id]) {
+            change_text(editor, id);
+        }
     }
 
-    free(text);
     // With unsaved changes, no revision has what is in the file now.
     tab->saved = modified ? 0 : editor->revision;
 
@@ -259,8 +291,8 @@ static void change_tab(Tab *tab, FileStamp stamp) {
     }
 }
 
-static void size_written(void *context) {
-    if (wait_for_answer(size_written, context)) {
+static void settings_written(void *context) {
+    if (wait_for_answer(settings_written, context)) {
         return;
     }
 
@@ -279,20 +311,26 @@ static void size_written(void *context) {
     own.open_when_written = false;
 
     if (job->succeeded) {
-        own.working.view.font_size = (float)own.written;
+        for (SettingId id = 0; id < SETTING_COUNT; id++) {
+            if (own.writes[id]) {
+                settings_copy(id, &own.written, &own.working);
+            }
+        }
 
         if (tab && exists(own.replaced) && same_stamp(side_of(tab)->stamp, own.replaced)) {
             change_tab(tab, job->stamp);
         }
     } else {
-        own.size_unsaved = true;
+        for (SettingId id = 0; id < SETTING_COUNT; id++) {
+            own.unsaved[id] = own.unsaved[id] || own.writes[id];
+        }
     }
 
     check_settings();
 
     if (!job->succeeded) {
         char problem[ERROR_LIMIT];
-        snprintf(problem, sizeof problem, "Couldn’t save the size of the text. %.200s", job->error);
+        snprintf(problem, sizeof problem, "Couldn’t save the settings. %.200s", job->error);
         report(problem);
     }
 
@@ -309,11 +347,29 @@ static void size_written(void *context) {
     }
 }
 
-static void save_size(bool now) {
-    // A size that somebody wrote into the file since then wins.
+// What can't be edited stays unsaved, so that Swan tries again once the file is right.
+static void edit_file(LoadedFile *file) {
+    own.written = own.shown;
+
+    for (SettingId id = 0; id < SETTING_COUNT; id++) {
+        SettingEdit edit;
+        bool possible = own.unsaved[id] && settings_edit(file->bytes, file->length, id, &own.shown, &edit);
+        own.writes[id] = possible && edit.text[0];
+        own.unsaved[id] = own.unsaved[id] && !possible;
+
+        if (own.writes[id]) {
+            char *edited = settings_edited(file->bytes, file->length, &edit, &file->length);
+            free(file->bytes);
+            file->bytes = edited;
+        }
+    }
+}
+
+static void save(bool now) {
+    // What somebody wrote into the file since then wins.
     check_settings();
 
-    if (!own.size_unsaved || !own.path) {
+    if (!any(own.unsaved) || !own.path) {
         return;
     }
 
@@ -335,41 +391,33 @@ static void save_size(bool now) {
         return;
     }
 
-    SettingEdit edit;
-    bool possible = settings_edit(file.bytes, file.length, SETTING_FONT_SIZE, (double)app.font_size, &edit);
+    edit_file(&file);
 
-    // It stays unsaved if the file is wrong, so that Swan tries again once it is right.
-    if (!possible || !edit.text[0]) {
+    if (!any(own.writes)) {
         free(file.bytes);
-        own.size_unsaved = !possible;
         return;
     }
 
-    size_t length;
-    char *edited = settings_edited(file.bytes, file.length, &edit, &length);
-    free(file.bytes);
-    own.size_unsaved = false;
     own.replaced = file.stamp;
-    own.written = (double)app.font_size;
-    own.writing = job_for(edited, length, file.byte_order_mark);
+    own.writing = job_for(file.bytes, file.length, file.byte_order_mark);
 
     if (now) {
         save_job_run(own.writing);
-        size_written(own.writing);
+        settings_written(own.writing);
     } else {
-        platform_background(save_job_run, size_written, own.writing);
+        platform_background(save_job_run, settings_written, own.writing);
     }
 }
 
-void save_zoom(void) {
-    save_size(true);
+void save_settings(void) {
+    save(true);
 }
 
-bool is_saving_zoom(void) {
+bool is_saving_settings(void) {
     return own.writing;
 }
 
-bool wait_for_zoom(Tab *tab) {
+bool wait_for_settings(Tab *tab) {
     if (!own.writing || tab_of(own.path) != tab) {
         return false;
     }

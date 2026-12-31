@@ -37,5 +37,4 @@ Editor *focused(void);
 // Call it after the window, the sidebar or the bar with the tabs has another size.
 void place_sides(void);
 void set_font_size(float size);
-// Only applies what is different, so that a size from zooming stays until the setting itself changes.
 void change_view(const ViewSettings *before, const ViewSettings *now);

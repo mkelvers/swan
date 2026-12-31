@@ -64,7 +64,7 @@ static bool any_saving(uint64_t only) {
         }
     }
 
-    return only == 0 && is_saving_zoom();
+    return only == 0 && is_saving_settings();
 }
 
 static bool must_wait(Closing what, uint64_t only) {
@@ -320,7 +320,7 @@ bool app_close_tab(void) {
 
 // If this returns true, Swan ends, so what the user gave up is thrown away in here and never before.
 bool app_may_close(void) {
-    save_zoom();
+    save_settings();
     forget_definition();
 
     return may_close(CLOSE_WINDOW, 0, NULL);

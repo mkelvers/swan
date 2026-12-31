@@ -195,7 +195,7 @@ bool save_tab(Tab *tab, bool choose_path) {
         return true;
     }
 
-    if (wait_for_zoom(tab_with(id))) {
+    if (wait_for_settings(tab_with(id))) {
         return true;
     }
 
@@ -204,7 +204,7 @@ bool save_tab(Tab *tab, bool choose_path) {
     }
 
     // The write of the settings may have begun while the question was open.
-    if (wait_for_zoom(tab)) {
+    if (wait_for_settings(tab)) {
         return true;
     }
 

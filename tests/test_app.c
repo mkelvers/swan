@@ -5108,7 +5108,7 @@ static void test_slow_zoom(void) {
     fake.busy = true;
     app_command(COMMAND_ZOOM_IN);
     fake_wait(1);
-    CHECK(is_saving_zoom() && saved_as("font_size = 13\n"));
+    CHECK(is_saving_settings() && saved_as("font_size = 13\n"));
 
     app_command(COMMAND_ZOOM_IN);
     fake_wait(1);
