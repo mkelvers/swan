@@ -2,7 +2,7 @@
 
 Swan is a fast code editor for the Mac, written in C. It draws its own text with Metal. Without any languages set up it is a plain text editor. Tree-sitter grammars and language servers are added on top, and typing never waits for them.
 
-## Always
+## Running and testing
 
 - Never run two copies of Swan without permission. Before you launch it, stop the old one and check that it has exited.
 - Test with `just debug` first. It runs Swan without its window and answers in JSON, so you can see what happens instead of guessing. See [debugging.md](docs/internals/debugging.md).
