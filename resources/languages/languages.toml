@@ -1,5 +1,5 @@
-# Headers that the system's own ones include, so a project's by the same name must not come first. By others,
-# such as poll.h, Swan takes the project to mean its own.
+# Headers that the system's own ones include, so a project's by the same name must not come first. Projects have those
+# in the last line only for other systems or by chance. By others, such as zlib.h, they can mean their own.
 [clang]
 system_headers = [
     "assert.h", "complex.h", "ctype.h", "errno.h", "fcntl.h", "float.h", "limits.h", "locale.h", "math.h",
@@ -10,6 +10,7 @@ system_headers = [
     "sys/ipc.h", "sys/poll.h", "sys/resource.h", "sys/select.h", "sys/semaphore.h", "sys/signal.h", "sys/socket.h",
     "sys/spawn.h", "sys/stat.h", "sys/stdio.h", "sys/syslimits.h", "sys/syslog.h", "sys/termios.h", "sys/time.h",
     "sys/ttycom.h", "sys/types.h", "sys/unistd.h", "sys/wait.h",
+    "dirent.h", "memory.h", "poll.h", "regex.h", "strings.h",
 ]
 system_folders = [
     "/usr/local/include",
