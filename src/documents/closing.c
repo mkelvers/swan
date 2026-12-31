@@ -113,6 +113,27 @@ static int ask(uint64_t only, size_t count) {
     return answer;
 }
 
+static bool save_modified(uint64_t only) {
+    size_t index = 0;
+
+    // They ask nothing, and a save that is refused below must not leave them to the deletion.
+    for (Tab *tab; (tab = next_modified(only, &index));) {
+        if (side_of(tab)->path && is_being_deleted(side_of(tab)->path)) {
+            save_tab(tab, false);
+        }
+    }
+
+    index = 0;
+
+    for (Tab *tab; (tab = next_modified(only, &index));) {
+        if (!save_tab(tab, false)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 static bool settle(uint64_t only, bool *saves) {
     size_t count = 0;
     size_t index = 0;
@@ -135,11 +156,7 @@ static bool settle(uint64_t only, bool *saves) {
         return true;
     }
 
-    *saves = answer == 0;
-
-    for (Tab *tab; *saves && (tab = next_modified(only, &index));) {
-        *saves = save_tab(tab, false);
-    }
+    *saves = answer == 0 && save_modified(only);
 
     return false;
 }

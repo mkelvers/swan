@@ -2691,6 +2691,28 @@ static void test_saving_during_deletion(void) {
     stop();
 }
 
+static void test_refused_save_during_deletion(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    click_name("b.txt");
+    type("my ");
+    click_name("a.txt");
+    type("my ");
+    fake_rewrite("/project/b.txt", "theirs");
+    delete_a();
+    fake_answer(SAVE);
+    fake_answer(1);
+    run_action("workspace: close");
+    CHECK(strstr(fake.last_question, "changed on disk"));
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(workspace_folder() && tab_of("/project/a.txt") && tab_of("/project/b.txt"));
+    CHECK(strcmp(fake_contents("/project/a.txt"), "my a") == 0);
+    CHECK(strcmp(fake_contents("/project/b.txt"), "theirs") == 0);
+    stop();
+}
+
 static void finish_deletion(void) {
     fake.busy = false;
     fake_wait(1);
@@ -8490,6 +8512,7 @@ int main(int count, char **arguments) {
     test_closing_during_changes();
     test_closing_behind_question();
     test_saving_during_deletion();
+    test_refused_save_during_deletion();
     test_deleting_behind_question();
     test_closing_several_during_save();
     test_changes_behind_waiting_one();
