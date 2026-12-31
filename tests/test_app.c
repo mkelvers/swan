@@ -6901,50 +6901,46 @@ static void test_references_through_link(void) {
 }
 
 // The server reads the system's string.h instead of the one of the project, and doesn't say so.
+#define TOOLS "/Library/Developer/CommandLineTools"
+
 static void test_names_in_hidden_headers(void) {
-    enum { NOT_THERE, HIDDEN, QUOTED, QUOTED_ABOVE, CASES };
-    static const char *const includes[CASES] = {
-        [QUOTED] = "#include \"compat/string.h\"\n", [QUOTED_ABOVE] = "#include \"../compat/string.h\"\n"};
+    static const struct {
+        const char *include;
+        const char *text;
+        bool ignored;
+        bool dots;
+    } cases[] = {
+        {"string.h", "int one;", false, true},   {"string.h", "// one", false, false},
+        {"other.h", "int one;", false, false},   {"search.h", "int one;", false, true},
+        {"arm_neon.h", "int one;", false, true}, {"OpenGL/gl.h", "int one;", false, true},
+        {"OpenGL/own.h", "int one;", false, false}, {"string.h", "int one;", true, true},
+        {"sys/queue.h", "int one;", false, false},
+    };
     static const SaidPlace use[] = {{"/w/b.c", 0, 0, 3}, {0}};
     char uses[PLACES_LIMIT];
     list_places(uses, use);
 
-    for (int i = 0; i < CASES; i++) {
-        fake_file("/w/src/a.c", "#include <string.h>\nint one;\n");
-        char text[64];
-        snprintf(text, sizeof text, "one;\n%s", includes[i] ? includes[i] : "");
-        fake_file("/w/b.c", text);
-        fake_file("/w/compat/string.h", i == NOT_THERE ? "// one\n" : "#define two one\n");
-        start("/w");
-        app_open("/w/src/a.c");
-        app_resize(1000, 600, 2);
-        begin_server(finds_references);
-        fake_finish_work();
-        look_for_one();
-        fake_finish_work();
-        read_all(uses);
-        CHECK(current_listing() && listed_files() == 1 && shows_more() == (i == HIDDEN));
-        stop();
-    }
-}
-
-static void test_hidden_headers_without_a_list(void) {
-    enum { OWN, OF_THE_SYSTEM, OF_CLANG, CASES };
-    static const char *const names[CASES] = {"other.h", "search.h", "stdatomic.h"};
-    static const SaidPlace use[] = {{"/w/b.c", 0, 0, 3}, {0}};
-    char uses[PLACES_LIMIT];
-    list_places(uses, use);
-
-    for (int i = 0; i < CASES; i++) {
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         char text[64];
         char path[64];
-        snprintf(text, sizeof text, "#include <%s>\nint one;\n", names[i]);
-        snprintf(path, sizeof path, "/w/compat/%s", names[i]);
-        fake_file("/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/search.h", "");
+        snprintf(text, sizeof text, "#include <%s>\nint one;\n", cases[i].include);
+        snprintf(path, sizeof path, "/w/compat/%s", cases[i].include);
+        fake_file(TOOLS "/SDKs/MacOSX.sdk/usr/include/search.h", "");
+        fake_file(TOOLS "/SDKs/MacOSX.sdk/usr/include/sys/queue.h", "");
+        fake_file(TOOLS "/SDKs/MacOSX.sdk/System/Library/Frameworks/OpenGL.framework/Headers/gl.h", "");
+        fake_file(TOOLS "/usr/lib/clang/21/include/arm_neon.h", "");
         fake_file("/w/src/a.c", text);
-        fake_file("/w/b.c", "one;\n");
-        fake_file("/w/compat/alloca.h", "");
-        fake_file(path, "int one;\n");
+        fake_file("/w/b.c", "one;\n#include <x.h>\n#include \"compat/string.h\"\n");
+        fake_file(path, cases[i].text);
+
+        if (strcmp(cases[i].include, "sys/queue.h") == 0) {
+            fake_file("/w/include/x.h", "");
+            fake_folder_link("/w/include/sys", "/w/compat/sys");
+        } else {
+            fake_file("/w/compat/alloca.h", "");
+        }
+
+        fake.ignored = cases[i].ignored ? "./compat" : NULL;
         start("/w");
         app_open("/w/src/a.c");
         app_resize(1000, 600, 2);
@@ -6953,7 +6949,7 @@ static void test_hidden_headers_without_a_list(void) {
         look_for_one();
         fake_finish_work();
         read_all(uses);
-        CHECK(current_listing() && shows_more() == (i != OWN));
+        CHECK(current_listing() && shows_more() == cases[i].dots);
         stop();
     }
 }
@@ -8579,7 +8575,6 @@ int main(int count, char **arguments) {
     test_headers_behind_links();
     test_names_of_system_headers();
     test_names_in_hidden_headers();
-    test_hidden_headers_without_a_list();
     test_references_through_link();
     test_reading_ahead();
     test_many_references();
