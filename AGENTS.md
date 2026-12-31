@@ -44,11 +44,14 @@ Never say what code does or is. Do say what C can't: who frees it, how long it l
 
 ## Docs
 
-`docs/internals/` is for what an engineer can't easily see in the code: how the parts fit together, why they work that way, and how to do things such as adding a language. Read the file about an area before you change it.
+Read the file about an area in `docs/internals/` before you change that area. These files are for what an engineer can't easily see in the code: how the parts fit together, why they work that way, and how to do things such as adding a language.
 
-- Most code changes need no change in the docs. Leave out shortcuts, file lists, small limits and how things look.
-- Open with the problem and what Swan does about it. Then be direct, in short paragraphs. Write for engineers: use technical terms where they are the clearest words, and don't explain common ones.
-- When something is no longer true, rewrite it. Never add a note about what changed. Git has the history.
-- Every file starts with `title` and `description` front matter.
+Don't change the docs for most code changes. Leave out shortcuts, file lists, small limits and how things look.
 
-A plan goes in `docs/plans/` and follows the same rules: the problem first, then what we do about it. Rewrite it if we change our minds. Delete it in the pull request that finishes the work, and move what is still worth knowing to the internals.
+Start every file with `title` and `description` front matter. Open with the problem and what Swan does about it. Then be direct, in short paragraphs. Write for engineers: use technical terms where they are the clearest words, and don't explain common ones.
+
+Rewrite what is no longer true. Never add a note about what changed. Git has the history.
+
+## Plans
+
+Put a plan in `docs/plans/` and follow the rules for docs: the problem first, then what we do about it. Rewrite it if we change our minds. Delete it in the pull request that finishes the work, and move what is still worth knowing to the internals.
