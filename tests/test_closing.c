@@ -222,22 +222,6 @@ static void test_copying_text_before_waiting_move(void) {
     end();
 }
 
-static void test_deleting_beside_copy(void) {
-    fake_file("/project/f/b.txt", "old");
-    fake_file("/project/b.txt", "b");
-    begin("/project");
-    fake.busy = true;
-    copy_files((char *[]){"/project/b.txt"}, 1, "/project/f");
-    fake_answer(0);
-    int questions = fake.questions;
-    delete_files((char *[]){"/project/f/b.txt"}, 1);
-    CHECK(fake.questions == questions + 1);
-    fake.busy = false;
-    fake_wait(1);
-    CHECK(!fake_contents("/project/f/b.txt") && strcmp(fake_contents("/project/f/b copy.txt"), "b") == 0);
-    end();
-}
-
 static void test_moving_beside_tab_without_file(void) {
     fake_file("/project/f/a.txt", "a");
     fake_file("/project/g/z.txt", "z");
@@ -269,21 +253,6 @@ static void test_moving_onto_name_in_other_case(void) {
     end();
 }
 
-static void test_moving_tab_onto_tab_without_files(void) {
-    fake_file("/project/f/a.txt", "a");
-    fake_file("/project/g/a.txt", "b");
-    fake_file("/project/g/z.txt", "z");
-    begin("/project");
-    app_open("/project/f/a.txt");
-    app_open("/project/g/a.txt");
-    platform_delete("/project/f/a.txt");
-    platform_delete("/project/f/");
-    platform_delete("/project/g/a.txt");
-    CHECK(!change_name("/project/g", "/project/f") && fake_contents("/project/g/z.txt"));
-    CHECK(strcmp(app.left.path, "/project/g/a.txt") == 0);
-    end();
-}
-
 static void test_moving_onto_deletion_in_other_case(void) {
     char *const deleted[] = {"/project/One.txt"};
     fake.ignores_case = true;
@@ -301,6 +270,37 @@ static void test_moving_onto_deletion_in_other_case(void) {
     end();
 }
 
+static void test_moving_tab_onto_tab_without_files(void) {
+    fake_file("/project/f/a.txt", "a");
+    fake_file("/project/g/a.txt", "b");
+    fake_file("/project/g/z.txt", "z");
+    begin("/project");
+    app_open("/project/f/a.txt");
+    app_open("/project/g/a.txt");
+    platform_delete("/project/f/a.txt");
+    platform_delete("/project/f/");
+    platform_delete("/project/g/a.txt");
+    CHECK(!change_name("/project/g", "/project/f") && fake_contents("/project/g/z.txt"));
+    CHECK(strcmp(app.left.path, "/project/g/a.txt") == 0);
+    end();
+}
+
+static void test_deleting_beside_copy(void) {
+    fake_file("/project/f/b.txt", "old");
+    fake_file("/project/b.txt", "b");
+    begin("/project");
+    fake.busy = true;
+    copy_files((char *[]){"/project/b.txt"}, 1, "/project/f");
+    fake_answer(0);
+    int questions = fake.questions;
+    delete_files((char *[]){"/project/f/b.txt"}, 1);
+    CHECK(fake.questions == questions + 1);
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(!fake_contents("/project/f/b.txt") && strcmp(fake_contents("/project/f/b copy.txt"), "b") == 0);
+    end();
+}
+
 static struct {
     uint64_t random;
     unsigned words;
@@ -315,18 +315,19 @@ static struct {
     const char *wanted;
     bool chooses_later; // Nothing may be chosen by then, which cancels everything.
     int depth;
+    bool copied_text;
     bool ended;
 } losing;
 
 static const char *const names[] = {"one.txt", "two.txt", "three.txt", "six.txt", "f/four.txt", "f/five.txt", "f", "g/seven.txt", "g",
-                                    "f/one.txt"};
+                                    "f/one.txt", "One.txt"};
 
 enum { NAMES = sizeof names / sizeof *names };
 
 // Empty for a folder, and for a name that is free at the start.
 static void original_text(size_t index, char text[64]) {
     const char *name = names[index % NAMES];
-    bool file = strstr(name, ".txt") && strcmp(name, "f/one.txt") != 0;
+    bool file = strstr(name, ".txt") && strcmp(name, "f/one.txt") != 0 && strcmp(name, "One.txt") != 0;
     snprintf(text, 64, file ? "%s in %c" : "", name, index < NAMES ? 'w' : 'v');
 }
 
@@ -416,6 +417,10 @@ static bool mentions(const char *title, const char *detail, const char *name, si
     char listed[128];
     snprintf(quoted, sizeof quoted, "“%.*s”", (int)length, name);
     snprintf(listed, sizeof listed, "\n%.*s\n", (int)length, name);
+
+    if (fake.ignores_case) {
+        return strcasestr(title, quoted) || strcasestr(detail, listed) || strncasecmp(detail, listed + 1, length + 1) == 0;
+    }
 
     return strstr(title, quoted) || strstr(detail, listed) || strncmp(detail, listed + 1, length + 1) == 0;
 }
@@ -571,6 +576,8 @@ static void check_files(void) {
 
 static void check_nothing_lost(void) {
     check_files();
+    CHECK(!losing.copied_text || strcmp(fake.clipboard, "kept") == 0);
+    CHECK(!losing.copied_text || fake.clipboard_length == 4);
 
     for (size_t i = 0; i < losing.seen_count; i++) {
         const Text *seen = &losing.seen[i];
@@ -618,6 +625,17 @@ static void random_path(char path[256]) {
     snprintf(path, 256, "%s/%s", workspace_folder() ? workspace_folder() : "/w", names[pick(NAMES)]);
 }
 
+// The sidebar and the panels give a file the name that it has on the disk.
+static void random_path_on_disk(char path[256]) {
+    random_path(path);
+
+    for (size_t i = 0; fake.ignores_case && i < FILE_LIMIT; i++) {
+        if (fake_path(i) && strcasecmp(fake_path(i), path) == 0) {
+            snprintf(path, 256, "%s", fake_path(i));
+        }
+    }
+}
+
 static void go_to_tab(Tab *tab) {
     leave_rows();
     show_tab(tab);
@@ -627,7 +645,7 @@ static void save_some(bool as) {
     char path[256];
     Tab *tab = tab_at(pick(tab_count()));
     go_to_tab(tab);
-    random_path(path);
+    random_path_on_disk(path);
 
     // By then, another tab can have saved to any of the usual paths, which the panel would ask about.
     if (as && is_being_saved(tab)) {
@@ -663,16 +681,16 @@ static void save_some(bool as) {
 static void act_on_files(void) {
     char path[256];
     char other[256];
-    random_path(path);
+    random_path_on_disk(path);
     random_path(other);
     char *paths[] = {path, other};
-    size_t count = strcmp(path, other) != 0 && !strstr(path, "/f") && !strstr(other, "/f") && is_file(other) ? 1 + pick(2) : 1;
+    size_t count = strcasecmp(path, other) != 0 && !strstr(path, "/f") && !strstr(other, "/f") && is_file(other) ? 1 + pick(2) : 1;
 
     if (!workspace_folder() || !exists(platform_stamp(path))) {
         return;
     }
 
-    switch (pick(5)) {
+    switch (pick(7)) {
     case 0:
     case 1:
         delete_files(paths, count);
@@ -682,6 +700,15 @@ static void act_on_files(void) {
         break;
     case 3:
         change_name(path, other);
+        break;
+    case 4:
+        platform_copy_files((const char *const *)paths, 1, true);
+        losing.copied_text = false;
+        paste_files(platform_is_folder(other) ? other : workspace_folder());
+        break;
+    case 5:
+        platform_copy("kept", 4);
+        losing.copied_text = true;
         break;
     default:
         if (pick(2)) {
@@ -710,7 +737,7 @@ static void act(void) {
         break;
     case 3:
     case 4:
-        random_path(path);
+        random_path_on_disk(path);
 
         if (is_file(path)) {
             app_open(path);
@@ -844,6 +871,7 @@ static void try_at_random(uint64_t seed) {
         }
     }
 
+    fake.ignores_case = seed % 2;
     begin("/w");
     fake.may_quit = quit_for_good;
     fake.answers = answer_randomly;
@@ -889,11 +917,11 @@ int main(int count, char **arguments) {
     test_deleting_folder_copied_into();
     test_several_waiting();
     test_copying_text_before_waiting_move();
-    test_deleting_beside_copy();
     test_moving_beside_tab_without_file();
     test_moving_onto_name_in_other_case();
-    test_moving_tab_onto_tab_without_files();
     test_moving_onto_deletion_in_other_case();
+    test_moving_tab_onto_tab_without_files();
+    test_deleting_beside_copy();
     test_copying_into_deletion();
     test_moving_before_second_deletion();
 
