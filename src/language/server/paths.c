@@ -154,3 +154,14 @@ char *find_root(const Language *language, const char *path, bool *in_project) {
 
     return root;
 }
+
+char *without_folder_links(const char *path) {
+    char *folder = duplicate(path);
+    *strrchr(folder, '/') = 0;
+    char *real = platform_resolve(*folder ? folder : "/");
+    char *result = real ? path_join(strcmp(real, "/") == 0 ? "" : real, strrchr(path, '/') + 1) : NULL;
+    free(folder);
+    free(real);
+
+    return result;
+}
