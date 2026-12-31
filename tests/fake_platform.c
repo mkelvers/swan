@@ -118,7 +118,7 @@ static void store(const char *path, char *bytes, size_t length) {
 
     CHECK(file);
     free(file->bytes);
-    snprintf(file->path, sizeof file->path, "%s", path);
+    follow_folders(path, file->path);
     file->target[0] = 0;
     file->bytes = bytes;
     file->length = length;
