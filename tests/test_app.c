@@ -6620,7 +6620,9 @@ static void test_index_links_inside(void) {
 static void test_names_of_system_headers(void) {
     fake_file("/w/a.c", "#include <alloca.h>\n#include <port.h>\n#include <linked.h>\n"
                         "#include <own.h>\n#include <poll.h>\n#include <made.h>");
-    fake_file("/w/compat/alloca.h", "#include <malloc.h>\n");
+    fake_file("/w/compat/alloca.h", "#include <stdatomic.h>\n");
+    fake_file("/w/compat/stdatomic.h", "");
+    fake_file("/Library/Developer/CommandLineTools/usr/lib/clang/21/include/stdatomic.h", "");
     fake_file("/w/port/port.h", "");
     fake_file("/w/port/sys/time.h", "");
     fake_file("/w/linked/linked.h", "");
@@ -6653,6 +6655,8 @@ static void test_names_of_system_headers(void) {
     }
 
     CHECK(!has_option(&sent, "/w/a.c", "--no-system-header-prefix=alloca.h"));
+    // The one of clang includes the next by its name, which is the project's.
+    CHECK(has_option(&sent, "/w/a.c", "--no-system-header-prefix=stdatomic.h"));
     CHECK(has_option(&sent, "/w/a.c", "--no-system-header-prefix=port.h"));
     CHECK(!has_option(&sent, "/w/a.c", "--no-system-header-prefix=own.h"));
     free_sent(&sent);
@@ -6900,20 +6904,25 @@ static void test_references_through_link(void) {
     }
 }
 
-// The server reads the system's string.h instead of the one of the project, and doesn't say so.
 #define TOOLS "/Library/Developer/CommandLineTools"
 
+// The server reads the system's string.h instead of the one of the project, and doesn't say so.
 static void test_names_in_hidden_headers(void) {
     static const struct {
         const char *include;
-        const char *text;
+        const char *text; // NULL if it can't be read.
         bool ignored;
         bool dots;
     } cases[] = {
-        {"string.h", "int one;", false, true},   {"string.h", "// one", false, false},
-        {"other.h", "int one;", false, false},   {"search.h", "int one;", false, true},
-        {"arm_neon.h", "int one;", false, true}, {"OpenGL/gl.h", "int one;", false, true},
-        {"OpenGL/own.h", "int one;", false, false}, {"string.h", "int one;", true, true},
+        {"string.h", "int one;", false, true},
+        {"string.h", "// one", false, false},
+        {"string.h", "int one;", true, true},
+        {"string.h", NULL, true, true},
+        {"other.h", "int one;", false, false},
+        {"search.h", "int two;", false, true},
+        {"arm_neon.h", "int two;", false, true},
+        {"OpenGL/gl.h", "int two;", false, true},
+        {"OpenGL/own.h", "int one;", false, false},
         {"sys/queue.h", "int one;", false, false},
     };
     static const SaidPlace use[] = {{"/w/b.c", 0, 0, 3}, {0}};
@@ -6931,7 +6940,8 @@ static void test_names_in_hidden_headers(void) {
         fake_file(TOOLS "/usr/lib/clang/21/include/arm_neon.h", "");
         fake_file("/w/src/a.c", text);
         fake_file("/w/b.c", "one;\n#include <x.h>\n#include \"compat/string.h\"\n");
-        fake_file(path, cases[i].text);
+        fake_file(path, cases[i].text ? cases[i].text : "");
+        fake.unreadable = cases[i].text ? NULL : path;
 
         if (strcmp(cases[i].include, "sys/queue.h") == 0) {
             fake_file("/w/include/x.h", "");
@@ -6950,6 +6960,7 @@ static void test_names_in_hidden_headers(void) {
         fake_finish_work();
         read_all(uses);
         CHECK(current_listing() && shows_more() == cases[i].dots);
+        fake.unreadable = NULL;
         stop();
     }
 }
