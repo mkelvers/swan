@@ -2,26 +2,49 @@
 
 Swan is a fast code editor for the Mac, written in C. It draws its own text with Metal. Without any languages set up it is a plain text editor. Tree-sitter grammars and language servers are added on top, and typing never waits for them.
 
-## Running and testing
+## Design
 
-- Never run two copies of Swan without permission. Before you launch it, stop the old one and check that it has exited.
-- Test with `just debug` first. It runs Swan without its window and answers in JSON, so you can see what happens instead of guessing. See [debugging.md](docs/internals/debugging.md).
-- Use `just app` to check that the code compiles. Apart from that, test only with `just test`, `just check-servers` and `just bench`, which limit time and memory. See the [test-swan](.agents/skills/test-swan/SKILL.md) skill.
-- Give any other automated command a timeout, and stop its whole process group when it ends.
+Build Swan for seeing and correcting what coding agents changed. Writing code by hand comes second, but has to work well too. Keep the app minimal, and never put AI in it.
 
-## Where code lives
+Only show what Git knows. Never add buttons that stage, commit or switch branches, because those belong in a terminal.
 
-Each folder in `src/` is one subject, such as `documents`. The files directly in it are the main part of that subject. A part that is useful to find by its own name gets a subfolder, such as `language/syntax`. Don't add one only to make the folders look alike.
+Show state with a shape, a colour or a position, never with a sentence that explains it.
 
-Put a new file with the subject it is about. It goes directly in `src/` only if it works across the subjects, as `typing` and `mouse` do. `searching` is there too, because `editor` has to work without the rest of Swan. The files directly in `src/` each have one job and keep their data to themselves. Only `sides.h` has data that they share.
+Show what a language server or another tool reports exactly as it comes, such as when the mouse rests on a mark. Never shorten or hide it.
 
-- `src/actions/` has everything Swan can do on request, such as from the command panel. Each section is a folder and each action is a file in it. Their names are what the command panel shows.
-- `resources/` has data, such as colours, keys and the descriptions of settings, with a folder for each kind. Keep data out of the C files, and don't put it among them. Only messages, short tables that belong to an `enum` and tables that a program makes, such as `unicode_tables.h`, stay in C. Colours and keys use the format that a user would write, so that yours can come later without a second reader.
-- `build/generated/` has the C files that the build makes from data. Change the data, never those.
-- `src/platform/platform.h` has what Swan needs from the system. Each system has a folder beside it.
-- `tests/debug/` is `swan-debug`. A new function in `platform.h` needs a line in it that records it, and a new one in `app.h` an input that leads to it. `just test` and `just debug self-test` say what is missing.
-- `tests/test_includes.c` says what each folder may use. Add a new folder there and to the `justfile`. Do the same for a file in `documents` that has to work without the rest of Swan, as `document` and `recovery` do.
-- `.agents/skills/` has the steps for jobs that agents do often. `.claude/skills` is a link to it, so all agents read the same files.
+Never let typing, scrolling or drawing wait for slow work. Do that in the background.
+
+## Running
+
+Never run two copies of Swan without permission. Before you launch it, stop the old one and check that it has exited.
+
+## Testing
+
+Test with `just debug` first. It runs Swan without its window and answers in JSON, so you see what happens instead of guessing. See [debugging.md](docs/internals/debugging.md).
+
+Check that the code compiles with `just app`. For everything else, use only `just test`, `just check-servers` and `just bench`, which limit time and memory. See the [test-swan](.agents/skills/test-swan/SKILL.md) skill.
+
+Give any other automated command a timeout, and stop its whole process group when it ends.
+
+## Files
+
+Put a new file in the folder of its subject. Each folder in `src/` is one subject, such as `documents`, and the files directly in it are its main part. Give a part its own subfolder only if it is useful to find by name, such as `language/syntax`, never to make the folders look alike.
+
+Put a file directly in `src/` only if it works across the subjects, as `typing` and `mouse` do. `searching` is there too, because `editor` has to work without the rest of Swan. Each of these files has one job and keeps its data to itself. Only `sides.h` has data that they share.
+
+Put everything Swan can do on request, such as from the command panel, in `src/actions/`. Each section is a folder and each action is a file in it. The command panel shows their names.
+
+Put data, such as colours, keys and the descriptions of settings, in `resources/`, with a folder for each kind. Never put it in the C files or among them. Only messages, short tables that belong to an `enum` and tables that a program makes, such as `unicode_tables.h`, stay in C. Write colours and keys in the format that a user would write, so that yours can come later without a second reader.
+
+Never change the C files in `build/generated/`. The build makes them from data, so change the data.
+
+Put what Swan needs from the system in `src/platform/platform.h`. Each system has a folder beside it.
+
+When you add a function to `platform.h`, add a line that records it to `swan-debug`, in `tests/debug/`. When you add one to `app.h`, add an input that leads to it. `just test` and `just debug self-test` say what is missing.
+
+When you add a folder, add it to the `justfile` and to `tests/test_includes.c`, which says what each folder may use. Do the same for a file in `documents` that has to work without the rest of Swan, as `document` and `recovery` do.
+
+Put the steps for a job that agents do often in `.agents/skills/`. `.claude/skills` is a link to it, so all agents read the same files.
 
 ## Comments
 
@@ -33,11 +56,14 @@ Never say what code does or is. Do say what C can't: who frees it, how long it l
 
 ## Docs
 
-`docs/internals/` is for what an engineer can't easily see in the code: how the parts fit together, why they work that way, and how to do things such as adding a language. Read the file about an area before you change it.
+Read the file about an area in `docs/internals/` before you change that area. These files are for what an engineer can't easily see in the code: how the parts fit together, why they work that way, and how to do things such as adding a language.
 
-- Most code changes need no change in the docs. Leave out shortcuts, file lists, small limits and how things look.
-- Open with the problem and what Swan does about it. Then be direct, in short paragraphs. Write for engineers: use technical terms where they are the clearest words, and don't explain common ones.
-- When something is no longer true, rewrite it. Never add a note about what changed. Git has the history.
-- Every file starts with `title` and `description` front matter.
+Don't change the docs for most code changes. Leave out shortcuts, file lists, small limits and how things look.
 
-A plan goes in `docs/plans/` and follows the same rules: the problem first, then what we do about it. Rewrite it if we change our minds. Delete it in the pull request that finishes the work, and move what is still worth knowing to the internals.
+Start every file with `title` and `description` front matter. Open with the problem and what Swan does about it. Then be direct, in short paragraphs. Write for engineers: use technical terms where they are the clearest words, and don't explain common ones.
+
+Rewrite what is no longer true. Never add a note about what changed. Git has the history.
+
+## Plans
+
+Put a plan in `docs/plans/` and follow the rules for docs: the problem first, then what we do about it. Rewrite it if we change our minds. Delete it in the pull request that finishes the work, and move what is still worth knowing to the internals.
