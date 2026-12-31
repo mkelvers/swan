@@ -2,7 +2,7 @@
 
 Swan is a fast code editor for the Mac, written in C. It draws its own text with Metal. Without any languages set up it is a plain text editor. Tree-sitter grammars and language servers are added on top, and typing never waits for them.
 
-## Always
+## Running and testing
 
 - Never run two copies of Swan without permission. Before you launch it, stop the old one and check that it has exited.
 - Test with `just debug` first. It runs Swan without its window and answers in JSON, so you can see what happens instead of guessing. See [debugging.md](docs/internals/debugging.md).
@@ -21,6 +21,7 @@ Put a new file with the subject it is about. It goes directly in `src/` only if 
 - `src/platform/platform.h` has what Swan needs from the system. Each system has a folder beside it.
 - `tests/debug/` is `swan-debug`. A new function in `platform.h` needs a line in it that records it, and a new one in `app.h` an input that leads to it. `just test` and `just debug self-test` say what is missing.
 - `tests/test_includes.c` says what each folder may use. Add a new folder there and to the `justfile`. Do the same for a file in `documents` that has to work without the rest of Swan, as `document` and `recovery` do.
+- `.agents/skills/` has the steps for jobs that agents do often. `.claude/skills` is a link to it, so all agents read the same files.
 
 ## Comments
 
@@ -29,10 +30,6 @@ Write no comment by default, whatever nearby code does. Use a name, a type or a 
 Comment a line only if it looks wrong or needless, so a careful person would change it and break something or slow Swan down. Say why not, in one short sentence. In `.githooks/pre-push`, the `PATH` and `unset` lines need none, but `*[!0]*` does: "Deleting a branch pushes a commit of only zeros."
 
 Never say what code does or is. Do say what C can't: who frees it, how long it lives, what NULL means, which thread, that it blocks.
-
-## Skills
-
-Steps for a job that agents do often go in `.agents/skills/`. `.claude/skills` is a link to it, so all agents read the same files.
 
 ## Docs
 
