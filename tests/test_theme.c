@@ -122,7 +122,7 @@ static void test_names(const char *text) {
     CHECK(complains_with(text, 4, "background = '#0B0B0E'", "line 4: “dark.background” isn't a section of a theme"));
     CHECK(complains_with(text, 1, "", "“name” is missing"));
     CHECK(complains_with(text, 1, "name = 'Swan'\nwindow.panel = '#0B0B0E'", "line 2: “window” isn't a part of a theme"));
-    CHECK(complains("background =\n", "(line 1) missing value"));
+    CHECK(complains("background =\n", "line 1: missing value"));
     CHECK(complains("name = 'A'\n[dark]\n", "it needs [dark] and [light]"));
 }
 

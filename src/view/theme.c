@@ -235,7 +235,14 @@ bool theme_read(const char *text, size_t length, const ThemeFile *standard, Them
     ThemeFile read = {0};
 
     if (!result.ok) {
-        snprintf(problem, ERROR_LIMIT, "%s", result.errmsg);
+        int line;
+        int start = 0;
+
+        if (sscanf(result.errmsg, "(line %d) %n", &line, &start) == 1 && start > 0) {
+            snprintf(problem, ERROR_LIMIT, "line %d: %s", line, result.errmsg + start);
+        } else {
+            snprintf(problem, ERROR_LIMIT, "%s", result.errmsg);
+        }
     }
 
     bool right = result.ok && read_file(result.toptab, standard, &read, problem);
