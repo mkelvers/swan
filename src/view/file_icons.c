@@ -12,7 +12,7 @@ typedef struct {
     const char *value;
     size_t order;
 } Entry;
-// Sorted by name, without regard to case.
+// Sorted by name without regard to case, because `find` halves it.
 typedef struct {
     Entry *entries;
     size_t count;
@@ -22,7 +22,7 @@ static struct {
     bool loaded;
     yyjson_doc *theme;
     yyjson_doc *more;
-    Table files; // Of each icon.
+    Table files;
     Table names;
     Table endings; // Without the first dot.
 } icons;
@@ -33,7 +33,7 @@ static int lower(char letter) {
 
 static int compare(const char *name, size_t length, const char *known) {
     for (size_t i = 0; i < length; i++) {
-        // This also stops at the end of the known name.
+        // This also stops at the zero byte of the known name.
         if (lower(name[i]) != lower(known[i])) {
             return lower(name[i]) < lower(known[i]) ? -1 : 1;
         }
@@ -50,7 +50,6 @@ static int compare_entries(const void *left, const void *right) {
     return order != 0 ? order : a->order < b->order ? -1 : 1;
 }
 
-// Of several entries with the name, the one that was added first counts.
 static const char *find(const Table *table, const char *name, size_t length) {
     size_t first = 0;
     size_t last = table->count;
@@ -58,6 +57,7 @@ static const char *find(const Table *table, const char *name, size_t length) {
     while (first < last) {
         size_t middle = first + (last - first) / 2;
 
+        // This doesn't stop at a match, because the entry that was added first counts.
         if (compare(name, length, table->entries[middle].name) <= 0) {
             last = middle;
         } else {
@@ -141,7 +141,6 @@ const char *file_icon(const char *name) {
     while (length > 0) {
         const char *icon = find(&icons.names, name, length);
 
-        // The longest ending comes first, so that .d.ts isn't just .ts.
         for (size_t i = 0; i < length && !icon; i++) {
             if (name[i] == '.') {
                 icon = find(&icons.endings, name + i + 1, length - i - 1);
@@ -154,7 +153,6 @@ const char *file_icon(const char *name) {
             return file;
         }
 
-        // Without its last part, Dockerfile.dev is a Dockerfile and LICENSE-MIT a license.
         do {
             length--;
         } while (length > 0 && name[length] != '.' && name[length] != '-');

@@ -24,6 +24,6 @@
 (debug_tag (svelte_raw_text) @code.typescript)
 (render_tag (svelte_raw_text) @code.typescript)
 
-; Without the end tag, which is typed last.
+; While someone types, the end tag isn't there yet.
 (ERROR (start_tag (tag_name) @type) . (raw_text) @code.css (#eq? @type "style"))
 (ERROR (start_tag (tag_name) @type) . (raw_text) @code.typescript (#eq? @type "script"))

@@ -22,7 +22,9 @@ typedef struct {
     MomentStack past;
     MomentStack future;
 } History;
+// Takes the text of the moment.
 void history_record(History *history, Moment before);
+// Undo and redo take the text of `now` and give the one of `out` to the caller, but only if they return true.
 bool history_undo(History *history, Moment now, Moment *out);
 bool history_redo(History *history, Moment now, Moment *out);
 void history_clear(History *history);

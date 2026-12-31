@@ -23,9 +23,9 @@ struct PlacesJob {
     Server *server; // NULL once nobody waits for them.
     yyjson_doc *answers[2];
     char *asked_from;
-    bool reads_files; // Whether it matters that a file has changed.
+    bool reads_files;
     ReferenceList list;
-    FileNow *files; // One for each path.
+    FileNow *files;
 };
 
 void free_references(ReferenceList *list) {
@@ -111,7 +111,6 @@ static void read_places(yyjson_doc *answer, bool declaration, ReferenceList *lis
     }
 }
 
-// The answers name a file as often as they come back to it.
 static ReferenceList put_in_order(ReferenceList said) {
     ReferenceList list = {.places = said.places};
     qsort(said.places, said.count, sizeof *said.places, compare);
@@ -253,8 +252,6 @@ static bool is_open(Server *server, const char *path) {
     return find_document(server, path) || (about && strcmp(about, path) == 0);
 }
 
-// A search reads a file again that has changed since the server read it. For other questions, the name can be gone, and
-// maybe the file too.
 static void leave_out_gone(Server *server, ReferenceList *list, const FileNow *files) {
     bool any = false;
     size_t kept = 0;
@@ -264,7 +261,6 @@ static void leave_out_gone(Server *server, ReferenceList *list, const FileNow *f
         const ReadFile *read = find_read(server, path);
         FileStamp now = files[i].stamp;
         bool changed = read && has_stamp(now) && has_stamp(read->stamp) && !same_stamps(now, read->stamp);
-        // The server has the text of an open file from Swan.
         bool gone = read && files[i].missing && !is_open(server, path);
 
         if (changed || gone) {

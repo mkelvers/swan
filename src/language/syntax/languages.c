@@ -394,12 +394,11 @@ static char *rules_in(char *folder, const char *name, size_t *length) {
     return rules;
 }
 
-// Your own rules win over those of Swan, and those over the ones that came with the grammar.
 char *language_read_rules(const Language *language, size_t *length, char problem[ERROR_LIMIT]) {
     char error[ERROR_LIMIT];
     char *rules = rules_in(platform_config_folder(), language->name, length);
 
-    // They only fit the grammar that Swan chose.
+    // Swan's rules only fit the grammar that Swan chose.
     if (!rules && language->recipe) {
         rules = rules_in(platform_resource("recipes"), language->name, length);
     }

@@ -64,7 +64,7 @@ static inline int request_id(yyjson_val *message) {
     return yyjson_get_int(yyjson_obj_get(message, "id"));
 }
 
-// Answers the request to start, and takes what Swan says before and after.
+// Swan may only have asked to start before this.
 static inline void begin_server(const char *abilities) {
     Sent sent = take_sent();
     CHECK(sent.count == 1 && is_call(sent_at(&sent, 0), "initialize"));
@@ -83,7 +83,7 @@ typedef struct {
     const char *message;
 } SaidProblem;
 
-// The last one has no message.
+// The problem after the last one has no message.
 static inline void say_problems(const char *uri, int version, const SaidProblem *problems) {
     char message[4096];
     int length = snprintf(message, sizeof message,
@@ -103,7 +103,7 @@ static inline void say_problems(const char *uri, int version, const SaidProblem 
     say(message);
 }
 
-// Answers the last question of a kind. Returns false if there was none.
+// Returns false if there was no such question.
 static inline bool say_result(const char *method, const char *result) {
     Sent sent = take_sent();
     int request = 0;
@@ -134,7 +134,8 @@ typedef struct {
 
 enum { PLACES_LIMIT = 4096 };
 
-// The last one has no path. It begins with what isn't a place in a file, which Swan has to leave out.
+// The place after the last one has no path. The text begins with what isn't a place in a file, which Swan has to leave
+// out.
 static inline const char *list_places(char text[PLACES_LIMIT], const SaidPlace *places) {
     size_t length = (size_t)snprintf(text, PLACES_LIMIT, "[{\"uri\":\"jar:x\"},7");
 
@@ -150,7 +151,7 @@ static inline const char *list_places(char text[PLACES_LIMIT], const SaidPlace *
     return text;
 }
 
-// Answers the last two questions about references: first the one with declarations, or first the one without.
+// `uses_first` answers the question without declarations first.
 static inline bool say_references(const char *all, const char *uses, bool uses_first) {
     Sent sent = take_sent();
     int ids[2] = {0};

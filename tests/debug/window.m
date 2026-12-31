@@ -52,7 +52,7 @@ void seen_platform_hide_start(void) {
 void seen_platform_quit(void) {
     Event event = event_begin("app.quit");
     event_now(&event);
-    pending.quit = app_may_close(); // The system asks this again before an app ends.
+    pending.quit = app_may_close(); // macOS asks this again before an app ends.
 }
 
 _Noreturn void seen_platform_broken(const char *path, const char *problem) {
@@ -63,7 +63,7 @@ _Noreturn void seen_platform_broken(const char *path, const char *problem) {
     platform_broken(path, problem);
 }
 
-// The real clipboard code, with a clipboard that main.m made for this run.
+// platform_paste then reads the clipboard in outside.m, not the user's.
 char *seen_platform_paste(size_t *length) {
     Event event = event_begin("clipboard.paste");
     char *text = platform_paste(length);

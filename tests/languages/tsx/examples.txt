@@ -5,6 +5,8 @@ const A = ({ x }: Props) => <B.C n={x as number} y="z">a &amp; {b}</B.C>;
 kkkkk f . pp . pp tttttp .. pcpt kpp. kk ttttttp kpsssp. ccccc p.pppcptpp
 type T<K> = { [a in keyof K]?: `h-${B}` };
 kkkk tptp . p pt kk kkkkk tp.. ssspptps pp
+<!-- old
+//// ///
 
 == inside a string or comment
 f(`a${b("c")}d`, <p title="b c">d e</p>);

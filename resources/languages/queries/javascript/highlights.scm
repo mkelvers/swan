@@ -2,7 +2,7 @@
 (call_expression function: (member_expression property: [(property_identifier) (private_property_identifier)] @function))
 (decorator (identifier) @function)
 
-; String(x) looks like a call.
+; String(x) looks like a call, so these come after @function.
 (identifier) @type_if_capitalized
 (identifier) @constant_if_uppercase
 
@@ -42,7 +42,6 @@
 
 [(comment) (html_comment) (hash_bang_line)] @comment
 
-; A small letter means an element of HTML, and the others are names of functions.
 (jsx_opening_element name: (_) @type)
 (jsx_closing_element name: (_) @type)
 (jsx_self_closing_element name: (_) @type)

@@ -1,4 +1,4 @@
-; The names after @ are the kinds in rules.c. When two rules match the same text, the later one wins.
+; The names after @ are the kinds in rules.c. When two rules match, the later one wins.
 
 (identifier) @constant_if_uppercase
 

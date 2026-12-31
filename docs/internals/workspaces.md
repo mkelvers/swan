@@ -32,7 +32,9 @@ This follows the watcher of the workspace. A file outside it is only looked at w
 
 The sidebar has to match the disk without reading a whole project. It reads only the workspace folder and the folders you have open in it. It reads them again when they change on disk, after a save, and when Swan becomes active.
 
-Reading and sorting them again happens in the background, because a folder can have tens of thousands of files and an agent can change it all the time. The window only takes over the rows. If you open, close or rename something in the sidebar meanwhile, the result no longer fits, and it reads them once more. What you do to files in the sidebar itself is the exception. It waits for the new rows, because it selects some of them right after.
+Reading and sorting them again happens in the background, because a folder can have tens of thousands of files and an agent can change it all the time. The window only takes over the rows. If you open, close or rename something in the sidebar meanwhile, the result no longer fits, and it reads them once more.
+
+What you do to files in the sidebar itself has to show at once, because some of the rows are selected right after. So Swan changes only the rows that it is about, and then reads the folders in the background as well. That finds what the rows alone can't tell, such as what a failed deletion has left behind.
 
 ### Colours from Git
 
