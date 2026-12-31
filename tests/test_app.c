@@ -2713,6 +2713,26 @@ static void test_refused_save_during_deletion(void) {
     stop();
 }
 
+static void quit_behind_message(void) {
+    CHECK(strstr(fake.last_question, "Couldn’t save") && !app_may_close());
+}
+
+static void test_quitting_behind_failed_save(void) {
+    fake_file("/project/a.txt", "a");
+    start("/project");
+    click_name("a.txt");
+    type("my ");
+    fake.writes_fail = true;
+    fake.while_asking = quit_behind_message;
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(!fake.quit);
+    fake_answer(DONT_SAVE);
+    fake_wait(1);
+    CHECK(strstr(fake.last_question, "Save changes") && fake.quit);
+    stop();
+}
+
 static void finish_deletion(void) {
     fake.busy = false;
     fake_wait(1);
@@ -8513,6 +8533,7 @@ int main(int count, char **arguments) {
     test_closing_behind_question();
     test_saving_during_deletion();
     test_refused_save_during_deletion();
+    test_quitting_behind_failed_save();
     test_deleting_behind_question();
     test_closing_several_during_save();
     test_changes_behind_waiting_one();

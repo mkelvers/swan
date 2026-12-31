@@ -101,6 +101,8 @@ static void save_done(void *context) {
         schedule_recovery();
         char title[ERROR_LIMIT];
         snprintf(title, sizeof title, "Couldn’t save “%.150s”", display_name(tab));
+        // What is asked for while the message is open still counts.
+        cancel_closing(tab->id);
         tell(title, detail);
     }
 
@@ -108,8 +110,6 @@ static void save_done(void *context) {
 
     if (succeeded) {
         go_on_saving(tab);
-    } else {
-        cancel_closing(tab->id);
     }
 }
 
