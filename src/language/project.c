@@ -1,7 +1,7 @@
 #include "project.h"
 
 #include "documents/document.h"
-#include "documents/following.h"
+#include "documents/paths.h"
 #include "editor/text/allocate.h"
 #include "git/ignored.h"
 #include "language/syntax/languages.h"

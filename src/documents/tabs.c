@@ -105,6 +105,10 @@ bool is_modified(Tab *tab) {
     return side_of(tab)->editor.revision != tab->saved;
 }
 
+bool is_being_saved(const Tab *tab) {
+    return tab->save || tab->save_waits;
+}
+
 static size_t index_of(const Tab *tab) {
     size_t index = 0;
 

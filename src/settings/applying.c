@@ -260,6 +260,10 @@ static void change_tab(Tab *tab, FileStamp stamp) {
 }
 
 static void size_written(void *context) {
+    if (wait_for_answer(size_written, context)) {
+        return;
+    }
+
     SaveJob *job = context;
 
     // Swan may have stopped.
@@ -301,7 +305,7 @@ static void size_written(void *context) {
     if (waits) {
         go_on_saving(tab);
     } else {
-        after_saving(true);
+        go_on_closing();
     }
 }
 

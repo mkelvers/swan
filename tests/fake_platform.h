@@ -15,6 +15,8 @@ void fake_folder_link(const char *path, const char *target);
 void fake_rewrite(const char *path, const char *text);
 void fake_file_bytes(const char *path, const char *bytes, size_t length);
 const char *fake_contents(const char *path);
+// The path of each file, or NULL if there is none at that place.
+const char *fake_path(size_t index);
 void fake_finish_work(void);
 // Returns false if there is nothing in the background.
 bool fake_finish_one(void);
@@ -51,9 +53,13 @@ typedef struct {
     double show_seconds; // How long the main thread is busy before it shows what was done in the background.
     void (*before_shown)(void); // What happens between the next work in the background and showing it.
     bool busy; // Work in the background doesn’t get done.
+    bool newest_first; // The order in which work in the background gets done.
     bool quit;
+    bool (*may_quit)(void);
     int questions;
     void (*while_asking)(void);
+    void (*while_choosing)(void); // Each time that a place to save is chosen.
+    int (*answers)(const char *title, const char *detail, int count); // Instead of fake_answer.
     void (*while_reading)(void);
     char last_question[256];
     char last_detail[256];

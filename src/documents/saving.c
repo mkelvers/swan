@@ -5,6 +5,7 @@
 #include "opening.h"
 #include "recovering.h"
 #include "settings/applying.h"
+#include "sidebar/changing.h"
 #include "sidebar/sidebar.h"
 #include "starting.h"
 #include "workspace.h"
@@ -29,10 +30,20 @@ void go_on_saving(Tab *tab) {
     tab->save = NULL;
     tab->save_again = false;
     tab->save_again_as = false;
-    after_saving(!again || save_tab(tab, choose_path));
+    uint64_t id = tab->id;
+
+    if (again && !save_tab(tab, choose_path)) {
+        cancel_closing(id);
+    }
+
+    go_on_closing();
 }
 
 static void save_done(void *context) {
+    if (wait_for_answer(save_done, context)) {
+        return;
+    }
+
     SaveJob *job = context;
     Tab *tab = tab_saved_by(job);
     bool succeeded = job->succeeded;
@@ -40,6 +51,7 @@ static void save_done(void *context) {
 
     if (!tab) {
         save_job_free(job);
+        go_on_closing();
         return;
     }
 
@@ -89,6 +101,8 @@ static void save_done(void *context) {
         schedule_recovery();
         char title[ERROR_LIMIT];
         snprintf(title, sizeof title, "Couldn’t save “%.150s”", display_name(tab));
+        // What is asked for while the message is open still counts.
+        cancel_closing(tab->id);
         tell(title, detail);
     }
 
@@ -96,8 +110,6 @@ static void save_done(void *context) {
 
     if (succeeded) {
         go_on_saving(tab);
-    } else {
-        after_saving(false);
     }
 }
 
@@ -105,8 +117,10 @@ static bool choose_path_for(uint64_t id) {
     Tab *tab = tab_with(id);
     show_tab(tab);
     forget_definition();
+    begin_question();
     char *path = app.left.path ? platform_choose_save(NULL, display_name(tab))
                                : platform_choose_save(workspace_folder(), "Untitled.txt");
+    end_question();
     tab = tab_with(id);
 
     // Anything can happen while the dialog is open, such as another program opening a folder.
@@ -154,9 +168,7 @@ static bool may_overwrite(Tab *tab) {
     char title[ERROR_LIMIT];
     snprintf(title, sizeof title, "“%.150s” changed on disk", display_name(tab));
 
-    forget_definition();
-
-    return platform_ask(title, detail, buttons, 2) == 0;
+    return ask_about(title, NULL, 0, detail, buttons, 2) == 0;
 }
 
 bool save_tab(Tab *tab, bool choose_path) {
@@ -170,6 +182,17 @@ bool save_tab(Tab *tab, bool choose_path) {
 
     if ((!side_of(tab)->path || choose_path) && !choose_path_for(id)) {
         return false;
+    }
+
+    tab = tab_with(id);
+    tab->save_waits = is_being_deleted(side_of(tab)->path);
+
+    // Otherwise the deletion would take what was saved. The last thing that the user asked for has to win.
+    if (tab->save_waits) {
+        tab->saved = 0;
+        schedule_recovery();
+        update_title();
+        return true;
     }
 
     if (wait_for_zoom(tab_with(id))) {
@@ -191,4 +214,14 @@ bool save_tab(Tab *tab, bool choose_path) {
     platform_background(save_job_run, save_done, tab->save);
 
     return true;
+}
+
+void save_waiting_tabs(void) {
+    for (size_t i = 0; i < tab_count(); i++) {
+        uint64_t id = tab_at(i)->id;
+
+        if (tab_at(i)->save_waits && !save_tab(tab_at(i), false)) {
+            cancel_closing(id);
+        }
+    }
 }
