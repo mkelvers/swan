@@ -42,7 +42,7 @@ low_priority := "nice -n 10"
 resources := "build/icons build/recipes build/shaders build/themes build/keys"
 
 # Build Swan.app
-app: compile-libraries (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons data
+app: compile-libraries compile-commands (compile "swan" "-O2 -fobjc-arc" core mac_view "src/platform/mac/main.m" libraries frameworks) icon file-icons data
     rm -rf {{app}}/Contents/Resources
     mkdir -p {{app}}/Contents/MacOS {{app}}/Contents/Resources
     cp src/platform/mac/Info.plist {{app}}/Contents/Info.plist
@@ -197,6 +197,22 @@ compile-tests: compile-libraries make-settings
     tracking | {{memory_checks}} | {{text}} {{mac_files}} src/git/*.c src/sidebar/tree.c src/sidebar/tracking.c tests/test_tracking.c
     mac_view | {{memory_checks}} -fobjc-arc | {{core}} {{mac_view}} tests/test_mac_view.m {{libraries}} {{frameworks}} -framework Carbon
     END
+
+# Without this file, Swan and other editors can't know which warnings the build turns on.
+[private]
+compile-commands:
+    #!/bin/sh
+    set -eu
+    mkdir -p build
+    made=$(mktemp build/compile_commands.XXXXXX)
+    trap 'rm -f "$made"' EXIT
+    {
+        echo '['
+        find src tests -name '*.[cm]' -not -path 'tests/data/*' -not -path 'tests/languages/*' | sort |
+            sed "s|.*|{\"directory\": \"$PWD\", \"file\": \"&\", \"command\": \"clang {{cflags}} -fobjc-arc -c &\"}|; \$!s/\$/,/"
+        echo ']'
+    } > "$made"
+    mv "$made" compile_commands.json
 
 [private]
 install-languages: data compile-libraries (compile "install_languages" memory_checks syntax mac_files "tests/install_languages.c" libraries)
