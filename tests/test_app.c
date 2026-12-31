@@ -6692,7 +6692,7 @@ static void test_index_links_inside(void) {
 
 static void test_names_of_system_headers(void) {
     fake_file("/w/a.c", "#include <alloca.h>\n#include <port.h>\n#include <linked.h>\n"
-                        "#include <own.h>\n#include <poll.h>\n#include <made.h>");
+                        "#include <own.h>\n#include <zlib.h>\n#include <poll.h>\n#include <made.h>");
     fake_file("/w/compat/alloca.h", "#include <stdatomic.h>\n");
     fake_file("/w/compat/stdatomic.h", "");
     fake_file("/Library/Developer/CommandLineTools/usr/lib/clang/21/include/stdatomic.h", "");
@@ -6705,6 +6705,7 @@ static void test_names_of_system_headers(void) {
     fake_file("/w/own/time.h.c", "");
     fake_file("/w/own/deep/time.h", "");
     fake_file("/w/events/poll.h", "");
+    fake_file("/w/deps/zlib.h", "");
     fake_file("/w/build/made.h", "");
     fake_file("/w/build/stdio.h", "");
     fake.ignored = "./build";
@@ -6713,8 +6714,8 @@ static void test_names_of_system_headers(void) {
     begin_server(finds_references);
     fake_finish_work();
     Sent sent = take_sent();
-    static const char *const after[] = {"compat", "port", "linked", "build"};
-    static const char *const before[] = {"own", "events"};
+    static const char *const after[] = {"compat", "port", "linked", "build", "events"};
+    static const char *const before[] = {"own", "deps"};
     char option[64];
 
     for (size_t i = 0; i < sizeof after / sizeof *after; i++) {
