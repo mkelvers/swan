@@ -202,7 +202,7 @@ static bool may_go(Tab *tab, const Follower *follower) {
     const Side *side = side_of(tab);
     bool has_newer_text = is_modified(tab) && side->editor.revision != follower->revision;
 
-    return !has_newer_text && !is_being_saved(tab) && strcmp(side->path, follower->own) == 0;
+    return !has_newer_text && !is_being_saved(tab) && strcmp(side->path, follower->path) == 0;
 }
 
 void close_followers(const Followers *followers) {
@@ -218,7 +218,7 @@ void close_followers(const Followers *followers) {
 void free_followers(Followers *all, size_t count) {
     for (size_t i = 0; all && i < count; i++) {
         for (size_t j = 0; j < all[i].count; j++) {
-            free(all[i].list[j].own);
+            free(all[i].list[j].path);
             free(all[i].list[j].rest);
         }
 

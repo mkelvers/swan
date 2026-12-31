@@ -7,7 +7,7 @@
 typedef struct {
     uint64_t tab;
     uint64_t revision;
-    char *own; // Its path.
+    char *path;
     char *rest;
 } Follower;
 // Find them before the file moves.
