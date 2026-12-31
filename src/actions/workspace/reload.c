@@ -23,10 +23,15 @@ static void reload(void) {
         return;
     }
 
+    Tab *tab = current_tab();
+
     if (!may_discard()) {
         free(file.bytes);
         return;
     }
+
+    // Another file can have been opened while the question was.
+    show_tab(tab);
 
     // Without a server of its own, the one that runs is for other files.
     if (server_exists(app.left.path, app.left.editor.buffer)) {
