@@ -204,6 +204,7 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
     char *text = allocate(capacity);
 
     for (;;) {
+        // The file may be growing while it is read.
         if (total == capacity) {
             capacity *= 2;
             text = reallocate(text, capacity);
