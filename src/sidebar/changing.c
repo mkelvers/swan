@@ -375,8 +375,36 @@ static void show_targets(const Batch *batch, size_t place) {
     free(paths);
 }
 
+static Paths paths_without_file(void) {
+    const char **paths = allocate(tab_count() * sizeof *paths);
+
+    for (size_t i = 0; i < tab_count(); i++) {
+        const char *path = side_of(tab_at(i))->path;
+        paths[i] = path && !exists(platform_stamp(path)) ? path : NULL;
+    }
+
+    Paths found = find_paths(paths, tab_count());
+    free(paths);
+
+    return found;
+}
+
+// Two tabs with one path would save over each other.
+static bool belongs_to_tab(const char *path, const Paths *without_file, char error[ERROR_LIMIT]) {
+    Paths place = find_paths(&path, 1);
+    bool found = any_in_paths(without_file, &place);
+    release_paths(&place);
+
+    if (found) {
+        snprintf(error, ERROR_LIMIT, "The new name is open in another tab. Close that tab first, or choose another name.");
+    }
+
+    return found;
+}
+
 static void apply_all(Batch *batch, const Followers *followers, Failures *failures) {
     size_t count = batch->count;
+    Paths without_file = paths_without_file();
     batch->count = 0;
 
     // What failed can't be undone, so it is left out from now on. Undoing goes through them backwards.
@@ -387,13 +415,16 @@ static void apply_all(Batch *batch, const Followers *followers, Failures *failur
         const char *to = target_of(batch, change);
         char error[ERROR_LIMIT] = "";
 
-        if (!apply(change, from, to, followers ? &followers[index] : NULL, error)) {
+        bool blocked = from && to && without_file.count > 0 && belongs_to_tab(to, &without_file, error);
+
+        if (blocked || !apply(change, from, to, followers ? &followers[index] : NULL, error)) {
             add_failure(failures, describe(from, to), from ? from : to, error);
             free_change(change);
             *change = (FileChange){0};
         }
     }
 
+    release_paths(&without_file);
     const char **gone = allocate(count * sizeof *gone);
     size_t gone_count = 0;
 

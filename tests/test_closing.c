@@ -15,7 +15,6 @@ enum { SAVE = 0, DONT_SAVE = 1, GIVEN_UP_LIMIT = 1024, SEEN_LIMIT = 64 };
 typedef struct {
     uint64_t tab; // 0 for the text of a file.
     char *text;
-    bool older;
 } Text;
 
 typedef enum { NOT_ASKED, MAY_HAPPEN, MUST_HAPPEN } Request;
@@ -178,7 +177,8 @@ static void test_moving_onto_saved_file(void) {
     change_name("/project/g", "/project/f");
     fake.busy = false;
     fake_wait(1);
-    CHECK(strcmp(fake_contents("/project/f/a.txt"), "precious") == 0 && is_modified(current_tab()));
+    CHECK(strcmp(fake_contents("/project/g/a.txt"), "precious") == 0 && is_modified(current_tab()));
+    CHECK(strstr(fake.last_detail, "open in another tab"));
     end();
 }
 
@@ -454,17 +454,6 @@ static int answer_randomly(const char *title, const char *detail, int count) {
     return answer;
 }
 
-// A file can move to the path of one that was opened while it was being deleted.
-static bool has_newer_tab(Tab *tab) {
-    for (size_t i = 0; i < tab_count(); i++) {
-        if (tab_at(i) != tab && strcmp(side_of(tab_at(i))->path, side_of(tab)->path) == 0) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 // Typing only adds in front of it, so each file ends with the text that it had at the start.
 static void check_files(void) {
     for (size_t i = 0; i < 2 * NAMES; i++) {
@@ -490,7 +479,7 @@ static void check_nothing_lost(void) {
 
     for (size_t i = 0; i < losing.seen_count; i++) {
         const Text *seen = &losing.seen[i];
-        CHECK(tab_with(seen->tab) || seen->older || is_discarded(seen->tab) || is_given_up(seen->tab, seen->text) || on_disk(seen->text));
+        CHECK(tab_with(seen->tab) || is_discarded(seen->tab) || is_given_up(seen->tab, seen->text) || on_disk(seen->text));
     }
 
     forget_seen();
@@ -498,9 +487,9 @@ static void check_nothing_lost(void) {
     for (size_t i = 0; i < tab_count(); i++) {
         Tab *tab = tab_at(i);
         char *text = text_of_tab(tab);
-        CHECK(is_modified(tab) || is_given_up(tab->id, text) || on_disk(text) || has_newer_tab(tab));
+        CHECK(is_modified(tab) || is_given_up(tab->id, text) || on_disk(text));
         CHECK(losing.seen_count < SEEN_LIMIT);
-        losing.seen[losing.seen_count++] = (Text){tab->id, text, has_newer_tab(tab)};
+        losing.seen[losing.seen_count++] = (Text){tab->id, text};
     }
 }
 
@@ -515,7 +504,7 @@ static bool quit_for_good(void) {
         Tab *tab = tab_at(i);
         char *text = text_of_tab(tab);
         CHECK(!is_being_saved(tab));
-        CHECK(is_discarded(tab->id) || is_given_up(tab->id, text) || on_disk(text) || has_newer_tab(tab));
+        CHECK(is_discarded(tab->id) || is_given_up(tab->id, text) || on_disk(text));
         free(text);
     }
 
