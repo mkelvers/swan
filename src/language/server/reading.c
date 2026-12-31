@@ -12,7 +12,6 @@ bool same_stamps(FileStamp a, FileStamp b) {
     return a.file == b.file && a.size == b.size && a.modified == b.modified;
 }
 
-// Where the path is in the list, or would be.
 static size_t place_of(const Server *server, const char *path) {
     size_t low = 0;
     size_t high = server->read_count;

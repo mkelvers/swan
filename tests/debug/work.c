@@ -177,7 +177,7 @@ static void fire(void *context) {
 void seen_platform_after(double seconds, void (*callback)(void *), void *context) {
     Timer *timer = allocate(sizeof *timer);
     const char *file = seen_site.file ? seen_site.file : "";
-    // Those of the others only end something that takes too long, or never end.
+    // The timers of the others only end something that takes too long, or never end.
     bool counts = !strstr(file, "/blinking.c") && !strstr(file, "/trial.c") && !strstr(file, "/definitions.c");
     *timer = (Timer){callback, context, cause, seen_site, now_ms() + seconds * 1000, counts, timers};
     timers = timer;

@@ -12,19 +12,19 @@
 
 typedef struct {
     ServerSource source;
-    const Language *language; // The first one that needs it.
+    const Language *language;
     bool missing;
-    bool server; // And not only something that one needs.
+    bool server;
 } Step;
 
 static struct {
     Step *steps;
     size_t count;
     size_t current;
-    char *version; // The one that is being tried.
+    char *version;
     bool asked;
     bool failed;
-    float before; // The part of the progress that the grammars had.
+    float before;
 } installing;
 
 static bool is_node(const Step *step) {
@@ -66,7 +66,6 @@ static void add_steps(bool check) {
             continue;
         }
 
-        // Its servers can only be tried once it is there.
         if (source.needs_node) {
             add_step(node_source(), language, check, false);
         }
@@ -100,7 +99,6 @@ static void fail(const Step *step, const char *error) {
     snprintf(problem, size, "Couldn’t %s %s. %s", step->missing ? "install" : "update", what, error);
     installing.failed = true;
 
-    // With an older version there is nothing that anybody has to know.
     if (step->missing || installing.asked) {
         language_report(step->language, problem);
     } else {
@@ -131,7 +129,6 @@ static void downloaded(const ServerSource *source, const char *version, const ch
 static void next_step(void) {
     ServerSource node = node_source();
 
-    // Without Node, which has failed already, none of them can work.
     while (installing.current < installing.count && installing.steps[installing.current].source.needs_node &&
            !is_downloaded(&node)) {
         installing.current++;
@@ -203,7 +200,6 @@ static void downloaded(const ServerSource *source, const char *version, const ch
 }
 
 static void begin(bool asked) {
-    // Using the command again meanwhile changes nothing.
     if (installing.count > 0) {
         installing.asked |= asked;
         return;

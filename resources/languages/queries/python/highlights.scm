@@ -1,7 +1,7 @@
 (call function: (identifier) @function)
 (call function: (attribute attribute: (identifier) @function))
 
-; Path(x) looks like a call.
+; Path(x) looks like a call, so these come after @function.
 (identifier) @type_if_capitalized
 (identifier) @constant_if_uppercase
 

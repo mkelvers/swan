@@ -1,7 +1,6 @@
 #!/bin/sh
-# Whether swan-debug still fits the code that it looks into. It only reads the sources, because to build and run it takes
-# longer than all other tests.
 # Usage: fits.sh <flags>
+# This only reads the sources, because to build and run swan-debug takes longer than all other tests.
 set -eu
 made=$(mktemp -d "$TMPDIR/fits.XXXXXX")
 trap 'rm -r "$made"' EXIT

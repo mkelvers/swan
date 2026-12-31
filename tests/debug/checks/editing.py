@@ -1,5 +1,3 @@
-"""Typing, saving, undo, the clipboard and recovery, against the same edits of the bytes."""
-
 import os, re, shlex
 
 from checker import place_now
@@ -10,9 +8,8 @@ WORDS = ["value", " ", "x", "\u4e2d\u6587", "\U0001f44d", "e\u0301", "; ", "-", 
 
 
 def check_editing(checker):
-    """Edits like a person, and does the same to the bytes of the file."""
     for name in checker.files:
-        # Saving may not change who can read or run it.
+        # Saving must keep these unusual permissions.
         checker.do({"do": "shell", "run": "chmod 751 " + shlex.quote(name)})
 
         if not checker.open(name):
@@ -75,7 +72,7 @@ def check_editing(checker):
         checker.compare(kept.encode(), re.sub("\ufffd+", "\ufffd", checker.bytes_of("clipboard").decode()).encode(), against="the text, with a sign for what isn't UTF-8")
 
         if checker.language(name):
-            # A quote that is too many turns the rest of the file into something else, which can take a parser minutes.
+            # An odd quote turns the rest of the file into something else, which can take a parser minutes.
             for quote in b"\"", b"'", b"`":
                 start = text.find(quote) + 1
                 checker.do({"do": "select", "start": start, "settle": False})
@@ -91,7 +88,6 @@ def check_editing(checker):
 
 
 def check_recovery(checker):
-    """Text that wasn't saved, after a crash."""
     for name in checker.files[:2]:
         checker.about = ("recovery", name)
 

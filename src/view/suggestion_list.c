@@ -43,7 +43,7 @@ size_t suggestion_rows(const View *view, Box anchor) {
 Box suggestion_box(const View *view, Box anchor, const Suggestion *suggestions, const SuggestionList *list) {
     size_t widest = 0;
 
-    // Counting all of them keeps the width the same while scrolling.
+    // Not only the visible ones, so that the width stays the same while scrolling.
     for (size_t i = 0; i < list->count; i++) {
         const Suggestion *suggestion = &suggestions[list->shown[i]];
         size_t columns = columns_of(suggestion->label, COLUMN_LIMIT);
@@ -92,7 +92,6 @@ void draw_suggestions(Frame *frame, const View *view, const Theme *theme, Box bo
         size_t detail = suggestion->detail ? columns_of(suggestion->detail, DETAIL_LIMIT) : 0;
         draw_words(frame, view, box.x + across, y, suggestion->label, room, theme->kinds[suggestion->kind]);
 
-        // A type that is cut short says little, so it is left out instead.
         if (detail > 0 && detail <= free_room) {
             float x = box.x + across + (float)(room - detail) * cell;
             draw_words(frame, view, x, y, suggestion->detail, DETAIL_LIMIT, theme->muted);

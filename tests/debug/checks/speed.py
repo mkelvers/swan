@@ -1,5 +1,3 @@
-"""What the main thread does in one go, against a budget."""
-
 import bisect, json, re
 from urllib.parse import quote
 
@@ -8,18 +6,17 @@ from checks.server import position_in
 from project import character_start, MB
 from session import languages_of
 
-# What the main thread may do in one go, in instructions, as they hardly vary on a busy computer and time does. It is
-# about one frame of a 60 Hz screen on an M4. A file has to be read as well when it opens.
+# In instructions, because they hardly vary on a busy computer and time does. This is about one frame of a 60 Hz screen
+# on an M4. When a file opens, its bytes count too.
 TURN = 400_000_000
 TURN_FOR_BYTE = 150
-# What the list of changes may take in the background, which nothing else waits for.
+# Nothing else waits for the list of changes, which is made in the background.
 LIST = 4_000_000_000
 LIST_FOR_FILE = 2_000_000
 
 
 class Measured:
-    """How much each thing took, in as many runs of Swan as needed: the first use of a font or an icon costs the system
-    more than Swan, and not every time."""
+    """The first use of a font or an icon costs the system more than Swan, and not every time, so this needs several runs."""
 
     def __init__(self):
         self.rows = {}
@@ -60,7 +57,7 @@ def check_speed(checker):
 
 
 def measure_everything(checker):
-    """How long the main thread is busy in one go, as that is when Swan doesn't react."""
+    """Swan doesn't react while the main thread is busy in one go."""
     measure(checker, "scroll the sidebar", {"do": "scroll", "y": 200})
 
     if checker.shared.in_git:
@@ -98,10 +95,9 @@ def measure_everything(checker):
 
 
 def measure_server(checker, name, text, problem_count=5000, place_count=20000):
-    """As much as a server can answer: problems all over the file, and a name with uses in very many places."""
     state = checker.get("state")
 
-    # The server itself takes gigabytes for more text than this.
+    # For more text than this, the server itself takes gigabytes.
     if not text.isascii() or len(text) > 2 * MB or not languages_of(checker.options["source"]).get(checker.shared.language(name), {}).get("server"):
         return
 

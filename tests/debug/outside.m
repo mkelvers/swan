@@ -57,7 +57,7 @@ static Clipboard *clipboard;
 static const char *last_refused;
 
 bool can_reach_outside(void) {
-    // Hiding other programs, the Dock and the display, opening something in another program, and the clipboard.
+    // The first can hide other programs, the second opens things in them, and the third is the clipboard.
     static const char *const services[] = {"com.apple.windowserver.active", "com.apple.coreservices.launchservicesd",
                                            "com.apple.pasteboard.1"};
 
@@ -92,7 +92,7 @@ static id own_clipboard(id class, SEL selector) {
     return clipboard;
 }
 
-// An input method of the user would get these keys, and turn some into others.
+// An input method of the user would turn some of these keys into others.
 static void interpret(id view, SEL selector, NSArray<NSEvent *> *events) {
     NSEvent *event = events.firstObject;
     NSString *text = event.characters;
@@ -109,13 +109,13 @@ static void interpret(id view, SEL selector, NSArray<NSEvent *> *events) {
     }
 }
 
-// Where the keys are, from code 0 on. The keyboard of the user must not change what a run does.
+// By key code, because the keyboard of the user must not change what a run does.
 static NSString *characters_applying(NSEvent *event, SEL selector, NSEventModifierFlags flags) {
     static const char shifted[] = "1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?`~";
     NSString *plain = event.charactersIgnoringModifiers;
     const char *key = plain.length == 1 && [plain characterAtIndex:0] < 0x80 ? strchr(shifted, (int)[plain characterAtIndex:0]) : NULL;
 
-    // Every keyboard has other signs with Option, and Swan has no shortcut with one of them.
+    // Every keyboard has other signs with Option. No shortcut of Swan uses one of them.
     if (flags & NSEventModifierFlagOption) {
         return @"\u00a1";
     }
@@ -127,7 +127,7 @@ static NSString *characters_applying(NSEvent *event, SEL selector, NSEventModifi
     return key && key[0] && (key - shifted) % 2 == 0 ? [NSString stringWithFormat:@"%c", key[1]] : plain.uppercaseString;
 }
 
-// The real one goes through the red button, whose action isn't Swan's own.
+// The real method goes through the red button, whose action isn't Swan's own.
 static void close_window(NSWindow *window, SEL selector, id sender) {
     if ([window.delegate windowShouldClose:window]) {
         [window close];
@@ -150,7 +150,7 @@ void stay_inside(void) {
     replace(NSView.class, @"keyDown:", (IMP)refuse);
     replace(NSWindow.class, @"performClose:", (IMP)close_window);
 
-    // Nothing here should get this far, because inputs.m only runs what is Swan's own.
+    // inputs.m runs only what is Swan's own, so nothing should get this far.
     for (NSString *name in @[ @"sendAction:to:from:", @"hide:", @"hideOtherApplications:", @"unhideAllApplications:", @"terminate:",
                               @"activateIgnoringOtherApps:", @"orderFrontStandardAboutPanel:", @"orderFrontCharacterPalette:" ]) {
         replace(NSApplication.class, name, (IMP)refuse);

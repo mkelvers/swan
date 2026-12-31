@@ -9,14 +9,13 @@
 #define EDIT_LIMIT 512
 #define DEPTH_LIMIT 64
 
-// With its break.
 typedef struct {
     const char *text;
     size_t length;
 } Line;
 typedef struct {
-    uint32_t *lines; // Equal lines have the same number.
-    bool *kept;      // Whether the line is in the other text too.
+    uint32_t *lines;
+    bool *kept;      // Paired with an equal line of the other text. The pairs are in the same order in both.
     size_t count;
 } Side;
 typedef struct {
@@ -33,12 +32,12 @@ typedef struct {
 typedef struct {
     Side old;
     Side now;
-    Seen *seen; // For each number, and empty between uses.
+    Seen *seen; // Empty between uses.
 } Comparison;
 typedef struct {
     size_t old_place;
     size_t place;
-    size_t before; // The pair that comes before it in the longest row so far.
+    size_t before;
 } Pair;
 
 static size_t count_lines(const char *text, size_t length) {
@@ -70,8 +69,8 @@ static uint64_t hash_of(Line line) {
 }
 
 typedef struct {
-    Line *lines; // The first one with each number.
-    uint32_t *slots; // The number and 1, or 0.
+    Line *lines;
+    uint32_t *slots; // The number plus 1, or 0 if the slot is free.
     size_t mask;
     uint32_t count;
 } Numbers;
@@ -114,12 +113,11 @@ static bool same(const Comparison *all, size_t old_place, size_t place) {
     return all->old.lines[old_place] == all->now.lines[place];
 }
 
-// Myers' algorithm. It finds the fewest lines to take out and put in.
-static void compare_closely(Comparison *all, Part part) {
+static void compare_with_myers(Comparison *all, Part part) {
     int64_t old_count = (int64_t)(part.old_end - part.old_start);
     int64_t count = (int64_t)(part.end - part.start);
     int64_t limit = old_count + count < EDIT_LIMIT ? old_count + count : EDIT_LIMIT;
-    // How far each diagonal got, after every number of edits. Those after d edits begin at d * d.
+    // What is reached after d edits begins at d * d.
     int32_t *reached = allocate((size_t)((limit + 1) * (limit + 1)) * sizeof *reached);
     int64_t edits = -1;
     int64_t diagonal = 0;
@@ -169,7 +167,7 @@ static void compare_closely(Comparison *all, Part part) {
 static Pair *find_anchors(Comparison *all, Part part, size_t *count) {
     size_t old_count = part.old_end - part.old_start;
     Pair *pairs = allocate(old_count * sizeof *pairs);
-    size_t *ends = allocate(old_count * sizeof *ends); // The best last pair of a row of each length.
+    size_t *ends = allocate(old_count * sizeof *ends);
     size_t found = 0;
     size_t longest = 0;
 
@@ -248,7 +246,7 @@ static void compare_part(Comparison *all, Part part, int depth) {
 
     if (count == 0) {
         free(anchors);
-        compare_closely(all, part);
+        compare_with_myers(all, part);
         return;
     }
 
@@ -332,12 +330,12 @@ LineChange *lines_compare(const char *old, size_t old_length, const char *text, 
     return changes;
 }
 
-size_t lines_follow(const LineChange *changes, size_t count, size_t line) {
-    size_t followed = line;
+size_t lines_follow(const LineChange *changes, size_t count, size_t old_line) {
+    size_t followed = old_line;
 
-    for (size_t i = 0; i < count && changes[i].old_start <= line; i++) {
+    for (size_t i = 0; i < count && changes[i].old_start <= old_line; i++) {
         LineChange change = changes[i];
-        size_t inside = line - change.old_start;
+        size_t inside = old_line - change.old_start;
 
         if (inside < change.old_count) {
             return change.start + (inside < change.count ? inside : change.count > 0 ? change.count - 1 : 0);
