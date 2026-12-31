@@ -22,7 +22,6 @@ struct LoadJob {
     char *(*load)(const char *path, size_t *length, FileStamp *stamp);
     Document document;
     FileStamp stamp;
-    bool missing;
     WrittenMessage message;
 };
 
@@ -114,11 +113,10 @@ static void load_file(void *context) {
     size_t length;
     char *text = job->load(job->document.path, &length, &job->stamp);
 
-    if (text) {
-        job->document.text = buffer_new(text, length);
+    // Without a new text, the server would keep the one that it had of a file that is gone.
+    if (text || platform_is_missing(job->document.path)) {
+        job->document.text = text ? buffer_new(text, length) : buffer_new(NULL, 0);
         job->message = write_opened(&job->document);
-    } else {
-        job->missing = platform_is_missing(job->document.path);
     }
 }
 
@@ -228,7 +226,7 @@ static void file_loaded(void *context) {
             job->document = (Document){0};
             job->message = (WrittenMessage){0};
         } else {
-            search->gave_up = search->gave_up || !job->missing;
+            search->gave_up = true;
             doubt_read(server, job->document.path, file->stamp);
             *file = search->open[--search->open_count];
             moved(search);
@@ -314,6 +312,10 @@ void read_changed(Server *server, const char *path, FileStamp stamp) {
         search->complete = false;
         moved(search);
     }
+}
+
+void continue_search(Server *server) {
+    go_on(server);
 }
 
 void answer_search(Server *server, ReferenceList list) {

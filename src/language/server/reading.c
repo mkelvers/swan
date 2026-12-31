@@ -84,24 +84,25 @@ void doubt_read(Server *server, const char *path, FileStamp tried) {
 
 void remember_link(Server *server, const char *path) {
     char *real = language_for_clang(server->language) ? without_folder_links(path) : NULL;
+    bool linked = real && strcmp(real, path) != 0;
     size_t i = 0;
-
-    if (!real || strcmp(real, path) == 0) {
-        free(real);
-        return;
-    }
 
     while (i < server->linked_count && strcmp(server->linked[i].path, path) != 0) {
         i++;
     }
 
-    if (i == server->linked_count) {
-        server->linked = reallocate(server->linked, ++server->linked_count * sizeof *server->linked);
-        server->linked[i] = (LinkedFile){.path = duplicate(path)};
+    if (i < server->linked_count) {
+        free(server->linked[i].path);
+        free(server->linked[i].real);
+        server->linked[i] = server->linked[--server->linked_count];
     }
 
-    free(server->linked[i].real);
-    server->linked[i].real = real;
+    if (linked) {
+        server->linked = reallocate(server->linked, (server->linked_count + 1) * sizeof *server->linked);
+        server->linked[server->linked_count++] = (LinkedFile){duplicate(path), real};
+    } else {
+        free(real);
+    }
 }
 
 void outdate_read(Server *server, const char *path) {
