@@ -1,0 +1,21 @@
+# The top one.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+
+; Only these.
+[*.{json,scm,svg}]
+indent_size = 2
+
+[src/**/file[0-9]{1..12}.[!ab]]
+indent_size = tab
+tab_width = 8
+max_line_length = off
+
+[Makefile]
+indent_style = tab

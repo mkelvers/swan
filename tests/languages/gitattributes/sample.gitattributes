@@ -1,0 +1,9 @@
+# Line endings
+* text=auto eol=lf
+*.[chm] linguist-detectable
+*.png binary
+/tests/languages/** -linguist-detectable
+docs/*.md !diff merge=union
+"with space.txt" -text
+[attr]generated linguist-generated=true -diff
+file[0-9]?.txt filter=lfs
