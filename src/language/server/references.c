@@ -17,6 +17,7 @@ enum { WITH_DECLARATIONS, WITHOUT_DECLARATIONS };
 typedef struct {
     FileStamp stamp;
     bool missing;
+    bool old_by_link;
 } FileNow;
 
 struct PlacesJob {
@@ -240,9 +241,23 @@ static bool is_open(Server *server, const char *path) {
     return find_document(server, path) || (about && strcmp(about, path) == 0);
 }
 
-static void leave_out_gone(Server *server, ReferenceList *list, const FileNow *files) {
+static int by_text(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static void leave_out_gone(Server *server, ReferenceList *list, FileNow *files) {
     bool any = false;
     size_t kept = 0;
+
+    for (size_t i = 0; i < server->linked_count; i++) {
+        LinkedFile *linked = &server->linked[i];
+        char **path = bsearch(&linked->real, list->paths, list->path_count, sizeof *list->paths, by_text);
+
+        if (path && !is_open(server, linked->path)) {
+            FileNow *file = &files[path - list->paths];
+            file->old_by_link = read_by_link(server, linked, file->stamp) || file->old_by_link;
+        }
+    }
 
     for (size_t i = 0; i < list->path_count; i++) {
         char *path = list->paths[i];
@@ -253,6 +268,9 @@ static void leave_out_gone(Server *server, ReferenceList *list, const FileNow *f
 
         if (changed || gone) {
             read_changed(server, path, now);
+        }
+
+        if (changed || gone || files[i].old_by_link) {
             *path = 0;
             any = true;
         }

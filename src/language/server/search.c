@@ -103,22 +103,6 @@ static void add_file(Search *search, ReadFile file) {
     search->files[search->file_count++] = file;
 }
 
-static void add_by_all_names(Server *server, const char *path, FileStamp stamp) {
-    const char *about = asked_about(server)->path;
-
-    if (strcmp(path, about) != 0) {
-        add_file(&server->search, (ReadFile){.path = duplicate(path), .stamp = stamp});
-    }
-
-    for (size_t i = 0; i < server->linked_count; i++) {
-        const LinkedFile *linked = &server->linked[i];
-
-        if (strcmp(linked->real, path) == 0 && strcmp(linked->path, about) != 0 && find_read(server, linked->path)) {
-            add_file(&server->search, (ReadFile){.path = duplicate(linked->path), .stamp = stamp});
-        }
-    }
-}
-
 static void moved(Search *search) {
     search->news = true;
     search->moved = platform_time();
@@ -325,10 +309,28 @@ void read_changed(Server *server, const char *path, FileStamp stamp) {
 
     if (search->going && has_stamp(stamp) && !read->outdated) {
         outdate_read(server, path);
-        add_by_all_names(server, path, stamp);
+        add_file(search, (ReadFile){.path = duplicate(path), .stamp = stamp});
         search->complete = false;
         moved(search);
     }
+}
+
+bool read_by_link(Server *server, LinkedFile *linked, FileStamp stamp) {
+    Search *search = &server->search;
+    // Without this, clangd doesn't have the file by that name, or is about to read it.
+    bool known = find_read(server, linked->path);
+
+    if (!search->going || !known || !has_stamp(stamp) || same_stamps(linked->stamp, stamp)) {
+        return false;
+    }
+
+    linked->stamp = stamp;
+    doubt_read(server, linked->path);
+    add_file(search, (ReadFile){.path = duplicate(linked->path), .stamp = stamp});
+    search->complete = false;
+    moved(search);
+
+    return true;
 }
 
 void answer_search(Server *server, ReferenceList list) {
@@ -365,7 +367,9 @@ bool server_search_in(Server *server, const ServerFile *files, size_t count, boo
     search->more_files = more;
 
     for (size_t i = 0; i < count; i++) {
-        add_by_all_names(server, files[i].path, files[i].stamp);
+        if (strcmp(files[i].path, asked_about(server)->path) != 0) {
+            add_file(search, (ReadFile){.path = duplicate(files[i].path), .stamp = files[i].stamp});
+        }
     }
 
     moved(search);

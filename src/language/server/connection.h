@@ -45,6 +45,7 @@ typedef struct {
 typedef struct {
     char *path;
     char *real;
+    FileStamp stamp; // Of the text that it last read by this name, or 0 if that can be another one.
 } LinkedFile;
 typedef struct {
     int private_request;

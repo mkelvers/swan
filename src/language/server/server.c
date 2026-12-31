@@ -28,19 +28,25 @@ static void clear_document(Document *document) {
 
 static void remember_link(Server *server, const char *path) {
     char *real = language_for_clang(server->language) ? without_folder_links(path) : NULL;
-    bool known = !real || strcmp(real, path) == 0;
+    size_t i = 0;
 
-    for (size_t i = 0; i < server->linked_count && !known; i++) {
-        known = strcmp(server->linked[i].path, path) == 0;
-    }
-
-    if (known) {
+    if (!real || strcmp(real, path) == 0) {
         free(real);
         return;
     }
 
-    server->linked = reallocate(server->linked, (server->linked_count + 1) * sizeof *server->linked);
-    server->linked[server->linked_count++] = (LinkedFile){duplicate(path), real};
+    while (i < server->linked_count && strcmp(server->linked[i].path, path) != 0) {
+        i++;
+    }
+
+    if (i == server->linked_count) {
+        server->linked = reallocate(server->linked, ++server->linked_count * sizeof *server->linked);
+        server->linked[i] = (LinkedFile){.path = duplicate(path)};
+    }
+
+    free(server->linked[i].real);
+    server->linked[i].real = real;
+    server->linked[i].stamp = (FileStamp){0};
 }
 
 static void open_document(Server *server, const Language *language, const char *path, const Buffer *text) {
