@@ -10,7 +10,7 @@
 #include "sides.h"
 #include "workspace.h"
 
-enum { DONT_SAVE = 1, GIVEN_UP_LIMIT = 1024, SEEN_LIMIT = 64 };
+enum { SAVE = 0, DONT_SAVE = 1, GIVEN_UP_LIMIT = 1024, SEEN_LIMIT = 64 };
 
 typedef struct {
     uint64_t tab; // 0 for the text of a file.
@@ -19,6 +19,59 @@ typedef struct {
 } Text;
 
 typedef enum { NOT_ASKED, MAY_HAPPEN, MUST_HAPPEN } Request;
+
+static void begin(const char *folder) {
+    app_start(&folder, 1);
+    app_resize(800, 600, 2);
+}
+
+static void end(void) {
+    fake_finish_work();
+    app_stop();
+    fake_finish_begun();
+    fake_reset();
+}
+
+static void type(const char *text) {
+    app_text(text, strlen(text), NO_REPLACEMENT, NO_REPLACEMENT);
+}
+
+static void test_moving_into_deletion(void) {
+    fake_file("/project/f/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    begin("/project");
+    fake.busy = true;
+    fake_answer(0);
+    delete_files((char *[]){"/project/f"}, 1);
+    move_files((char *[]){"/project/b.txt"}, 1, "/project/f");
+    CHECK(fake_contents("/project/b.txt"));
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(fake_contents("/project/b.txt") && !fake_contents("/project/f/a.txt"));
+    CHECK(strstr(fake.last_question, "Couldn’t move “b.txt”"));
+    end();
+}
+
+static void test_moving_onto_saved_file(void) {
+    fake_file("/project/f/a.txt", "a");
+    fake_file("/project/g/a.txt", "precious");
+    begin("/project");
+    app_open("/project/f/a.txt");
+    fake.busy = true;
+    fake_answer(0);
+    delete_files((char *[]){"/project/f"}, 1);
+    type("my ");
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(tab_count() == 1 && !fake_contents("/project/f/a.txt"));
+    fake.busy = true;
+    app_command(COMMAND_SAVE);
+    change_name("/project/g", "/project/f");
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(strcmp(fake_contents("/project/f/a.txt"), "precious") == 0 && is_modified(current_tab()));
+    end();
+}
 
 static struct {
     uint64_t random;
@@ -37,7 +90,17 @@ static struct {
     bool ended;
 } losing;
 
-static const char *const names[] = {"one.txt", "two.txt", "three.txt", "f", "f/four.txt", "f/five.txt", "six.txt"};
+static const char *const names[] = {"one.txt", "two.txt", "three.txt", "six.txt", "f/four.txt", "f/five.txt", "f", "g/seven.txt", "g",
+                                    "f/one.txt"};
+
+enum { NAMES = sizeof names / sizeof *names };
+
+// Empty for a folder, and for a name that is free at the start.
+static void original_text(size_t index, char text[64]) {
+    const char *name = names[index % NAMES];
+    bool file = strstr(name, ".txt") && strcmp(name, "f/one.txt") != 0;
+    snprintf(text, 64, file ? "%s in %c" : "", name, index < NAMES ? 'w' : 'v');
+}
 
 static size_t pick(size_t count) {
     return (size_t)(random_number(&losing.random) % count);
@@ -178,6 +241,12 @@ static void go_on_behind_question(void) {
     losing.depth--;
 }
 
+static void go_on_behind_panel(void) {
+    if (losing.depth == 0 && pick(3) == 0) {
+        go_on_behind_question();
+    }
+}
+
 static bool is_closing(const char *title) {
     return strncmp(title, "Save changes to ", strlen("Save changes to ")) == 0;
 }
@@ -238,6 +307,8 @@ static int answer_randomly(const char *title, const char *detail, int count) {
         if (tab && is_closing(title) && answer == DONT_SAVE) {
             CHECK(losing.discarded_count < SEEN_LIMIT);
             losing.discarded[losing.discarded_count++] = tab->id;
+        } else if (tab && is_closing(title) && answer == SAVE) {
+            want_back(tab->id);
         } else if (tab && is_deleting(title) && answer == 0) {
             char *text = text_of_tab(tab);
             give_up(tab->id, text);
@@ -259,7 +330,29 @@ static bool has_newer_tab(Tab *tab) {
     return false;
 }
 
+// Typing only adds in front of it, so each file ends with the text that it had at the start.
+static void check_files(void) {
+    for (size_t i = 0; i < 2 * NAMES; i++) {
+        char text[64];
+        original_text(i, text);
+        bool found = !*text;
+
+        for (size_t j = 0; j < FILE_LIMIT && !found; j++) {
+            const char *path = fake_path(j);
+            found = path && strncmp(path, "/recovery/", 10) != 0 && strstr(fake_contents(path), text);
+        }
+
+        for (size_t j = 0; j < losing.given_up_count && !found; j++) {
+            found = losing.given_up[j].tab == 0 && strstr(losing.given_up[j].text, text);
+        }
+
+        CHECK(found);
+    }
+}
+
 static void check_nothing_lost(void) {
+    check_files();
+
     for (size_t i = 0; i < losing.seen_count; i++) {
         const Text *seen = &losing.seen[i];
         CHECK(tab_with(seen->tab) || seen->older || is_discarded(seen->tab) || is_given_up(seen->tab, seen->text) || on_disk(seen->text));
@@ -303,7 +396,7 @@ static bool is_file(const char *path) {
 }
 
 static void random_path(char path[256]) {
-    snprintf(path, 256, "%s/%s", workspace_folder() ? workspace_folder() : "/w", names[pick(7)]);
+    snprintf(path, 256, "%s/%s", workspace_folder() ? workspace_folder() : "/w", names[pick(NAMES)]);
 }
 
 static void go_to_tab(Tab *tab) {
@@ -356,7 +449,7 @@ static void act_on_files(void) {
     char *paths[] = {path, other};
     size_t count = strcmp(path, other) != 0 && !strstr(path, "/f") && !strstr(other, "/f") && is_file(other) ? 1 + pick(2) : 1;
 
-    if (!workspace_folder() || (!is_file(path))) {
+    if (!workspace_folder() || !exists(platform_stamp(path))) {
         return;
     }
 
@@ -392,7 +485,7 @@ static void act(void) {
             char word[24];
             snprintf(word, sizeof word, "w%u ", losing.words++);
             go_to_tab(tab_at(pick(tab_count())));
-            app_text(word, strlen(word), NO_REPLACEMENT, NO_REPLACEMENT);
+            type(word);
             see_newer(current_tab());
         }
         break;
@@ -521,23 +614,21 @@ static void try_at_random(uint64_t seed) {
     memset(&losing, 0, sizeof losing);
     losing.random = seed * 0x9E3779B97F4A7C15u + 13;
 
-    for (size_t i = 0; i < 7; i++) {
-        if (strcmp(names[i], "f") != 0) {
-            char path[64];
-            char text[64];
-            snprintf(path, sizeof path, "/w/%s", names[i]);
-            snprintf(text, sizeof text, "%s in w", names[i]);
-            fake_file(path, text);
-            snprintf(path, sizeof path, "/v/%s", names[i]);
-            snprintf(text, sizeof text, "%s in v", names[i]);
+    for (size_t i = 0; i < 2 * NAMES; i++) {
+        char path[64];
+        char text[64];
+        original_text(i, text);
+
+        if (*text) {
+            snprintf(path, sizeof path, "%s/%s", i < NAMES ? "/w" : "/v", names[i % NAMES]);
             fake_file(path, text);
         }
     }
 
-    app_start((const char *[]){"/w"}, 1);
-    app_resize(800, 600, 2);
+    begin("/w");
     fake.may_quit = quit_for_good;
     fake.answers = answer_randomly;
+    fake.while_choosing = go_on_behind_panel;
 
     for (int step = 1; step <= 150 && !losing.ended; step++) {
         if (pick(6) == 0) {
@@ -564,10 +655,7 @@ static void try_at_random(uint64_t seed) {
     fake.busy = false;
     fake.before_shown = NULL;
     fake.may_quit = NULL;
-    fake_finish_work();
-    app_stop();
-    fake_finish_begun();
-    fake_reset();
+    end();
 }
 
 int main(int count, char **arguments) {
@@ -575,6 +663,8 @@ int main(int count, char **arguments) {
     uint64_t rounds = count > 2 ? strtoull(arguments[2], NULL, 10) : 20;
     use_languages("build/home");
     app_prepare();
+    test_moving_into_deletion();
+    test_moving_onto_saved_file();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         try_at_random(seed);
