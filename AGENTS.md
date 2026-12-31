@@ -14,19 +14,25 @@ Check that the code compiles with `just app`. For everything else, use only `jus
 
 Give any other automated command a timeout, and stop its whole process group when it ends.
 
-## Where code lives
+## Files
 
-Each folder in `src/` is one subject, such as `documents`. The files directly in it are the main part of that subject. A part that is useful to find by its own name gets a subfolder, such as `language/syntax`. Don't add one only to make the folders look alike.
+Put a new file in the folder of its subject. Each folder in `src/` is one subject, such as `documents`, and the files directly in it are its main part. Give a part its own subfolder only if it is useful to find by name, such as `language/syntax`, never to make the folders look alike.
 
-Put a new file with the subject it is about. It goes directly in `src/` only if it works across the subjects, as `typing` and `mouse` do. `searching` is there too, because `editor` has to work without the rest of Swan. The files directly in `src/` each have one job and keep their data to themselves. Only `sides.h` has data that they share.
+Put a file directly in `src/` only if it works across the subjects, as `typing` and `mouse` do. `searching` is there too, because `editor` has to work without the rest of Swan. Each of these files has one job and keeps its data to itself. Only `sides.h` has data that they share.
 
-- `src/actions/` has everything Swan can do on request, such as from the command panel. Each section is a folder and each action is a file in it. Their names are what the command panel shows.
-- `resources/` has data, such as colours, keys and the descriptions of settings, with a folder for each kind. Keep data out of the C files, and don't put it among them. Only messages, short tables that belong to an `enum` and tables that a program makes, such as `unicode_tables.h`, stay in C. Colours and keys use the format that a user would write, so that yours can come later without a second reader.
-- `build/generated/` has the C files that the build makes from data. Change the data, never those.
-- `src/platform/platform.h` has what Swan needs from the system. Each system has a folder beside it.
-- `tests/debug/` is `swan-debug`. A new function in `platform.h` needs a line in it that records it, and a new one in `app.h` an input that leads to it. `just test` and `just debug self-test` say what is missing.
-- `tests/test_includes.c` says what each folder may use. Add a new folder there and to the `justfile`. Do the same for a file in `documents` that has to work without the rest of Swan, as `document` and `recovery` do.
-- `.agents/skills/` has the steps for jobs that agents do often. `.claude/skills` is a link to it, so all agents read the same files.
+Put everything Swan can do on request, such as from the command panel, in `src/actions/`. Each section is a folder and each action is a file in it. The command panel shows their names.
+
+Put data, such as colours, keys and the descriptions of settings, in `resources/`, with a folder for each kind. Never put it in the C files or among them. Only messages, short tables that belong to an `enum` and tables that a program makes, such as `unicode_tables.h`, stay in C. Write colours and keys in the format that a user would write, so that yours can come later without a second reader.
+
+Never change the C files in `build/generated/`. The build makes them from data, so change the data.
+
+Put what Swan needs from the system in `src/platform/platform.h`. Each system has a folder beside it.
+
+When you add a function to `platform.h`, add a line that records it to `swan-debug`, in `tests/debug/`. When you add one to `app.h`, add an input that leads to it. `just test` and `just debug self-test` say what is missing.
+
+When you add a folder, add it to the `justfile` and to `tests/test_includes.c`, which says what each folder may use. Do the same for a file in `documents` that has to work without the rest of Swan, as `document` and `recovery` do.
+
+Put the steps for a job that agents do often in `.agents/skills/`. `.claude/skills` is a link to it, so all agents read the same files.
 
 ## Comments
 
