@@ -20,37 +20,126 @@ char *real_place(const char *path) {
     return place;
 }
 
-Followers find_followers(const char *path) {
-    Followers followers = {.path = duplicate(path), .list = allocate(tab_count() * sizeof(Follower))};
-    char *place = real_place(path);
+static char *real_path(const char *path) {
+    char *real = platform_resolve(path);
+
+    return real ? real : real_place(path);
+}
+
+typedef struct {
+    uint64_t tab;
+    // From the folder on, or NULL if it isn't in there. The tab may have come from another path to the same folder.
+    const char *rest;
+    const char *real_rest;
+} NearTab;
+
+static const char *rest_in(const char *folder, const char *path) {
+    const char *rest = path ? rest_of_path(folder, path) : NULL;
+
+    return rest && *rest ? rest + 1 : NULL;
+}
+
+static size_t find_near(NearTab *near, char *const *real_tabs, const char *folder, const char *real_folder) {
+    size_t count = 0;
 
     for (size_t i = 0; i < tab_count(); i++) {
-        const char *own = side_of(tab_at(i))->path;
-        char *real = own ? platform_resolve(own) : NULL;
-        const char *rest = own ? rest_of_path(path, own) : NULL;
+        NearTab tab = {tab_at(i)->id, rest_in(folder, side_of(tab_at(i))->path), rest_in(real_folder, real_tabs[i])};
 
-        // The tab may have come from another path to the same folder.
-        if (!rest && real) {
-            rest = rest_of_path(place, real);
+        if (tab.rest || tab.real_rest) {
+            near[count++] = tab;
         }
-
-        if (rest) {
-            followers.list[followers.count++] = (Follower){tab_at(i)->id, duplicate(rest)};
-        }
-
-        free(real);
     }
 
-    free(place);
+    return count;
+}
 
-    return followers;
+bool are_together(const char *one, const char *other) {
+    size_t length = (size_t)(name_of(one) - one);
+
+    return (size_t)(name_of(other) - other) == length && strncmp(one, other, length) == 0;
+}
+
+static const char *rest_after(const char *name, size_t length, const char *path) {
+    return path && strncmp(path, name, length) == 0 && (path[length] == '/' || !path[length]) ? path + length : NULL;
+}
+
+bool is_in_any(const char *const *paths, size_t count, const char *path) {
+    char *real = real_path(path);
+    char *real_folder = NULL;
+    bool found = false;
+
+    for (size_t i = 0; i < count && !found; i++) {
+        if (i == 0 || !are_together(paths[i - 1], paths[i])) {
+            char *folder = folder_of(paths[i]);
+            free(real_folder);
+            real_folder = real_path(folder);
+            free(folder);
+        }
+
+        const char *name = name_of(paths[i]);
+        found = rest_of_path(paths[i], path) || rest_after(name, strlen(name), rest_in(real_folder, real));
+    }
+
+    free(real);
+    free(real_folder);
+
+    return found;
+}
+
+Followers *find_followers(const char *const *paths, size_t count) {
+    Followers *all = allocate(count * sizeof *all);
+    size_t tabs = tab_count();
+    char **real_tabs = allocate(tabs * sizeof *real_tabs);
+    NearTab *near = allocate(tabs * sizeof *near);
+    size_t near_count = 0;
+
+    for (size_t i = 0; i < tabs; i++) {
+        const char *own = side_of(tab_at(i))->path;
+        real_tabs[i] = own ? real_path(own) : NULL;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        const char *name = name_of(paths[i]);
+        size_t length = strlen(name);
+
+        // To ask the disk for each of thousands of files would hold up the window.
+        if (i == 0 || !are_together(paths[i - 1], paths[i])) {
+            char *folder = folder_of(paths[i]);
+            char *real_folder = platform_resolve(folder);
+            near_count = find_near(near, real_tabs, folder, real_folder ? real_folder : folder);
+            free(real_folder);
+            free(folder);
+        }
+
+        Followers *followers = &all[i];
+        *followers = (Followers){.path = duplicate(paths[i])};
+
+        for (size_t j = 0; j < near_count; j++) {
+            const char *rest = rest_after(name, length, near[j].rest);
+            rest = rest ? rest : rest_after(name, length, near[j].real_rest);
+
+            if (rest) {
+                followers->list = reallocate(followers->list, (followers->count + 1) * sizeof *followers->list);
+                followers->list[followers->count++] = (Follower){near[j].tab, duplicate(rest)};
+            }
+        }
+    }
+
+    for (size_t i = 0; i < tabs; i++) {
+        free(real_tabs[i]);
+    }
+
+    free(real_tabs);
+    free(near);
+
+    return all;
 }
 
 bool any_follower_saving(const Followers *followers) {
     for (size_t i = 0; i < followers->count; i++) {
         const Tab *tab = tab_with(followers->list[i].tab);
 
-        if (tab && tab->save) {
+        if (tab && is_being_saved(tab)) {
             return true;
         }
     }
@@ -111,18 +200,21 @@ void close_followers(const Followers *followers) {
     for (size_t i = 0; i < followers->count; i++) {
         Tab *tab = tab_with(followers->list[i].tab);
 
-        if (tab) {
+        if (tab && !is_being_saved(tab)) {
             remove_tab(tab);
         }
     }
 }
 
-void free_followers(Followers *followers) {
-    for (size_t i = 0; i < followers->count; i++) {
-        free(followers->list[i].rest);
+void free_followers(Followers *all, size_t count) {
+    for (size_t i = 0; all && i < count; i++) {
+        for (size_t j = 0; j < all[i].count; j++) {
+            free(all[i].list[j].rest);
+        }
+
+        free(all[i].list);
+        free(all[i].path);
     }
 
-    free(followers->list);
-    free(followers->path);
-    *followers = (Followers){0};
+    free(all);
 }

@@ -818,7 +818,7 @@ void fake_change(const char *folder) {
 }
 
 void platform_quit(void) {
-    fake.quit = true;
+    fake.quit = !fake.may_quit || fake.may_quit();
 }
 
 // A real program would see the real files, and not the fake ones.

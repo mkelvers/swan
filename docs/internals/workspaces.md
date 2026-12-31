@@ -34,7 +34,7 @@ The sidebar has to match the disk without reading a whole project. It reads only
 
 Reading and sorting them again happens in the background, because a folder can have tens of thousands of files and an agent can change it all the time. The window only takes over the rows. If you open, close or rename something in the sidebar meanwhile, the result no longer fits, and it reads them once more.
 
-What you do to files in the sidebar itself has to show at once, because some of the rows are selected right after. So Swan changes only the rows that it is about, and then reads the folders in the background as well. That finds what the rows alone can't tell, such as what a failed deletion has left behind.
+What you do to files in the sidebar itself, apart from copying, has to show at once, because some of the rows are selected right after. So Swan changes only the rows that it is about, and then reads the folders in the background as well. That finds what the rows alone can't tell, such as what a failed deletion has left behind.
 
 ### Colours from Git
 
@@ -90,7 +90,11 @@ Delete can't be undone. Git has what was committed, and anything else is gone. I
 
 Each change is a path before and a path after, where a file that was made has nothing before it. Undo goes from after to before, and redo the other way, so neither needs code for each kind of change. Undoing a new file or a copy moves it to the Trash, where redo gets it back. Undo is only for the open workspace, and drops a change that it can't take back, so that the ones before it can still be undone.
 
-The open tabs follow a file that moves, with their unsaved changes. A save writes to the path that the tab had when it began, so a change waits until its files have been saved. Copying can take long and runs in the background. The copy only gets its name once it is complete.
+The open tabs follow a file that moves, with their unsaved changes. A save writes to the path that the tab had when it began, so a change waits until its files have been saved. A save to a file that is being deleted waits as well, and then brings the file back, because the last thing that you asked for has to win. If its folder is gone as well, the save fails and the tab keeps its text. Copying can take long and runs in the background. A copy only gets its name once it is complete, so two copies at once never take the same one.
+
+Swan only quits once everything that it copies or deletes is done, because a part of it would be worse than either. Closing a tab in the meantime doesn't take back the quit, but opening or closing a workspace does. Closing the workspace doesn't stop that work, but waits for a change that itself waits for a save. Undo does nothing in the meantime, because it would take back an older change than the one you see.
+
+Thousands of files at once must not hold up the window. The disk is asked where each folder and tab really is, but not for every file, and the rows of copies come with the next refresh. Moves, undo and redo still happen file by file on the main thread, because the tabs have to follow each one.
 
 The sidebar either has the keyboard or it doesn't, and rows are only selected while it does. Undo, copy and paste work on files then, and on text otherwise.
 
@@ -100,7 +104,11 @@ The icons are SVG files from [Material Icon Theme](https://github.com/material-e
 
 ## Unsaved changes
 
-Closing a tab, the workspace or the window all goes through `src/documents/closing.c`. It asks once about every file that would lose changes. If a file can't be saved, or you cancel, everything stays open.
+Closing a tab, the workspace or the window all goes through `src/documents/closing.c`, and waits by one rule: no question may be open, and nothing that it is about may still be on its way to the disk. For a tab that is its save, for the workspace every save and a move that waits for one, and for quitting also every copy and deletion.
+
+The same rule holds the other way round. While any question is open, nothing that ends in the background takes effect: the end of a save, a copy or a deletion waits for the answer. Otherwise it could close or change the tab that the question is about, and a “Save” would find nothing to save.
+
+When nothing is in the way, it asks once about every file that would lose changes. “Don’t Save” throws the text away in the same step in which it closes. If Swan asked earlier, something could still stop the closing, and the tab would stay open with a text that already counts as given up. If a file can't be saved, or you cancel, everything stays open.
 
 Swan also writes each tab with unsaved changes to its own recovery file, and offers them all after a crash.
 

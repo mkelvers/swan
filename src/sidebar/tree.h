@@ -27,6 +27,8 @@ void tree_close(Tree *tree, size_t index);
 // Reads everything again. Open folders stay open, unless they can't be read any more, and rows stay selected and as
 // Git had them.
 void tree_refresh(Tree *tree, const char *folder);
+// An owned index for each path, or SIZE_MAX.
+size_t *tree_find(const Tree *tree, const char *const *paths, size_t count);
 // These follow what was done on the disk, without reading the folder again. A path gets a row only if the folder that it
 // is in is open.
 void tree_add(Tree *tree, const char *folder, const char *path);
