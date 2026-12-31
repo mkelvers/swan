@@ -221,7 +221,8 @@ static void draw_cluster(const Row *row, float y, size_t column, size_t columns,
     const FontSize *font = &row->view->font;
     float width = (float)columns * font->cell_width;
     char sign[3];
-    bool replaced = find_sign(cluster, size, sign);
+    bool plain = size == 1 && *cluster > ' ' && *cluster < 0x7F;
+    bool replaced = !plain && find_sign(cluster, size, sign);
     frame_character(row->frame, column_x(row, column), y, width, font->line_height,
                     replaced ? row->theme->muted : color, replaced ? sign : cluster, replaced ? sizeof sign : size);
 }
@@ -346,7 +347,7 @@ static size_t draw_text(const Row *row, size_t line, const Shown *shown, float y
             uint32_t color = text_color(row, line, shown->start, place.offset);
             draw_cluster(row, y, place.column, columns, cluster, size, color);
 
-            if (has_stray_joiner(cluster, size) && !may_join_next(buffer, place.offset + size)) {
+            if (size > 1 && has_stray_joiner(cluster, size) && !may_join_next(buffer, place.offset + size)) {
                 draw_cluster(row, y, place.column, columns, INVISIBLE_SIGN, sizeof INVISIBLE_SIGN - 1, row->theme->muted);
             }
         }
