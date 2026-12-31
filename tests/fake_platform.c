@@ -439,6 +439,7 @@ FileStamp platform_stamp(const char *path) {
 
 char *platform_resolve(const char *path) {
     char target[256];
+    fake.resolved++;
     follow_folders(path, target);
     FakeFile *file = file_at(target);
 

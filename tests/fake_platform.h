@@ -73,6 +73,7 @@ typedef struct {
     char watched[256]; // Empty while nothing is watched, apart from the home folder.
     int lists;
     int stamps;
+    int resolved;
     const char *ignored; // What Git ignores in the workspace, such as ./out.
     const char *status; // What Git says about the files that differ from the last commit, one on each line.
     const char *committed; // Every file in the last commit, or NULL if it has none.

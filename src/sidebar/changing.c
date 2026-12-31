@@ -26,6 +26,7 @@ typedef struct {
     char *trash;
 } FileChange;
 typedef struct Batch {
+    uint64_t waits_for; // The number of a copy or deletion, or 0.
     FileChange *changes;
     size_t count;
     bool undoing;
@@ -35,6 +36,7 @@ typedef struct Batch {
     struct Batch *next;
 } Batch;
 typedef struct CopyJob {
+    uint64_t number;
     char **sources;
     Paths from;
     Paths to; // With the name that each gets if it is free.
@@ -47,6 +49,7 @@ typedef struct CopyJob {
     struct CopyJob *next;
 } CopyJob;
 typedef struct DeleteJob {
+    uint64_t number;
     Batch *batch;
     Followers *followers; // Found while the files are still there, as the paths are.
     Paths paths;
@@ -71,6 +74,7 @@ static struct {
 
 static struct {
     size_t jobs;
+    uint64_t last_number;
     size_t files;
     atomic_size_t finished;
 } working;
@@ -374,7 +378,7 @@ static bool collides_with_copy(const Paths *from, const CopyJob *job) {
 
 // A save would bring the file back to its old path or replace it at its new one, a deletion would take it along, and
 // a copy would miss what is gone.
-static bool must_wait(const Batch *batch, const Followers *followers) {
+static bool must_wait(Batch *batch, const Followers *followers) {
     for (size_t i = 0; followers && i < batch->count; i++) {
         if (any_follower_saving(&followers[i])) {
             return true;
@@ -392,12 +396,16 @@ static bool must_wait(const Batch *batch, const Followers *followers) {
     Paths to = paths_of(batch, target_of);
     bool waits = any_in_paths(&saved, &to);
 
+    batch->waits_for = 0;
+
     for (const DeleteJob *job = deletions; job && !waits; job = job->next) {
         waits = overlap(&to, &job->paths);
+        batch->waits_for = waits ? job->number : 0;
     }
 
     for (const CopyJob *job = copies; job && !waits; job = job->next) {
         waits = collides_with_copy(&from, job);
+        batch->waits_for = waits ? job->number : 0;
     }
 
     release_paths(&saved);
@@ -591,7 +599,8 @@ static void deleted(void *context) {
 // Takes the batch and the followers.
 static void start_deleting(Batch *batch, Followers *followers) {
     DeleteJob *job = allocate(sizeof *job);
-    *job = (DeleteJob){batch,
+    *job = (DeleteJob){++working.last_number,
+                       batch,
                        followers,
                        paths_of(batch, source_of),
                        allocate(batch->count * sizeof *job->errors),
@@ -687,8 +696,28 @@ static bool carry_out(Batch *batch, Followers *followers) {
     return changed;
 }
 
+static bool is_running(uint64_t number) {
+    bool found = false;
+
+    for (const DeleteJob *job = deletions; job && !found; job = job->next) {
+        found = job->number == number;
+    }
+
+    for (const CopyJob *job = copies; job && !found; job = job->next) {
+        found = job->number == number;
+    }
+
+    return found;
+}
+
 // Takes the batch. Returns false if nothing came of it.
 static bool run(Batch *batch) {
+    // Comparing thousands of paths again and again would hold up the window.
+    if (is_running(batch->waits_for)) {
+        wait_with(batch);
+        return true;
+    }
+
     Followers *followers = followers_of(batch);
 
     if (must_wait(batch, followers)) {
@@ -966,7 +995,8 @@ static Paths paths_in(const char *folder, char *const *sources, size_t count) {
 
 static void start_copying(char *const *paths, size_t count, const char *folder) {
     CopyJob *job = allocate(sizeof *job);
-    *job = (CopyJob){.sources = allocate(count * sizeof *job->sources),
+    *job = (CopyJob){.number = ++working.last_number,
+                     .sources = allocate(count * sizeof *job->sources),
                      .from = find_paths((const char *const *)paths, count),
                      .to = folder ? paths_in(folder, paths, count) : find_paths((const char *const *)paths, count),
                      .copies = allocate(count * sizeof *job->copies),

@@ -324,6 +324,24 @@ static void test_moving_link_onto_tab(void) {
     }
 }
 
+static void test_renaming_during_large_copy(void) {
+    char *const paths[] = {"/project/a.txt", "/project/b.txt"};
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    fake_file("/project/f/k.txt", "k");
+    begin("/project");
+    fake.busy = true;
+    copy_files(paths, 2, "/project/f");
+    change_name("/project/a.txt", "/project/c.txt");
+    int resolved = fake.resolved;
+    fake_wait(5);
+    CHECK(fake.resolved == resolved && fake_contents("/project/a.txt"));
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(fake_contents("/project/c.txt") && !fake_contents("/project/a.txt") && fake_contents("/project/f/a.txt"));
+    end();
+}
+
 static void test_duplicating_in_deletion(void) {
     char *const folder[] = {"/project/f"};
     fake_file("/project/f/a.txt", "a");
@@ -1043,6 +1061,7 @@ int main(int count, char **arguments) {
     test_moving_finished_copy();
     test_coming_back_during_move();
     test_moving_link_onto_tab();
+    test_renaming_during_large_copy();
     test_duplicating_in_deletion();
     test_saving_as_missing_file_of_tab();
     test_moving_onto_deletion_in_other_case();
