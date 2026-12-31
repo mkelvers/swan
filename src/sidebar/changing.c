@@ -228,14 +228,22 @@ static bool has_follower_at(const Followers *followers, const char *to, const Ta
     return found;
 }
 
-// Two tabs with one path would save over each other.
+static bool is_inside(const char *path, const char *target) {
+    Paths place = find_paths(&target, 1);
+    bool found = is_in_paths(&place, path);
+    release_paths(&place);
+
+    return found;
+}
+
+// Two tabs with one path would save over each other. Another program can bring back the file of a tab meanwhile.
 static bool has_moved_onto_tab(const TabIds *without_file, const Followers *followers, const char *to) {
     bool found = false;
 
     for (size_t i = 0; i < without_file->count && !found; i++) {
         Tab *tab = tab_with(without_file->list[i]);
         const char *path = side_of(tab)->path;
-        found = exists(platform_stamp(path)) || has_follower_at(followers, to, tab, path);
+        found = (exists(platform_stamp(path)) && is_inside(path, to)) || has_follower_at(followers, to, tab, path);
     }
 
     return found;

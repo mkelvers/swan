@@ -52,6 +52,10 @@ static void move_finished_copy(void) {
     change_name("/project/g/a.txt", "/project/f/a.txt");
 }
 
+static void bring_back(void) {
+    fake_file("/project/t.txt", "theirs");
+}
+
 static void test_moving_into_deletion(void) {
     fake_file("/project/f/a.txt", "a");
     fake_file("/project/b.txt", "b");
@@ -284,6 +288,21 @@ static void test_moving_finished_copy(void) {
     CHECK(!fake.before_shown);
     undo_change();
     CHECK(on_disk_in_project("own"));
+    end();
+}
+
+static void test_coming_back_during_move(void) {
+    char *const moved[] = {"/project/a.txt", "/project/b.txt"};
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    fake_file("/project/t.txt", "t");
+    fake_file("/project/f/k.txt", "k");
+    begin("/project");
+    app_open("/project/t.txt");
+    platform_delete("/project/t.txt");
+    fake.while_renaming = bring_back;
+    move_files(moved, 2, "/project/f");
+    CHECK(!fake.while_renaming && fake_contents("/project/f/a.txt") && fake_contents("/project/f/b.txt"));
     end();
 }
 
@@ -976,6 +995,7 @@ int main(int count, char **arguments) {
     test_moving_beside_tab_without_file();
     test_moving_onto_name_in_other_case();
     test_moving_finished_copy();
+    test_coming_back_during_move();
     test_saving_as_missing_file_of_tab();
     test_moving_onto_deletion_in_other_case();
     test_moving_tab_onto_tab_without_files();
