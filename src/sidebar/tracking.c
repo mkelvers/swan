@@ -5,7 +5,6 @@
 
 #include <string.h>
 
-// Rows that Git can be asked about at once, from inside the folder that they are all in.
 typedef struct {
     const char *folder;
     const GitPlace *place;
@@ -19,7 +18,6 @@ static const char *path_inside(const char *folder, const char *path) {
     return *path == '/' ? path + 1 : path;
 }
 
-// Keeps only those of the ignored rows that Git agrees with.
 static void ask_if_ignored(Group group, bool heed_tracked) {
     const char *const arguments[] = {"check-ignore", "-z", "--stdin", heed_tracked ? NULL : "--no-index", NULL};
     size_t size = 0;
@@ -49,7 +47,6 @@ static void ask_if_ignored(Group group, bool heed_tracked) {
     const char *next = answer;
     const char *end = answered ? answer + answer_length : answer;
 
-    // The answer has the paths of the ignored ones, in the same order.
     for (size_t i = 0; i < group.count; i++) {
         TreeRow *row = group.rows[i];
 
@@ -97,7 +94,7 @@ void track_rows(Tree *tree, const char *folder) {
         return;
     }
 
-    // The row of the folder whose Git knows about each row, counted from 1. The workspace itself is 0.
+    // Counted from 1, because 0 is the workspace.
     size_t *groups = allocate(tree->count * sizeof *groups);
     size_t *parents = allocate(tree->count * sizeof *parents);
     TreeRow **rows = allocate(tree->count * sizeof(TreeRow *));

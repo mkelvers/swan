@@ -1,6 +1,6 @@
 // colors <text> <language> [<what it is called> <language> <parser.so> <highlights.scm>]...
-// What the colours of a text should be: it parses everything at once and keeps nothing. This has none of Swan's code, so
-// that a mistake there can't be here too. The rules for the names in highlights.scm are in docs/internals/languages.md.
+// This uses none of Swan's code, so that a mistake there can't be here too. The rules for the names in highlights.scm are
+// in docs/internals/languages.md.
 #include <dlfcn.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -260,7 +260,7 @@ static void color(Language *language, size_t start, size_t end, int depth, const
     ts_parser_delete(parser);
 }
 
-// The one inside comes last, so that it is painted over the one around it.
+// The one inside has to be painted over the one around it.
 static int by_order(const void *a, const void *b) {
     const Paint *x = a;
     const Paint *y = b;

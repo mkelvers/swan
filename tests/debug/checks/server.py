@@ -1,5 +1,3 @@
-"""Problems, descriptions, definitions, uses and suggestions, against the language server itself."""
-
 import collections, html, os, re
 from urllib.parse import unquote
 
@@ -9,7 +7,7 @@ from project import columns_of
 
 
 def offsets_of(text, position):
-    """A place from the server, which counts UTF-16 units."""
+    """The server counts UTF-16 units."""
     lines = text.split(b"\n")
     before = sum(len(line) + 1 for line in lines[:position["line"]])
     line = lines[position["line"]].decode("utf-8", "replace") if position["line"] < len(lines) else ""
@@ -65,7 +63,7 @@ def check_server(checker):
 
         checker.about = ("server", "%s for %s" % (wanted, name))
         server = checker.state["server"]
-        # The one of the last file goes on while nothing takes its place.
+        # The server of the last file goes on while nothing takes its place.
         server = server if server and unquote(server["uri"] or "").endswith("/" + name) else None
         status = "not started" if not server else "running" if server["ready"] else "starting" if server["running"] else "stopped"
 
@@ -84,7 +82,7 @@ def check_server(checker):
 
 
 def compare_problems(checker, target):
-    """Returns those that Swan has, or None if the server says nothing about them."""
+    """None if the server says nothing about problems."""
     uri = checker.state["server"]["uri"]
     checker.do({"do": "settle", "least": 1})
     text = checker.bytes_of("text")
@@ -92,7 +90,7 @@ def compare_problems(checker, target):
     said = checker.session.diagnostics.get(uri)
     checker.about = ("problems", target)
 
-    if said is None:  # Others wait until they are asked.
+    if said is None:  # Some servers only answer when they are asked.
         checker.do({"do": "ask", "method": "textDocument/diagnostic", "params": {"textDocument": {"uri": uri}}})
         answer = next((event for event in checker.session.events if event["kind"] == "server.answered"), {})
         said = (answer.get("result") or {}).get("items")
@@ -231,7 +229,7 @@ def compare_answers(checker, name):
     found = checker.get("suggestions")["suggestions"]
     checker.compare(sorted(item["label"].strip() for item in items), sorted(label.strip() for label in found), against="the server, asked directly", where={"offset": end})
 
-    # Those that begin with what is there come first, in the order of the server.
+    # Swan puts what begins with the typed letters first, in the order of the server.
     typed = text[match.start():end].decode()
     fitting = [item for item in items if item.get("filterText", item["label"]).strip(" \"'").startswith(typed)]
     fitting.sort(key=lambda item: item.get("sortText", item["label"]))

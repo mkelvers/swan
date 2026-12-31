@@ -66,7 +66,6 @@ char *git_line(const char *folder, const char *const *arguments) {
 // Git repeats what it doesn't know. No path has two slashes in a row, but one can have line breaks.
 #define END_OF_PATH "--//"
 
-// Takes the path from the start of an answer.
 static char *take_path(const char *folder, const char **answer) {
     const char *found = *answer;
     const char *end = strstr(found, "\n" END_OF_PATH "\n");

@@ -8,12 +8,11 @@ int git_ask(const char *folder, const char *const *arguments, const char *input,
             size_t *output_length);
 // What it prints without the last line break, which is owned. NULL if it fails.
 char *git_line(const char *folder, const char *const *arguments);
-// Where Git has what belongs to a folder.
 typedef struct {
     const char *folder;
     char *objects;
-    char *index;  // It may not be there.
-    char *prefix; // The path from the top of the repository, which ends with a slash or is empty.
+    char *index;
+    char *prefix; // Relative to the top of the repository. It ends with a slash or is empty.
 } GitPlace;
 // Returns false if the folder isn't in a repository. The path of the folder has to stay until it is closed.
 bool git_open(const char *folder, GitPlace *place);

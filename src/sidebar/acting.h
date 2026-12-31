@@ -2,7 +2,6 @@
 
 #include <stdbool.h>
 
-// What can be done with the selected files, or in the folder that they are in.
 typedef enum {
     ACT_NEW_FILE,
     ACT_NEW_FOLDER,
@@ -16,5 +15,4 @@ typedef enum {
     ACT_REDO,
 } Act;
 bool can_act(Act what);
-// Does nothing if it can't.
 void act(Act what);

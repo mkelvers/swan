@@ -16,7 +16,6 @@ static char *whole_path(const char *folder, const char *inside) {
     bool slash = length > 0 && folder[length - 1] == '/';
     int written = snprintf(path, size, "%s%s%s", folder, slash ? "" : "/", inside);
 
-    // Git marks a folder with one.
     if (path[written - 1] == '/') {
         path[written - 1] = 0;
     }

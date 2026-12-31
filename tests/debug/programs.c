@@ -13,7 +13,6 @@
 #undef posix_spawnp
 #undef waitpid
 
-// The last program that this thread started or collected.
 typedef struct {
     pid_t pid;
     int error;
@@ -21,7 +20,7 @@ typedef struct {
 } Child;
 
 static _Thread_local Child child;
-static _Thread_local const char *errors; // Where the next program writes its standard error, which Swan throws away.
+static _Thread_local const char *errors; // NULL unless the next program should write its errors there. Swan throws them away.
 
 int seen_spawn(pid_t *pid, const char *file, const posix_spawn_file_actions_t *actions, const posix_spawnattr_t *attributes,
                char *const arguments[], char *const environment[]) {
@@ -50,7 +49,6 @@ pid_t seen_wait(pid_t pid, int *status, int options) {
     return waited;
 }
 
-// Says how the last program ended, or that it never started.
 static void add_end(Event *event) {
     if (child.error) {
         event_errno(event, child.error);
@@ -97,7 +95,7 @@ int seen_platform_filter(const char *const *arguments, const char *input, size_t
     int result = platform_filter(arguments, input, length, output, output_length);
     add_end(&event);
     event_lost(&event, result >= 0 || event.failed, "platform_filter");
-    event.failed &= result != 1; // Git says no with it, as an answer.
+    event.failed &= result != 1; // Git answers no with 1.
     add_arguments(&event.fields, arguments);
     json_number(&event.fields, "input_bytes", (double)length);
     json_number(&event.fields, "output_bytes", (double)*output_length);
@@ -225,7 +223,7 @@ static void copy_field(Json *json, yyjson_val *from, const char *name, const cha
     }
 }
 
-// What a server says is trusted less than what Swan says, so a field can always be missing.
+// A server can leave out any field.
 static uint64_t message_event(Program *program, const char *body, size_t length, bool sent) {
     yyjson_doc *document = yyjson_read(body, length, 0);
     yyjson_val *root = yyjson_doc_get_root(document);
@@ -243,7 +241,7 @@ static uint64_t message_event(Program *program, const char *body, size_t length,
         cause = request.cause ? request.cause : cause;
     }
 
-    // The answer to a question of our own.
+    // The ids of Swan are numbers, and those of ask_server are strings.
     bool own = request.method && id[0] == '"';
     Event event = event_begin(own ? "server.answered" : sent ? "server.sent" : "server.received");
     json_number(&event.fields, "process", program->number);
@@ -262,7 +260,7 @@ static uint64_t message_event(Program *program, const char *body, size_t length,
     } else if (error) {
         const char *message = yyjson_get_str(yyjson_obj_get(error, "message"));
         event_failed(&event, message ? message : "an error without a message");
-        event.code = "failed"; // The words are those of the server, whatever they sound like.
+        event.code = "failed"; // Without a code, event_end would look for one in the words of the server.
         copy_field(&event.fields, error, "code", "server_code");
     }
 
@@ -308,7 +306,7 @@ static void output(void *context, const char *bytes, size_t length) {
     size_t first = program->in.start;
     Turn turn = turn_begin(program->cause);
 
-    // Several messages can come at once. Swan gets each alone, so that what it leads to has the right cause.
+    // Several messages can come at once. Swan gets each one alone, so that what it leads to has the right cause.
     while (program->real && inbox_next(&program->in, &body, &size) == INBOX_MESSAGE) {
         cause = message_event(program, body, size, false);
         size_t end = program->in.start - first - old;
@@ -330,7 +328,7 @@ static void ended(void *context) {
     Event event = event_begin("process.ended");
     json_number(&event.fields, "process", program->number);
     json_number(&event.fields, "pid", program->pid);
-    add_end(&event); // It was collected just before.
+    add_end(&event); // The program was collected just before.
     uint64_t number = event_now(&event);
     program->real = NULL;
     Turn turn = turn_begin(number);
@@ -344,7 +342,7 @@ PlatformProcess *seen_platform_start(const char *const *arguments, const char *f
     static int number;
     char path[2048];
 
-    // The numbers go on after Swan was started again in the same home folder.
+    // Swan may have run in this home folder before.
     do {
         snprintf(path, sizeof path, "%s/server-%d.errors", getenv("HOME"), ++number);
     } while (access(path, F_OK) == 0);
@@ -403,7 +401,7 @@ static void say_later(void *context) {
     free(message);
 }
 
-// The body is what goes between the braces.
+// The caller frees it. The body is what goes between the braces.
 static char *framed(const char *body, size_t *length) {
     size_t room = strlen(body) + 128;
     char *bytes = allocate(room);
@@ -463,7 +461,6 @@ static bool answered_instead(Program *program, const char *body, size_t length) 
     return answer;
 }
 
-// Swan sends each message as a whole.
 void seen_platform_send(PlatformProcess *process, char *bytes, size_t length) {
     Program *program = program_of(process);
     Site from = seen_site;

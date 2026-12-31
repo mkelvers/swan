@@ -40,6 +40,7 @@ static bool take_lock(const char *lock_path) {
         return false;
     }
 
+    // The file stays open, because closing it would release the lock.
     return true;
 }
 
@@ -89,7 +90,6 @@ char *platform_recovery_orphan(void) {
         snprintf(lock, sizeof lock, "%s/%s", folder, entry->d_name);
         snprintf(path, sizeof path, "%s/%.*s.txt", folder, stem, entry->d_name);
 
-        // This run holds the locks of its own.
         if (!take_lock(lock)) {
             continue;
         }
