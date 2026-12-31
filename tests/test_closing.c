@@ -859,10 +859,23 @@ static void act_on_files(void) {
     }
 }
 
+// Another program does it.
+static void take_file_away(void) {
+    char path[256];
+    char aside[64];
+    random_path_on_disk(path);
+
+    if (is_file(path)) {
+        snprintf(aside, sizeof aside, "/aside/%u", losing.words++);
+        fake_file(aside, fake_contents(path));
+        platform_delete(path);
+    }
+}
+
 static void act(void) {
     char path[256];
 
-    switch (pick(18)) {
+    switch (pick(20)) {
     case 0:
     case 1:
     case 2:
@@ -939,6 +952,9 @@ static void act(void) {
         fake.writes_fail = pick(4) == 0;
         fake.changes_fail = pick(8) == 0;
         fake.newest_first = pick(2);
+        break;
+    case 15:
+        take_file_away();
         break;
     default:
         act_on_files();
