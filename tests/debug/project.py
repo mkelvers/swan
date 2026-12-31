@@ -1,6 +1,6 @@
 import itertools, os, random, re, subprocess, unicodedata
 
-from session import GIT, is_large, languages_of
+from session import GIT, is_large, language_of_script, languages_of
 
 HIDDEN = {".git", ".svn", ".hg", ".jj", ".sl", ".repo", "CVS", ".DS_Store", "Thumbs.db"}
 MB = 1 << 20
@@ -231,6 +231,7 @@ class Project:
         base = os.path.basename(name)
         found = next((language for language, details in self.languages.items() for pattern in details["files"]
                       if (base.endswith(pattern[1:]) if pattern.startswith("*") else base == pattern)), None)
+        found = found or language_of_script(self.languages, self.path(name))
 
         return "objc" if found == "c" and base.endswith(".h") and "objc" in self.options["languages"] else found
 

@@ -433,19 +433,32 @@ def languages_of(source):
         section = re.match(r"\[(language\.)?([\w-]+)\]", line)
 
         if section:
-            current = {"files": [], "server": None, "needs": []} if section.group(1) else None
+            current = {"files": [], "interpreters": [], "server": None, "needs": []} if section.group(1) else None
 
             if current is not None:
                 found[section.group(2)] = current
         elif current is not None:
             name, _, value = line.partition("=")
 
-            if name.strip() in ("files", "needs"):
+            if name.strip() in ("files", "interpreters", "needs"):
                 current[name.strip()] = re.findall(r'"([^"]*)"', value)
             elif name.strip() == "server":
                 current["server"] = value.strip().strip('"')
 
     return found
+
+
+def language_of_script(languages, path):
+    """By its first line."""
+    if not os.path.isfile(path) or not os.access(path, os.R_OK):
+        return None
+
+    with open(path, "rb") as file:
+        line = file.read(255).split(b"\n")[0].decode("utf-8", "replace")
+
+    found = re.match(r"#![ \t]*(?:\S*/)?(?:env(?:[ \t]+(?:-\S*|\S*=\S*))*[ \t]+(?:\S*/)?)?([^\s/]*?)[\d.]*(?:\s|$)", line)
+
+    return next((language for language, details in languages.items() if found and found.group(1) in details["interpreters"]), None)
 
 
 def missing_servers(source, languages):

@@ -9,7 +9,7 @@ from checker import Checker
 from checks import CHECKS, NEEDS_THE_APP
 from project import git, names_in, Project
 from selftest import selftest
-from session import build, CHECKED, clone, clone_project, Failed, FAST, forget_old, GIT, is_large, languages_in, languages_of, LARGE, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, remove, REPOSITORY, RUNS, say, seconds_waited, Session, stop, turn, UNWATCHED, usual_memory
+from session import build, CHECKED, clone, clone_project, Failed, FAST, forget_old, GIT, is_large, language_of_script, languages_in, languages_of, LARGE, Log, missing_servers, MOST_MB, part_from_swan, PLACE_MB, remove, REPOSITORY, RUNS, say, seconds_waited, Session, stop, turn, UNWATCHED, usual_memory
 
 
 class BadScript(Exception):
@@ -161,9 +161,10 @@ def languages_used(project, source):
     if not names:
         names = [name for root, folders, files in os.walk(project) for name in files]
 
+    scripts = {language_of_script(known, os.path.join(project, name)) for name in names if "." not in os.path.basename(name)}
     names = {os.path.basename(name) for name in names}
     found = [language for language, details in known.items()
-             if any(fnmatch.filter(names, pattern) for pattern in details["files"])]
+             if language in scripts or any(fnmatch.filter(names, pattern) for pattern in details["files"])]
 
     for language in found:
         rules = open("%s/queries/%s/highlights.scm" % (languages_in(source), language)).read()
