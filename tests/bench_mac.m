@@ -165,7 +165,7 @@ static void measure_launch(const char *app, const char *path) {
         best = fmin(best, elapsed);
         worst = fmax(worst, elapsed);
 
-        // Past the point where the cursor stops blinking, nothing should happen.
+        // The cursor stops blinking within this time, and then nothing should happen.
         if (i == 4) {
             sleep(12);
             struct rusage_info_v4 before = usage_of(child);

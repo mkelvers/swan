@@ -56,7 +56,6 @@ static bool copy(const char *from, const char *to) {
     return succeeded;
 }
 
-// Not every grammar has rules. In a repository with several, they may be at the top.
 static bool copy_rules(const char *source, const char *top, const char *folder) {
     char *from = path_join(source, "queries/" RULES_FILE);
     char *to = path_join(folder, RULES_FILE);
@@ -66,6 +65,7 @@ static bool copy_rules(const char *source, const char *top, const char *folder) 
         from = path_join(top, "queries/" RULES_FILE);
     }
 
+    // Not every grammar has rules, so a missing file is no failure.
     bool succeeded = platform_stamp(from).file == 0 || copy(from, to);
     free(from);
     free(to);

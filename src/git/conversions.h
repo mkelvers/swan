@@ -3,9 +3,10 @@
 #include "endings.h"
 #include "git.h"
 
-// How the text that Git has of a file differs from the one on the disk.
 typedef struct {
-    bool opaque; // In more than the line endings. Git LFS, for example, only gives it a pointer to the file.
+    // Git converts more than the line endings, or didn't answer. Git LFS, for example, only gives it a pointer to the
+    // file.
+    bool opaque;
     Endings endings;
 } Conversion;
 // Each path is relative to the folder of the place and ends with a zero. The caller frees the answers. It only reads

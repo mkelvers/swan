@@ -17,7 +17,7 @@
 #include <string.h>
 
 enum { ARGUMENT_LIMIT = 32, START_LIMIT = 3 };
-// Reading 60 MB takes 30 ms.
+// Anything larger is read in the background, as 60 MB takes 30 ms.
 enum { READ_AT_ONCE = 256 * 1024 };
 
 struct ReadingJob {
@@ -99,7 +99,7 @@ void start_program(Server *server) {
     if (server->process) {
         send_initialize(server, &command);
     } else if (found || !language_server_source(server->language, &source)) {
-        // One that is only missing is downloaded.
+        // A missing server that can be downloaded is no problem, because Swan installs it.
         char problem[ERROR_LIMIT];
         snprintf(problem, sizeof problem, "Couldn't start its language server, %s.", language_server(server->language));
         language_report(server->language, problem);
@@ -246,7 +246,6 @@ static bool handle(Server *server, yyjson_doc *document) {
             read_progress(server, parameters);
         }
 
-        // It knows more than when it was asked, such as after reading the whole project.
         if (strcmp(method, "workspace/diagnostic/refresh") == 0) {
             ask_problems(server);
         }
@@ -264,7 +263,6 @@ static bool handle(Server *server, yyjson_doc *document) {
         return false;
     }
 
-    // 0 stands for no question.
     int request = yyjson_is_int(id) ? yyjson_get_int(id) : 0;
 
     if (request == 0) {
@@ -304,7 +302,7 @@ static void read_message(void *context) {
 
 static void message_read(void *context);
 
-// Returns false if there is none, or if it isn't read yet.
+// Also returns false while a large one is read in the background. The message is NULL if it isn't JSON.
 static bool next_message(Server *server, yyjson_doc **message) {
     const char *body;
     size_t size;
