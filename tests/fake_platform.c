@@ -328,6 +328,11 @@ char *platform_choose_open(const char *folder) {
 
 char *platform_choose_save(const char *folder, const char *suggested) {
     CHECK(suggested);
+
+    if (fake.while_choosing) {
+        fake.while_choosing();
+    }
+
     snprintf(fake.chosen_in, sizeof fake.chosen_in, "%s", folder ? folder : "");
 
     return take_choice();

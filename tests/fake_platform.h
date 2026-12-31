@@ -58,6 +58,7 @@ typedef struct {
     bool (*may_quit)(void);
     int questions;
     void (*while_asking)(void);
+    void (*while_choosing)(void); // Each time that a place to save is chosen.
     int (*answers)(const char *title, const char *detail, int count); // Instead of fake_answer.
     void (*while_reading)(void);
     char last_question[256];
