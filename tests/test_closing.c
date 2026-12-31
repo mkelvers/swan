@@ -82,6 +82,67 @@ static void test_moving_before_second_deletion(void) {
     check_moving_before_second_deletion(file, folder, "/project/g", file);
 }
 
+static void test_deleting_copied(void) {
+    char *const folder[] = {"/project/f"};
+
+    for (int i = 0; i < 2; i++) {
+        fake_file("/project/f/a.txt", "a");
+        fake_folder_link("/project/link", "/project/f");
+        begin("/project");
+        fake.busy = true;
+
+        if (i == 0) {
+            duplicate_files(folder, 1);
+        } else {
+            copy_files((char *[]){"/project/link/a.txt"}, 1, "/project");
+        }
+
+        fake.newest_first = true;
+        fake_answer(0);
+        delete_files(folder, 1);
+        fake.busy = false;
+        fake_wait(1);
+        const char *copy = fake_contents(i == 0 ? "/project/f copy/a.txt" : "/project/a.txt");
+        CHECK(copy && strcmp(copy, "a") == 0 && !fake_contents("/project/f/a.txt"));
+        end();
+    }
+}
+
+static void test_several_waiting(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    fake_file("/project/c.txt", "c");
+    fake_file("/project/d.txt", "d");
+    begin("/project");
+    fake.busy = true;
+    fake_answer(0);
+    delete_files((char *[]){"/project/a.txt", "/project/b.txt"}, 2);
+    change_name("/project/c.txt", "/project/a.txt");
+    change_name("/project/d.txt", "/project/b.txt");
+    CHECK(fake_contents("/project/c.txt") && fake_contents("/project/d.txt"));
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(strcmp(fake_contents("/project/a.txt"), "c") == 0 && fake_contents("/project/b.txt"));
+    CHECK(strcmp(fake_contents("/project/b.txt"), "d") == 0);
+    end();
+}
+
+static void test_copying_into_deletion(void) {
+    fake_file("/project/f/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    begin("/project");
+    fake.busy = true;
+    fake_answer(0);
+    delete_files((char *[]){"/project/f"}, 1);
+    fake.newest_first = true;
+    copy_files((char *[]){"/project/b.txt"}, 1, "/project/f");
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(fake_contents("/project/b.txt") && !fake_contents("/project/f/a.txt"));
+    CHECK(fake_contents("/project/f/b.txt") || strstr(fake.last_question, "Couldn’t copy “b.txt”"));
+    end();
+}
+
 static void test_moving_onto_saved_file(void) {
     fake_file("/project/f/a.txt", "a");
     fake_file("/project/g/a.txt", "precious");
@@ -100,6 +161,30 @@ static void test_moving_onto_saved_file(void) {
     fake.busy = false;
     fake_wait(1);
     CHECK(strcmp(fake_contents("/project/f/a.txt"), "precious") == 0 && is_modified(current_tab()));
+    end();
+}
+
+static void test_moving_onto_file_saved_through_link(void) {
+    fake_file("/project/f/a.txt", "a");
+    fake_file("/project/f/b.txt", "b");
+    fake_file("/project/g/a.txt", "precious");
+    fake_folder_link("/project/link", "/project/f");
+    begin("/project");
+    app_open("/project/link/a.txt");
+    fake.busy = true;
+    fake_answer(0);
+    delete_files((char *[]){"/project/f/a.txt"}, 1);
+    type("my ");
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(tab_count() == 1 && !fake_contents("/project/f/a.txt"));
+    fake.busy = true;
+    app_command(COMMAND_SAVE);
+    change_name("/project/g/a.txt", "/project/f/a.txt");
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(strcmp(fake_contents("/project/f/a.txt"), "my a") == 0);
+    CHECK(fake_contents("/project/g/a.txt") && strcmp(fake_contents("/project/g/a.txt"), "precious") == 0);
     end();
 }
 
@@ -316,6 +401,10 @@ static int answer_randomly(const char *title, const char *detail, int count) {
         give_up_files(title, detail);
     }
 
+    if (strncmp(title, "Couldn’t save", strlen("Couldn’t save")) == 0) {
+        may_be_off();
+    }
+
     if (losing.depth == 0 && pick(3) == 0) {
         go_on_behind_question();
     }
@@ -325,9 +414,7 @@ static int answer_randomly(const char *title, const char *detail, int count) {
         give_up_files(title, detail);
     }
 
-    bool failed = strncmp(title, "Couldn’t save", strlen("Couldn’t save")) == 0 || strstr(title, "is open in another tab");
-
-    if (count == 1 ? failed : answer == count - 1) {
+    if (count == 1 ? strstr(title, "is open in another tab") != NULL : answer == count - 1) {
         may_be_off();
     }
 
@@ -695,6 +782,10 @@ int main(int count, char **arguments) {
     app_prepare();
     test_moving_into_deletion();
     test_moving_onto_saved_file();
+    test_moving_onto_file_saved_through_link();
+    test_deleting_copied();
+    test_several_waiting();
+    test_copying_into_deletion();
     test_moving_before_second_deletion();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
