@@ -3,6 +3,11 @@
 #include "layout.h"
 
 void scroll_by(View *view, const Editor *editor, double x, double y);
+void scroll_into_limit(View *view, const Editor *editor);
+// The height of the empty space below the text.
+double scroll_blank(const View *view, const Editor *editor);
+// Leaves at most so much of it.
+void scroll_with_blank(View *view, const Editor *editor, double y, double blank);
 typedef enum {
     REVEAL_NEAREST,
     REVEAL_CENTER,

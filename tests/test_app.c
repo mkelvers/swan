@@ -6,6 +6,7 @@
 #include "documents/closing.h"
 #include "documents/opening.h"
 #include "documents/tabs.h"
+#include "editor/text/allocate.h"
 #include "editor/text/walk.h"
 #include "fake_server.h"
 #include "language/information.h"
@@ -6616,8 +6617,17 @@ static void test_end_of_a_list(void) {
     mark_listing(true);
     app_scroll(0, 1000);
     CHECK(shows("...") && fabsf(view_line_top(view, lines + 1) + VIEW_TOP - view->height) < 1);
+    Tab *tab = current_tab();
+    app_open("/w/b.c");
+    CHECK(!shows("..."));
+    show_tab(tab);
+    CHECK(shows("..."));
+    float end = view_line_top(view, lines);
     mark_listing(false);
-    CHECK(!shows("...") && fabsf(view_line_top(view, lines) + VIEW_TOP - view->height) < 1);
+    CHECK(!shows("...") && view_line_top(view, lines) == end);
+    app_scroll(0, -1000);
+    app_scroll(0, 1000);
+    CHECK(fabsf(view_line_top(view, lines) + VIEW_TOP - view->height) < 1);
 
     app_scroll(0, -1000);
     CHECK(view->scroll_y == 0);
@@ -7846,6 +7856,54 @@ static void test_growing_list(void) {
 
     free(some);
     free(all);
+}
+
+static Listing *list_from(int first, int last) {
+    Listing *list = listing_new(LISTING_USES, "one", "/w");
+
+    for (int i = first; i <= last; i++) {
+        char path[32];
+        snprintf(path, sizeof path, "/w/%02d.c", i);
+        size_t source = listing_add_source(list, path, buffer_new(duplicate("one;"), 4), (FileStamp){0});
+        listing_add_name(list, source, LINE_SAME);
+        listing_add_code(list, source, 0, (ListedLine){.number = 1, .strong = true}, (Target){source, 0, true});
+    }
+
+    listing_finish(list);
+
+    return list;
+}
+
+static void test_growing_short_list(void) {
+    for (int first = 50; first >= 10; first -= 40) {
+        start_with_uses();
+        const View *view = &app.left.view;
+        const Editor *editor = &app.left.editor;
+        show_listing(list_from(58, 59));
+        mark_listing(true);
+        app_mouse_move(app.left.x + 100, app.left.y + 20);
+        float height = height_of_cursor();
+        renew_listing(list_from(first, 59));
+        CHECK(height_of_cursor() == height && view->scroll_y > 0);
+        mark_listing(false);
+        CHECK(height_of_cursor() == height);
+
+        double scrolled = view->scroll_y;
+        Box handle = scroll_handle(view, editor);
+        CHECK(handle.height > 0 && handle.y + handle.height <= view->height);
+        app_scroll(0, 1000);
+        CHECK(view->scroll_y == scrolled);
+        app_scroll(0, -10);
+        CHECK(view->scroll_y == scrolled - 10);
+        app_scroll(0, -100000);
+        CHECK(view->scroll_y == 0);
+        app_scroll(0, 100000);
+        CHECK(view->scroll_y < scrolled);
+
+        renew_listing(list_from(59, 59));
+        CHECK(view->scroll_y == 0);
+        stop();
+    }
 }
 
 static bool comes_before(const Sent *sent, const char *option, const char *other) {
@@ -9227,6 +9285,7 @@ int main(int count, char **arguments) {
     test_reading_ahead();
     test_many_references();
     test_growing_list();
+    test_growing_short_list();
     test_end_of_a_list();
     test_colors_of_many_files();
     test_slow_list();

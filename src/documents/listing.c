@@ -512,10 +512,11 @@ void renew_listing(Listing *list) {
     bool selects = selection.anchor != selection.head;
     selection.head = offset_again(old, selection.head, list);
     selection.anchor = selects ? offset_again(old, selection.anchor, list) : selection.head;
+    double y = view->scroll_y + ((double)new_top - (double)top) * line_height;
+    double blank = scroll_blank(view, &app.left.editor);
     keep_colors(old, list);
     put_in_tab(list);
-    view->scroll_y += ((double)new_top - (double)top) * line_height;
-    scroll_by(view, &app.left.editor, 0, 0);
+    scroll_with_blank(view, &app.left.editor, y, blank);
     editor_select(&app.left.editor, selection.anchor, selection.head);
     find_starts_at(selection_start(&selection));
     update_title();
@@ -524,7 +525,6 @@ void renew_listing(Listing *list) {
 
 void mark_listing(bool more) {
     app.left.view.dots_at_end = more;
-    scroll_by(&app.left.view, &app.left.editor, 0, 0);
     platform_redraw();
 }
 

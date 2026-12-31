@@ -85,7 +85,7 @@ void place_sides(void) {
     app.left.view.width = fmaxf(app.width - app.left.x, 1);
     app.left.y = tab_bar_space();
     app.left.view.height = fmaxf(app.height - app.left.y, 1);
-    scroll_by(&app.left.view, &app.left.editor, 0, 0);
+    scroll_into_limit(&app.left.view, &app.left.editor);
 }
 
 void set_font_size(float size) {

@@ -16,6 +16,13 @@ static double limit_y(const View *view, const Editor *editor) {
     return (double)(buffer_line_count(editor->buffer) - 1 + view->gap_rows) * (double)view->font.line_height;
 }
 
+// scroll_with_blank can leave a list past its limit, and going back at once would move its lines under the mouse.
+static double reach_y(const View *view, const Editor *editor) {
+    double limit = limit_y(view, editor);
+
+    return editor->read_only ? fmax(limit, view->scroll_y) : limit;
+}
+
 static double clamp(double value, double limit) {
     return fmax(0, fmin(value, fmax(0, limit)));
 }
@@ -25,7 +32,19 @@ void scroll_by(View *view, const Editor *editor, double x, double y) {
     double content = (double)(view->widest + 4) * (double)view->font.cell_width;
     double limit_x = fmax(content - visible, view->scroll_x);
     view->scroll_x = clamp(view->scroll_x + x, x > 0 ? limit_x : view->scroll_x);
-    view->scroll_y = clamp(view->scroll_y + y, limit_y(view, editor));
+    view->scroll_y = clamp(view->scroll_y + y, reach_y(view, editor));
+}
+
+void scroll_into_limit(View *view, const Editor *editor) {
+    view->scroll_y = clamp(view->scroll_y, limit_y(view, editor));
+}
+
+double scroll_blank(const View *view, const Editor *editor) {
+    return fmax(0, view->scroll_y + (double)view->height - text_height(view, editor));
+}
+
+void scroll_with_blank(View *view, const Editor *editor, double y, double blank) {
+    view->scroll_y = clamp(y, text_height(view, editor) - (double)view->height + blank);
 }
 
 void scroll_to_cursor(View *view, const Editor *editor, Reveal reveal) {
@@ -42,7 +61,7 @@ void scroll_to_cursor(View *view, const Editor *editor, Reveal reveal) {
         shift = bottom;
     }
 
-    view->scroll_y = clamp(view->scroll_y + shift, limit_y(view, editor));
+    view->scroll_y = clamp(view->scroll_y + shift, reach_y(view, editor));
 
     double margin = 4 * (double)view->font.cell_width;
     double left = (double)(cursor.x - view_text_left(view, editor));
@@ -56,7 +75,7 @@ void scroll_to_cursor(View *view, const Editor *editor, Reveal reveal) {
 }
 
 Box scroll_handle(const View *view, const Editor *editor) {
-    double limit = limit_y(view, editor);
+    double limit = reach_y(view, editor);
     double content = limit + (double)view->height;
 
     if (text_height(view, editor) <= (double)view->height && view->scroll_y <= 0) {
