@@ -8,7 +8,7 @@ static void module_details(Json *json) {
     json_open(json, "names", '[');
 
     for (size_t i = 0; i < panel.found_count; i++) {
-        json_text(json, NULL, panel.found[i]->name);
+        json_text(json, NULL, panel.found[i]);
     }
 
     json_close(json, ']');

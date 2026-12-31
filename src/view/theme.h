@@ -1,5 +1,6 @@
 #pragma once
 
+#include "generated/view_settings.h"
 #include "language/syntax/syntax.h"
 #include "platform/platform.h"
 
@@ -29,7 +30,19 @@ typedef struct {
     uint32_t kinds[KIND_COUNT];
     uint32_t logo[3]; // From the lightest to the darkest.
 } Theme;
-// Ends Swan if one of its own themes is missing or has a mistake.
+// With only one of the two, that one is also in the place of the other.
+typedef struct {
+    char name[THEME_MOST + 1];
+    bool has_dark;
+    bool has_light;
+    Theme dark;
+    Theme light;
+} ThemeFile;
+// Ends Swan if its own theme is missing or has a mistake.
 void start_themes(void);
-bool theme_read(const char *text, size_t length, Theme *theme, char problem[ERROR_LIMIT]);
+const ThemeFile *own_theme(void);
+// `standard` has the colours for what the text leaves out. With NULL, the text has to have everything.
+bool theme_read(const char *text, size_t length, const ThemeFile *standard, ThemeFile *file,
+                char problem[ERROR_LIMIT]);
+void use_theme(const ThemeFile *file);
 const Theme *theme_for(bool dark);

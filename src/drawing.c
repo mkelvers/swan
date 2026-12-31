@@ -62,8 +62,12 @@ static void draw_document(const Theme *theme) {
     draw_visible_suggestions(&drawing.frame, theme);
 }
 
+const Theme *current_theme(void) {
+    return theme_for(drawing.dark);
+}
+
 const Frame *app_draw(void) {
-    const Theme *theme = theme_for(drawing.dark);
+    const Theme *theme = current_theme();
     follow_changes();
     frame_begin(&drawing.frame, theme->background);
 

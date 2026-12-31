@@ -50,7 +50,7 @@ void draw_panel(Frame *frame, const View *view, const Editor *field, const Theme
     Box text = panel_text_box(view);
     size_t room = (size_t)(text.width / view->font.cell_width);
     frame_rectangle(frame, box.x, box.y, box.width, box.height, theme->panel);
-    draw_field(frame, view, field, theme, text, "Execute a command", cursor_visible);
+    draw_field(frame, view, field, theme, text, rows.hint, cursor_visible);
 
     for (size_t i = 0; i < rows.count; i++) {
         float y = box.y + field_height(view) + (float)i * row_height(view);

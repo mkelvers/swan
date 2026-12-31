@@ -195,7 +195,7 @@ bool save_tab(Tab *tab, bool choose_path) {
         return true;
     }
 
-    if (wait_for_zoom(tab_with(id))) {
+    if (wait_for_settings(tab_with(id))) {
         return true;
     }
 
@@ -204,10 +204,11 @@ bool save_tab(Tab *tab, bool choose_path) {
     }
 
     // The write of the settings may have begun while the question was open.
-    if (wait_for_zoom(tab)) {
+    if (wait_for_settings(tab)) {
         return true;
     }
 
+    complete_settings(tab);
     const Side *side = side_of(tab);
     tab->save = save_job_new(side->path, side->editor.buffer, tab->byte_order_mark, side->editor.revision);
     tab->save->copy = platform_stamp(side->path).shared ? copy_for_save(tab) : NULL;

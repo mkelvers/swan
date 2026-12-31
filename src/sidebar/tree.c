@@ -44,7 +44,7 @@ static bool is_hidden(const char *name) {
     return is_unfinished(name);
 }
 
-static int compare_names(const char *a, const char *b) {
+int compare_names(const char *a, const char *b) {
     size_t a_left = strlen(a);
     size_t b_left = strlen(b);
     // Two names can differ in case alone.

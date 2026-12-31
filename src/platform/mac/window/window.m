@@ -88,8 +88,10 @@ void platform_title(const char *path, bool modified) {
 }
 
 void platform_appearance(Appearance appearance) {
-    NSAppearanceName name = appearance == APPEARANCE_DARK ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua;
-    NSApp.appearance = appearance == APPEARANCE_SYSTEM ? nil : [NSAppearance appearanceNamed:name];
+    NSAppearanceName name = appearance == DARK_APPEARANCE ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua;
+    NSApp.appearance = appearance == SYSTEM_APPEARANCE ? nil : [NSAppearance appearanceNamed:name];
+    [view syncAppearance];
+    start_view.needsDisplay = YES;
 }
 
 void platform_show_start(void) {

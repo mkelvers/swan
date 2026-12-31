@@ -5,8 +5,20 @@
 #include "view/layout.h"
 #include "view/theme.h"
 
+typedef struct {
+    char **names;
+    size_t count;
+    const char *hint;
+    const char *selected;
+    // Can be NULL. Called with NULL if the panel closes without a choice.
+    void (*preview)(const char *name);
+    // Called after the panel has closed.
+    void (*choose)(const char *name);
+} Choices;
 void start_panel(void);
 void toggle_panel(void);
+// Takes the names.
+void show_choices(Choices choices);
 void close_panel(void);
 bool has_panel(void);
 Editor *panel_field(void);

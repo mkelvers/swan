@@ -1,0 +1,79 @@
+name = "Swan"
+
+[dark]
+window.background = "#0B0B0E"
+window.panel = "#17171C"
+window.title_bar = "#26262D"
+window.border = "#34343D"
+window.accent = "#FE75C9"
+window.scrollbar = "#F1F1F433"
+
+text.normal = "#F1F1F4"
+text.muted = "#91919B"
+text.file_name = "#C1C1C8"
+text.link = "#68B3FE"
+
+editor.current_line = "#141419"
+editor.selection = "#313974"
+editor.same_name = "#23263F"
+editor.search_result = "#642352"
+
+problems.error = "#FF626B"
+problems.warning = "#FFA53B"
+
+changes.added = "#5FDB8A"
+changes.changed = "#C9A24A"
+changes.deleted = "#FF626B"
+
+code.text = "#F1F1F4"
+code.keyword = "#FF68BE"
+code.string = "#52F184"
+code.comment = "#8D8DA1"
+code.number = "#BA98FF"
+code.function = "#68B3FE"
+code.type = "#4EEDFD"
+code.constant = "#FF7D81"
+code.punctuation = "#B0B0B7"
+
+logo.light = "#F1F1F4"
+logo.middle = "#C2C2C9"
+logo.dark = "#8F8F99"
+
+[light]
+window.background = "#FFFFFF"
+window.panel = "#F3F3F6"
+window.title_bar = "#E2E2E8"
+window.border = "#D0D0D6"
+window.accent = "#CC048C"
+window.scrollbar = "#15151A33"
+
+text.normal = "#15151A"
+text.muted = "#676874"
+text.file_name = "#3E3F47"
+text.link = "#0259D3"
+
+editor.current_line = "#F3F3F6"
+editor.selection = "#CCD5FE"
+editor.same_name = "#E6EAFF"
+editor.search_result = "#FFC8E6"
+
+problems.error = "#C4042C"
+problems.warning = "#C24700"
+
+changes.added = "#08702F"
+changes.changed = "#7D5A00"
+changes.deleted = "#C4042C"
+
+code.text = "#15151A"
+code.keyword = "#C30380"
+code.string = "#027B2F"
+code.comment = "#6D6D7A"
+code.number = "#7927D6"
+code.function = "#0259D3"
+code.type = "#04728A"
+code.constant = "#C9092E"
+code.punctuation = "#4C4C52"
+
+logo.light = "#C9C9D1"
+logo.middle = "#A9A9B4"
+logo.dark = "#8C8C99"

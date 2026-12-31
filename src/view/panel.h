@@ -9,6 +9,7 @@ typedef struct {
     const char *const *names;
     size_t count;
     size_t selected;
+    const char *hint;
 } PanelRows;
 size_t panel_row_limit(const View *view);
 // The row can be beyond the last one.

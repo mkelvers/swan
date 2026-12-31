@@ -8,6 +8,7 @@
 #include "language/linking.h"
 #include "language/suggesting.h"
 #include "searching.h"
+#include "settings/theming.h"
 #include "sidebar/naming.h"
 #include "sidebar/sidebar.h"
 #include "view/scroll.h"
@@ -97,19 +98,6 @@ void set_font_size(float size) {
     place_sides();
 }
 
-static Appearance appearance_for(ThemeSetting theme) {
-    switch (theme) {
-    case THEME_LIGHT:
-        return APPEARANCE_LIGHT;
-    case THEME_DARK:
-        return APPEARANCE_DARK;
-    case THEME_SYSTEM:
-        break;
-    }
-
-    return APPEARANCE_SYSTEM;
-}
-
 void change_view(const ViewSettings *before, const ViewSettings *now) {
     if (now->font_size != before->font_size) {
         close_suggestions();
@@ -119,8 +107,8 @@ void change_view(const ViewSettings *before, const ViewSettings *now) {
         platform_redraw();
     }
 
-    if (now->theme != before->theme) {
-        platform_appearance(appearance_for(now->theme));
+    if (strcmp(now->theme, before->theme) != 0 || now->appearance != before->appearance) {
+        show_theme(now->theme, now->appearance);
     }
 }
 

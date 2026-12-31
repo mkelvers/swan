@@ -21,6 +21,8 @@ typedef struct {
     size_t capacity;
     uint64_t version; // Has to change when rows come, go, move, open or close.
 } Tree;
+// As in the sidebar, where large and small letters are the same unless nothing else differs.
+int compare_names(const char *a, const char *b);
 bool tree_read(Tree *tree, const char *folder, char error[ERROR_LIMIT]);
 bool tree_open(Tree *tree, size_t index, char error[ERROR_LIMIT]);
 void tree_close(Tree *tree, size_t index);

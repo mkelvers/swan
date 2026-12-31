@@ -5,6 +5,7 @@
 #include "app.h"
 #include "colouring.h"
 #include "documents/tabs.h"
+#include "drawing.h"
 #include "inputs.h"
 #include "seam.h"
 #include "sides.h"
@@ -77,12 +78,8 @@ bool write_picture(const char *path) {
     return [png writeToFile:@(path) atomically:YES];
 }
 
-static const Theme *theme(void) {
-    return theme_for(frame->background == theme_for(true)->background);
-}
-
 static const char *color_name(uint32_t color, bool of_text) {
-    const Theme *now = theme();
+    const Theme *now = current_theme();
     const struct {
         const char *name;
         uint32_t color;
@@ -141,7 +138,7 @@ static void add_screen(Json *json) {
 
     // Several can have the same colour, and color_name then gives the name of the first.
     for (size_t i = 0; i < KIND_COUNT; i++) {
-        json_text(json, kind_name((Kind)i), color_name(theme()->kinds[i], true));
+        json_text(json, kind_name((Kind)i), color_name(current_theme()->kinds[i], true));
     }
 
     json_close(json, '}');
