@@ -253,6 +253,28 @@ static void test_moving_onto_name_in_other_case(void) {
     end();
 }
 
+static void test_saving_as_missing_file_of_tab(void) {
+    static const char *const names[] = {"/project/f/note.txt", "/project/link/Note.txt"};
+
+    for (int i = 0; i < 2; i++) {
+        fake.ignores_case = true;
+        fake_file("/project/f/Note.txt", "note");
+        fake_file("/project/f/b.txt", "b");
+        fake_folder_link("/project/link", "/project/f");
+        begin("/project");
+        app_open("/project/f/Note.txt");
+        type("my ");
+        app_open("/project/f/b.txt");
+        platform_delete("/project/f/Note.txt");
+        fake_choose(names[i]);
+        app_command(COMMAND_SAVE_AS);
+        fake_wait(1);
+        CHECK(strstr(fake.last_question, "is open in another tab") && !fake_contents("/project/f/Note.txt"));
+        CHECK(strcmp(app.left.path, "/project/f/b.txt") == 0);
+        end();
+    }
+}
+
 static void test_moving_onto_deletion_in_other_case(void) {
     char *const deleted[] = {"/project/One.txt"};
     fake.ignores_case = true;
@@ -919,6 +941,7 @@ int main(int count, char **arguments) {
     test_copying_text_before_waiting_move();
     test_moving_beside_tab_without_file();
     test_moving_onto_name_in_other_case();
+    test_saving_as_missing_file_of_tab();
     test_moving_onto_deletion_in_other_case();
     test_moving_tab_onto_tab_without_files();
     test_deleting_beside_copy();

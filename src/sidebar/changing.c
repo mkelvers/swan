@@ -15,7 +15,6 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
-#include <strings.h>
 
 #define SAVING_SECONDS 0.05
 #define PROGRESS_SECONDS 0.1
@@ -221,9 +220,7 @@ static bool has_follower_at(const Followers *followers, const char *to, const Ta
         size_t size = strlen(to) + strlen(follower->rest) + 1;
         char *next = allocate(size);
         snprintf(next, size, "%s%s", to, follower->rest);
-        char *real = real_path(next);
-        found = follower->tab != tab->id && strcasecmp(real, path) == 0;
-        free(real);
+        found = follower->tab != tab->id && would_be_same(next, path);
         free(next);
     }
 
@@ -236,9 +233,8 @@ static bool has_moved_onto_tab(const TabIds *without_file, const Followers *foll
 
     for (size_t i = 0; i < without_file->count && !found; i++) {
         Tab *tab = tab_with(without_file->list[i]);
-        char *path = real_path(side_of(tab)->path);
+        const char *path = side_of(tab)->path;
         found = exists(platform_stamp(path)) || has_follower_at(followers, to, tab, path);
-        free(path);
     }
 
     return found;
