@@ -7,7 +7,7 @@ from checks.drawing import visible_lines
 from project import columns_of, is_utf8, MB
 
 SEARCH_LIMIT = 30
-MATCH = ("search_result", "match")  # The second is what older checkouts call it.
+MATCH = ("search_result", "match")  # Older checkouts call it by the second name.
 
 
 def queries_for(checker, text):
@@ -20,12 +20,12 @@ def queries_for(checker, text):
     queries += [word for word in other if word.lower() == word.upper()][:1]
     queries += [letter for letter, sign in (("k", "\u212a"), ("s", "\u017f")) if sign.encode() in text]
 
-    # Words that aren't there have to be looked for in the whole text.
+    # To find nothing, Swan has to look through the whole text.
     return queries + ["  zebra", "\u4e2d\u6587zebra"]
 
 
 def places_of(checker, path, query):
-    """Where each match starts and ends. Capitals don't matter, and neither do the other signs for k and s, which grep doesn't know."""
+    """Swan ignores capitals, and takes the other signs for k and s as well, which grep doesn't know."""
     pattern = "".join({"k": "[k\u212a]", "s": "[s\u017f]"}.get(letter.lower(), re.sub(r"([^\w\s])", r"\\\1", letter)) for letter in query)
     done = subprocess.run(["/usr/bin/grep", "-b", "-o", "-i", "-a", "-E", "-n", "--", pattern, path], stdout=subprocess.PIPE, env={"LC_ALL": "en_US.UTF-8"}, timeout=300).stdout
     found = [line.split(b":", 2) for line in done.split(b"\n") if line.count(b":") >= 2]

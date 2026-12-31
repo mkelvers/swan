@@ -33,7 +33,8 @@ void dump_begin(void) {
     dump_depth = 0;
 }
 
-// Clang calls this with one of a few formats. A pointer only says whether it is set, as what it leads to may be gone.
+// Clang's __builtin_dump_struct calls this with one of a few formats. What a pointer leads to may be gone, so only
+// whether it is set is described.
 int dump_part(Json *json, const char *format, ...) {
     va_list arguments;
     va_start(arguments, format);

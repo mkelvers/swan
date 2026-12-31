@@ -2,15 +2,17 @@
 
 #include "connection.h"
 
-// What the server has read, for as long as it runs. NULL if it doesn't know the file.
+// NULL if the server doesn't know the file. Valid until a file is added or forgotten.
 const ReadFile *find_read(const Server *server, const char *path);
-// Takes the path. What was known of the file before is forgotten.
+// Takes the path.
 void add_read(Server *server, ReadFile file);
 void forget_read(Server *server, const char *path);
 void forget_all_read(Server *server);
-// After an edit or a stop in the middle, nobody can tell which text of the file the server has.
+// Call it when nobody can tell any more which text of the file the server has, such as when it is opened for editing or
+// when reading it was stopped.
 void doubt_read(Server *server, const char *path);
-// Its places are those of an older text, so it has to be read again.
+// Does nothing if the server doesn't know the file. During a search, call read_changed instead, which also has the file
+// read again.
 void outdate_read(Server *server, const char *path);
 // The next question about references has every file read again that has the name in it.
 void read_again(Server *server);

@@ -54,7 +54,6 @@ struct PlatformProcess {
     size_t length;
 };
 
-// One of the workspace, and one in the home folder.
 struct PlatformWatch {
     char folder[256];
     void (*changed)(void *context, const char *path);
@@ -357,14 +356,13 @@ int platform_ask(const char *title, const char *detail, const char *const *butto
     return answer;
 }
 
-// Languages are real files, and all of them are in the home folder.
 static bool in_home(const char *path) {
     const char *home = getenv("HOME");
 
     return strncmp(path, home, strlen(home)) == 0;
 }
 
-// The servers that Swan has downloaded, which all have version 1. Everything of them is there.
+// Every server that Swan can download is there already, with version 1.
 static const char *server_file(const char *path) {
     bool there = !fake.programs_missing && in_home(path) && strstr(path, "/Swan/Servers/");
 
@@ -421,7 +419,6 @@ FileStamp platform_stamp(const char *path) {
     return (FileStamp){.file = -1 - number};
 }
 
-// Returns what comes after the folder in the path of something in it, or NULL.
 char *platform_resolve(const char *path) {
     char target[256];
     follow_folders(path, target);
@@ -485,7 +482,9 @@ bool platform_list(const char *path, FolderEntry **entries, size_t *count, char 
 
         if (rest && *rest) {
             size_t length = strcspn(rest, "/");
-            add_entry(*entries, count, rest, length, rest[length] == '/', files[i].stamp.file);
+            char inner[256];
+            snprintf(inner, sizeof inner, "%.*s", (int)(rest + length - files[i].path), files[i].path);
+            add_entry(*entries, count, rest, length, rest[length] == '/', platform_stamp(inner).file);
         }
     }
 
@@ -500,7 +499,7 @@ bool platform_list(const char *path, FolderEntry **entries, size_t *count, char 
     return true;
 }
 
-// Swan can't start without these.
+// Swan can't start without these, so they are the real ones.
 static bool is_real(const char *path) {
     static const char *const folders[] = {"/swan/recipes/", "/swan/themes/", "/swan/keys/"};
 
@@ -533,10 +532,15 @@ bool platform_read(const char *path, char **bytes, size_t *length, FileStamp *st
         char real[256];
         snprintf(real, sizeof real, "build/%s", path + strlen("/swan/"));
         *bytes = access(real, F_OK) == 0 ? read_file(real, length) : NULL;
+
+        if (!*bytes) {
+            snprintf(error, ERROR_LIMIT, "%s is missing.", real);
+        }
+
         return *bytes;
     }
 
-    // Most tests do without the icons, which take long to read.
+    // The real icons take long to read, and most tests don't need them.
     if (!file && strncmp(path, "/swan/", 6) == 0) {
         *bytes = strdup("{}");
         *length = 2;
@@ -683,7 +687,6 @@ static bool put(const char *from, const char *given, bool copy, char error[ERROR
         }
     }
 
-    // A folder stays when the last thing in it goes.
     char folder[256];
     parent_of(from, folder);
 
@@ -709,7 +712,7 @@ bool platform_duplicate(const char *from, const char *to, char error[ERROR_LIMIT
     return put(real, to, true, error);
 }
 
-// Only Git reads the copy.
+// Only Git reads the copy, and Git is fake here.
 bool platform_copy_file(const char *from, const char *to) {
     return !fake.changes_fail;
 }
@@ -768,8 +771,6 @@ void platform_each(void (*work)(void *context, size_t index), void *context, siz
 }
 
 void platform_after(double seconds, void (*callback)(void *), void *context) {
-    // Every keystroke restarts the cursor's blinking, so drop the oldest timers a
-    // fast test leaves behind rather than run out of room.
     CHECK(timer_count < TIMER_LIMIT);
     timers[timer_count++] = (Timer){now + seconds, callback, context};
 }
@@ -820,7 +821,7 @@ void platform_quit(void) {
     fake.quit = true;
 }
 
-// A real program would only see the real files, and not the fake ones.
+// A real program would see the real files, and not the fake ones.
 bool platform_run(const char *const *arguments) {
     fake.runs++;
 
@@ -850,8 +851,7 @@ char *platform_compose(const char *path) {
     return strdup(path);
 }
 
-// Git, with one thing to ignore.
-// Every object is the committed text.
+// Every object is the text of the last commit.
 static int print_objects(bool texts, const char *input, size_t length, char **output, size_t *output_length) {
     const char *text = fake.committed ? fake.committed : "";
     size_t size = strlen(text);
@@ -872,7 +872,6 @@ static int print_objects(bool texts, const char *input, size_t length, char **ou
     return 0;
 }
 
-// No file has any, apart from the one that converts line endings.
 static int print_attributes(const char *const *arguments, const char *paths, size_t length, char **output,
                             size_t *output_length) {
     enum { SIZE = 64 };

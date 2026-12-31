@@ -34,7 +34,6 @@ static double number_of(yyjson_val *input, const char *name, double otherwise) {
     return yyjson_is_num(value) ? yyjson_get_num(value) : otherwise;
 }
 
-// Such as "command+shift".
 static bool flags_in(const char *text, size_t length, NSEventModifierFlags *flags) {
     static const struct {
         const char *name;
@@ -234,10 +233,10 @@ static const char *drop(yyjson_val *input) {
     return taken ? NULL : "the window didn't take it";
 }
 
-// By their code, from 0 on.
+// At the place of their key code.
 static const char plain_keys[] = "asdfhgzxcv\0bqweryt123465=97-80]ou[ip\rlj'k;\\,/nm.\t `";
 
-// Swan has written it, and not AppKit, which gives every view some of its own.
+// AppKit gives every view some actions of its own.
 static bool is_swans(SEL action) {
     return class_getMethodImplementation(EditorView.class, action) !=
            class_getMethodImplementation(class_getSuperclass(EditorView.class), action);
@@ -423,7 +422,7 @@ static const char *run_action(const char *name) {
     return "there is no such action";
 }
 
-// Why the mouse can't be used there, or NULL. The view gets nothing from outside of it.
+// NULL if the mouse can be used there. The view gets nothing from outside of it.
 static const char *not_swans(float x, float y) {
     NSPoint place = [window_view().superview convertPoint:NSMakePoint((CGFloat)x, (CGFloat)y) fromView:window_view()];
     NSView *there = [window_view() hitTest:place];
@@ -440,7 +439,7 @@ static const char *drag(yyjson_val *input) {
     float to_y;
     const char *problem = NULL;
 
-    // Each one scrolls to its place if it has to, which moves the other one.
+    // Each place may have to scroll, which moves the other one.
     for (int i = 0; i < 2 && !problem; i++) {
         scrolled = false;
         problem = place_of(yyjson_obj_get(input, "from"), &from_x, &from_y);
@@ -462,7 +461,7 @@ static const char *drag(yyjson_val *input) {
         draw_now();
     }
 
-    // An open list or a scrolling edge takes a moment.
+    // An open list or an edge that scrolls takes a moment.
     pump(number_of(input, "hold", 0));
     [window_view() mouseUp:mouse(NSEventTypeLeftMouseUp, to_x, to_y, 0, 1)];
 
@@ -659,7 +658,7 @@ const char *run_input(yyjson_val *input) {
         [window_view() setMarkedText:marked
                        selectedRange:NSMakeRange(marked.length, 0)
                     replacementRange:NSMakeRange(NSNotFound, 0)];
-        // An input method shows its list of words there.
+        // An input method asks this to show its list of words there.
         [window_view() firstRectForCharacterRange:NSMakeRange(0, marked.length) actualRange:NULL];
     } else if (strcmp(name, "key") == 0) {
         return press(text_of(input, "key") ? text_of(input, "key") : "");

@@ -2,7 +2,7 @@
 
 #include "app.h"
 
-static bool reported; // The input method left the last key to the editor.
+static bool left_to_editor;
 
 static uint32_t character_of(NSEvent *event, NSEventModifierFlags flags) {
     NSString *typed = [event charactersByApplyingModifiers:flags].lowercaseString;
@@ -44,8 +44,8 @@ static uint32_t key_of(NSEvent *event) {
     case 111:
         return KEY_F12;
     default: {
-        // Some layouts have other letters while Command is held, so that shortcuts
-        // work with a Russian or Greek keyboard. Control needs those letters too.
+        // Some layouts have other letters while Command is held, so that shortcuts work with a Russian or Greek
+        // keyboard. Control needs those letters too.
         uint32_t key = character_of(event, event.modifierFlags & NSEventModifierFlagCommand);
         bool foreign = key > 0x7F && event.modifierFlags & NSEventModifierFlagControl;
 
@@ -124,13 +124,12 @@ static bool run_shortcut(NSEvent *event) {
     [NSCursor setHiddenUntilMouseMoves:YES];
     bool command = event.modifierFlags & NSEventModifierFlagCommand;
 
-    // While text is being composed, every key goes to the input method first. After a
-    // dead key it may accept the accent and leave the key itself to the editor.
+    // After a dead key the input method may accept the accent and leave the key itself to the editor.
     if ([self hasMarkedText]) {
-        reported = false;
+        left_to_editor = false;
         [self interpretKeyEvents:@[ event ]];
 
-        if (![self hasMarkedText] && (reported || command)) {
+        if (![self hasMarkedText] && (left_to_editor || command)) {
             run_shortcut(event);
         }
 
@@ -150,7 +149,7 @@ static bool run_shortcut(NSEvent *event) {
 }
 
 - (void)doCommandBySelector:(SEL)selector {
-    reported = true;
+    left_to_editor = true;
 }
 
 @end

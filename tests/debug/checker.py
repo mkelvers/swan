@@ -1,4 +1,4 @@
-"""One check: a Swan of its own, and what was found with it. A check never passes because it had nothing to look at."""
+"""A check never passes because it had nothing to look at."""
 
 import base64, json, os, random, traceback
 
@@ -7,8 +7,6 @@ from session import Failed, Session, turn
 
 
 class Checker:
-    """One check, with a Swan of its own."""
-
     def __init__(self, name, function, project, log, show, in_place):
         self.timing = name == "speed"
         self.in_place = in_place
@@ -27,8 +25,6 @@ class Checker:
         self.language = project.language
         self.watched = {}
 
-    # What was found
-
     def result(self, status, expected=None, found=None, where=None, reason=None, **more):
         check, target = self.about
         error = {"code": "wrong", "message": reason or "Swan differs from the independent answer"} if status == "failed" else None
@@ -39,7 +35,7 @@ class Checker:
         return status == "passed"
 
     def differs(self, reason=None, **more):
-        """Swan isn't wrong if what it was compared with has changed meanwhile. That doesn't excuse a stop or an input that can't be done."""
+        """Swan isn't wrong if the project has changed meanwhile. That doesn't excuse a stop or an input that can't be done."""
         changed = [name for name, stamp in self.watched.items() if stamp != self.stamp(name)] if self.in_place else []
 
         if changed:
@@ -48,7 +44,7 @@ class Checker:
         return self.result("failed", reason=reason, **more)
 
     def compare(self, expected, found, where=None, **more):
-        """One result. Both sides are cut to where they start to differ."""
+        """Both sides are cut to where they start to differ."""
         if expected == found:
             return self.result("passed", expected=size_of(expected), found=size_of(found), where=where, **more)
 
@@ -67,8 +63,6 @@ class Checker:
             expected, found = expected[at:at + 5], found[at:at + 5]
 
         return self.differs(expected=expected, found=found, where=where, **more)
-
-    # The program under test
 
     @property
     def session(self):
@@ -125,7 +119,7 @@ class Checker:
             return None
 
     def watch(self, names):
-        """What the next results are about. A project that is used where it is can change meanwhile, which isn't a mistake of Swan."""
+        """A project that is used where it is can change meanwhile, which isn't a mistake of Swan, so differs() looks at these files again."""
         self.watched = {name: self.stamp(name) for name in names}
 
     def open(self, name):
@@ -135,7 +129,7 @@ class Checker:
         return self.has_opened(name)
 
     def has_opened(self, name):
-        """The files of a project are all of a kind that Swan opens."""
+        """Reports nothing if it has: every file of a project is of a kind that Swan opens."""
         tabs = (self.state or self.get("state"))["tabs"]  # A timing run only has a state if asked.
         opened = any(tab["current"] and tab["path"] == self.path(name) for tab in tabs)
 
@@ -153,7 +147,6 @@ class Checker:
         return self.git_in("", *arguments, data=data)
 
     def git_in(self, folder, *arguments, data=None):
-        """With the settings of the run, as Swan has them too."""
         return git(self.path(folder), *arguments, data=data, environment=self.session.surroundings, copy=not self.in_place)
 
     def run(self):
@@ -183,7 +176,6 @@ class Checker:
         self.do({"do": "write", "path": name, "base64": base64.b64encode(data).decode()})
 
     def write_back(self, name, data):
-        """Leaves the file as it was for the next one."""
         self.write(name, data)
 
         if any(tab["modified"] and tab["current"] for tab in self.state["tabs"]):

@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Growing JSON. Every value that is added brings its own comma, so the last one is removed when something closes.
+// Every value that is added brings its own comma, and json_close removes the last one.
 typedef struct {
     char *bytes;
     size_t length;
@@ -24,9 +24,9 @@ typedef struct {
     int line;
     const char *function;
 } Site;
-// Where Swan called a platform function from. The call after it takes it.
+// Set before Swan calls a platform function. That call takes it.
 extern _Thread_local Site seen_site;
-// The event that led to what runs now.
+// The number of the event that led to what runs now, or 0.
 extern _Thread_local uint64_t cause;
 
 typedef struct {
@@ -37,18 +37,16 @@ typedef struct {
     bool failed;
     bool instant;
     char message[256];
-    const char *code; // Only if the message doesn't tell it.
+    const char *code; // NULL if the message tells it.
     const char *reason;
 } Event;
-// Time counts from here to the end.
 Event event_begin(const char *kind);
 void event_failed(Event *event, const char *message);
 void event_errno(Event *event, int number);
-// Swan doesn't say why the function failed.
+// For a function of Swan that doesn't say why it failed.
 void event_lost(Event *event, bool ok, const char *function);
-// Returns its number, or 0.
+// Frees what the event holds. Returns its number, or 0 if it isn't recorded.
 uint64_t event_end(Event *event);
-// Something that takes no time.
 uint64_t event_now(Event *event);
 void events_start(int file, uint64_t first, bool only_timing);
 double now_ms(void);

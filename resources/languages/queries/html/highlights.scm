@@ -10,6 +10,6 @@
 (style_element (raw_text) @code.css)
 (script_element (raw_text) @code.javascript)
 
-; Without the end tag, which is typed last.
+; While someone types, the end tag isn't there yet.
 (ERROR (start_tag (tag_name) @type) . (raw_text) @code.css (#eq? @type "style"))
 (ERROR (start_tag (tag_name) @type) . (raw_text) @code.javascript (#eq? @type "script"))
