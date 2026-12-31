@@ -85,6 +85,7 @@ run-tests: compile-tests
         echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
         echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
         echo "tests/debug/fits.sh '{{cflags}}'"
+        echo tests/build_again.sh
     } | run 2 &
     waiting=$!
     # More than two of these at once need too much memory.
@@ -247,25 +248,18 @@ make-settings: compile-libraries
     trap 'rm -rf "$made"' EXIT
     echo 'make_settings | {{memory_checks}} | src/settings/building/make_settings.c {{tomlc17}}.o' | tests/compile.sh '{{cflags}}' '' {{jobs}}
     build/make_settings "$made" resources/settings/*.toml
-    for old in build/generated/*; do
-        [ -e "$made/${old##*/}" ] || rm -f "$old"
-    done
-    mv "$made/"* build/generated/
+    rsync -rc --delete "$made/" build/generated/
 
 # Apple's command line tools can't compile the shaders, so Swan does it when it starts.
 [private]
 data:
     #!/bin/sh
     set -eu
-    for folder in keys themes; do
-        rm -rf build/$folder
-        mkdir -p build/$folder
-        cp -R resources/$folder/ build/$folder/
-    done
-    rm -rf build/recipes build/shaders
-    mkdir -p build/recipes build/shaders
-    cp -R resources/languages/ build/recipes/
-    cp -R src/platform/mac/shaders/ build/shaders/
+    mkdir -p build
+    # A test may be reading them, and rsync replaces only what differs, each file in one step.
+    rsync -rc --delete resources/keys resources/themes build/
+    rsync -rc --delete resources/languages/ build/recipes/
+    rsync -rc --delete src/platform/mac/shaders/ build/shaders/
 
 [private]
 file-icons:
@@ -281,10 +275,8 @@ file-icons:
         tar xzf "$fetched/icons.tgz" -C "$fetched"
         mv "$fetched/package" $source
     fi
-    rm -rf build/icons
-    mkdir -p build/icons
-    cp $source/LICENSE $source/dist/material-icons.json $source/icons/*.svg resources/icons/* build/icons/
-    rm build/icons/folder*.svg
+    rsync -rc --delete --delete-excluded --exclude='folder*.svg' \
+        $source/LICENSE $source/dist/material-icons.json $source/icons/ resources/icons/ build/icons/
 
 # Given sizes below 128, macOS frames them in grey.
 [private]
