@@ -2,12 +2,17 @@
 
 Swan is a fast code editor for the Mac, written in C. It draws its own text with Metal. Without any languages set up it is a plain text editor. Tree-sitter grammars and language servers are added on top, and typing never waits for them.
 
-## Running and testing
+## Running
 
-- Never run two copies of Swan without permission. Before you launch it, stop the old one and check that it has exited.
-- Test with `just debug` first. It runs Swan without its window and answers in JSON, so you can see what happens instead of guessing. See [debugging.md](docs/internals/debugging.md).
-- Use `just app` to check that the code compiles. Apart from that, test only with `just test`, `just check-servers` and `just bench`, which limit time and memory. See the [test-swan](.agents/skills/test-swan/SKILL.md) skill.
-- Give any other automated command a timeout, and stop its whole process group when it ends.
+Never run two copies of Swan without permission. Before you launch it, stop the old one and check that it has exited.
+
+## Testing
+
+Test with `just debug` first. It runs Swan without its window and answers in JSON, so you see what happens instead of guessing. See [debugging.md](docs/internals/debugging.md).
+
+Check that the code compiles with `just app`. For everything else, use only `just test`, `just check-servers` and `just bench`, which limit time and memory. See the [test-swan](.agents/skills/test-swan/SKILL.md) skill.
+
+Give any other automated command a timeout, and stop its whole process group when it ends.
 
 ## Where code lives
 
