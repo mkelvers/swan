@@ -1,0 +1,22 @@
+== colours
+# a=b
+/////
+*.[ch] text=auto -diff
+c.pccp ttttpssss ktttt
+/a/** eol=lf !merge a=true
+p.pcc tttpss kttttt tpcccc
+"a b" binary
+..... tttttt
+[attr]made -text
+kkkkkkffff ktttt
+
+== inside a string or comment
+# it's
+ ^^^^^^
+* a=b
+
+== pairs
+*.[ch
+*.[ch]
+# it's (
+# it's (

@@ -1,0 +1,11 @@
+# What the build makes
+build/
+.DS_Store
+*.log
+!keep.log
+
+/out/**/*.o
+file[0-9]?.txt
+[!a-c]x
+\#name
+docs/*.tmp

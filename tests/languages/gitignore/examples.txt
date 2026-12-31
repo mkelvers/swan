@@ -1,0 +1,22 @@
+== colours
+# a/*.o
+/ /////
+build/
+.....p
+!/a/**/*.o
+kp.pccpc..
+file[0-9]?.txt
+....pcccpc....
+[!a-c]\#
+pccccpcc
+
+== inside a string or comment
+# it's
+ ^^^^^^
+a*/
+
+== pairs
+a[0
+a[0]
+# it's (
+# it's (

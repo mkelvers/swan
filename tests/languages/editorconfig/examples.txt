@@ -1,0 +1,28 @@
+== colours
+; a = 1
+///////
+root = true
+.... . cccc
+[*.{c,h}]
+pctptptpp
+indent_size = 4
+........... . n
+indent_size = tab
+........... . sss
+charset = utf-8
+....... . sssss
+max_line_length = off
+............... . ccc
+[a[!0-9]{1..12}]
+ptpptptppcppccpp
+
+== inside a string or comment
+# it's
+ ^^^^^^
+[a]
+
+== pairs
+[*.{c
+[*.{c}]
+# it's (
+# it's (
