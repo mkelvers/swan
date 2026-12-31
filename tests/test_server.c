@@ -1195,12 +1195,13 @@ static void find_old_place(Server *server) {
     static const ReferenceSearch by = {load, searched};
     CHECK(server_search_references(server, "/real/a.c", 0, by) && server_search_in(server, NULL, 0, false));
     fake_finish_work();
+    *heard = 0;
     CHECK(say_references(old_place, old_place, false));
 }
 
 static void check_old_place(Server *server, const char *uri) {
     find_old_place(server);
-    CHECK(strcmp(heard, "0:") == 0 && search_state == SEARCH_GOES_ON);
+    CHECK(strcmp(heard, "") == 0);
     Told told = hear();
     CHECK(told.opened == 1 && strcmp(told.last, uri) == 0);
     has_read(uri);
@@ -1248,6 +1249,25 @@ static void test_searching_old_text(void) {
         buffer_free(text);
         fake_reset();
     }
+}
+
+static void test_searching_after_link(void) {
+    fake_file("/real/a.c", "a;");
+    fake_file("/real/b.c", "a;");
+    fake_folder_link("/link", "/real");
+    Buffer *text = text_of("a;\n");
+    Server *server = server_open(NULL, "/link/b.c", text);
+    begin_server("{\"textDocumentSync\":2,\"referencesProvider\":{}}");
+    CHECK(server_open(server, "/real/a.c", text) == server);
+    hear();
+    fake_remove_folder_links();
+    fake_file("/link/b.c", "other;");
+    check_old_place(server, "file:///link/b.c");
+    find_old_place(server);
+    CHECK(strcmp(heard, "1: /real/b.c:0:0") == 0 && search_state == SEARCH_DONE);
+    server_close(server);
+    buffer_free(text);
+    fake_reset();
 }
 
 static void test_searching(void) {
@@ -1322,6 +1342,8 @@ static void test_searching(void) {
     loading_fails = true;
     platform_delete("/f050.c");
     CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, unreadable, 1, false));
+    CHECK(hear().opened == 1);
+    has_read("file:///f050.c");
     CHECK(answer_with(SEARCH_DONE));
     fake_file("/f050.c", "a;");
     CHECK(server_search_references(server, "/a.c", 0, by) && server_search_in(server, unreadable, 1, false));
@@ -1342,6 +1364,8 @@ static void test_searching(void) {
             index_says("end");
         } else {
             server_rest(server);
+            hear();
+            has_read("file:///gone.c");
             fake_finish_work();
         }
 
@@ -1367,6 +1391,12 @@ static void test_searching(void) {
         fake.locked = i == 1 ? "/in" : NULL;
         CHECK(hear().indexed == 2);
         index_says("end");
+
+        if (i == 2) {
+            hear();
+            has_read("file:///moved.c");
+        }
+
         CHECK(answer_with(i < 2 ? SEARCH_GAVE_UP : SEARCH_DONE));
         fake.unreadable = NULL;
         fake.locked = NULL;
@@ -1466,7 +1496,7 @@ static void test_searching(void) {
     index_says("end");
     fake_file("/b.c", "\na;");
     *heard = 0;
-    CHECK(say_references(some_place, some_place, false) && strcmp(heard, "0:") == 0 && search_state == SEARCH_GOES_ON);
+    CHECK(say_references(some_place, some_place, false) && strcmp(heard, "") == 0);
     told = hear();
     CHECK(told.opened == 1 && strcmp(told.last, "file:///b.c") == 0);
     has_read("file:///b.c");
@@ -1714,6 +1744,7 @@ int main(int count, char **arguments) {
         test_large_answers();
         test_searching();
         test_searching_old_text();
+        test_searching_after_link();
     test_resting();
     }
 

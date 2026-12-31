@@ -154,6 +154,10 @@ void fake_folder_link(const char *path, const char *target) {
     folder_links[folder_link_count++] = (FolderLink){path, target};
 }
 
+void fake_remove_folder_links(void) {
+    folder_link_count = 0;
+}
+
 const char *fake_contents(const char *path) {
     FakeFile *file = file_at(path);
 
