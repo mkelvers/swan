@@ -306,6 +306,21 @@ static void test_coming_back_during_move(void) {
     end();
 }
 
+static void test_duplicating_in_deletion(void) {
+    char *const folder[] = {"/project/f"};
+    fake_file("/project/f/a.txt", "a");
+    begin("/project");
+    fake.busy = true;
+    fake.newest_first = true;
+    fake_answer(0);
+    delete_files(folder, 1);
+    duplicate_files((char *[]){"/project/f/a.txt"}, 1);
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(strstr(fake.last_question, "Couldn’t copy “a.txt”"));
+    end();
+}
+
 static void test_saving_as_missing_file_of_tab(void) {
     static const char *const names[] = {"/project/f/note.txt", "/project/link/Note.txt"};
 
@@ -996,6 +1011,7 @@ int main(int count, char **arguments) {
     test_moving_onto_name_in_other_case();
     test_moving_finished_copy();
     test_coming_back_during_move();
+    test_duplicating_in_deletion();
     test_saving_as_missing_file_of_tab();
     test_moving_onto_deletion_in_other_case();
     test_moving_tab_onto_tab_without_files();

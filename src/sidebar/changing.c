@@ -957,7 +957,7 @@ static void start_copying(char *const *paths, size_t count, const char *folder) 
     CopyJob *job = allocate(sizeof *job);
     *job = (CopyJob){.sources = allocate(count * sizeof *job->sources),
                      .from = find_paths((const char *const *)paths, count),
-                     .to = folder ? paths_in(folder, paths, count) : (Paths){0},
+                     .to = folder ? paths_in(folder, paths, count) : find_paths((const char *const *)paths, count),
                      .copies = allocate(count * sizeof *job->copies),
                      .count = count,
                      .folder = folder ? duplicate(folder) : NULL,
