@@ -4,6 +4,11 @@ number = [8, 40]
 default = 13
 
 [theme]
-about = "Light or dark colours. With \"system\", Swan follows the Mac."
+about = "The name of a theme. Your own are in ~/.swan/themes."
+text = 128
+default = "Swan"
+
+[appearance]
+about = "Light or dark colours. With \"system\", Swan follows the Mac. A theme that has only one of them keeps it."
 choices = ["system", "light", "dark"]
 default = "system"

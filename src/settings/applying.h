@@ -1,11 +1,14 @@
 #pragma once
 
 #include "documents/tabs.h"
+#include "generated/view_settings.h"
 
 void start_settings(void);
 void check_settings(void);
 void open_settings(void);
-// The file changes a moment later.
+// With these three, the file changes a moment later. A preview ends with the choice.
+void choose_theme(const char *name);
+void choose_appearance(AppearanceSetting appearance);
 void zoom_to(float size);
 // For when Swan quits. Blocks for the disk. If the file is already being written, it saves nothing yet: either
 // is_saving_settings returns true, or the tab of the file is being saved.

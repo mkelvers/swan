@@ -10,6 +10,7 @@
 #include "editor/text/allocate.h"
 #include "notice.h"
 #include "settings.h"
+#include "theming.h"
 #include "typing.h"
 
 #include <math.h>
@@ -179,6 +180,7 @@ void check_settings(void) {
         // Watching begins before the file is read, so that no change is missed.
         own.watch = own.watch ? own.watch : platform_watch(own.folder, folder_changed, NULL);
         follow_linked_file();
+        check_themes(own.folder);
         read_settings();
     }
 }
@@ -186,6 +188,7 @@ void check_settings(void) {
 void start_settings(void) {
     own.working = settings_default();
     own.shown = own.working;
+    show_theme(own.shown.view.theme, own.shown.view.appearance);
     own.folder = platform_config_folder();
 
     if (own.folder) {
@@ -238,6 +241,25 @@ void open_settings(void) {
 
     check_settings();
     app_open(own.path);
+}
+
+static void choose(SettingId id, const Settings *chosen) {
+    Settings before = own.shown;
+    settings_copy(id, chosen, &own.shown);
+    own.unsaved[id] = true;
+    save_soon();
+    change_view(&before.view, &own.shown.view);
+}
+
+void choose_theme(const char *name) {
+    Settings chosen = {0};
+    snprintf(chosen.view.theme, sizeof chosen.view.theme, "%s", name);
+    choose(SETTING_THEME, &chosen);
+    preview_theme(NULL);
+}
+
+void choose_appearance(AppearanceSetting appearance) {
+    choose(SETTING_APPEARANCE, &(Settings){.view = {.appearance = appearance}});
 }
 
 void zoom_to(float size) {
@@ -429,6 +451,7 @@ bool wait_for_settings(Tab *tab) {
 }
 
 void stop_settings(void) {
+    stop_theming();
     platform_unwatch(own.watch);
     platform_unwatch(own.linked_watch);
     free(own.folder);

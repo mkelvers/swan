@@ -163,7 +163,24 @@ static bool in_number(char c) {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c && strchr("+-._", c));
 }
 
+// The parser's place of a string is after its quotes, and after a line break that follows three of them.
+static size_t string_start(const char *text, size_t offset) {
+    offset -= offset > 0 && text[offset - 1] == '\n';
+    offset -= offset > 0 && text[offset - 1] == '\r';
+    char quote = offset > 0 ? text[offset - 1] : 0;
+
+    while (offset > 0 && text[offset - 1] == quote) {
+        offset--;
+    }
+
+    return offset;
+}
+
 static size_t string_end(const char *text, size_t length, size_t start) {
+    if (start == length) {
+        return length;
+    }
+
     char quote = text[start];
     size_t quotes = length - start >= 3 && text[start + 1] == quote && text[start + 2] == quote ? 3 : 1;
     size_t closing = 0;
@@ -195,18 +212,21 @@ static size_t offset_of(const char *text, size_t length, toml_datum_t value) {
     return offset < length ? offset : length;
 }
 
-static size_t value_end(const char *text, size_t length, size_t start) {
-    size_t end = start;
+static void find_value(const char *text, size_t length, toml_datum_t value, SettingEdit *edit) {
+    size_t offset = offset_of(text, length, value);
 
-    if (start < length && (text[start] == '"' || text[start] == '\'')) {
-        return string_end(text, length, start);
+    if (value.type == TOML_STRING) {
+        edit->start = string_start(text, offset);
+        edit->end = string_end(text, length, edit->start);
+        return;
     }
 
-    while (end < length && in_number(text[end])) {
-        end++;
-    }
+    edit->start = offset;
+    edit->end = offset;
 
-    return end;
+    while (edit->end < length && in_number(text[edit->end])) {
+        edit->end++;
+    }
 }
 
 static void write_value(const Setting *setting, const Settings *settings, char written[sizeof((SettingEdit *)0)->text]) {
@@ -281,8 +301,7 @@ bool settings_edit(const char *text, size_t length, SettingId id, const Settings
         return add_line(text, length, id, wanted, edit);
     }
 
-    edit->start = offset_of(text, length, given);
-    edit->end = value_end(text, length, edit->start);
+    find_value(text, length, given, edit);
     write_value(setting, wanted, edit->text);
 
     return gives(text, length, edit, id, wanted);

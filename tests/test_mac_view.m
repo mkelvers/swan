@@ -448,29 +448,64 @@ static bool becomes(NSString *path, NSString *text) {
     });
 }
 
+static bool shows_colors(uint32_t background, uint32_t title_bar) {
+    return soon(^bool {
+        NSColor *behind = app_has_start() ? color_from(background) : color_from(title_bar);
+
+        return app_draw()->background == background && [window_view().window.backgroundColor isEqual:behind];
+    });
+}
+
+static void test_themes(NSString *folder) {
+    bool dark = view_is_dark(window_view());
+    uint32_t background = theme_for(dark)->background;
+    uint32_t title_bar = theme_for(dark)->title_bar;
+    NSString *themes = [folder stringByAppendingPathComponent:@".swan/themes"];
+    NSString *path = [themes stringByAppendingPathComponent:@"night.toml"];
+    write_settings(folder, @"theme = \"Night\"\nappearance = \"light\"\n");
+    CHECK([NSFileManager.defaultManager createDirectoryAtPath:themes
+                                  withIntermediateDirectories:YES
+                                                   attributes:nil
+                                                        error:NULL]);
+    CHECK([@"name = \"Night\"\n[dark]\nwindow.background = \"#010203\"\n" writeToFile:path
+                                                                          atomically:YES
+                                                                            encoding:NSUTF8StringEncoding
+                                                                               error:NULL]);
+    CHECK(shows_colors(0x010203FF, theme_for(true)->title_bar) && view_is_dark(window_view()));
+    CHECK([@"name = \"Night\"\n[dark]\nwindow.background = \"#030201\"\n" writeToFile:path
+                                                                          atomically:YES
+                                                                            encoding:NSUTF8StringEncoding
+                                                                               error:NULL]);
+    CHECK(shows_colors(0x030201FF, theme_for(true)->title_bar));
+    CHECK([NSFileManager.defaultManager removeItemAtPath:themes error:NULL]);
+    CHECK([NSFileManager.defaultManager removeItemAtPath:[folder stringByAppendingPathComponent:@".swan/settings.toml"]
+                                                   error:NULL]);
+    CHECK(shows_colors(background, title_bar) && view_is_dark(window_view()) == dark);
+}
+
 // The file changes as if another program saved it.
 static void test_settings(NSString *folder) {
     bool dark = view_is_dark(window_view());
-    write_settings(folder, @"theme = \"dark\"\n");
+    write_settings(folder, @"appearance = \"dark\"\n");
     CHECK(becomes_dark(true));
-    write_settings(folder, @"theme = \"light\"\nfont_size = 20\n");
+    write_settings(folder, @"appearance = \"light\"\nfont_size = 20\n");
     CHECK(becomes_dark(false) && app.font_size == 20);
     app_command(COMMAND_ZOOM_RESET);
     NSString *path = [folder stringByAppendingPathComponent:@".swan/settings.toml"];
-    CHECK(becomes(path, @"theme = \"light\"\nfont_size = 13\n"));
+    CHECK(becomes(path, @"appearance = \"light\"\nfont_size = 13\n"));
 
     NSString *elsewhere = [folder stringByAppendingPathComponent:@"elsewhere"];
     change(folder, "mkdir \"$1/elsewhere\" && mv \"$1/.swan/settings.toml\" \"$1/elsewhere/mine.toml\" && "
                    "ln -s ../elsewhere/mine.toml \"$1/.swan/settings.toml\"");
     wait_for(1);
     NSString *mine = [elsewhere stringByAppendingPathComponent:@"mine.toml"];
-    CHECK([@"theme = \"dark\"\n" writeToFile:mine atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    CHECK([@"appearance = \"dark\"\n" writeToFile:mine atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
     CHECK(becomes_dark(true));
     app_command(COMMAND_ZOOM_IN);
-    CHECK(becomes(mine, @"theme = \"dark\"\nfont_size = 14\n"));
+    CHECK(becomes(mine, @"appearance = \"dark\"\nfont_size = 14\n"));
     CHECK([NSFileManager.defaultManager destinationOfSymbolicLinkAtPath:path error:NULL]);
     app_command(COMMAND_ZOOM_RESET);
-    CHECK(becomes(mine, @"theme = \"dark\"\nfont_size = 13\n"));
+    CHECK(becomes(mine, @"appearance = \"dark\"\nfont_size = 13\n"));
     CHECK([NSFileManager.defaultManager removeItemAtPath:path error:NULL]);
 
     for (int i = 0; i < 100 && NSApp.appearance; i++) {
@@ -1398,6 +1433,7 @@ int main(int count, char **arguments) {
         [window_view() syncWithWindow];
         app_set_active(true);
         test_settings(folder);
+        test_themes(folder);
         test_start_view(folder);
         app_open(path.fileSystemRepresentation);
         CHECK(!start_view());
