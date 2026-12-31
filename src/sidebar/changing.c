@@ -248,11 +248,11 @@ bool is_being_deleted(const char *path) {
     return found;
 }
 
-static bool has_target(const Batch *batch, const char *path) {
+static bool goes_to(const Batch *batch, const char *path) {
     for (size_t i = 0; i < batch->count; i++) {
         const char *to = target_of(batch, &batch->changes[i]);
 
-        if (to && strcmp(to, path) == 0) {
+        if (to && rest_of_path(to, path)) {
             return true;
         }
     }
@@ -260,18 +260,37 @@ static bool has_target(const Batch *batch, const char *path) {
     return false;
 }
 
-static bool any_saving(const Batch *batch, const Followers *followers) {
-    bool saving = false;
+static bool goes_into_deletion(const Batch *batch) {
+    const char *last = NULL;
+    bool found = false;
+
+    for (size_t i = 0; deletions && i < batch->count && !found; i++) {
+        const char *to = target_of(batch, &batch->changes[i]);
+
+        if (to && (!last || !are_together(last, to))) {
+            char *folder = folder_of(to);
+            found = is_being_deleted(folder);
+            free(folder);
+            last = to;
+        }
+    }
+
+    return found;
+}
+
+// A save would bring the file back to its old path or replace it at its new one, and a deletion would take it along.
+static bool must_wait(const Batch *batch, const Followers *followers) {
+    bool waits = goes_into_deletion(batch);
 
     for (size_t i = 0; followers && i < batch->count; i++) {
-        saving |= any_follower_saving(&followers[i]);
+        waits |= any_follower_saving(&followers[i]);
     }
 
     for (size_t i = 0; i < tab_count(); i++) {
-        saving |= is_being_saved(tab_at(i)) && has_target(batch, side_of(tab_at(i))->path);
+        waits |= is_being_saved(tab_at(i)) && goes_to(batch, side_of(tab_at(i))->path);
     }
 
-    return saving;
+    return waits;
 }
 
 static bool may_delete(const Batch *batch, const Followers *followers) {
@@ -544,8 +563,7 @@ static bool carry_out(Batch *batch, Followers *followers) {
 static bool run(Batch *batch) {
     Followers *followers = followers_of(batch);
 
-    // The save would bring the file back to its old path, or replace it at its new one.
-    if (any_saving(batch, followers)) {
+    if (must_wait(batch, followers)) {
         free_followers(followers, batch->count);
         wait_with(batch);
         return true;
