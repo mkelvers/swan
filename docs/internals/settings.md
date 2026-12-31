@@ -1,11 +1,11 @@
 ---
 title: Settings
-description: How Swan reads the settings file, and how zooming changes it.
+description: How Swan reads the settings file, and how it changes values in it.
 ---
 
 # Settings
 
-Both you and Swan write `~/.swan/settings.toml`: you edit it, and zooming changes the text size in it. So Swan never writes the whole file from its own state. It only replaces the one value that changed.
+Both you and Swan write `~/.swan/settings.toml`: you edit it, and zooming or choosing a [theme](themes.md) changes values in it. So Swan never writes the whole file from its own state. It only replaces the values that changed.
 
 ## Descriptions
 
@@ -15,7 +15,7 @@ There is one file for each part of Swan, named after its folder in `src/`. `view
 
 `src/settings/building/make_settings.c` does this, and stops the build if a description is wrong. It is a program of its own and never part of Swan.
 
-`src/settings/settings.c` checks the file with the generated table and works without the rest of Swan. `src/settings/applying.c` connects it to the window, the tabs and the disk, and hands each part its struct. Neither names a setting, except the text size, as zooming writes that.
+`src/settings/settings.c` checks the file with the generated table and works without the rest of Swan. `src/settings/applying.c` connects it to the window, the tabs and the disk, and hands each part its struct. Neither names a setting, except those that Swan writes itself.
 
 ## Reading
 
@@ -23,19 +23,17 @@ Swan watches `~/.swan`, and makes it at start if it is missing, so a change appl
 
 One mistake shouldn't hold back the rest of the file. A setting with a wrong value keeps the last one that worked, which is the default when Swan starts, and everything else applies. The red dot lists every wrong value and unknown name with its line. If the file isn't TOML, nothing in it applies, because Swan can't tell what it was meant to say. A missing file is not a problem: it means the defaults.
 
-## Zooming
+## Writing
 
-The window changes at once, but the file only once you stop zooming. The write runs in the background, so a slow disk never holds up the window. Only quitting right after zooming waits for it.
+The window changes at once, but the file only half a second after the last change, so that zooming doesn't write every step. The write runs in the background, so a slow disk never holds up the window. Only quitting right after a change waits for it.
 
-That write and a save of the same file in a tab must never cross, or one would undo the other. So whichever comes second waits. Swan also doesn't read the file while it writes it, because its own older size would replace a newer one in the window.
+Swan keeps what it shows apart from what the file last said, and remembers for each setting whether it still has to be written. So a new text size and a new theme go into one write, and a value that you edit meanwhile doesn't bring back the others.
 
-Swan finds the number through the parser, replaces it in the text, and parses the result before it writes. If the file isn't TOML, or has something else in place of the number, it stays untouched. The new size goes in once the file is right. If somebody else changes the size in the file meanwhile, theirs wins.
+That write and a save of the same file in a tab must never cross, or one would undo the other. So whichever comes second waits. Swan also doesn't read the file while it writes it, because its own older value would replace a newer one in the window.
 
-If the file is open in a tab, the tab gets the same edit. Its unsaved changes stay unsaved, and saving them later keeps the new size.
+Swan finds the value through the parser, replaces it in the text, and parses the result before it writes. If the file isn't TOML, or has another kind of value there, it stays untouched. The new value goes in once the file is right. If somebody else changes the same setting in the file meanwhile, theirs wins.
 
-## Theme
-
-`theme` sets the appearance of the whole app, not only Swan's own colours. The title bar, start view and dialogs follow it, and the editor hears about it the same way as when the Mac changes.
+If the file is open in a tab, the tab gets the same edit. Its unsaved changes stay unsaved, and saving them later keeps the new value.
 
 ## Add a setting
 
@@ -48,6 +46,6 @@ number = [8, 40]
 default = 13
 ```
 
-`number` has the least and the most. `choices = ["system", "light", "dark"]` makes an `enum` instead. The build adds the limits and the default to what the user reads, so `about` leaves them out. No two files can have a setting with the same name, because the user's file doesn't say which part a setting is for.
+`number` has the least and the most. `choices = ["system", "light", "dark"]` makes an `enum` instead, and `text = 128` a string with at most that many bytes. The build adds the limits and the default to what the user reads, so `about` leaves them out. No two files can have a setting with the same name, because the user's file doesn't say which part a setting is for.
 
-Then use it where the struct arrives, such as `change_view`. The first setting of a part also needs a line in `apply`. A new kind of value needs a case in `make_settings.c` and in `read_value`.
+Then use it where the struct arrives, such as `change_view`. The first setting of a part also needs a line in `apply`. A new kind of value needs a case in `make_settings.c`, and in `read_value` and `write_value` in `settings.c`.
