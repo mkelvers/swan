@@ -13,5 +13,6 @@ size_t unicode_cluster(const char *text, size_t length);
 size_t unicode_simple(const char *text, size_t length, size_t limit, size_t *columns);
 // False can also mean that it depends on what comes before them.
 bool unicode_breaks(uint32_t before, uint32_t after);
+bool unicode_is_control(uint32_t point);
 int unicode_width(const char *cluster, size_t length);
 uint32_t unicode_fold(uint32_t point);
