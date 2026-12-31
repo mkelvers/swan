@@ -33,6 +33,12 @@ def words_in(text):
     return re.findall(r"\w+", text)
 
 
+def shown_words(markdown):
+    without_marks = re.sub(r"\]\([^)]*\)|^```.*$", "", markdown, flags=re.M)
+
+    return words_in(html.unescape(without_marks).replace("\\_", "_"))
+
+
 def contents_of(hover):
     contents = (hover or {}).get("contents")
     parts = contents if isinstance(contents, list) else [contents]
@@ -190,7 +196,7 @@ def compare_answers(checker, name):
         checker.about = ("information", name)
         on_problem = any(item["start"]["offset"] <= offset <= item["end"]["offset"] for item in problems)
         found = words_in(popup["text"]) if popup else []
-        expected = words_in(html.unescape(re.sub(r"\]\([^)]*\)|^```.*$", "", contents_of(hover), flags=re.M)))
+        expected = shown_words(contents_of(hover))
         # Swan puts the declaration first, and problems in front of it all.
         extra = collections.Counter(found) - collections.Counter(expected) if on_problem else None
         checker.compare(sorted(expected), sorted((collections.Counter(found) - extra).elements()) if extra else sorted(found), against="the server, asked directly", where=where)
