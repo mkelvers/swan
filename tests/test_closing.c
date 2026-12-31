@@ -52,6 +52,36 @@ static void test_moving_into_deletion(void) {
     end();
 }
 
+static void check_moving_before_second_deletion(char *first, char *second, const char *from, const char *moved) {
+    fake_file("/project/f/a.txt", "a");
+    fake_file("/project/g/a.txt", "b");
+    begin("/project");
+    fake.busy = true;
+    fake_answer(0);
+    fake_answer(0);
+    delete_files(&first, 1);
+    delete_files(&second, 1);
+    fake.busy = false;
+    fake.newest_first = true;
+
+    while (fake_contents("/project/f/a.txt") && fake_finish_one()) {
+    }
+
+    fake.busy = true;
+    change_name(from, second);
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(fake_contents(moved) && strcmp(fake_contents(moved), "b") == 0);
+    end();
+}
+
+static void test_moving_before_second_deletion(void) {
+    char file[] = "/project/f/a.txt";
+    char folder[] = "/project/f";
+    check_moving_before_second_deletion(file, file, "/project/g/a.txt", file);
+    check_moving_before_second_deletion(file, folder, "/project/g", file);
+}
+
 static void test_moving_onto_saved_file(void) {
     fake_file("/project/f/a.txt", "a");
     fake_file("/project/g/a.txt", "precious");
@@ -307,8 +337,8 @@ static int answer_randomly(const char *title, const char *detail, int count) {
         if (tab && is_closing(title) && answer == DONT_SAVE) {
             CHECK(losing.discarded_count < SEEN_LIMIT);
             losing.discarded[losing.discarded_count++] = tab->id;
-        } else if (tab && is_closing(title) && answer == SAVE) {
-            want_back(tab->id);
+        } else if (is_closing(title) && answer == SAVE) {
+            want_back(asked[i]);
         } else if (tab && is_deleting(title) && answer == 0) {
             char *text = text_of_tab(tab);
             give_up(tab->id, text);
@@ -665,6 +695,7 @@ int main(int count, char **arguments) {
     app_prepare();
     test_moving_into_deletion();
     test_moving_onto_saved_file();
+    test_moving_before_second_deletion();
 
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         try_at_random(seed);

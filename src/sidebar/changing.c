@@ -275,6 +275,12 @@ static bool goes_into_deletion(const Batch *batch) {
         }
     }
 
+    for (const DeleteJob *job = deletions; job; job = job->next) {
+        for (size_t i = 0; i < job->batch->count && !found; i++) {
+            found = goes_to(batch, source_of(job->batch, &job->batch->changes[i]));
+        }
+    }
+
     return found;
 }
 
