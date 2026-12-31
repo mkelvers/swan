@@ -18,6 +18,7 @@
 #include "platform/mac/window/characters.h"
 #include "view/file_icons.h"
 #include "view/file_list.h"
+#include "settings/theming.h"
 #include "view/theme.h"
 
 #import <Carbon/Carbon.h>
@@ -383,7 +384,7 @@ static void test_start_view(NSString *folder) {
     CHECK([start.accessibilityLabel isEqualToString:@"Open"]);
     CHECK([[start valueForKey:@"shapes"] count] == 5);
     CHECK(window.firstResponder == window_view());
-    CHECK([window.backgroundColor isEqual:color_from(theme_for(view_is_dark(window_view()))->background)]);
+    CHECK([window.backgroundColor isEqual:color_from(theme_for(is_dark())->background)]);
 
     NSSize sizes[] = {{900, 640}, {360, 172}, {900, 640}};
 
@@ -413,7 +414,7 @@ static void test_start_view(NSString *folder) {
 
     app_open(folder.fileSystemRepresentation);
     CHECK(!start_view() && window.titleVisibility == NSWindowTitleVisible);
-    CHECK([window.backgroundColor isEqual:color_from(theme_for(view_is_dark(window_view()))->title_bar)]);
+    CHECK([window.backgroundColor isEqual:color_from(theme_for(is_dark())->title_bar)]);
     CHECK([window.title isEqualToString:folder.lastPathComponent]);
     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"" action:@selector(runCommand:) keyEquivalent:@""];
     item.tag = COMMAND_SAVE;
@@ -430,13 +431,13 @@ static void write_settings(NSString *folder, NSString *text) {
 }
 
 static bool becomes_dark(bool dark) {
-    for (int i = 0; i < 100 && view_is_dark(window_view()) != dark; i++) {
+    for (int i = 0; i < 100 && is_dark() != dark; i++) {
         wait_for(0.05);
     }
 
     uint32_t color = theme_for(dark)->background;
 
-    return view_is_dark(window_view()) == dark && view_is_dark(start_view()) == dark &&
+    return is_dark() == dark &&
            [window_view().window.backgroundColor isEqual:color_from(color)];
 }
 
@@ -457,7 +458,7 @@ static bool shows_colors(uint32_t background, uint32_t title_bar) {
 }
 
 static void test_themes(NSString *folder) {
-    bool dark = view_is_dark(window_view());
+    bool dark = is_dark();
     uint32_t background = theme_for(dark)->background;
     uint32_t title_bar = theme_for(dark)->title_bar;
     NSString *themes = [folder stringByAppendingPathComponent:@".swan/themes"];
@@ -471,7 +472,12 @@ static void test_themes(NSString *folder) {
                                                                           atomically:YES
                                                                             encoding:NSUTF8StringEncoding
                                                                                error:NULL]);
-    CHECK(shows_colors(0x010203FF, theme_for(true)->title_bar) && view_is_dark(window_view()));
+    CHECK(shows_colors(0x010203FF, theme_for(true)->title_bar) && is_dark());
+    // Both have to be right in the same frame, before the system tells the view.
+    preview_theme("Swan");
+    CHECK(app_draw()->background == own_theme()->light.background && !is_dark());
+    preview_theme(NULL);
+    CHECK(app_draw()->background == 0x010203FF && is_dark());
     CHECK([@"name = \"Night\"\n[dark]\nwindow.background = \"#030201\"\n" writeToFile:path
                                                                           atomically:YES
                                                                             encoding:NSUTF8StringEncoding
@@ -480,12 +486,12 @@ static void test_themes(NSString *folder) {
     CHECK([NSFileManager.defaultManager removeItemAtPath:themes error:NULL]);
     CHECK([NSFileManager.defaultManager removeItemAtPath:[folder stringByAppendingPathComponent:@".swan/settings.toml"]
                                                    error:NULL]);
-    CHECK(shows_colors(background, title_bar) && view_is_dark(window_view()) == dark);
+    CHECK(shows_colors(background, title_bar) && is_dark() == dark);
 }
 
 // The file changes as if another program saved it.
 static void test_settings(NSString *folder) {
-    bool dark = view_is_dark(window_view());
+    bool dark = is_dark();
     write_settings(folder, @"appearance = \"dark\"\n");
     CHECK(becomes_dark(true));
     write_settings(folder, @"appearance = \"light\"\nfont_size = 20\n");

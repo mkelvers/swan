@@ -219,7 +219,7 @@ static NSBezierPath *shape_from(NSString *commands) {
 }
 
 - (void)drawRect:(NSRect)dirty {
-    const uint32_t *shades = theme_for(view_is_dark(self))->logo;
+    const uint32_t *shades = theme_for(is_dark())->logo;
     CGFloat pressed = self.highlighted ? 0.97 : 1;
     NSAffineTransform *place = [NSAffineTransform transform];
     [place scaleBy:self.bounds.size.width / area.size.width];

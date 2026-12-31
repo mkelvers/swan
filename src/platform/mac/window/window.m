@@ -90,7 +90,7 @@ void platform_title(const char *path, bool modified) {
 void platform_appearance(Appearance appearance) {
     NSAppearanceName name = appearance == DARK_APPEARANCE ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua;
     NSApp.appearance = appearance == SYSTEM_APPEARANCE ? nil : [NSAppearance appearanceNamed:name];
-    [view colorTitleBar];
+    [view syncAppearance];
     start_view.needsDisplay = YES;
 }
 

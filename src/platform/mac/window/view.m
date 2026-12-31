@@ -9,9 +9,10 @@
 #include "app.h"
 #include "view/theme.h"
 
-bool view_is_dark(NSView *view) {
+// A view hears about a change later than the app, and its colours would be drawn in the old mode until then.
+bool is_dark(void) {
     NSAppearanceName name =
-        [view.effectiveAppearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
+        [NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
 
     return [name isEqualToString:NSAppearanceNameDarkAqua];
 }
@@ -100,17 +101,20 @@ NSColor *color_from(uint32_t color) {
 }
 
 - (void)colorTitleBar {
-    const Theme *theme = theme_for(view_is_dark(self));
+    const Theme *theme = theme_for(is_dark());
     self.window.backgroundColor = color_from(app_has_start() ? theme->background : theme->title_bar);
+}
+
+- (void)syncAppearance {
+    [self colorTitleBar];
+    app_set_dark(is_dark());
 }
 
 - (void)syncWithWindow {
     _connected = YES;
     CGFloat scale = self.window ? self.window.backingScaleFactor : 2;
     _metalLayer.contentsScale = scale;
-    bool dark = view_is_dark(self);
-    [self colorTitleBar];
-    app_set_dark(dark);
+    [self syncAppearance];
     app_resize((float)self.bounds.size.width, (float)self.bounds.size.height, (float)scale);
 }
 
@@ -134,7 +138,7 @@ NSColor *color_from(uint32_t color) {
     [super viewDidChangeEffectiveAppearance];
 
     if (_connected) {
-        [self syncWithWindow];
+        [self syncAppearance];
     }
 }
 
