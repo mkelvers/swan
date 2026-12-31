@@ -307,7 +307,7 @@ static bool must_wait(const Batch *batch, const Followers *followers) {
     }
 
     for (const CopyJob *job = copies; job && !waits; job = job->next) {
-        waits = overlap(&from, &job->from);
+        waits = overlap(&from, &job->from) || overlap(&from, &job->to);
     }
 
     release_paths(&saved);

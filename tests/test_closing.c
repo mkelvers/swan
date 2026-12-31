@@ -108,6 +108,24 @@ static void test_deleting_copied(void) {
     }
 }
 
+static void test_deleting_folder_copied_into(void) {
+    fake_file("/project/f/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    begin("/project");
+    fake.busy = true;
+    copy_files((char *[]){"/project/b.txt"}, 1, "/project/f");
+    fake.newest_first = true;
+    fake_answer(0);
+    int questions = fake.questions;
+    delete_files((char *[]){"/project/f"}, 1);
+    CHECK(fake.questions == questions);
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(strstr(fake.last_question, "delete “f”") && fake.questions == questions + 1);
+    CHECK(!fake_contents("/project/f/a.txt") && !fake_contents("/project/f/b.txt") && fake_contents("/project/b.txt"));
+    end();
+}
+
 static void test_several_waiting(void) {
     fake_file("/project/a.txt", "a");
     fake_file("/project/b.txt", "b");
@@ -784,6 +802,7 @@ int main(int count, char **arguments) {
     test_moving_onto_saved_file();
     test_moving_onto_file_saved_through_link();
     test_deleting_copied();
+    test_deleting_folder_copied_into();
     test_several_waiting();
     test_copying_into_deletion();
     test_moving_before_second_deletion();
