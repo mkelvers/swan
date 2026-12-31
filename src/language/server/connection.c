@@ -133,6 +133,11 @@ static void forget_program(Server *server) {
     forget_references(server);
     forget_pull(server);
     forget_all_read(server);
+
+    if (server->edited.path) {
+        doubt_read(server, server->edited.path, (FileStamp){0});
+    }
+
     server->reads_ahead = false;
     forget_ahead(server);
     server->index = INDEX_SILENT;

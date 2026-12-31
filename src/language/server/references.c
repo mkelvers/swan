@@ -146,18 +146,6 @@ static bool names(const ReferenceList *list, const char *path) {
     return false;
 }
 
-// A link to the file itself is another file to clangd.
-static char *without_folder_links(const char *path) {
-    char *folder = duplicate(path);
-    *strrchr(folder, '/') = 0;
-    char *real = platform_resolve(*folder ? folder : "/");
-    char *result = real ? path_join(strcmp(real, "/") == 0 ? "" : real, strrchr(path, '/') + 1) : NULL;
-    free(folder);
-    free(real);
-
-    return result;
-}
-
 // clangd's index knows a file that was opened through a link by its other name too, and with the text on the disk.
 static void leave_out_other_name(ReferenceList *list, const char *path) {
     char *real = without_folder_links(path);
@@ -252,19 +240,60 @@ static bool is_open(Server *server, const char *path) {
     return find_document(server, path) || (about && strcmp(about, path) == 0);
 }
 
+static int by_text(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+// Nothing waits to be read at the end of a search, so a file without a stamp is then one that the search didn't find the
+// name in.
+static bool read_if_old(Server *server, const char *path, FileStamp now, bool at_end) {
+    const ReadFile *read = find_read(server, path);
+
+    if (!read || !has_stamp(now) || same_stamps(read->stamp, now)) {
+        return false;
+    }
+
+    if (!has_stamp(read->stamp) && (!at_end || is_open(server, path))) {
+        return false;
+    }
+
+    if (at_end || !read->outdated) {
+        read_changed(server, path, now);
+    }
+
+    return true;
+}
+
+static bool has_text_of(const Server *server, const char *path) {
+    bool has = find_read(server, path);
+
+    for (size_t i = 0; i < server->linked_count && !has; i++) {
+        has = strcmp(server->linked[i].real, path) == 0;
+    }
+
+    return has;
+}
+
 static void leave_out_gone(Server *server, ReferenceList *list, const FileNow *files) {
+    bool at_end = server->search.going && server->search.complete;
     bool any = false;
     size_t kept = 0;
 
+    for (size_t i = 0; i < server->linked_count && at_end; i++) {
+        const LinkedFile *linked = &server->linked[i];
+        char **path = bsearch(&linked->real, list->paths, list->path_count, sizeof *list->paths, by_text);
+
+        if (path) {
+            read_if_old(server, linked->path, files[path - list->paths].stamp, at_end);
+        }
+    }
+
     for (size_t i = 0; i < list->path_count; i++) {
         char *path = list->paths[i];
-        const ReadFile *read = find_read(server, path);
-        FileStamp now = files[i].stamp;
-        bool changed = read && has_stamp(now) && has_stamp(read->stamp) && !same_stamps(now, read->stamp);
-        bool gone = read && files[i].missing && !is_open(server, path);
+        bool old = read_if_old(server, path, files[i].stamp, at_end);
+        bool gone = files[i].missing && has_text_of(server, path) && !is_open(server, path);
 
-        if (changed || gone) {
-            read_changed(server, path, now);
+        if (old || gone) {
             *path = 0;
             any = true;
         }
@@ -285,12 +314,16 @@ static void places_found(void *context) {
 
     if (server) {
         server->references.job = NULL;
+        bool at_end = server->search.going && server->search.complete;
 
         if (job->reads_files) {
             leave_out_gone(server, &job->list, job->files);
         }
 
-        if (server->search.going) {
+        if (at_end && !server->search.complete) {
+            free_references(&job->list);
+            continue_search(server);
+        } else if (server->search.going) {
             answer_search(server, job->list);
         } else {
             server->references.answered(job->list, server->references.private);

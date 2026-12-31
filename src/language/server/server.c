@@ -30,7 +30,8 @@ static void open_document(Server *server, const Language *language, const char *
     Document *document = &server->edited;
     forget_references(server);
     // It may be left with changes that are never saved.
-    doubt_read(server, path);
+    doubt_read(server, path, (FileStamp){0});
+    remember_link(server, path);
     document->language = language;
     document->path = duplicate(path);
     document->uri = uri_for(path);
@@ -275,6 +276,13 @@ void server_close(Server *server) {
     }
 
     free(server->led);
+
+    for (size_t i = 0; i < server->linked_count; i++) {
+        free(server->linked[i].path);
+        free(server->linked[i].real);
+    }
+
+    free(server->linked);
     forget_ahead(server);
     forget_all_read(server);
 

@@ -59,7 +59,7 @@ static void finish(Server *server, bool read) {
         if (read) {
             add_read(server, files[i]);
         } else {
-            doubt_read(server, files[i].path);
+            doubt_read(server, files[i].path, files[i].stamp);
             free(files[i].path);
         }
     }
@@ -102,9 +102,14 @@ static void files_checked(void *context) {
     }
 
     for (size_t i = 0; i < job->count; i++) {
-        if (server && find_read(server, job->files[i].path)) {
-            read_changed(server, job->files[i].path, job->files[i].stamp);
-            doubt_read(server, job->files[i].path);
+        const ReadFile *read = server ? find_read(server, job->files[i].path) : NULL;
+
+        if (read) {
+            if (!read->outdated) {
+                read_changed(server, job->files[i].path, job->files[i].stamp);
+            }
+
+            doubt_read(server, job->files[i].path, job->files[i].stamp);
         }
 
         free(job->files[i].path);

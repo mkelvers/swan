@@ -40,6 +40,12 @@ typedef struct {
     FileStamp stamp; // Zero if nobody knows which text the server has.
     bool outdated;
 } ReadFile;
+
+// clangd gives the uses in both by the real path, and keeps the text of each.
+typedef struct {
+    char *path;
+    char *real;
+} LinkedFile;
 typedef struct {
     int private_request;
     bool private;
@@ -87,6 +93,8 @@ struct Server {
     bool knows_headers;
     char **headers;
     size_t header_count;
+    LinkedFile *linked;
+    size_t linked_count;
     char **led;
     size_t led_count;
     Document edited;
