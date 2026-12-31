@@ -228,44 +228,55 @@ static bool has_follower_at(const Followers *followers, const char *to, const Ta
     return found;
 }
 
-static bool is_inside(const char *path, const char *target) {
-    Paths place = find_paths(&target, 1);
-    bool found = is_in_paths(&place, path);
-    release_paths(&place);
-
-    return found;
-}
-
-// Two tabs with one path would save over each other. Another program can bring back the file of a tab meanwhile.
-static bool has_moved_onto_tab(const TabIds *without_file, const Followers *followers, const char *to) {
+// Two tabs with one path would save over each other.
+static bool any_has_file(const TabIds *without_file, const Followers *followers, const char *to) {
     bool found = false;
 
     for (size_t i = 0; i < without_file->count && !found; i++) {
         Tab *tab = tab_with(without_file->list[i]);
         const char *path = side_of(tab)->path;
-        found = (exists(platform_stamp(path)) && is_inside(path, to)) || has_follower_at(followers, to, tab, path);
+        found = exists(platform_stamp(path)) || has_follower_at(followers, to, tab, path);
     }
 
     return found;
 }
 
+static bool leave_out_those_with_file(TabIds *tabs) {
+    size_t count = tabs->count;
+    tabs->count = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        if (!exists(platform_stamp(side_of(tab_with(tabs->list[i]))->path))) {
+            tabs->list[tabs->count++] = tabs->list[i];
+        }
+    }
+
+    return tabs->count < count;
+}
+
 // Only the disk knows which names are the same to it, so it is asked after the move.
-static bool move(const char *from, const char *to, const Followers *followers, const TabIds *without_file,
+static bool move(const char *from, const char *to, const Followers *followers, TabIds *without_file,
                  char error[ERROR_LIMIT]) {
     if (!platform_rename(from, to, error)) {
         return false;
     }
 
-    if (has_moved_onto_tab(without_file, followers, to) && platform_rename(to, from, error)) {
-        snprintf(error, ERROR_LIMIT, "The new name is open in another tab. Close that tab first, or choose another name.");
-        return false;
+    if (!any_has_file(without_file, followers, to) || !platform_rename(to, from, error)) {
+        return true;
     }
 
-    return true;
+    // A file that is still there came from another program.
+    if (leave_out_those_with_file(without_file)) {
+        return move(from, to, followers, without_file, error);
+    }
+
+    snprintf(error, ERROR_LIMIT, "The new name is open in another tab. Close that tab first, or choose another name.");
+
+    return false;
 }
 
 static bool apply(FileChange *change, const char *from, const char *to, const Followers *followers,
-                  const TabIds *without_file, char error[ERROR_LIMIT]) {
+                  TabIds *without_file, char error[ERROR_LIMIT]) {
     if (!from) {
         bool returned = platform_rename(change->trash, to, error);
 

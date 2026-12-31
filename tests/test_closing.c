@@ -306,6 +306,24 @@ static void test_coming_back_during_move(void) {
     end();
 }
 
+static void test_moving_link_onto_tab(void) {
+    static const char *const opened[] = {"/project/note.txt", "/project/alias/note.txt"};
+
+    for (int i = 0; i < 2; i++) {
+        fake.ignores_case = true;
+        fake_file("/project/note.txt", "note");
+        fake_file("/project/d/real.txt", "real");
+        fake_folder_link("/project/alias", "/project");
+        fake_link("/project/link.txt", "/project/d/real.txt");
+        begin("/project");
+        app_open(opened[i]);
+        platform_delete("/project/note.txt");
+        CHECK(!change_name("/project/link.txt", "/project/Note.txt") && platform_is_link("/project/link.txt"));
+        CHECK(strstr(fake.last_detail, "open in another tab"));
+        end();
+    }
+}
+
 static void test_duplicating_in_deletion(void) {
     char *const folder[] = {"/project/f"};
     fake_file("/project/f/a.txt", "a");
@@ -1024,6 +1042,7 @@ int main(int count, char **arguments) {
     test_moving_onto_name_in_other_case();
     test_moving_finished_copy();
     test_coming_back_during_move();
+    test_moving_link_onto_tab();
     test_duplicating_in_deletion();
     test_saving_as_missing_file_of_tab();
     test_moving_onto_deletion_in_other_case();
