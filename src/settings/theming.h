@@ -4,7 +4,6 @@
 
 #include <stddef.h>
 
-// Reads the themes in the folder that are new or changed.
 void check_themes(const char *folder);
 void show_theme(const char *name, AppearanceSetting appearance);
 const char *shown_theme(void);

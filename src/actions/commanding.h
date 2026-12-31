@@ -17,7 +17,7 @@ typedef struct {
 } Choices;
 void start_panel(void);
 void toggle_panel(void);
-// Opens the panel with these instead of the actions. Takes the names.
+// Takes the names.
 void show_choices(Choices choices);
 void close_panel(void);
 bool has_panel(void);
