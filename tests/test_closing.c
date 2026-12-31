@@ -644,6 +644,18 @@ static int answer_randomly(const char *title, const char *detail, int count) {
     return answer;
 }
 
+static bool is_only_one_at(const Tab *tab, const char *path) {
+    for (size_t i = 0; i < tab_count(); i++) {
+        const char *other = side_of(tab_at(i))->path;
+
+        if (tab_at(i) != tab && (fake.ignores_case ? strcasecmp(other, path) : strcmp(other, path)) == 0) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 // Typing only adds in front of it, so each file ends with the text that it had at the start.
 static void check_files(void) {
     for (size_t i = 0; i < 2 * NAMES; i++) {
@@ -678,6 +690,7 @@ static void check_nothing_lost(void) {
 
     for (size_t i = 0; i < tab_count(); i++) {
         Tab *tab = tab_at(i);
+        CHECK(is_only_one_at(tab, side_of(tab)->path));
         char *text = text_of_tab(tab);
         CHECK(is_modified(tab) || is_given_up(tab->id, text) || on_disk(text));
         CHECK(losing.seen_count < SEEN_LIMIT);
