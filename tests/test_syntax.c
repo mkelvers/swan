@@ -249,6 +249,39 @@ static void replace_all(Buffer *text, const char *with, size_t length) {
     buffer_replace(text, 0, buffer_length(text), with, length);
 }
 
+static void test_scripts(void) {
+    static const struct {
+        const char *path;
+        const char *text;
+        const char *language;
+    } cases[] = {
+        {"pre-push", "#!/bin/sh\nset -eu\n", "bash"},
+        {"/a.b/run", "#! /usr/local/bin/bash -e\r\n", "bash"},
+        {"run", "#!/usr/bin/env python3.12", "python"},
+        {"run", "#!/usr/bin/env -S A=/b/c uv run --script\n", "python"},
+        {"run", "#!/usr/bin/env -S node --test\n", "javascript"},
+        {"run.txt", "#!/opt/homebrew/bin/fish\n", "fish"},
+        {"a.c", "#!/bin/sh\n", "c"},
+        {"run", "#!/bin/zsh\n", NULL},
+        {"run", "#!/usr/bin/env\nsh\n", NULL},
+        {"run", "#!", NULL},
+        {"run", "#!/bin/sh/\n", NULL},
+        {"run", "\n#!/bin/sh\n", NULL},
+        {"run", "", NULL},
+    };
+
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        size_t length = strlen(cases[i].text);
+        Buffer *text = buffer_new(length > 0 ? memcpy(malloc(length), cases[i].text, length) : NULL, length);
+        const Language *language = language_of(cases[i].path, text);
+        Syntax *syntax = syntax_open(cases[i].path, text);
+        CHECK(cases[i].language ? language && strcmp(language->name, cases[i].language) == 0 : !language);
+        CHECK(!syntax == !language);
+        syntax_close(syntax);
+        buffer_free(text);
+    }
+}
+
 static void test_languages(void) {
     CHECK(language_for("a.c") && language_for("/some/folder/a.b.h") == language_for("a.m"));
     CHECK(language_for("a.m") != language_for("a.c"));
@@ -2056,6 +2089,7 @@ int main(int count, char **arguments) {
     test_prepared_ahead();
     threaded = false;
     test_languages();
+    test_scripts();
     test_split_characters();
 
     for_each_language("colours", test_kinds);

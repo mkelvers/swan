@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/text/buffer.h"
 #include "platform/platform.h"
 
 #include <stdatomic.h>
@@ -47,6 +48,8 @@ typedef struct {
 #define RULES_FILE "highlights.scm"
 Language *languages_all(size_t *count);
 Language *language_for(const char *path);
+// Also knows a script without an ending, by its first line.
+Language *language_of(const char *path, const Buffer *text);
 Language *language_called(const char *name);
 bool language_source(const Language *language, GrammarSource *source);
 // NULL after the last one.

@@ -28,7 +28,7 @@ void syntax_prepare(void) {
 }
 
 Syntax *syntax_open(const char *path, const Buffer *text) {
-    Language *language = path ? language_for(path) : NULL;
+    Language *language = path ? language_of(path, text) : NULL;
 
     if (!language || !prepare_language(language)) {
         return NULL;

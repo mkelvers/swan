@@ -346,6 +346,68 @@ Language *language_for(const char *path) {
     return NULL;
 }
 
+static char *next_word(char **rest) {
+    char *word = *rest + strspn(*rest, " \t");
+    char *end = word + strcspn(word, " \t\r\n");
+    *rest = *end ? end + 1 : end;
+    *end = 0;
+
+    return word;
+}
+
+static char *without_folder(char *path) {
+    char *slash = strrchr(path, '/');
+
+    return slash ? slash + 1 : path;
+}
+
+static char *program_in(char *line) {
+    char *rest = line + strlen("#!");
+    char *program = without_folder(next_word(&rest));
+
+    if (strcmp(program, "env") == 0) {
+        char *word;
+
+        do {
+            word = next_word(&rest);
+        } while (*word == '-' || strchr(word, '='));
+
+        program = without_folder(word);
+    }
+
+    size_t length = strlen(program);
+
+    // The version, as in python3.12.
+    while (length > 0 && strchr("0123456789.", program[length - 1])) {
+        program[--length] = 0;
+    }
+
+    return program;
+}
+
+Language *language_of(const char *path, const Buffer *text) {
+    Language *language = language_for(path);
+    char line[256];
+    line[buffer_read(text, 0, sizeof line - 1, line)] = 0;
+
+    if (language || strncmp(line, "#!", 2) != 0) {
+        return language;
+    }
+
+    line[strcspn(line, "\n")] = 0;
+    const char *program = program_in(line);
+    size_t count;
+    Language *all = languages_all(&count);
+
+    for (size_t i = 0; i < count; i++) {
+        if (language_has(&all[i], "interpreters", program)) {
+            return &all[i];
+        }
+    }
+
+    return NULL;
+}
+
 Language *language_called(const char *name) {
     Language *language = language_named(name);
 

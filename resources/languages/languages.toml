@@ -32,6 +32,7 @@ framework_folders = [
 
 [language.bash]
 files = ["*.sh", "*.bash", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"]
+interpreters = ["sh", "bash", "dash"]
 line_comments = ["#"]
 server = "bash"
 grammar = { git = "https://github.com/tree-sitter/tree-sitter-bash", rev = "a06c2e4415e9bc0346c6b86d401879ffb44058f7" }
@@ -57,6 +58,7 @@ grammar = { git = "https://github.com/ValdezFOmar/tree-sitter-editorconfig", rev
 
 [language.fish]
 files = ["*.fish"]
+interpreters = ["fish"]
 line_comments = ["#"]
 server = "fish"
 grammar = { git = "https://github.com/ram02z/tree-sitter-fish", rev = "b7f1d682941e0c62dfcd6bf9ef481638351bab16" }
@@ -88,6 +90,7 @@ grammar = { git = "https://github.com/tree-sitter/tree-sitter-html", rev = "73a3
 
 [language.javascript]
 files = ["*.js", "*.mjs", "*.cjs", "*.jsx"]
+interpreters = ["node"]
 line_comments = ["//"]
 code_in_strings = ["${"]
 roots = ["tsconfig.json", "jsconfig.json", "package.json"]
@@ -102,6 +105,7 @@ grammar = { git = "https://github.com/tree-sitter/tree-sitter-json", rev = "254c
 
 [language.just]
 files = ["justfile", "Justfile", "JUSTFILE", "*.just"]
+interpreters = ["just"]
 line_comments = ["#"]
 grammar = { git = "https://github.com/casey/tree-sitter-just", rev = "5685543a6e64f66335e25518c9ae8ffa1dae3d01" }
 
@@ -125,6 +129,7 @@ grammar = { git = "https://github.com/tree-sitter-grammars/tree-sitter-objc", re
 
 [language.python]
 files = ["*.py", "*.pyi", "*.pyw"]
+interpreters = ["python", "uv"]
 line_comments = ["#"]
 roots = ["ty.toml", "pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", ".venv"]
 server = "ty"
@@ -168,6 +173,7 @@ grammar = { git = "https://github.com/tree-sitter/tree-sitter-typescript", rev =
 
 [language.typescript]
 files = ["*.ts", "*.mts", "*.cts"]
+interpreters = ["deno", "bun"]
 line_comments = ["//"]
 code_in_strings = ["${"]
 roots = ["tsconfig.json", "package.json"]
