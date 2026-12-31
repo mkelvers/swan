@@ -1187,8 +1187,28 @@ static void free_files(ServerFile *files, size_t count) {
     free(files);
 }
 
-static void test_searching_behind_link(void) {
+static void search_behind_link(Server *server, size_t opened) {
     static const ReferenceSearch by = {load, searched};
+    static const char place[] = "[{\"uri\":\"file:///real/b.c\",\"range\":{\"start\":{\"line\":0,\"character\":0},"
+                                "\"end\":{\"line\":0,\"character\":1}}}]";
+    CHECK(server_search_references(server, "/real/a.c", 0, by) && server_search_in(server, NULL, 0, false));
+    fake_finish_work();
+
+    if (opened > 0) {
+        *heard = 0;
+        CHECK(say_references(place, place, false) && strcmp(heard, "0:") == 0 && search_state == SEARCH_GOES_ON);
+        CHECK(hear().opened == opened);
+        has_read("file:///real/b.c");
+        has_read("file:///link/b.c");
+        fake_finish_work();
+    }
+
+    *heard = 0;
+    CHECK(say_references(place, place, false) && strcmp(heard, "1: /real/b.c:0:0") == 0);
+    CHECK(search_state == SEARCH_DONE);
+}
+
+static void test_searching_behind_link(void) {
     fake_file("/real/a.c", "a;");
     fake_file("/real/b.c", "a;");
     fake_folder_link("/link", "/real");
@@ -1197,25 +1217,18 @@ static void test_searching_behind_link(void) {
     begin_server("{\"textDocumentSync\":2,\"referencesProvider\":{}}");
     CHECK(server_open(server, "/real/a.c", text) == server);
     hear();
+    // It could have been closed without saving.
+    search_behind_link(server, 1);
+    search_behind_link(server, 0);
+    fake_file("/real/b.c", "changed;");
+    search_behind_link(server, 1);
 
-    for (size_t i = 0; i < 3; i++) {
-        if (i == 1) {
-            fake_file("/real/b.c", "changed;");
-        }
-
-        ServerFile file[] = {{"/real/b.c", platform_stamp("/real/b.c")}};
-        CHECK(server_search_references(server, "/real/a.c", 0, by) && server_search_in(server, file, 1, false));
-
-        if (i < 2) {
-            CHECK(hear().opened == i + 1);
-            index_says("end");
-            has_read("file:///link/b.c");
-            has_read("file:///real/b.c");
-        }
-
-        CHECK(answer_with(SEARCH_DONE));
-    }
-
+    CHECK(server_open(server, "/link/b.c", text) == server);
+    fake_program_end();
+    begin_server("{\"textDocumentSync\":2,\"referencesProvider\":{}}");
+    CHECK(server_open(server, "/real/a.c", text) == server);
+    hear();
+    search_behind_link(server, 1);
     server_close(server);
     buffer_free(text);
     fake_reset();
