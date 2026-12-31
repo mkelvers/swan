@@ -1229,11 +1229,26 @@ static void test_searching_old_text(void) {
         find_old_place(server);
         CHECK(strcmp(heard, "1: /real/b.c:0:0") == 0 && search_state == SEARCH_DONE);
 
-        fake_file("/real/b.c", "changed;");
+        for (int loaded = 0; loaded < 2; loaded++) {
+            fake_file("/real/b.c", loaded ? "changed again;" : "changed;");
+            find_old_place(server);
+
+            if (loaded) {
+                CHECK(hear().opened == 1);
+            }
+
+            server_forget_definition(server);
+            hear();
+            check_old_place(server, uri);
+        }
+
+        fake_file("/real/b.c", "silent;");
         find_old_place(server);
-        server_forget_definition(server);
-        hear();
-        check_old_place(server, uri);
+        CHECK(hear().opened == 1);
+        fake_wait(30);
+        CHECK(server_hurry_search(server));
+        fake_finish_work();
+        CHECK(say_references(old_place, old_place, false) && search_state == SEARCH_GAVE_UP);
 
         CHECK(server_open(server, names[i], text) == server);
         fake_program_end();
@@ -1245,6 +1260,9 @@ static void test_searching_old_text(void) {
         fake_finish_work();
         CHECK(say_references(old_place, old_place, false) && search_state == SEARCH_GAVE_UP);
         loading_fails = false;
+        platform_delete("/real/b.c");
+        find_old_place(server);
+        CHECK(strcmp(heard, "0:") == 0 && search_state == SEARCH_DONE);
         server_close(server);
         buffer_free(text);
         fake_reset();
