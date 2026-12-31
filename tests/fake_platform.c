@@ -482,7 +482,9 @@ bool platform_list(const char *path, FolderEntry **entries, size_t *count, char 
 
         if (rest && *rest) {
             size_t length = strcspn(rest, "/");
-            add_entry(*entries, count, rest, length, rest[length] == '/', files[i].stamp.file);
+            char inner[256];
+            snprintf(inner, sizeof inner, "%.*s", (int)(rest + length - files[i].path), files[i].path);
+            add_entry(*entries, count, rest, length, rest[length] == '/', platform_stamp(inner).file);
         }
     }
 
