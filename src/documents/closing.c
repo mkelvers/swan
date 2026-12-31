@@ -15,6 +15,8 @@
 
 #include <string.h>
 
+#define ANSWER_SECONDS 0.05
+
 typedef enum {
     CLOSE_NOTHING,
     CLOSE_TAB,
@@ -23,31 +25,31 @@ typedef enum {
 } Closing;
 
 static struct {
-    Closing waiting; // Never CLOSE_WINDOW.
-    uint64_t tab;    // 0 for all.
-    char *folder;
-    bool quits;
-    bool asking;
-    bool failed;
-    size_t holds;
-} closing;
+    size_t questions;
+    bool workspace;
+    char *folder; // To open instead of the workspace.
+    bool window;
+} waiting;
 
 static void forget_waiting(void) {
-    free(closing.folder);
-    closing.folder = NULL;
-    closing.waiting = CLOSE_NOTHING;
-    closing.quits = false;
+    free(waiting.folder);
+    waiting.folder = NULL;
+    waiting.workspace = false;
+    waiting.window = false;
 }
 
-static void wait_for(Closing what, uint64_t tab, const char *folder) {
-    if (what == CLOSE_WINDOW) {
-        closing.quits = true;
-    } else if (what > closing.waiting || (what == closing.waiting && what != CLOSE_NOTHING)) {
+static void wait_for(Closing what, uint64_t only, const char *folder) {
+    Tab *tab = tab_with(only);
+
+    if (what == CLOSE_TAB && tab) {
+        tab->closes = true;
+    } else if (what == CLOSE_WORKSPACE) {
         char *own = folder ? duplicate(folder) : NULL;
-        free(closing.folder);
-        closing.waiting = what;
-        closing.tab = tab;
-        closing.folder = own;
+        free(waiting.folder);
+        waiting.folder = own;
+        waiting.workspace = true;
+    } else if (what == CLOSE_WINDOW) {
+        waiting.window = true;
     }
 }
 
@@ -66,7 +68,7 @@ static bool any_saving(uint64_t only) {
 }
 
 static bool must_wait(Closing what, uint64_t only) {
-    return closing.holds > 0 || any_saving(only) || (what == CLOSE_WORKSPACE && has_waiting_change()) ||
+    return waiting.questions > 0 || any_saving(only) || (what == CLOSE_WORKSPACE && has_waiting_change()) ||
            (what == CLOSE_WINDOW && is_changing_files());
 }
 
@@ -134,21 +136,15 @@ static bool settle(uint64_t only, bool *saves) {
     }
 
     *saves = answer == 0;
-    closing.failed = false;
 
     for (Tab *tab; *saves && (tab = next_modified(only, &index));) {
-        *saves = save_tab(tab, false) && !closing.failed;
+        *saves = save_tab(tab, false);
     }
 
     return false;
 }
 
 static bool may_close(Closing what, uint64_t only, const char *folder) {
-    // The system can ask for more while a question is open.
-    if (closing.asking) {
-        return false;
-    }
-
     if (what == CLOSE_WORKSPACE || what == CLOSE_WINDOW) {
         forget_waiting();
     }
@@ -159,11 +155,14 @@ static bool may_close(Closing what, uint64_t only, const char *folder) {
     }
 
     bool saves = false;
-    closing.asking = true;
-    hold_closing();
+    begin_question();
     bool settled = settle(only, &saves);
-    release_closing();
-    closing.asking = false;
+    end_question();
+
+    // The system can ask to quit again while the question is open, which has the same answer.
+    if (what == CLOSE_WINDOW) {
+        waiting.window = false;
+    }
 
     if (saves) {
         wait_for(what, only, folder);
@@ -198,34 +197,55 @@ static void close_now(Closing what, uint64_t only, const char *folder) {
     }
 }
 
-void go_on_closing(void) {
-    if (closing.waiting != CLOSE_NOTHING && !must_wait(closing.waiting, closing.tab)) {
-        Closing what = closing.waiting;
-        uint64_t only = closing.tab;
-        char *folder = closing.folder;
-        closing.waiting = CLOSE_NOTHING;
-        closing.folder = NULL;
+static Tab *next_closing(void) {
+    for (size_t i = 0; i < tab_count(); i++) {
+        if (tab_at(i)->closes && !must_wait(CLOSE_TAB, tab_at(i)->id)) {
+            return tab_at(i);
+        }
+    }
 
-        if (may_close(what, only, folder)) {
-            close_now(what, only, folder);
+    return NULL;
+}
+
+void go_on_closing(void) {
+    for (Tab *tab; (tab = next_closing());) {
+        uint64_t id = tab->id;
+        tab->closes = false;
+
+        if (may_close(CLOSE_TAB, id, NULL)) {
+            close_now(CLOSE_TAB, id, NULL);
+        }
+    }
+
+    if (waiting.workspace && !must_wait(CLOSE_WORKSPACE, 0)) {
+        char *folder = waiting.folder;
+        waiting.folder = NULL;
+
+        if (may_close(CLOSE_WORKSPACE, 0, folder)) {
+            close_now(CLOSE_WORKSPACE, 0, folder);
         }
 
         free(folder);
     }
 
-    if (closing.quits && !must_wait(CLOSE_WINDOW, 0)) {
-        closing.quits = false;
+    if (waiting.window && !must_wait(CLOSE_WINDOW, 0)) {
+        waiting.window = false;
         platform_quit();
     }
 }
 
-void cancel_closing(void) {
-    closing.failed = true;
+void cancel_closing(uint64_t id) {
+    Tab *tab = tab_with(id);
+
+    if (tab) {
+        tab->closes = false;
+    }
+
     forget_waiting();
 }
 
-void hold_closing(void) {
-    closing.holds++;
+void begin_question(void) {
+    waiting.questions++;
 }
 
 static void go_on_later(void *unused) {
@@ -233,9 +253,17 @@ static void go_on_later(void *unused) {
     go_on_closing();
 }
 
-void release_closing(void) {
-    closing.holds--;
+void end_question(void) {
+    waiting.questions--;
     platform_after(0, go_on_later, NULL);
+}
+
+bool wait_for_answer(void (*again)(void *context), void *context) {
+    if (waiting.questions > 0) {
+        platform_after(ANSWER_SECONDS, again, context);
+    }
+
+    return waiting.questions > 0;
 }
 
 void change_workspace(const char *folder) {
@@ -282,6 +310,6 @@ bool app_may_close(void) {
 }
 
 void stop_closing(void) {
-    free(closing.folder);
-    memset(&closing, 0, sizeof closing);
+    free(waiting.folder);
+    memset(&waiting, 0, sizeof waiting);
 }

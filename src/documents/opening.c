@@ -27,9 +27,9 @@
 static int ask(const char *title, const char *detail, const char *const *buttons, int count) {
     forget_definition();
     bool kept = keep_stamps(false);
-    hold_closing();
+    begin_question();
     int answer = platform_ask(title, detail, buttons, count);
-    release_closing();
+    end_question();
     keep_stamps(kept);
 
     return answer;

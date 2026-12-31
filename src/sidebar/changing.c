@@ -59,6 +59,7 @@ static struct {
     Batch *done;
     Batch *undone;
     Batch *waiting;
+    bool looks_again;
     uintptr_t session;
 } history;
 
@@ -212,8 +213,8 @@ static bool apply(FileChange *change, const char *from, const char *to, const Fo
     return applied;
 }
 
-// NULL if nothing is there before the change.
-static Followers *followers_among(const Batch *batch, uint64_t only) {
+// NULL if nothing is there before the change. The paths stay those of the batch.
+static const char **sources_of(const Batch *batch) {
     if (batch->count == 0 || !source_of(batch, &batch->changes[0])) {
         return NULL;
     }
@@ -224,27 +225,24 @@ static Followers *followers_among(const Batch *batch, uint64_t only) {
         paths[i] = source_of(batch, &batch->changes[i]);
     }
 
-    Followers *followers = find_followers(paths, batch->count, only);
+    return paths;
+}
+
+static Followers *followers_of(const Batch *batch) {
+    const char **paths = sources_of(batch);
+    Followers *followers = paths ? find_followers(paths, batch->count) : NULL;
     free(paths);
 
     return followers;
 }
 
-static Followers *followers_of(const Batch *batch) {
-    return followers_among(batch, 0);
-}
-
-bool is_being_deleted(const Tab *tab) {
+bool is_being_deleted(const char *path) {
     bool found = false;
 
     for (const DeleteJob *job = deletions; job && !found; job = job->next) {
-        Followers *followers = followers_among(job->batch, tab->id);
-
-        for (size_t i = 0; i < job->batch->count; i++) {
-            found |= followers[i].count > 0;
-        }
-
-        free_followers(followers, job->batch->count);
+        const char **paths = sources_of(job->batch);
+        found = is_in_any(paths, job->batch->count, path);
+        free(paths);
     }
 
     return found;
@@ -407,6 +405,10 @@ static void end_deletion(DeleteJob *job) {
 }
 
 static void deleted(void *context) {
+    if (wait_for_answer(deleted, context)) {
+        return;
+    }
+
     DeleteJob *job = context;
     size_t count = job->batch->count;
     const char **gone = allocate(count * sizeof *gone);
@@ -454,12 +456,35 @@ static void start_deleting(Batch *batch) {
 
 static bool run(Batch *batch);
 
-static void run_waiting(void *session) {
-    if ((uintptr_t)session == history.session && history.waiting) {
-        Batch *batch = history.waiting;
-        history.waiting = NULL;
-        run(batch);
-        go_on_closing();
+static void run_waiting(void *unused) {
+    if (wait_for_answer(run_waiting, unused)) {
+        return;
+    }
+
+    Batch *waiting = history.waiting;
+    history.waiting = NULL;
+    history.looks_again = false;
+
+    while (waiting) {
+        run(pop(&waiting));
+    }
+
+    go_on_closing();
+}
+
+// Takes the batch.
+static void wait_with(Batch *batch) {
+    Batch **last = &history.waiting;
+
+    while (*last) {
+        last = &(*last)->next;
+    }
+
+    *last = batch;
+
+    if (!history.looks_again) {
+        history.looks_again = true;
+        platform_after(SAVING_SECONDS, run_waiting, NULL);
     }
 }
 
@@ -505,21 +530,11 @@ static bool carry_out(Batch *batch) {
 static bool run(Batch *batch) {
     // The save would bring the file back to its old path.
     if (waits_for_save(batch)) {
-        history.waiting = batch;
-        platform_after(SAVING_SECONDS, run_waiting, (void *)history.session);
+        wait_with(batch);
         return true;
     }
 
     return carry_out(batch);
-}
-
-static bool start(Batch *batch) {
-    if (history.waiting) {
-        free_batch(batch);
-        return false;
-    }
-
-    return run(batch);
 }
 
 static bool make(const char *path, bool (*new)(const char *path, char error[ERROR_LIMIT])) {
@@ -554,7 +569,7 @@ bool change_name(const char *from, const char *to) {
     Batch *batch = new_batch(1);
     batch->changes[batch->count++] = (FileChange){.before = duplicate(from), .after = duplicate(to)};
 
-    return start(batch);
+    return run(batch);
 }
 
 void delete_files(char *const *paths, size_t count) {
@@ -565,7 +580,7 @@ void delete_files(char *const *paths, size_t count) {
         batch->changes[batch->count++] = (FileChange){.before = duplicate(paths[i])};
     }
 
-    start(batch);
+    run(batch);
 }
 
 static size_t stem_of(const char *name, bool folder) {
@@ -669,7 +684,7 @@ static void move_all(char *const *paths, size_t count, const char *folder, bool 
     tell_failures(&failures);
 
     if (batch->count > 0) {
-        start(batch);
+        run(batch);
     } else {
         free_batch(batch);
     }
@@ -714,6 +729,10 @@ static void copy_in_background(void *context) {
 }
 
 static void copied(void *context) {
+    if (wait_for_answer(copied, context)) {
+        return;
+    }
+
     CopyJob *job = context;
     Batch *batch = new_batch(job->count);
     Failures failures = {0};
@@ -825,4 +844,5 @@ void forget_changes(void) {
     free_batches(&history.done);
     free_batches(&history.undone);
     free_batches(&history.waiting);
+    history.looks_again = false;
 }

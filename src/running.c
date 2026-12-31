@@ -73,9 +73,9 @@ static bool run_app_command(Command command) {
         new_document();
         return true;
     case COMMAND_OPEN: {
-        hold_closing();
+        begin_question();
         char *path = platform_choose_open(workspace_folder());
-        release_closing();
+        end_question();
 
         if (path) {
             app_open(path);

@@ -18,6 +18,7 @@ typedef struct {
     bool save_again;
     bool save_again_as;
     bool save_waits; // Until its old file is deleted.
+    bool closes; // Once it is saved.
     RecoveryJob *recovery;
     char *recovery_path;
     bool recovery_on_disk;

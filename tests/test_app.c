@@ -2522,9 +2522,9 @@ static void test_quitting_much_later(void) {
     fake.while_asking = finish_behind_question;
     fake_answer(1);
     app_command(COMMAND_DELETE_LINE_LEFT);
-    CHECK(!fake.while_asking && is_there("/project/b.txt") && progress() == 0);
+    CHECK(!fake.while_asking && is_there("/project/b.txt"));
     fake_wait(1);
-    CHECK(fake.quit);
+    CHECK(fake.quit && progress() == 0);
 
     fake.quit = false;
     quit_during_copy();
@@ -2636,7 +2636,7 @@ static void test_closing_behind_question(void) {
     fake_wait(0);
     CHECK(!workspace_folder() && is_there("/project/b.txt"));
     fake.busy = false;
-    fake_finish_work();
+    fake_wait(1);
     CHECK(!is_there("/project/b.txt") && is_there("/project/a copy.txt"));
     stop();
 }
@@ -2688,6 +2688,100 @@ static void test_saving_during_deletion(void) {
     fake.busy = false;
     fake_wait(5);
     CHECK(strcmp(fake_contents("/project/a.txt"), "my b") == 0 && !fake.modified);
+    stop();
+}
+
+static void finish_deletion(void) {
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(!is_there("/project/a.txt") && tab_of("/project/b.txt") && tab_count() > 1);
+}
+
+static void open_during_question(void) {
+    app_open("/project/c.txt");
+    type("my ");
+    finish_deletion();
+}
+
+static void test_deleting_behind_question(void) {
+    static const char *const actions[] = {"workspace: close", "workspace: reload"};
+
+    for (int i = 0; i < 4; i++) {
+        fake_file("/project/a.txt", "a");
+        fake_file("/project/b.txt", "b");
+        fake_file("/project/c.txt", "c");
+        start("/project");
+        click_name("b.txt");
+        click_name("a.txt");
+        type("my ");
+        delete_a();
+        fake.while_asking = finish_deletion;
+
+        if (i == 0) {
+            fake_answer(SAVE);
+            app_close_tab();
+        } else if (i == 1) {
+            fake_choose("/project/new.txt");
+            app_command(COMMAND_SAVE_AS);
+            finish_deletion();
+        } else {
+            fake.while_asking = i == 3 ? open_during_question : finish_deletion;
+            fake_answer(i == 3 ? DONT_SAVE : SAVE);
+            run_action(actions[i - 2]);
+        }
+
+        fake_wait(1);
+        const char *path = i == 1 ? "/project/new.txt" : "/project/a.txt";
+        CHECK(i == 3 ? !is_there(path) : strcmp(fake_contents(path), "my a") == 0);
+        CHECK(i != 3 || is_modified(tab_of("/project/c.txt")));
+        CHECK(!fake.quit && tab_count() == (i == 0 ? 1 : i == 2 ? 0 : 2));
+        fake.while_asking = NULL;
+        stop();
+    }
+}
+
+static void test_closing_several_during_save(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    fake.busy = true;
+
+    for (int i = 0; i < 2; i++) {
+        click_name(i == 0 ? "a.txt" : "b.txt");
+        type("my ");
+        app_command(COMMAND_SAVE);
+    }
+
+    app_close_tab();
+    click_name("a.txt");
+    app_close_tab();
+    CHECK(tab_count() == 2);
+    fake.busy = false;
+    fake_finish_work();
+    CHECK(tab_count() == 0 && strcmp(fake_contents("/project/a.txt"), "my a") == 0);
+    stop();
+}
+
+static void test_changes_behind_waiting_one(void) {
+    fake_file("/project/a.txt", "a");
+    fake_file("/project/b.txt", "b");
+    start("/project");
+    click_name("a.txt");
+    type("my ");
+    fake.busy = true;
+    app_command(COMMAND_SAVE);
+    right_click("a.txt");
+    choose("Rename");
+    type("c");
+    app_key(KEY_ENTER, 0);
+    right_click("b.txt");
+    choose("Rename");
+    type("d");
+    app_key(KEY_ENTER, 0);
+    CHECK(is_there("/project/a.txt") && is_there("/project/d.txt"));
+    fake.busy = false;
+    fake_wait(1);
+    CHECK(strcmp(fake_contents("/project/c.txt"), "my a") == 0 && !is_there("/project/a.txt"));
     stop();
 }
 
@@ -8396,6 +8490,9 @@ int main(int count, char **arguments) {
     test_closing_during_changes();
     test_closing_behind_question();
     test_saving_during_deletion();
+    test_deleting_behind_question();
+    test_closing_several_during_save();
+    test_changes_behind_waiting_one();
     test_changes_during_copy();
     test_changes_before_shown();
     test_own_changes_without_reading();

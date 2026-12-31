@@ -14,8 +14,10 @@ typedef struct {
     Follower *list;
     size_t count;
 } Followers;
-// One for each path. Only looks at one tab unless that is 0.
-Followers *find_followers(const char *const *paths, size_t count, uint64_t only);
+// One for each path.
+Followers *find_followers(const char *const *paths, size_t count);
+// Whether the path is one of these or inside one, also through a link.
+bool is_in_any(const char *const *paths, size_t count, const char *path);
 // Whether both are directly in the same folder.
 bool are_together(const char *one, const char *other);
 bool any_follower_saving(const Followers *followers);

@@ -2,8 +2,7 @@
 
 #include "tabs.h"
 
-// Closing waits until no question is open and nothing that it is about is being saved. Quitting also waits for copies and
-// deletions. Only then does it ask about unsaved changes, so nothing can take it back after the answer.
+// These wait for anything that is still on its way to the disk, and for the answer to any open question.
 void change_workspace(const char *folder);
 void close_workspace(void);
 void close_tab(Tab *tab);
@@ -11,8 +10,11 @@ void close_tab(Tab *tab);
 bool may_discard(void);
 // Call it after anything that closing waits for.
 void go_on_closing(void);
-void cancel_closing(void);
-// Around everything that the user has to answer, as the code that asks still needs what would be gone.
-void hold_closing(void);
-void release_closing(void);
+// Also what waits for the whole workspace.
+void cancel_closing(uint64_t tab);
+void begin_question(void);
+void end_question(void);
+// While a question is open, calls `again` a moment later and returns true. Anything in the background that ends has to
+// wait, or it could close or change the tab that the question is about.
+bool wait_for_answer(void (*again)(void *context), void *context);
 void stop_closing(void);

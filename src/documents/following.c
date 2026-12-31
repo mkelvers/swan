@@ -20,6 +20,12 @@ char *real_place(const char *path) {
     return place;
 }
 
+static char *real_path(const char *path) {
+    char *real = platform_resolve(path);
+
+    return real ? real : real_place(path);
+}
+
 typedef struct {
     uint64_t tab;
     // From the folder on, or NULL if it isn't in there. The tab may have come from another path to the same folder.
@@ -33,14 +39,13 @@ static const char *rest_in(const char *folder, const char *path) {
     return rest && *rest ? rest + 1 : NULL;
 }
 
-static size_t find_near(NearTab *near, char *const *real_tabs, const char *folder, const char *real_folder,
-                        uint64_t only) {
+static size_t find_near(NearTab *near, char *const *real_tabs, const char *folder, const char *real_folder) {
     size_t count = 0;
 
     for (size_t i = 0; i < tab_count(); i++) {
         NearTab tab = {tab_at(i)->id, rest_in(folder, side_of(tab_at(i))->path), rest_in(real_folder, real_tabs[i])};
 
-        if ((only == 0 || tab.tab == only) && (tab.rest || tab.real_rest)) {
+        if (tab.rest || tab.real_rest) {
             near[count++] = tab;
         }
     }
@@ -58,7 +63,30 @@ static const char *rest_after(const char *name, size_t length, const char *path)
     return path && strncmp(path, name, length) == 0 && (path[length] == '/' || !path[length]) ? path + length : NULL;
 }
 
-Followers *find_followers(const char *const *paths, size_t count, uint64_t only) {
+bool is_in_any(const char *const *paths, size_t count, const char *path) {
+    char *real = real_path(path);
+    char *real_folder = NULL;
+    bool found = false;
+
+    for (size_t i = 0; i < count && !found; i++) {
+        if (i == 0 || !are_together(paths[i - 1], paths[i])) {
+            char *folder = folder_of(paths[i]);
+            free(real_folder);
+            real_folder = real_path(folder);
+            free(folder);
+        }
+
+        const char *name = name_of(paths[i]);
+        found = rest_of_path(paths[i], path) || rest_after(name, strlen(name), rest_in(real_folder, real));
+    }
+
+    free(real);
+    free(real_folder);
+
+    return found;
+}
+
+Followers *find_followers(const char *const *paths, size_t count) {
     Followers *all = allocate(count * sizeof *all);
     size_t tabs = tab_count();
     char **real_tabs = allocate(tabs * sizeof *real_tabs);
@@ -66,12 +94,8 @@ Followers *find_followers(const char *const *paths, size_t count, uint64_t only)
     size_t near_count = 0;
 
     for (size_t i = 0; i < tabs; i++) {
-        const char *own = only == 0 || tab_at(i)->id == only ? side_of(tab_at(i))->path : NULL;
-        real_tabs[i] = own ? platform_resolve(own) : NULL;
-
-        if (own && !real_tabs[i]) {
-            real_tabs[i] = real_place(own);
-        }
+        const char *own = side_of(tab_at(i))->path;
+        real_tabs[i] = own ? real_path(own) : NULL;
     }
 
     for (size_t i = 0; i < count; i++) {
@@ -82,7 +106,7 @@ Followers *find_followers(const char *const *paths, size_t count, uint64_t only)
         if (i == 0 || !are_together(paths[i - 1], paths[i])) {
             char *folder = folder_of(paths[i]);
             char *real_folder = platform_resolve(folder);
-            near_count = find_near(near, real_tabs, folder, real_folder ? real_folder : folder, only);
+            near_count = find_near(near, real_tabs, folder, real_folder ? real_folder : folder);
             free(real_folder);
             free(folder);
         }
