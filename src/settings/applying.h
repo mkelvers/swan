@@ -16,4 +16,6 @@ void save_settings(void);
 bool is_saving_settings(void);
 // If Swan is writing the file of this tab, saves the tab after that and returns true.
 bool wait_for_settings(Tab *tab);
+// Call it before a tab is saved. Its text may lack a choice that is in the file already.
+void complete_settings(Tab *tab);
 void stop_settings(void);

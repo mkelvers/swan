@@ -208,6 +208,7 @@ bool save_tab(Tab *tab, bool choose_path) {
         return true;
     }
 
+    complete_settings(tab);
     const Side *side = side_of(tab);
     tab->save = save_job_new(side->path, side->editor.buffer, tab->byte_order_mark, side->editor.revision);
     tab->save->copy = platform_stamp(side->path).shared ? copy_for_save(tab) : NULL;

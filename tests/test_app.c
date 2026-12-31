@@ -5386,31 +5386,64 @@ static void test_theme_in_open_settings(void) {
     stop();
 }
 
+static void delete_first_line(void) {
+    app_command(COMMAND_DOCUMENT_START);
+    app_command(COMMAND_DELETE_LINE);
+}
+
 static void test_theme_beside_unfinished_settings(void) {
     fake_file(settings_path, "font_size = 14\n");
     start(settings_path);
     type("x =\n");
     run_action("theme: light");
     fake_wait(1);
-    CHECK(saved_as("font_size = 14\n") && fake.appearance == LIGHT_APPEARANCE);
-    app_command(COMMAND_UP);
-
-    for (int i = 0; i < 4; i++) {
-        app_command(COMMAND_DELETE_RIGHT);
-    }
-
+    CHECK(saved_as("font_size = 14\nappearance = \"light\"\n") && !shows("light") && fake.modified);
+    delete_first_line();
     type("# note\n");
     app_command(COMMAND_SAVE);
     fake_finish_work();
-    fake_wait(1);
-    CHECK(saved_as("# note\nfont_size = 14\nappearance = \"light\"\n") && !fake.modified);
+    CHECK(saved_as("# note\nfont_size = 14\nappearance = \"light\"\n") && !fake.modified && fake.questions == 0);
     CHECK(fake.appearance == LIGHT_APPEARANCE && shows("appearance = \"light\""));
 
     app_command(COMMAND_DOCUMENT_START);
     type("x =\n");
     run_action("theme: dark");
-    fake_answer(DONT_SAVE);
-    CHECK(app_may_close() && saved_as("# note\nfont_size = 14\nappearance = \"dark\"\n"));
+    app_command(COMMAND_ZOOM_IN);
+    fake_answer(CANCEL);
+    CHECK(!app_may_close() && saved_as("# note\nfont_size = 15\nappearance = \"dark\"\n"));
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(saved_as("x =\n# note\nfont_size = 14\nappearance = \"light\"\n") && fake.appearance == DARK_APPEARANCE);
+    delete_first_line();
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(saved_as("# note\nfont_size = 15\nappearance = \"dark\"\n") && fake.appearance == DARK_APPEARANCE);
+
+    app_command(COMMAND_DOCUMENT_START);
+    type("x =\n");
+    run_action("theme: light");
+    fake_wait(1);
+    change_settings("appearance = \"dark\"\n");
+    CHECK(fake.appearance == DARK_APPEARANCE);
+    delete_first_line();
+    fake_answer(0);
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(saved_as("# note\nfont_size = 15\nappearance = \"dark\"\n"));
+    stop();
+}
+
+static void test_theme_that_only_the_tab_lacks(void) {
+    fake_file(settings_path, "appearance = \"light\"\n");
+    start(settings_path);
+    delete_first_line();
+    type("appearance = \"dark\"\n");
+    run_action("theme: light");
+    fake_wait(1);
+    CHECK(shows("appearance = \"light\"") && !shows("dark"));
+    app_command(COMMAND_SAVE);
+    fake_finish_work();
+    CHECK(saved_as("appearance = \"light\"\n") && fake.appearance == LIGHT_APPEARANCE);
     stop();
 }
 
@@ -9015,6 +9048,7 @@ int main(int count, char **arguments) {
     test_choosing_theme();
     test_theme_in_open_settings();
     test_theme_beside_unfinished_settings();
+    test_theme_that_only_the_tab_lacks();
     test_choosing_instead_of_missing_theme();
     test_beside_sidebar();
     test_opening_several();

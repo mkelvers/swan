@@ -38,6 +38,9 @@ static struct {
     FileStamp replaced;
     Settings written;
     bool writes[SETTING_COUNT];
+    // What the text of this tab couldn't take yet. Saving the tab would remove it from the file.
+    bool lacking[SETTING_COUNT];
+    uint64_t lacking_tab;
     bool open_when_written;
 } own;
 
@@ -86,7 +89,9 @@ static void apply(Settings settings) {
     Settings before = own.shown;
 
     for (SettingId id = 0; id < SETTING_COUNT; id++) {
-        own.unsaved[id] = own.unsaved[id] && settings_same(id, &settings, &own.working);
+        bool same = settings_same(id, &settings, &own.working);
+        own.unsaved[id] = own.unsaved[id] && same;
+        own.lacking[id] = own.lacking[id] && same;
 
         if (!own.unsaved[id]) {
             settings_copy(id, &settings, &own.shown);
@@ -270,51 +275,73 @@ void zoom_to(float size) {
     save_soon();
 }
 
-static bool edit_text(const Editor *editor, SettingId id, const Settings *wanted, SettingEdit *edit) {
+static bool change_text(Editor *editor, SettingId id) {
+    SettingEdit edit;
     size_t length = buffer_length(editor->buffer);
     char *text = allocate(length);
     buffer_read(editor->buffer, 0, length, text);
-    bool possible = settings_edit(text, length, id, wanted, edit);
+    bool possible = settings_edit(text, length, id, &own.working, &edit);
     free(text);
+
+    if (possible && edit.text[0]) {
+        editor_checkpoint(editor, EDIT_OTHER, edit.start);
+        editor_change(editor, edit.start, edit.end, edit.text, strlen(edit.text));
+    }
 
     return possible;
 }
 
-static void change_text(Editor *editor, SettingId id) {
-    SettingEdit edit;
+static void fill_in(Editor *editor) {
+    for (SettingId id = 0; id < SETTING_COUNT; id++) {
+        own.lacking[id] = own.lacking[id] && !change_text(editor, id);
+    }
+}
 
-    if (edit_text(editor, id, &own.written, &edit) && edit.text[0]) {
-        editor_checkpoint(editor, EDIT_OTHER, edit.start);
-        editor_change(editor, edit.start, edit.end, edit.text, strlen(edit.text));
+static void show_filled_in(Tab *tab, uint64_t before) {
+    Side *side = side_of(tab);
+
+    if (tab == current_tab()) {
+        refresh(before);
+        update_title();
+    } else if (side->editor.revision != before) {
+        syntax_update(side->syntax, side->editor.buffer);
+
+        if (is_modified(tab)) {
+            schedule_recovery();
+        }
     }
 }
 
 // Without this, saving the tab later would take the change back.
 static void change_tab(Tab *tab, FileStamp stamp) {
     Side *side = side_of(tab);
-    Editor *editor = &side->editor;
     bool modified = is_modified(tab);
-    uint64_t before = editor->revision;
+    bool written = !same_stamp(side->stamp, stamp);
+    uint64_t before = side->editor.revision;
     side->stamp = stamp;
 
     for (SettingId id = 0; id < SETTING_COUNT; id++) {
-        if (own.writes[id]) {
-            change_text(editor, id);
-        }
+        own.lacking[id] = own.writes[id] || (own.lacking[id] && own.lacking_tab == tab->id);
     }
 
-    // With unsaved changes, no revision has what is in the file now.
-    tab->saved = modified ? 0 : editor->revision;
+    own.lacking_tab = tab->id;
+    fill_in(&side->editor);
 
-    if (tab == current_tab()) {
-        refresh(before);
-        update_title();
-    } else if (editor->revision != before) {
-        syntax_update(side->syntax, editor->buffer);
+    if (!modified) {
+        tab->saved = side->editor.revision;
+    } else if (written) {
+        // No revision has what is in the file now.
+        tab->saved = 0;
+    }
 
-        if (modified) {
-            schedule_recovery();
-        }
+    show_filled_in(tab, before);
+}
+
+void complete_settings(Tab *tab) {
+    if (own.lacking_tab == tab->id && tab_of(own.path) == tab) {
+        uint64_t before = side_of(tab)->editor.revision;
+        fill_in(&side_of(tab)->editor);
+        show_filled_in(tab, before);
     }
 }
 
@@ -374,24 +401,25 @@ static void settings_written(void *context) {
     }
 }
 
-// What can't be edited stays unsaved, so that Swan tries again once the file is right.
-static void edit_file(LoadedFile *file, const Editor *open) {
+// What can't be edited stays unsaved, so that Swan tries again once the file is right. Returns whether the text changed.
+static bool edit_file(LoadedFile *file) {
+    bool changed = false;
     own.written = own.shown;
 
     for (SettingId id = 0; id < SETTING_COUNT; id++) {
         SettingEdit edit;
-        // Saving a tab that can't get the value would take it out of the file again.
-        bool possible = own.unsaved[id] && (!open || edit_text(open, id, &own.shown, &edit)) &&
-                        settings_edit(file->bytes, file->length, id, &own.shown, &edit);
-        own.writes[id] = possible && edit.text[0];
-        own.unsaved[id] = own.unsaved[id] && !possible;
+        own.writes[id] = own.unsaved[id] && settings_edit(file->bytes, file->length, id, &own.shown, &edit);
+        own.unsaved[id] = own.unsaved[id] && !own.writes[id];
 
-        if (own.writes[id]) {
+        if (own.writes[id] && edit.text[0]) {
             char *edited = settings_edited(file->bytes, file->length, &edit, &file->length);
             free(file->bytes);
             file->bytes = edited;
+            changed = true;
         }
     }
+
+    return changed;
 }
 
 static void save(bool now) {
@@ -420,12 +448,13 @@ static void save(bool now) {
         return;
     }
 
-    // When Swan quits, nothing would try again.
-    bool follows = tab && !now && same_stamp(side_of(tab)->stamp, file.stamp);
-    edit_file(&file, follows ? &side_of(tab)->editor : NULL);
-
-    if (!any(own.writes)) {
+    if (!edit_file(&file)) {
         free(file.bytes);
+
+        if (tab && any(own.writes) && exists(file.stamp) && same_stamp(side_of(tab)->stamp, file.stamp)) {
+            change_tab(tab, file.stamp);
+        }
+
         return;
     }
 
