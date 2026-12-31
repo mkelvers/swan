@@ -82,7 +82,31 @@ int send_request(Server *server, yyjson_mut_doc *message) {
     return server->last_request;
 }
 
-static void add_command(yyjson_mut_doc *message, yyjson_mut_val *commands, const Server *server, const char *path) {
+// As JSON between two commas, or NULL if a path isn't UTF-8. The caller frees it.
+static char *write_options(const Server *server) {
+    yyjson_mut_doc *list = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *words = yyjson_mut_arr(list);
+    yyjson_mut_doc_set_root(list, words);
+
+    for (size_t i = 0; i < server->header_count; i++) {
+        yyjson_mut_arr_add_str(list, words, server->headers[i]);
+    }
+
+    size_t length;
+    char *text = yyjson_mut_write(list, 0, &length);
+    yyjson_mut_doc_free(list);
+
+    if (text) {
+        length -= strlen("[]");
+        memmove(text, text + 1, length);
+        text[length] = 0;
+    }
+
+    return text;
+}
+
+static void add_command(yyjson_mut_doc *message, yyjson_mut_val *commands, const Server *server, const char *options,
+                        const char *path) {
     yyjson_mut_val *command = yyjson_mut_obj_add_obj(message, commands, path);
     yyjson_mut_obj_add_str(message, command, "workingDirectory", server->root);
     yyjson_mut_val *words = yyjson_mut_obj_add_arr(message, command, "compilationCommand");
@@ -98,8 +122,9 @@ static void add_command(yyjson_mut_doc *message, yyjson_mut_val *commands, const
         yyjson_mut_arr_add_str(message, words, "-fobjc-arc");
     }
 
-    for (size_t i = 0; i < server->header_count; i++) {
-        yyjson_mut_arr_add_str(message, words, server->headers[i]);
+    if (*options) {
+        // With a value for each option of each file, a large project blocks the main thread for too long.
+        yyjson_mut_arr_add_val(words, yyjson_mut_raw(message, options));
     }
 
     yyjson_mut_arr_add_str(message, words, "-c");
@@ -107,16 +132,24 @@ static void add_command(yyjson_mut_doc *message, yyjson_mut_val *commands, const
 }
 
 void send_commands(Server *server, const ReadFile *files, size_t count) {
+    char *options = write_options(server);
+
+    if (!options) {
+        send_written(server, (WrittenMessage){0});
+        return;
+    }
+
     yyjson_mut_val *parameters;
     yyjson_mut_doc *message = new_call("workspace/didChangeConfiguration", &parameters);
     yyjson_mut_val *settings = yyjson_mut_obj_add_obj(message, parameters, "settings");
     yyjson_mut_val *commands = yyjson_mut_obj_add_obj(message, settings, "compilationDatabaseChanges");
 
     for (size_t i = 0; i < count; i++) {
-        add_command(message, commands, server, files[i].path);
+        add_command(message, commands, server, options, files[i].path);
     }
 
     send_message(server, message);
+    free(options);
 }
 
 void send_command(Server *server, char *path) {
