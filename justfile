@@ -138,13 +138,13 @@ test-servers: install-languages (compile "check_servers" memory_checks server ma
     printf '%s\n' a.c a.css a.fish a.go a.html a.js a.json a.jsx a.md a.py a.rs a.sh a.svelte a.svg a.toml a.ts a.tsx a.yaml lone.rs | xargs -P 6 -I{} sh -c \
         'build/check_servers $(mktemp -d "$TMPDIR/servers.XXXXXX") {} || { echo "FAILED: {}"; exit 255; }'
 
-# Measure speed and memory, which opens real windows for a moment
+# Measure speed and memory, without showing anything
 bench: guard
     build/guard 600 6144 just measure
 
 [private]
-measure: app install-languages (compile "bench" "-O2 -fobjc-arc" core mac_view "tests/bench_mac.m" libraries frameworks)
-    build/bench {{app}}/Contents/MacOS/Swan $(mktemp -d "$TMPDIR/bench.XXXXXX")
+measure: compile-libraries install-languages file-icons data (compile "bench" "-O2 -fobjc-arc" core mac_view "tests/bench_mac.m" libraries frameworks)
+    tests/without_screen.sh build/bench $(mktemp -d "$TMPDIR/bench.XXXXXX")
 
 # Measure how long the real window takes, which opens Swan on your screen and takes the focus
 [confirm("This opens Swan on the screen five times and takes the focus. Go on?")]

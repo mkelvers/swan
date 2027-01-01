@@ -1,40 +1,19 @@
-
+#include "bench.h"
 #include "examples.h"
+#include "screen.h"
 
-#import "platform/mac/window/window.h"
+// The real launch, so that a change to it can't be missing here.
+#define main main_of_swan
+#import "platform/mac/main.m"
+#undef main
 
-#include "app.h"
+#import <objc/runtime.h>
 
-#include <libproc.h>
+#include <fcntl.h>
 #include <signal.h>
-#include <spawn.h>
 #include <sys/wait.h>
-#include <unistd.h>
 
-extern char **environ;
-
-static double milliseconds(void) {
-    return platform_time() * 1000;
-}
-
-static struct rusage_info_v4 usage_of(pid_t process) {
-    struct rusage_info_v4 usage = {0};
-    proc_pid_rusage(process, RUSAGE_INFO_V4, (rusage_info_t *)&usage);
-
-    return usage;
-}
-
-static void make_file(const char *path, size_t megabytes, bool one_line) {
-    static const char line[] = "    if (value != expected) { return report(name, value); } // checked\n";
-    FILE *file = fopen(path, "w");
-    CHECK(file);
-
-    for (size_t written = 0; written < megabytes << 20; written += sizeof line - 1) {
-        fwrite(line, 1, sizeof line - 1 - one_line, file);
-    }
-
-    CHECK(fclose(file) == 0);
-}
+enum { FIRST_FRAME = 10 };
 
 typedef struct {
     double *times;
@@ -54,10 +33,67 @@ static void report(const char *name, Samples samples) {
            samples.times[samples.count - 1]);
 }
 
-static void draw(Renderer *renderer, id<MTLTexture> target) {
+static id<MTLTexture> make_target(Renderer *renderer, NSUInteger width, NSUInteger height) {
+    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                         width:width
+                                                                                        height:height
+                                                                                     mipmapped:NO];
+    descriptor.usage = MTLTextureUsageRenderTarget;
+    descriptor.storageMode = MTLStorageModePrivate;
+
+    return [renderer.device newTextureWithDescriptor:descriptor];
+}
+
+static id<MTLCommandBuffer> draw(Renderer *renderer, id<MTLTexture> target) {
     id<MTLCommandBuffer> commands = [renderer.queue commandBuffer];
     [renderer draw:app_draw() into:target with:commands];
     [commands commit];
+
+    return commands;
+}
+
+static CGFloat scale_of_most_screens(NSWindow *window, SEL selector) {
+    return 2;
+}
+
+static bool asked_to_draw;
+
+static void note_request(id view, SEL selector, BOOL needed) {
+    asked_to_draw |= needed;
+}
+
+static void launch(const char *path) {
+    fcntl(FIRST_FRAME, F_SETFD, FD_CLOEXEC); // A program that Swan starts would keep it open.
+    method_setImplementation(class_getInstanceMethod(NSWindow.class, @selector(backingScaleFactor)),
+                             (IMP)scale_of_most_screens);
+    // Without a screen, AppKit never asks a view to draw, nor forgets that it needs to.
+    Method request = class_getInstanceMethod(NSView.class, @selector(setNeedsDisplay:));
+    class_addMethod(EditorView.class, @selector(setNeedsDisplay:), (IMP)note_request, method_getTypeEncoding(request));
+    AppDelegate *delegate = [[AppDelegate alloc] initWithURLs:@[ [NSURL fileURLWithPath:@(path)] ]];
+    NSNotification *launched = [NSNotification notificationWithName:NSApplicationDidFinishLaunchingNotification object:NSApp];
+    [delegate applicationWillFinishLaunching:launched];
+    [delegate applicationDidFinishLaunching:launched];
+    app_set_active(true);
+
+    EditorView *view = window_view();
+    Renderer *renderer = [view valueForKey:@"renderer"];
+    NSSize size = [view convertSizeToBacking:view.bounds.size];
+    id<MTLTexture> target = make_target(renderer, (NSUInteger)size.width, (NSUInteger)size.height);
+    asked_to_draw = false;
+    id<MTLCommandBuffer> first = draw(renderer, target);
+    [first waitUntilCompleted];
+    CHECK(first.status == MTLCommandBufferStatusCompleted);
+    CHECK(write(FIRST_FRAME, "", 1) == 1);
+
+    CFRunLoopObserverRef observer = CFRunLoopObserverCreateWithHandler(
+        NULL, kCFRunLoopBeforeWaiting, true, 0, ^(CFRunLoopObserverRef unused, CFRunLoopActivity activity) {
+            if (asked_to_draw) {
+                asked_to_draw = false;
+                draw(renderer, target);
+            }
+        });
+    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
+    CFRunLoopRun();
 }
 
 static void measure(const char *path) {
@@ -73,13 +109,7 @@ static void measure(const char *path) {
     app_set_active(true);
     printf("    %-22s        %7.1f ms\n", "open", milliseconds() - start);
 
-    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-                                                                                         width:2800
-                                                                                        height:1800
-                                                                                     mipmapped:NO];
-    descriptor.usage = MTLTextureUsageRenderTarget;
-    descriptor.storageMode = MTLStorageModePrivate;
-    id<MTLTexture> target = [renderer.device newTextureWithDescriptor:descriptor];
+    id<MTLTexture> target = make_target(renderer, 2800, 1800);
     draw(renderer, target);
 
     for (int i = 0; i < COUNT; i++) {
@@ -132,70 +162,56 @@ static void measure_apart(const char *self, const char *label, const char *path)
     CHECK(waitpid(child, &status, 0) == child && status == 0);
 }
 
-static bool window_on_screen(pid_t process) {
-    NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
+static pid_t start_launch(const char *self, const char *path, double *time) {
+    int ends[2];
+    CHECK(pipe(ends) == 0 && fcntl(ends[0], F_SETFD, FD_CLOEXEC) == 0 && ends[1] != FIRST_FRAME);
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, ends[1], FIRST_FRAME);
+    posix_spawn_file_actions_addclose(&actions, ends[1]);
+    char *const arguments[] = {(char *)self, "--launch", (char *)path, NULL};
+    pid_t child;
+    double start = milliseconds();
+    CHECK(posix_spawn(&child, self, &actions, NULL, arguments, environ) == 0);
+    close(ends[1]);
+    char byte;
+    CHECK(read(ends[0], &byte, 1) == 1);
+    *time = milliseconds() - start;
+    close(ends[0]);
+    posix_spawn_file_actions_destroy(&actions);
 
-    for (NSDictionary *window in windows) {
-        bool ours = [window[(id)kCGWindowOwnerPID] intValue] == process && [window[(id)kCGWindowLayer] intValue] == 0;
-
-        if (ours && [window[(id)kCGWindowBounds][@"Height"] doubleValue] > 100) {
-            return true;
-        }
-    }
-
-    return false;
+    return child;
 }
 
-static bool measure_launch(const char *app, const char *path) {
-    double best = 1e9;
-    double worst = 0;
+static void stop(pid_t child) {
+    kill(child, SIGTERM);
+    waitpid(child, NULL, 0);
+}
 
-    for (int i = 0; i < 5; i++) {
-        char *const arguments[] = {(char *)app, (char *)path, NULL};
-        pid_t child;
-        double start = milliseconds();
-        CHECK(posix_spawn(&child, app, NULL, NULL, arguments, environ) == 0);
+static void measure_launch(const char *self, const char *path) {
+    enum { COUNT = 20 };
+    double times[COUNT];
 
-        while (!window_on_screen(child)) {
-            if (milliseconds() - start > 10000) {
-                printf("    The window never came on the screen. An app in full screen can keep it away.\n");
-                kill(child, SIGTERM);
-                waitpid(child, NULL, 0);
-                return false;
-            }
-
-            usleep(500);
-        }
-
-        double elapsed = milliseconds() - start;
-        best = fmin(best, elapsed);
-        worst = fmax(worst, elapsed);
-
-        // The cursor stops blinking within this time, and then nothing should happen.
-        if (i == 4) {
-            sleep(12);
-            struct rusage_info_v4 before = usage_of(child);
-            sleep(5);
-            struct rusage_info_v4 after = usage_of(child);
-            uint64_t busy = after.ri_user_time + after.ri_system_time - before.ri_user_time - before.ri_system_time;
-            printf("    %-22s        %7.1f MB\n", "memory", (double)after.ri_phys_footprint / 1048576);
-            printf("    %-24s      %7.3f ms of work, %llu wakeups in 5 s\n", "idle (keep mouse still)", (double)busy * 125 / 3 / 1e6,
-                   after.ri_interrupt_wkups + after.ri_pkg_idle_wkups - before.ri_interrupt_wkups -
-                       before.ri_pkg_idle_wkups);
-        }
-
-        kill(child, SIGTERM);
-        waitpid(child, NULL, 0);
+    for (int i = 0; i < COUNT; i++) {
+        stop(start_launch(self, path, &times[i]));
     }
 
-    printf("    %-22s fastest %6.0f ms   slowest %5.0f ms\n", "window on screen", best, worst);
-    return true;
+    report("first frame", (Samples){times, COUNT});
+    double time;
+    pid_t child = start_launch(self, path, &time);
+    measure_rest(child);
+    stop(child);
 }
 
 int main(int count, char **arguments) {
     @autoreleasepool {
-        CHECK(count > 2);
+        CHECK(!can_reach_screen());
+        CHECK(count > 1);
         [NSApplication sharedApplication];
+
+        if (strcmp(arguments[1], "--launch") == 0) {
+            launch(arguments[2]);
+        }
 
         if (strcmp(arguments[1], "--measure") == 0) {
             measure(arguments[2]);
@@ -203,11 +219,12 @@ int main(int count, char **arguments) {
         }
 
         char path[4096];
-        use_c(arguments[2]);
-        snprintf(path, sizeof path, "%s/file.c", arguments[2]);
+        use_c(arguments[1]);
+        snprintf(path, sizeof path, "%s/file.c", arguments[1]);
         make_file(path, 1, false);
-        printf("  launch with a 1 MB file\n");
-        bool launched = measure_launch(arguments[1], path);
+        printf("  launch with a 1 MB file, up to the first frame\n");
+        fflush(stdout);
+        measure_launch(arguments[0], path);
         measure_apart(arguments[0], "1 MB file", path);
         make_file(path, 100, false);
         measure_apart(arguments[0], "100 MB file", path);
@@ -216,6 +233,6 @@ int main(int count, char **arguments) {
         make_file(path, 50, true);
         measure_apart(arguments[0], "50 MB on a single line", path);
         unlink(path);
-        return launched ? 0 : 1;
+        return 0;
     }
 }
