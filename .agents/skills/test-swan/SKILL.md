@@ -27,7 +27,7 @@ Close Swan first, and check that it has exited. Never run two copies.
 
 None of these shows a window. `just run` and `just bench-window` do, and take the focus. Never start them, or Swan itself, unless the user said yes right before it, and never get past the question of `just bench-window` with `--yes`. `just bench` can't see how long macOS needs to show the window, so say that to the user if a change could affect it.
 
-Older versions open windows in `just test`, `just bench` and every push. Before you run any of them in a worktree without `tests/without_screen.sh`, bring its branch up to date with `main`. To measure an older version, make a worktree of `main`, run `git checkout <version> -- src resources` in it and then `just bench`.
+Older versions open windows in `just test`, `just bench` and every push. Before you run any of them in a worktree without `tests/without_screen.sh`, bring its branch up to date with `main`. To measure an older version, make a worktree of `main`, run `git restore --source=<version> src resources` in it and then `just bench`.
 
 Only one check can run at a time on this computer. The others wait by themselves and start in the order they came, so don't start one again: it would go to the end of the line.
 `just test` ends at once if all tests passed before today with exactly the same files, and so does the push after it. Commit after the tests or before, but don't change files while they run. If a push fails after its tests passed, push again.
