@@ -1,5 +1,6 @@
 
 #include "examples.h"
+#include "screen.h"
 
 #import "platform/mac/window/start_view.h"
 #import "platform/mac/window/text_input.h"
@@ -308,6 +309,12 @@ static bool soon(bool (^condition)(void)) {
     return condition();
 }
 
+static bool asked_to_draw;
+
+static void note_request(id view, SEL selector, BOOL needed) {
+    asked_to_draw |= needed;
+}
+
 static void test_window_draws(void) {
     static int draws;
     Method method = class_getInstanceMethod(Renderer.class, @selector(draw:into:with:));
@@ -318,13 +325,17 @@ static void test_window_draws(void) {
         original(self, @selector(draw:into:with:), frame, target, commands);
     });
     method_setImplementation(method, counting);
-    [window_view().window orderBack:nil];
-    CHECK(soon(^bool { return draws > 0; }));
-    draws = 0;
-    platform_redraw();
-    CHECK(soon(^bool { return draws > 0; }));
-    [window_view().window orderOut:nil];
+    [window_view() displayIfNeeded];
+    CHECK(draws == 1);
     method_setImplementation(method, (IMP)original);
+
+    // Without a screen, AppKit itself never forgets that a view needs to be drawn.
+    Method request = class_getInstanceMethod(NSView.class, @selector(setNeedsDisplay:));
+    CHECK(class_addMethod(EditorView.class, @selector(setNeedsDisplay:), (IMP)note_request, method_getTypeEncoding(request)));
+    platform_redraw();
+    CHECK(asked_to_draw);
+    class_replaceMethod(EditorView.class, @selector(setNeedsDisplay:), method_getImplementation(request),
+                        method_getTypeEncoding(request));
 }
 
 static StartView *start_view(void) {
@@ -351,16 +362,10 @@ static StartView *start_view(void) {
 }
 @end
 
-static bool screen_is_off(void) {
-    NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
-
-    return CGDisplayIsAsleep(CGMainDisplayID()) || [session[@"CGSSessionScreenIsLocked"] boolValue];
-}
-
 static bool lifts_to(StartView *start, double lift) {
     return soon(^bool {
-        // A screen that is off or locked doesn't tick, so this does it.
-        if (screen_is_off() && [start valueForKey:@"animation"]) {
+        // Without a screen, nothing ticks.
+        if ([start valueForKey:@"animation"]) {
             [start animate:(CADisplayLink *)[Tick new]];
         }
 
@@ -370,11 +375,21 @@ static bool lifts_to(StartView *start, double lift) {
 
 static bool panel_opened;
 
-static void close_panel(void *unused) {
-    NSOpenPanel *panel = (NSOpenPanel *)NSApp.modalWindow;
-    CHECK([panel isKindOfClass:NSOpenPanel.class] && panel.canChooseFiles && panel.canChooseDirectories);
+@interface Panel : NSObject
+@property BOOL canChooseDirectories;
+@end
+
+@implementation Panel
+- (NSModalResponse)runModal {
     panel_opened = true;
-    [panel cancel:nil];
+    CHECK(self.canChooseDirectories);
+
+    return NSModalResponseCancel;
+}
+@end
+
+static id open_panel(id class, SEL selector) {
+    return [Panel new];
 }
 
 static void test_start_view(NSString *folder) {
@@ -395,21 +410,17 @@ static void test_start_view(NSString *folder) {
     }
 
     bool still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-    [window orderBack:nil];
     [start mouseEntered:[NSEvent new]];
     CHECK(still || [[start valueForKey:@"lift"] doubleValue] < 1);
     CHECK(lifts_to(start, 1));
 
-    if (screen_is_off()) {
-        printf("mac view: the screen is off, so nothing checked that it moves the start view by itself\n");
-    }
-
     [start mouseExited:[NSEvent new]];
     CHECK(lifts_to(start, 0));
-    [window orderOut:nil];
 
-    platform_after(0.5, close_panel, NULL);
+    Method panel = class_getClassMethod(NSOpenPanel.class, @selector(openPanel));
+    IMP before = method_setImplementation(panel, (IMP)open_panel);
     [start performClick:nil];
+    method_setImplementation(panel, before);
     CHECK(panel_opened && start_view());
 
     app_open(folder.fileSystemRepresentation);
@@ -1414,6 +1425,8 @@ static void test_dropping_files(NSString *folder) {
 
 int main(int count, char **arguments) {
     @autoreleasepool {
+        CHECK(!can_reach_screen());
+
         // These need much memory, so they get a process of their own that ends soon.
         if (count == 2 && strcmp(arguments[1], "characters") == 0) {
             test_many_characters();

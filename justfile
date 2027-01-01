@@ -82,7 +82,7 @@ run-tests: compile-tests
     run() { xargs -P $1 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _; }
     # The first one needs the most memory at its end, when the second one should be done.
     {
-        echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
+        echo "tests/without_screen.sh build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
         echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
         echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
         echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
@@ -92,7 +92,7 @@ run-tests: compile-tests
     waiting=$!
     # More than two of these at once need too much memory.
     {
-        echo "build/mac_view characters"
+        echo "tests/without_screen.sh build/mac_view characters"
         for seed in 0 25 50 75 100 125 150 175; do
             echo "build/text_small $seed 25"
             echo "build/syntax $seed 25"
