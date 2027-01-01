@@ -81,4 +81,6 @@ int main(int count, char **arguments) {
         app.delegate = delegate;
         [app run];
     }
+
+    return 0;
 }
