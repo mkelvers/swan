@@ -3,8 +3,10 @@
 #include "test.h"
 
 #include <libproc.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdbool.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -33,12 +35,19 @@ static inline struct rusage_info_v4 usage_of(pid_t process) {
     return usage;
 }
 
+static inline void stop(pid_t child) {
+    int status;
+    CHECK(kill(child, SIGTERM) == 0 && waitpid(child, &status, 0) == child);
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+}
+
 static inline void measure_rest(pid_t process) {
     // The cursor stops blinking within this time, and then nothing should happen.
     sleep(12);
     struct rusage_info_v4 before = usage_of(process);
     sleep(5);
     struct rusage_info_v4 after = usage_of(process);
+    CHECK(waitpid(process, NULL, WNOHANG) == 0);
     uint64_t busy = after.ri_user_time + after.ri_system_time - before.ri_user_time - before.ri_system_time;
     printf("    %-22s        %7.1f MB\n", "memory", (double)after.ri_phys_footprint / 1048576);
     printf("    %-22s        %7.3f ms of work, %llu wakeups in 5 s\n", "idle", (double)busy * 125 / 3 / 1e6,

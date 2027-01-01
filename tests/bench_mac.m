@@ -10,7 +10,7 @@
 #import <objc/runtime.h>
 
 #include <fcntl.h>
-#include <signal.h>
+#include <poll.h>
 #include <sys/wait.h>
 
 enum { FIRST_FRAME = 10 };
@@ -188,18 +188,14 @@ static pid_t start_launch(const char *self, const char *path, double *time) {
     double start = milliseconds();
     CHECK(posix_spawn(&child, self, &actions, NULL, arguments, environ) == 0);
     close(ends[1]);
+    struct pollfd first_frame = {.fd = ends[0], .events = POLLIN};
     char byte;
-    CHECK(read(ends[0], &byte, 1) == 1);
+    CHECK(poll(&first_frame, 1, 10000) == 1 && read(ends[0], &byte, 1) == 1);
     *time = milliseconds() - start;
     close(ends[0]);
     posix_spawn_file_actions_destroy(&actions);
 
     return child;
-}
-
-static void stop(pid_t child) {
-    kill(child, SIGTERM);
-    waitpid(child, NULL, 0);
 }
 
 static void measure_launch(const char *self, const char *path) {

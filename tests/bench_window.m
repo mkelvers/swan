@@ -4,8 +4,6 @@
 #import <AppKit/AppKit.h>
 
 #include <math.h>
-#include <signal.h>
-#include <sys/wait.h>
 
 static bool window_on_screen(pid_t process) {
     NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
@@ -34,8 +32,7 @@ static bool measure_launch(const char *app, const char *path) {
         while (!window_on_screen(child)) {
             if (milliseconds() - start > 10000) {
                 printf("    The window never came on the screen. An app in full screen can keep it away.\n");
-                kill(child, SIGTERM);
-                waitpid(child, NULL, 0);
+                stop(child);
                 return false;
             }
 
@@ -50,8 +47,7 @@ static bool measure_launch(const char *app, const char *path) {
             measure_rest(child);
         }
 
-        kill(child, SIGTERM);
-        waitpid(child, NULL, 0);
+        stop(child);
     }
 
     printf("    %-22s fastest %6.0f ms   slowest %5.0f ms\n", "window on screen", best, worst);
