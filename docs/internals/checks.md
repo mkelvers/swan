@@ -1,6 +1,6 @@
 ---
 title: Checks
-description: How the tests stay quick while many worktrees share one Mac.
+description: How the tests stay quick and out of sight while many worktrees share one Mac.
 ---
 
 # Checks
@@ -14,6 +14,20 @@ Many worktrees test on the same Mac at once. Together they could use all its mem
 A keeper process waits beside each check. When the guard ends for any reason, also when it is killed, the keeper stops what is left and removes the temporary files. It holds the lock until then. A check that is stopped for its time or memory lists the programs that were running, because the cause is among them.
 
 We don't run several checks side by side. One check already uses as many processes as we allow, so sharing would make each of them slower, and would need a second limit on memory.
+
+## Out of sight
+
+A window that a check opens takes the focus from whoever works at the Mac. So `tests/without_screen.sh` starts every check that uses AppKit in a sandbox that can't find the window server. Windows then exist only inside the program, and a mistake in a test can't show one either. The programs look for the window server themselves and stop if they find it, so they can't be started without the sandbox by accident.
+
+The sandbox names the few services that a check may use, because a list of what is forbidden would miss the next one that macOS adds. If something in AppKit doesn't work in a check, look there first.
+
+Without a window server, macOS never asks a view to draw, moves no animation and can't make a file panel. The tests ask the view themselves, move the animation, and use a stand-in for the panel. What they can't see is whether macOS does its part.
+
+## Measuring the start
+
+`just bench` runs the launch code of the app, from the start of the process until the graphics card has finished the first frame, in the size and resolution of a real window. It is in a program of its own, so nothing for it is in the app. The memory and the work while idle are those of the same program.
+
+That leaves out what macOS does: starting the app, showing the window and giving it the focus, and the memory of what is on the screen. Swan's own part is what a change to the code can make slower. `just bench-window` measures until the real window is on the screen. It asks first, because it takes the focus. Its numbers can't be compared with those of `just bench`.
 
 ## Priority
 
