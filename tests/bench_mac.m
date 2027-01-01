@@ -56,6 +56,14 @@ static CGFloat scale_of_most_screens(NSWindow *window, SEL selector) {
     return 2;
 }
 
+static NSRect frame_as_asked(NSWindow *window, SEL selector, NSRect frame, NSScreen *screen) {
+    return frame;
+}
+
+static BOOL forget_frame(NSWindow *window, SEL selector, NSString *name) {
+    return YES;
+}
+
 static bool asked_to_draw;
 
 static void note_request(id view, SEL selector, BOOL needed) {
@@ -66,6 +74,11 @@ static void launch(const char *path) {
     fcntl(FIRST_FRAME, F_SETFD, FD_CLOEXEC); // A program that Swan starts would keep it open.
     method_setImplementation(class_getInstanceMethod(NSWindow.class, @selector(backingScaleFactor)),
                              (IMP)scale_of_most_screens);
+    // macOS keeps the frame in the preferences of whoever runs this, also if HOME is another folder.
+    method_setImplementation(class_getInstanceMethod(NSWindow.class, @selector(setFrameAutosaveName:)), (IMP)forget_frame);
+    // Without a screen, macOS makes the window as small as it can be.
+    method_setImplementation(class_getInstanceMethod(NSWindow.class, @selector(constrainFrameRect:toScreen:)),
+                             (IMP)frame_as_asked);
     // Without a screen, AppKit never asks a view to draw, nor forgets that it needs to.
     Method request = class_getInstanceMethod(NSView.class, @selector(setNeedsDisplay:));
     class_addMethod(EditorView.class, @selector(setNeedsDisplay:), (IMP)note_request, method_getTypeEncoding(request));
@@ -78,6 +91,7 @@ static void launch(const char *path) {
     EditorView *view = window_view();
     Renderer *renderer = [view valueForKey:@"renderer"];
     NSSize size = [view convertSizeToBacking:view.bounds.size];
+    CHECK(size.width == 1800 && size.height == 1280);
     id<MTLTexture> target = make_target(renderer, (NSUInteger)size.width, (NSUInteger)size.height);
     asked_to_draw = false;
     id<MTLCommandBuffer> first = draw(renderer, target);
