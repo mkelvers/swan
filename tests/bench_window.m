@@ -30,6 +30,8 @@ static bool measure_launch(const char *app, const char *path) {
         CHECK(posix_spawn(&child, app, NULL, NULL, arguments, environ) == 0);
 
         while (!window_on_screen(child)) {
+            CHECK(waitpid(child, NULL, WNOHANG) == 0);
+
             if (milliseconds() - start > 10000) {
                 printf("    The window never came on the screen. An app in full screen can keep it away.\n");
                 stop(child);
