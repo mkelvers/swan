@@ -146,6 +146,15 @@ bench: guard
 measure: app install-languages (compile "bench" "-O2 -fobjc-arc" core mac_view "tests/bench_mac.m" libraries frameworks)
     build/bench {{app}}/Contents/MacOS/Swan $(mktemp -d "$TMPDIR/bench.XXXXXX")
 
+# Measure how long the real window takes, which opens Swan on your screen and takes the focus
+[confirm("This opens Swan on the screen five times and takes the focus. Go on?")]
+bench-window: guard
+    build/guard 600 3072 just measure-window
+
+[private]
+measure-window: app install-languages (compile "bench_window" "-O2 -fobjc-arc" "tests/bench_window.m" mac_files text frameworks)
+    build/bench_window {{app}}/Contents/MacOS/Swan $(mktemp -d "$TMPDIR/bench.XXXXXX")
+
 # Check that the shared code still compiles for Windows, which needs zig
 check-windows: make-settings
     #!/bin/sh
