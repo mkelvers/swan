@@ -785,7 +785,7 @@ void draw_editor(Frame *frame, View *view, const Editor *editor, const Theme *th
         view->widest = length > view->widest ? length : view->widest;
     }
 
-    if (options.more && last == last_line) {
+    if (view->dots_at_end && last == last_line) {
         draw_more(&row, view_line_top(view, last) + line_height);
     }
 

@@ -148,6 +148,7 @@ static void clear_left(void) {
     empty.view.widest = 0;
     empty.view.highest_number = 0;
     empty.view.gap_rows = 0;
+    empty.view.dots_at_end = false;
     editor_open(&empty.editor, NULL, 0);
     app.left = empty;
 }
@@ -168,6 +169,7 @@ static void fit_view(View *view, const View *window) {
     fitted.highest_number = view->highest_number;
     fitted.gap_line = view->gap_line;
     fitted.gap_rows = view->gap_rows;
+    fitted.dots_at_end = view->dots_at_end;
     fitted.widest = same_font ? view->widest : 0;
     *view = fitted;
 }

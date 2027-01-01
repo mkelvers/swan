@@ -14,6 +14,7 @@ typedef struct {
     size_t highest_number; // 0 if the lines are numbered from 1.
     size_t gap_line;       // Above this line are `gap_rows` rows that aren't part of the text.
     size_t gap_rows;
+    bool dots_at_end;
 } View;
 typedef struct {
     float x;

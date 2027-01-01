@@ -55,7 +55,6 @@ struct Listing {
     size_t use_count;
     size_t use_capacity;
     size_t highest_number;
-    bool more;
     char *text;
     size_t length;
     size_t capacity;
@@ -319,6 +318,7 @@ void show_listing(Listing *list) {
     put_in_tab(list);
     app.left.view.scroll_x = 0;
     app.left.view.scroll_y = 0;
+    app.left.view.dots_at_end = false;
     select_line(next_place(list, 0, true));
     find_starts_at(0);
     update_title();
@@ -512,10 +512,11 @@ void renew_listing(Listing *list) {
     bool selects = selection.anchor != selection.head;
     selection.head = offset_again(old, selection.head, list);
     selection.anchor = selects ? offset_again(old, selection.anchor, list) : selection.head;
+    double y = view->scroll_y + ((double)new_top - (double)top) * line_height;
+    double blank = scroll_blank(view, &app.left.editor);
     keep_colors(old, list);
     put_in_tab(list);
-    view->scroll_y += ((double)new_top - (double)top) * line_height;
-    scroll_by(view, &app.left.editor, 0, 0);
+    scroll_with_blank(view, &app.left.editor, y, blank);
     editor_select(&app.left.editor, selection.anchor, selection.head);
     find_starts_at(selection_start(&selection));
     update_title();
@@ -523,7 +524,7 @@ void renew_listing(Listing *list) {
 }
 
 void mark_listing(bool more) {
-    current_listing()->more = more;
+    app.left.view.dots_at_end = more;
     platform_redraw();
 }
 
@@ -783,5 +784,4 @@ void prepare_listing(DrawOptions *options) {
     options->uses = list->uses;
     options->use_count = list->use_count;
     options->cursor_visible = false;
-    options->more = list->more;
 }
