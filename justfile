@@ -82,7 +82,7 @@ run-tests: compile-tests
     run() { xargs -P $1 -L 1 sh -c '"$@" || { echo "FAILED: $*"; exit 255; }' _; }
     # The first one needs the most memory at its end, when the second one should be done.
     {
-        echo "build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
+        echo "tests/without_screen.sh build/mac_view tests/data/sample.c $(mktemp -d "$TMPDIR/view.XXXXXX")"
         echo "build/mac_files $(mktemp -d "$TMPDIR/files.XXXXXX")"
         echo "build/programs $(mktemp -d "$TMPDIR/programs.XXXXXX")"
         echo "build/languages_test $(mktemp -d "$TMPDIR/languages.XXXXXX")"
@@ -92,7 +92,7 @@ run-tests: compile-tests
     waiting=$!
     # More than two of these at once need too much memory.
     {
-        echo "build/mac_view characters"
+        echo "tests/without_screen.sh build/mac_view characters"
         for seed in 0 25 50 75 100 125 150 175; do
             echo "build/text_small $seed 25"
             echo "build/syntax $seed 25"
@@ -138,13 +138,22 @@ test-servers: install-languages (compile "check_servers" memory_checks server ma
     printf '%s\n' a.c a.css a.fish a.go a.html a.js a.json a.jsx a.md a.py a.rs a.sh a.svelte a.svg a.toml a.ts a.tsx a.yaml lone.rs | xargs -P 6 -I{} sh -c \
         'build/check_servers $(mktemp -d "$TMPDIR/servers.XXXXXX") {} || { echo "FAILED: {}"; exit 255; }'
 
-# Measure speed and memory, which opens real windows for a moment
+# Measure speed and memory, without showing anything
 bench: guard
     build/guard 600 6144 just measure
 
 [private]
-measure: app install-languages (compile "bench" "-O2 -fobjc-arc" core mac_view "tests/bench_mac.m" libraries frameworks)
-    build/bench {{app}}/Contents/MacOS/Swan $(mktemp -d "$TMPDIR/bench.XXXXXX")
+measure: compile-libraries install-languages file-icons data (compile "bench" "-O2 -fobjc-arc" core mac_view "tests/bench_mac.m" libraries frameworks)
+    tests/without_screen.sh build/bench $(mktemp -d "$TMPDIR/bench.XXXXXX")
+
+# Measure how long the real window takes, which opens Swan on your screen and takes the focus
+bench-window: app install-languages (compile "bench_window" "-O2 -fobjc-arc" "tests/bench_window.m" mac_files text frameworks)
+    @just show-window
+
+[private]
+[confirm("This opens Swan on the screen five times and takes the focus, as soon as no other check runs. Go on?")]
+show-window: guard
+    build/guard 600 3072 sh -c 'build/bench_window {{app}}/Contents/MacOS/Swan $(mktemp -d "$TMPDIR/bench.XXXXXX")'
 
 # Check that the shared code still compiles for Windows, which needs zig
 check-windows: make-settings

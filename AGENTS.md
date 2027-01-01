@@ -16,13 +16,17 @@ Never let typing, scrolling or drawing wait for slow work. Do that in the backgr
 
 ## Running
 
+Never open Swan, or anything else that shows a window or takes the focus, unless the user said yes right before it. That goes for every version of the code, and for `just run`, `just bench-window` and programs of your own. A user who works at the computer is interrupted each time.
+
 Never run two copies of Swan without permission. Before you launch it, stop the old one and check that it has exited.
 
 ## Testing
 
 Test with `just debug` first. It runs Swan without its window and answers in JSON, so you see what happens instead of guessing. See [debugging.md](docs/internals/debugging.md).
 
-Check that the code compiles with `just app`. For everything else, use only `just test`, `just check-servers` and `just bench`, which limit time and memory. See the [test-swan](.agents/skills/test-swan/SKILL.md) skill.
+Check that the code compiles with `just app`. For everything else, use only `just test`, `just check-servers` and `just bench`, which limit time and memory and never show anything. See the [test-swan](.agents/skills/test-swan/SKILL.md) skill.
+
+Start a test that uses AppKit through `tests/without_screen.sh`, and let it refuse to run if it can reach the screen, as `tests/test_mac_view.m` does.
 
 Give any other automated command a timeout, and stop its whole process group when it ends.
 
