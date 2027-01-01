@@ -147,13 +147,13 @@ measure: compile-libraries install-languages file-icons data (compile "bench" "-
     tests/without_screen.sh build/bench $(mktemp -d "$TMPDIR/bench.XXXXXX")
 
 # Measure how long the real window takes, which opens Swan on your screen and takes the focus
-[confirm("This opens Swan on the screen five times and takes the focus. Go on?")]
-bench-window: guard
-    build/guard 600 3072 just measure-window
+bench-window: app install-languages (compile "bench_window" "-O2 -fobjc-arc" "tests/bench_window.m" mac_files text frameworks)
+    @just show-window
 
 [private]
-measure-window: app install-languages (compile "bench_window" "-O2 -fobjc-arc" "tests/bench_window.m" mac_files text frameworks)
-    build/bench_window {{app}}/Contents/MacOS/Swan $(mktemp -d "$TMPDIR/bench.XXXXXX")
+[confirm("This opens Swan on the screen five times and takes the focus, as soon as no other check runs. Go on?")]
+show-window: guard
+    build/guard 600 3072 sh -c 'build/bench_window {{app}}/Contents/MacOS/Swan $(mktemp -d "$TMPDIR/bench.XXXXXX")'
 
 # Check that the shared code still compiles for Windows, which needs zig
 check-windows: make-settings
