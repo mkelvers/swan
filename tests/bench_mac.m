@@ -74,8 +74,6 @@ static void launch(const char *path) {
     fcntl(FIRST_FRAME, F_SETFD, FD_CLOEXEC); // A program that Swan starts would keep it open.
     method_setImplementation(class_getInstanceMethod(NSWindow.class, @selector(backingScaleFactor)),
                              (IMP)scale_of_most_screens);
-    // macOS keeps the frame in the preferences of whoever runs this, also if HOME is another folder.
-    method_setImplementation(class_getInstanceMethod(NSWindow.class, @selector(setFrameAutosaveName:)), (IMP)forget_frame);
     // Without a screen, macOS makes the window as small as it can be.
     method_setImplementation(class_getInstanceMethod(NSWindow.class, @selector(constrainFrameRect:toScreen:)),
                              (IMP)frame_as_asked);
@@ -218,6 +216,9 @@ int main(int count, char **arguments) {
         CHECK(!can_reach_screen());
         CHECK(count > 1);
         [NSApplication sharedApplication];
+        // macOS keeps the frame in the preferences of whoever runs this, also if HOME is another folder.
+        method_setImplementation(class_getInstanceMethod(NSWindow.class, @selector(setFrameAutosaveName:)),
+                                 (IMP)forget_frame);
 
         if (strcmp(arguments[1], "--launch") == 0) {
             launch(arguments[2]);
